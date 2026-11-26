@@ -16,6 +16,10 @@ import FeaturedCard from '@/components/FeaturedCard'
 import ContributeButtons from '@/components/ContributeButtons'
 import FilterBar from '@/components/FilterBar'
 import FilterDropdown from '@/components/FilterDropdown'
+import {
+  APPLICATION_FILTER_OPTIONS,
+  applicationFilterValue,
+} from '@/lib/application-filter'
 import ModeToggle from '@/components/ModeToggle'
 import StickyBar, { scrollToAnchor } from '@/components/StickyBar'
 import {
@@ -60,7 +64,6 @@ const AIRTABLE_VIEW_URLS: Record<Mode, string> = {
     'https://airtable.com/appF8XfZUGXtfi40E/shrjEwxwchrKPvnDO/tblEEIbj6dW5oS4cX?viewControls=on',
 }
 
-const applicationOptions = ['Open', 'Closed']
 const focusOptions = ['General', 'Technical', 'Governance']
 const locationOptions = ['Online', 'In person', 'Hybrid']
 
@@ -195,7 +198,7 @@ export default function TrainingClient({
         dated &&
         skip !== 'status' &&
         selectedStatus.length > 0 &&
-        !selectedStatus.includes(dated.applicationStatus)
+        !selectedStatus.includes(applicationFilterValue(dated))
       )
         return false
       if (
@@ -249,7 +252,7 @@ export default function TrainingClient({
     return {
       filtered: modePrograms.filter(p => matchesFilters(p)),
       statusCounts: upcoming
-        ? countBy('status', p => [(p as TrainingProgram).applicationStatus])
+        ? countBy('status', p => [applicationFilterValue(p as TrainingProgram)])
         : {},
       typeCounts: countBy('type', p => p.type),
       focusCounts: countBy('focus', p => p.focus),
@@ -417,7 +420,8 @@ export default function TrainingClient({
           <FilterDropdown
             trackingPage="Training"
             title="Applications"
-            options={applicationOptions}
+            icon="/images/icons/paper.svg"
+            options={APPLICATION_FILTER_OPTIONS}
             selected={selectedStatus}
             counts={statusCounts}
             onToggle={v => toggleFilter(v, setSelectedStatus)}
@@ -426,6 +430,7 @@ export default function TrainingClient({
         <FilterDropdown
           trackingPage="Training"
           title="Type"
+          icon="/images/icons/tag.svg"
           options={[...TRAINING_TYPES]}
           selected={selectedTypes}
           counts={typeCounts}
@@ -434,6 +439,7 @@ export default function TrainingClient({
         <FilterDropdown
           trackingPage="Training"
           title="Focus"
+          icon="/images/icons/target.svg"
           options={focusOptions}
           selected={selectedFocus}
           counts={focusCounts}
@@ -442,6 +448,7 @@ export default function TrainingClient({
         <FilterDropdown
           trackingPage="Training"
           title="Entry bar"
+          icon="/images/icons/entry-mid.svg"
           options={[...ENTRY_BARS]}
           selected={selectedEntryBar}
           counts={entryBarCounts}
@@ -450,6 +457,7 @@ export default function TrainingClient({
         <FilterDropdown
           trackingPage="Training"
           title="Stipend"
+          icon="/images/icons/money.svg"
           options={[...STIPEND_OPTIONS]}
           selected={selectedStipend}
           counts={stipendCounts}
@@ -458,6 +466,7 @@ export default function TrainingClient({
         <FilterDropdown
           trackingPage="Training"
           title="Length"
+          icon="/images/icons/calendar.svg"
           options={[...LENGTH_BUCKETS]}
           selected={selectedLength}
           counts={lengthCounts}
@@ -466,6 +475,7 @@ export default function TrainingClient({
         <FilterDropdown
           trackingPage="Training"
           title="Location"
+          icon="/images/icons/pin.svg"
           options={locationOptions}
           selected={selectedLocation}
           counts={locationCounts}
