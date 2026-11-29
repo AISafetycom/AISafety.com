@@ -17,6 +17,21 @@ const nextConfig: NextConfig = {
   },
   async redirects() {
     return [
+      // Old domains that used to sit on a separate shared-hosting account, which only redirected them
+      // (closed 29 Nov 2026 so it can't be broken into). They now point at this Vercel project, and
+      // every page on them lands where the old redirect sent it. The first match wins, so map. comes
+      // before the bare domain.
+      ...[
+        { host: 'map\\.aisafety\\.world', to: '/map' },
+        { host: '(www\\.)?aisafety\\.world', to: '/map' },
+        { host: '(www\\.)?aisafety\\.careers', to: '/jobs' },
+        { host: '(www\\.)?aisafety\\.training', to: '/training' },
+      ].map(({ host, to }) => ({
+        source: '/:path*',
+        has: [{ type: 'host' as const, value: host }],
+        destination: `https://aisafety.com${to}`,
+        permanent: true,
+      })),
       // Vercel's edge routing serves the homepage under its internal alias
       // /index (Next itself 404s it — try `next start`). Left reachable it's
       // a duplicate page for search engines and lets a public request
