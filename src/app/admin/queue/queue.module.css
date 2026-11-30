@@ -2843,6 +2843,23 @@ select.input {
   border-top: 1px solid var(--q-border);
 }
 
+/* Someone else's chat on the item, among this one's messages: a rule down
+   its left and a heading with whose chat it is. */
+.chatOther {
+  display: grid;
+  gap: 14px;
+  padding-left: 12px;
+  border-left: 2px solid var(--q-border-strong);
+}
+
+.chatOtherHead {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--q-muted);
+}
+
 .chatMsg {
   display: grid;
   gap: 4px;

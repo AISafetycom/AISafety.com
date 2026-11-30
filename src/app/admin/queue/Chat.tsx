@@ -1720,9 +1720,7 @@ export default function Chat({
         <div className={styles.chatThread}>
           {thread.map((m, i) => (
             <Fragment key={i}>
-              {placed.before[i].map(o => (
-                <OtherMessage key={o.key} m={o} />
-              ))}
+              <OtherRuns msgs={placed.before[i]} />
               {i === cut && answeredCard}
               {m.role === 'you' ? (
                 <div key={i} className={styles.chatMsg}>
@@ -1766,9 +1764,7 @@ export default function Chat({
             </Fragment>
           ))}
           {cut === thread.length && answeredCard}
-          {placed.after.map(o => (
-            <OtherMessage key={o.key} m={o} />
-          ))}
+          <OtherRuns msgs={placed.after} />
           {live !== null && (
             <div className={styles.chatMsg}>
               <span className={styles.chatWho}>Fable</span>
@@ -2087,8 +2083,37 @@ export default function Chat({
 /** How often an open item reads the others' chats on it again. */
 const OTHERS_POLL_MS = 60_000
 
-/** A message from someone else's chat on the item: who sent it, or whose
- *  chat Fable was answering in. Words only, nothing to apply. */
+/** Someone else's chat on the item, set apart from this one: each run of
+ *  their messages in a box with a rule down its left and a heading naming
+ *  whose chat it is (Bryce, 30 Nov 2026: "put some other signal somewhere
+ *  that makes it a bit more obvious that the other user was chatting to
+ *  Fable, not me"). */
+function OtherRuns({ msgs }: { msgs: OtherMsg[] }) {
+  const runs: OtherMsg[][] = []
+  for (const m of msgs) {
+    const last = runs[runs.length - 1]
+    if (last && last[0].owner === m.owner) last.push(m)
+    else runs.push([m])
+  }
+  return (
+    <>
+      {runs.map(run => (
+        <div key={run[0].key} className={styles.chatOther}>
+          <span className={styles.chatOtherHead}>
+            <Icon src="/images/icons/person-small.svg" size={12} />
+            {firstName(run[0].owner)}&rsquo;s chat with Fable
+          </span>
+          {run.map(o => (
+            <OtherMessage key={o.key} m={o} />
+          ))}
+        </div>
+      ))}
+    </>
+  )
+}
+
+/** A message from someone else's chat on the item: who sent it, or Fable's
+ *  answer to them. Words only, nothing to apply. */
 function OtherMessage({ m }: { m: OtherMsg }) {
   if (m.role === 'you') {
     return (
@@ -2105,7 +2130,7 @@ function OtherMessage({ m }: { m: OtherMsg }) {
   }
   return (
     <div className={styles.chatMsg}>
-      <span className={styles.chatWho}>Fable · to {firstName(m.owner)}</span>
+      <span className={styles.chatWho}>Fable</span>
       {/* The same text colour as Fable's replies here, not the verdict
           panel's teal (Bryce, 30 Nov 2026: "I want it to be white, even if
           it was responding to a different user"). */}
