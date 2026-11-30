@@ -76,12 +76,16 @@ describe('which chat the page mounts', () => {
     expect(got.chat).toBe('mac')
     expect(got.agent).toMatchObject({ port: 8790 })
     expect(got.agent?.token).toEqual(expect.any(String))
-    expect(got.teamChat).toBeUndefined()
+    // …and whether the team's server is up, for the teammates' chats his
+    // panel shows (queue-chat-shared.ts)
+    expect(got.teamChat).toEqual({ online: true })
   })
   it('keeps the owner on the Mac chat with the team chat off', async () => {
     vi.stubEnv('QUEUE_TEAM_AGENT_SECRET', '')
     h.email = OWNER
-    expect(await list()).toMatchObject({ chat: 'mac', agent: { port: 8790 } })
+    const got = await list()
+    expect(got).toMatchObject({ chat: 'mac', agent: { port: 8790 } })
+    expect(got.teamChat).toBeUndefined()
   })
   it('gives someone else who works the Queue the team chat and no Mac agent', async () => {
     expect(await list()).toEqual({

@@ -6478,6 +6478,7 @@ function QueueInbox({
                     ? { online: teamOnline, tick: teamTick }
                     : null
                 }
+                chatTeammates={chatKindNow === 'mac' && teamOnline}
                 chatDictate={agentDictate}
                 source={viewOf(selected, chatKindNow === 'mac', mailbox)}
                 sourceShown={sourceOpen === selected.id}
@@ -7910,6 +7911,7 @@ function Detail({
   onReplying,
   chatAgent,
   chatTeam,
+  chatTeammates = false,
   chatDictate,
   source,
   sourceShown,
@@ -7990,6 +7992,9 @@ function Detail({
   /** Not the owner: the team's chat instead (queue-team-chat.ts), with
    *  whether its server is online. Null: this person has no team chat. */
   chatTeam: { online: boolean; tick: number } | null
+  /** The owner's chat, with the team's server online: show the teammates'
+   *  chats on the item beside his own (queue-chat-shared.ts). */
+  chatTeammates?: boolean
   /** The Mac can turn speech into text (Cmd+D in the chat). */
   chatDictate: boolean
   /** What Q does here for this person (queue-source.ts); a saved copy
@@ -9690,6 +9695,7 @@ function Detail({
               item={item}
               agent={chatAgent}
               team={teamChat}
+              teammates={chatTeammates}
               // Bryce checks first (queue-suggest.ts): what the chat puts
               // on the page goes with their suggestion, and while one of
               // theirs waits on the item nothing on it changes.

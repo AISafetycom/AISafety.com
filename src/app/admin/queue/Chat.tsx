@@ -39,6 +39,16 @@ import {
 } from '@/lib/admin/queue-team-chat'
 import { teamChatFetch } from '@/lib/admin/queue-team-chat-transport'
 import {
+  cleanTeamOthers,
+  cleanThreads,
+  firstName,
+  interleave,
+  otherMessages,
+  othersSince,
+  type OtherMsg,
+  type OtherThread,
+} from '@/lib/admin/queue-chat-shared'
+import {
   markdownOf,
   parseInline,
   parseMarkdown,
@@ -432,6 +442,7 @@ export default function Chat({
   focusTick,
   dictate = false,
   team = null,
+  teammates = false,
   checkFirst = false,
   locked = false,
 }: {
@@ -482,6 +493,9 @@ export default function Chat({
   /** With no `agent`: the team's chat, whether its server is online, and
    *  a count that moves with each read of the list. */
   team?: { online: boolean; tick: number } | null
+  /** The owner's chat, with the team's server online: the teammates'
+   *  chats on this item are read through it and shown beside his own. */
+  teammates?: boolean
   /** Their decisions are suggestions Bryce confirms: what the chat puts
    *  on the page goes with the suggestion. */
   checkFirst?: boolean
@@ -498,6 +512,15 @@ export default function Chat({
   lockedRef.current = locked
   // null while the history is loading
   const [messages, setMessages] = useState<Msg[] | null>(null)
+  // The other people's chats on this item (queue-chat-shared.ts): the
+  // teammates' from the team's agent, the owner's from the Mac's copy.
+  // Shown beside this chat's own messages, never applied.
+  const [teamOthers, setTeamOthers] = useState<OtherThread[]>([])
+  const [copies, setCopies] = useState<OtherThread[]>([])
+  const others = useMemo(
+    () => otherMessages([...copies, ...teamOthers]),
+    [copies, teamOthers]
+  )
   // The Mac is still answering a message sent earlier (page reloaded), or
   // is holding messages it has yet to answer.
   const [pending, setPending] = useState(false)
@@ -809,8 +832,11 @@ export default function Chat({
       messages?: Msg[]
       pending?: boolean
       waiting?: Held[]
+      others?: unknown
     }
     if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`)
+    // The team's agent sends the other teammates' chats on the item along.
+    if (isTeam) setTeamOthers(cleanTeamOthers(data.others))
     const list = data.messages ?? []
     // A reply that landed since the page last looked applies its blocks:
     // one that came while this item stayed open (the pending poll), and
@@ -843,7 +869,7 @@ export default function Chat({
         : []
     )
     return { list, pending: Boolean(data.pending) }
-  }, [call, markSeen])
+  }, [call, markSeen, isTeam])
 
   // The thread loads once per item. One that could not load (the Mac was
   // down, or the token had run out) tries again with the page's next token.
@@ -896,6 +922,54 @@ export default function Chat({
     const t = setInterval(readThread, threadPollMs(teamOffline))
     return () => clearInterval(t)
   }, [pending, readThread, teamOffline])
+
+  // The other people's chats on this item, read when it opens and again
+  // each minute while it stays open and the tab is in view. For the team:
+  // the owner's copy from the site (the teammates' come with their own
+  // thread, read again here). For the owner: the teammates', through the
+  // team's relay. A failed read leaves the last ones shown; this chat works
+  // without them.
+  useEffect(() => {
+    if (!isTeam && !teammates) return
+    let alive = true
+    const read = async (first: boolean) => {
+      if (!first && document.hidden) return
+      try {
+        if (isTeam) {
+          const res = await fetch(
+            `/api/admin/queue/chat/shared?id=${encodeURIComponent(item.id)}`,
+            { cache: 'no-store' }
+          )
+          const data = (await res.json()) as {
+            threads?: unknown
+            error?: string
+          }
+          if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`)
+          if (alive) setCopies(cleanThreads(data.threads))
+          if (!first && !teamOffline) void readThread()
+        } else {
+          const res = await teamChatFetch('/chat/history', { id: item.id })
+          const data = (await res.json()) as {
+            others?: unknown
+            error?: string
+          }
+          if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`)
+          if (alive) setTeamOthers(cleanTeamOthers(data.others))
+        }
+      } catch (e) {
+        console.warn(
+          "[queue-chat] the others' chats on this item could not be read:",
+          e instanceof Error ? e.message : e
+        )
+      }
+    }
+    void read(true)
+    const t = setInterval(() => void read(false), OTHERS_POLL_MS)
+    return () => {
+      alive = false
+      clearInterval(t)
+    }
+  }, [isTeam, teammates, item.id, readThread, teamOffline])
 
   // Only a fresh press of F focuses the box. The count lives on the page and
   // outlives this component (it remounts per item), so a mount that sees an
@@ -1200,10 +1274,15 @@ export default function Chat({
           data: await base64Of(f.file),
         }))
       )
-      const res = await call(
-        '/chat',
-        attachments.length ? { message: msg, attachments } : { message: msg }
-      )
+      // What the others wrote on the item since this chat's last message,
+      // so Fable here knows (~/Queue/chat.py, others_section).
+      const last = (messages ?? []).reduce((a, m) => (m.at > a ? m.at : a), '')
+      const told = othersSince(others, last)
+      const res = await call('/chat', {
+        message: msg,
+        ...(attachments.length ? { attachments } : {}),
+        ...(told.length ? { others: told } : {}),
+      })
       if (res.status === 202) {
         // The Mac was still answering, or holds earlier messages: it keeps
         // this one and answers it in turn. It is on the Mac's waiting list
@@ -1611,7 +1690,10 @@ export default function Chat({
       onFlag={onFlag}
     />
   )
-  const hasThread = thread.length > 0 || live !== null || answered !== null
+  const hasThread =
+    thread.length > 0 || live !== null || answered !== null || others.length > 0
+  // The others' messages, each where it falls in time among this chat's.
+  const placed = interleave(thread, others)
   // Something in the box to send: while Fable answers, the round button is
   // then Send rather than Stop.
   const hasDraft = text.trim() !== '' || quote !== null || files.length > 0
@@ -1638,6 +1720,9 @@ export default function Chat({
         <div className={styles.chatThread}>
           {thread.map((m, i) => (
             <Fragment key={i}>
+              {placed.before[i].map(o => (
+                <OtherMessage key={o.key} m={o} />
+              ))}
               {i === cut && answeredCard}
               {m.role === 'you' ? (
                 <div key={i} className={styles.chatMsg}>
@@ -1681,6 +1766,9 @@ export default function Chat({
             </Fragment>
           ))}
           {cut === thread.length && answeredCard}
+          {placed.after.map(o => (
+            <OtherMessage key={o.key} m={o} />
+          ))}
           {live !== null && (
             <div className={styles.chatMsg}>
               <span className={styles.chatWho}>Fable</span>
@@ -1996,6 +2084,33 @@ export default function Chat({
 
 /** A message of Bryce's: a quoted passage (lines starting "> ") as a
  *  quote block, then his words, then the files that went with it. */
+/** How often an open item reads the others' chats on it again. */
+const OTHERS_POLL_MS = 60_000
+
+/** A message from someone else's chat on the item: who sent it, or whose
+ *  chat Fable was answering in. Words only, nothing to apply. */
+function OtherMessage({ m }: { m: OtherMsg }) {
+  if (m.role === 'you') {
+    return (
+      <div className={styles.chatMsg}>
+        <span className={styles.chatWho}>{firstName(m.by ?? m.owner)}</span>
+        <YouText text={m.text} />
+        {m.files ? (
+          <p className={styles.chatTool}>
+            Sent {m.files === 1 ? 'a file' : `${m.files} files`}
+          </p>
+        ) : null}
+      </div>
+    )
+  }
+  return (
+    <div className={styles.chatMsg}>
+      <span className={styles.chatWho}>Fable · to {firstName(m.owner)}</span>
+      <Markdown text={m.text} />
+    </div>
+  )
+}
+
 function YouText({
   text,
   attachments,

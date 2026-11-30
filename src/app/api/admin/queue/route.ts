@@ -94,7 +94,8 @@
   set (the same chat program on a server, reached through
   /api/admin/queue/chat), null otherwise. With 'team' comes
   `teamChat: { online }`: whether that server's agent has asked the site
-  for work in the last minute.
+  for work in the last minute. An owner gets it too while the team chat is
+  set up, for the teammates' chats his panel shows (queue-chat-shared.ts).
 
   Every action that decides, edits or undoes something (all but edit, flag
   and public) is written onto the row's History with the signed-in admin's
@@ -297,7 +298,11 @@ export async function GET(req: NextRequest) {
       // A teammate's own @aisafety.com mailbox, which gets every form's
       // email: Q opens their copy there (queue-source.ts).
       mailbox: chat === 'mac' ? null : workMailbox(email),
-      ...(chat === 'team' ? { teamChat: { online: await teamOnline() } } : {}),
+      // An owner is told too: his panel then shows the teammates' chats on
+      // the item, read through the same relay (queue-chat-shared.ts).
+      ...(chat === 'team' || (chat === 'mac' && teamAgentSecret())
+        ? { teamChat: { online: await teamOnline() } }
+        : {}),
     })
   } catch (e) {
     return failure(e)
