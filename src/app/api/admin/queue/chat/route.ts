@@ -33,10 +33,13 @@
 import { NextRequest } from 'next/server'
 import { currentAdmin, queueMode } from '@/lib/admin/auth'
 import { notOwnPageRequest } from '@/lib/admin/own-page'
+import { ROOT_ADMINS } from '@/lib/admin/users'
 import {
   budgetOf,
   byteLength,
+  chatOwners,
   isTeamChatPath,
+  OWNER_ONLY_PATHS,
   teamBody,
   teamWho,
   TEAM_BODY_MAX_BYTES,
@@ -54,6 +57,14 @@ export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 // One read waits up to 20 seconds for the agent's next piece.
 export const maxDuration = 60
+
+/** The people whose Fable chat is the one on the owner's Mac. */
+function owners(): Set<string> {
+  return chatOwners(
+    process.env.QUEUE_CHAT_OWNERS,
+    ROOT_ADMINS.map(u => u.email)
+  )
+}
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -129,6 +140,12 @@ export async function POST(req: NextRequest) {
   }
   if (!isTeamChatPath(sent.path)) {
     return json({ error: 'The chat does not do that.' }, 400)
+  }
+  if (
+    OWNER_ONLY_PATHS.has(sent.path) &&
+    !owners().has(who.email.toLowerCase())
+  ) {
+    return json({ error: 'Only the owner’s list asks that.' }, 403)
   }
   const safe = teamBody(sent.path, sent.body)
   if (!safe.ok) return json({ error: safe.error }, safe.status)

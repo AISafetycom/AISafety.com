@@ -2106,7 +2106,12 @@ function OtherMessage({ m }: { m: OtherMsg }) {
   return (
     <div className={styles.chatMsg}>
       <span className={styles.chatWho}>Fable · to {firstName(m.owner)}</span>
-      <Markdown text={m.text} />
+      {/* The same text colour as Fable's replies here, not the verdict
+          panel's teal (Bryce, 30 Nov 2026: "I want it to be white, even if
+          it was responding to a different user"). */}
+      <div className={styles.chatFable}>
+        <Markdown text={m.text} />
+      </div>
     </div>
   )
 }
