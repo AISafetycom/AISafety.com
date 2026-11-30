@@ -39,7 +39,7 @@ export interface OtherThread {
 /** One message of another person's chat, as the panel draws it. */
 export interface OtherMsg extends SharedMsg {
   key: string
-  /** Whose chat it is (for Fable's answers: "Fable · to Rob"). */
+  /** Whose chat it is (the heading over their messages: "Rob’s chat with Fable"). */
   owner: string
 }
 
