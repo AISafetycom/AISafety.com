@@ -37,6 +37,7 @@ docs/                    css-guidelines, api + changelog, architecture notes
 - **Pages are prerendered at build time; runtime readers use an hourly cache** (`unstable_cache`, tag `airtable-records`). A Vercel cron calls `/api/check-rebuild` every minute; when a published row has changed it clears that cache and triggers a redeploy through a deploy hook, so an Airtable edit reaches the live site in about two to three minutes. Preview mode (`/admin/preview`, Next Draft Mode) bypasses the caches for that admin only.
 - **Airtable allows five requests per second per base.** Don't add uncached Airtable reads on request paths; go through `fetchAirtableRecords` and the existing data functions.
 - **Contributor mode:** with no Airtable credentials the dev server reads the live Data API instead, so anyone can run the site locally (see README).
+- **A new single- or multi-select field gets a distinct color for every option** in the step that creates it, since the API can't change option colors later. Where the options mirror something on the site, match the site's colors (for example the Events Type pills in `src/lib/event-types.ts`).
 
 ## Copy and content rules
 
@@ -45,9 +46,15 @@ docs/                    css-guidelines, api + changelog, architecture notes
 - **Neutral voice:** "The directory lists…", never "our directory" or "we list". Don't push jobs on the homepage.
 - **Locations:** "USA", never "US". Multiple places in one facet join with " & ", never a comma.
 - **Never change a URL slug.** If a path must move, keep the old one working with a redirect in `next.config.ts`.
-- **Page titles and descriptions live in `SITE_PAGES`** and reach `<head>` through `pageMetadata()`. Don't add a page-level `openGraph` block: it hides the route's generated link-preview card (the comment in `src/lib/page-metadata.ts` explains why).
+- **Page titles and descriptions live in `SITE_PAGES`** and reach `<head>` through `pageMetadata()`. Don't add a page-level `openGraph` block: it hides the route's generated link-preview card (the comment in `src/lib/page-metadata.ts` explains why). When naming a resource page for outside readers (reports, newsletters, funders), use its title from `SITE_PAGES` ("Training programs" for /training, not "Training").
 - **Outbound links to other sites get UTM tags** through `withUtm()`. Stored URLs stay clean; analytics records the clean URL.
 - **Renaming a filter or button? Keep its analytics name stable** (the `trackingTitle` prop) so dashboard history isn't split.
+- **Dashes:** new copy uses spaced en dashes ( – ), never em dashes, even where older copy on the page has em dashes. Don't sweep the old ones unless asked.
+- **No ellipses to make text fit.** End at a sentence or rewrite it shorter.
+- **Every card on a page works the same way.** No mix of linked and unlinked cards, and no field, element, or wording on one card only. A single listing's problem is solved by a rule for the whole page or not at all, and a computed status uses the same words as every other card (for example "Not accepting applications").
+- **Logos on cards, tooltips, and maps load straight away**, never lazily or on demand, so a card never shows without its logo. If page weight is a problem, make the logo files smaller instead.
+- **Pages and documents made for AISafety.com** use plain, factual copy (no sales tone, slogans, or persuasive headers; buttons name the thing, such as "Application form") and the site's own look: the dark teal background, Inter 300, the teal accents, and the real logo.
+- **When the homepage's featured event changes,** also replace the "Attend an event" card's background photo with one of the new event's city: a landscape photo with a calm left side, where the headline sits. For an online event, ask which photo to use.
 
 ## CSS: reuse, never recreate
 
@@ -75,6 +82,7 @@ Read `docs/css-guidelines.md` (Melissa's rules) before writing any styles. In sh
 - Model IDs are pinned in `src/lib/assistant/models.ts`, one place only.
 - The bot recommends only resources the site lists. Don't add off-site fallbacks.
 - Logging happens after the response is sent (`after()`), never on the streaming path.
+- **Delete your own test conversations** once a check is done. Every chat with the bot, on localhost, a preview, or the live site, writes a real row to the conversations log. Delete only the ones you made, found by their session id or the text you typed.
 
 ## Analytics
 
@@ -82,12 +90,15 @@ Read `docs/css-guidelines.md` (Melissa's rules) before writing any styles. In sh
 - New event kinds go in `ALLOWED_EVENT_TYPES`; every field the beacon accepts is length-capped. Keep it that way.
 - Newsletter link clicks are counted separately, server-side, by `/api/nl` into their own Upstash hashes (`src/lib/newsletter-clicks.ts`), and shown on /admin/analytics' Newsletters tab.
 - **Never delete anything under `newsletter/` in the Blob store.** Every sent email's links (`newsletter/links/`), card data (`newsletter/cards/`) and images live there for good.
+- **Every new interactive feature** (a search, filter, button, panel, or form) ships with first-party analytics events in the same pull request: opens, the action taken, and empty or failed results, plus an /admin/analytics panel where it fits. Check the events fire on localhost and say in the pull request what is recorded.
+- **Every change to what visitors see gets an impact check.** Before merging, take before screenshots and a baseline from the live site; about four weeks later, check again. Verdicts follow fixed thresholds (Up or Down at 95%, Probably at 90%, otherwise About the same) and are never rounded up.
 
 ## Admin area
 
 - People sign in with Google; each has one boolean per area (`src/lib/admin/access.ts`). A new admin page must start with `await requireAccess('<area>')` (`src/lib/admin/auth.ts`) even though its layout checks too: a client navigation renders the page without the layout. API routes check the specific capability themselves, never just `isAdmin()`.
 - `/admin/queue` is the owner's review inbox for proposed directory changes (docs/architecture.md, "Queue"). Bots write the rows on the owner's Mac; the site only decides them. Nothing there may ever auto-apply. The one exception, at the owner's request (19 Nov 2026): Fable's field-check fixes, which the Mac writes straight onto an unpublished suggestion; publishing it is still his click.
 - Keep admin writes narrow and explicit. The map editor accepts only x, y and Scale and rejects any other key; follow that pattern.
+- **No sign-in logs, presence indicators, or per-person activity feeds.** Crediting people on the work itself (who rated, labeled, or noted something) is fine.
 
 ## Public Data API
 
@@ -110,10 +121,12 @@ npm run check:styles
 
 ## Git and pull requests
 
+- **A new user-facing feature idea comes with four short lines** before it goes to Discord, a build, or a pull request: the user problem (as a moment in a visitor's journey), the evidence for it, one line of real downsides, and a link plus screenshot of a well-designed version on another site. No evidence means don't post it yet. Small features go ahead once Melissa is ok with them; bigger ones are discussed with her first.
 - Branch from up-to-date `main`. Never push to `main` directly; open a pull request.
 - Commit subjects describe the user-visible change, in the present tense, often prefixed with the page: "Jobs: show each location on its own line".
 - PR body: one or two plain-English sentences on what changes and why, then bullets for the details. No "Test plan" section. When a change goes beyond what was asked (a layout choice, dropped headings), say so and flag it for design review.
 - A pull request that changes what visitors see, or one of Melissa's own files, has a part headed **"For design review (Melissa)"**. It lists every change to how an existing page looks or behaves (however small, and including the side effects of changing a shared class or component), the judgment calls only she can settle, any design review finding left unfixed with the reason, and any change to her own files (the guide, the checklist, the script's rules, `globals.css`). Only what she needs to look at or decide goes in it, and a part with nothing in it is left out.
+- **A pull request that needs design review also gets a short message in #design-and-product on Discord:** the link, one line on what it is, only the questions she needs to answer, and a line naming anything that changed elsewhere on the site as a side effect. A GitHub review request alone isn't enough.
 - End the PR body with a single attribution line: 🤖 Generated with [Claude Code](https://claude.com/claude-code)
 - A PR merges only when both CI jobs are green and the branch is up to date with `main`. GitHub enforces this; use the "Update branch" button rather than merging by hand.
 
