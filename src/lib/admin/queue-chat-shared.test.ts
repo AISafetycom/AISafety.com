@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   cleanMessages,
+  cleanStatusRows,
   cleanName,
   cleanTeamOthers,
   cleanThreads,
@@ -9,6 +10,7 @@ import {
   COPY_FIELD,
   firstName,
   interleave,
+  mergeStatusRows,
   otherMessages,
   othersSince,
   OTHERS_SENT_MAX,
@@ -126,6 +128,50 @@ describe('placing them among this chat', () => {
       by: 'Rob',
       at: '2026-11-30T03:59:00Z',
       text: 'm59\n(sent 2 files)',
+    })
+  })
+})
+
+describe('cleanStatusRows', () => {
+  it('keeps row ids with a reply time or an answer under way', () => {
+    expect(
+      cleanStatusRows({
+        recAAAAAAAAAAAAAA: { last: '2026-11-30T10:00:00Z' },
+        recBBBBBBBBBBBBBB: { answering: true, last: 7 },
+        recCCCCCCCCCCCCCC: { answering: 'yes' },
+        'not-a-row': { last: '2026-11-30T10:00:00Z' },
+        recDDDDDDDDDDDDDD: null,
+      })
+    ).toEqual({
+      recAAAAAAAAAAAAAA: { last: '2026-11-30T10:00:00Z' },
+      recBBBBBBBBBBBBBB: { answering: true },
+    })
+  })
+  it('is empty for anything but an object', () => {
+    for (const raw of [null, undefined, 'x', 3, ['recAAAAAAAAAAAAAA']]) {
+      expect(cleanStatusRows(raw)).toEqual({})
+    }
+  })
+})
+
+describe('mergeStatusRows', () => {
+  it('adds the teammates’ rows, the newer reply winning', () => {
+    expect(
+      mergeStatusRows(
+        {
+          recAAAAAAAAAAAAAA: { last: '2026-11-30T10:00:00Z' },
+          recBBBBBBBBBBBBBB: { last: '2026-11-30T12:00:00Z' },
+        },
+        {
+          recAAAAAAAAAAAAAA: { last: '2026-11-30T11:00:00Z' },
+          recBBBBBBBBBBBBBB: { last: '2026-11-30T09:00:00Z', answering: true },
+          recCCCCCCCCCCCCCC: { last: '2026-11-29T09:00:00Z' },
+        }
+      )
+    ).toEqual({
+      recAAAAAAAAAAAAAA: { last: '2026-11-30T11:00:00Z' },
+      recBBBBBBBBBBBBBB: { last: '2026-11-30T12:00:00Z', answering: true },
+      recCCCCCCCCCCCCCC: { last: '2026-11-29T09:00:00Z' },
     })
   })
 })

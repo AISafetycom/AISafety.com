@@ -69,6 +69,7 @@ describe('the paths the page may ask for', () => {
       '/chat/file',
       '/chat/history',
       '/chat/interrupt',
+      '/chat/status',
       '/chat/unqueue',
     ])
   })
@@ -77,7 +78,6 @@ describe('the paths the page may ask for', () => {
       '/act',
       '/ping',
       '/chat/dictate',
-      '/chat/status',
       '/rule/draft',
       '/rule/status',
       '/chat/',

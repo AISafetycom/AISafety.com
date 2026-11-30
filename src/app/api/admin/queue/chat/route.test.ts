@@ -255,7 +255,6 @@ describe('what the page may ask for', () => {
       '/act',
       '/ping',
       '/chat/dictate',
-      '/chat/status',
       '/rule/draft',
       '/rule/status',
       '/chat/history?x=1',
@@ -267,6 +266,16 @@ describe('what the page may ask for', () => {
     // None of the refused ones reached the agent.
     const got = await agent({ op: 'next', wait: 0 })
     expect(got.body.requests).toHaveLength(6)
+  })
+  it('passes on /chat/status for an owner alone', async () => {
+    expect((await send({ path: '/chat/status', body: {} })).status).toBe(403)
+    vi.stubEnv('QUEUE_CHAT_OWNERS', 'owner@example.org')
+    h.me = { email: 'Owner@example.org', name: 'Owner' }
+    h.mode = 'edit'
+    expect((await send({ path: '/chat/status', body: {} })).status).toBe(200)
+    // Only the owner's reached the agent.
+    const got = await agent({ op: 'next', wait: 0 })
+    expect(got.body.requests).toHaveLength(1)
   })
   it('refuses a body that is not an object, or not JSON', async () => {
     expect((await send({ path: '/chat', body: 'hello' })).status).toBe(400)

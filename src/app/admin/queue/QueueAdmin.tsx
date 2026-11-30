@@ -159,6 +159,8 @@ import {
   type RuleMark,
 } from '@/lib/admin/queue-rule-edits'
 import type { ChatKind } from '@/lib/admin/queue-team-chat'
+import { teamChatFetch } from '@/lib/admin/queue-team-chat-transport'
+import { cleanStatusRows, mergeStatusRows } from '@/lib/admin/queue-chat-shared'
 import type { QueueMode } from '@/lib/admin/access'
 import { STATUS_ICONS as FUNDER_STATUS_ICONS } from '@/app/funding/card'
 import { STATUS_ICONS as MAP_STATUS_ICONS } from '@/app/map/card'
@@ -585,6 +587,8 @@ const TAKEN_OUT_SEEN_KEY = 'aisafety-admin-queue:taken-out-seen'
 // Per chat thread, the time of Fable's newest reply already seen here.
 const CHAT_SEEN_KEY = 'aisafety-admin-queue:chat-seen'
 const CHAT_STATUS_MS = 3000
+// The teammates' chats, asked of the team's server through the relay.
+const TEAM_STATUS_MS = 20 * 1000
 
 function sectionOf(item: QueueItem): Section {
   if (item.type === 'Rule' || item.source === 'Teach') return 'rules'
@@ -2351,7 +2355,10 @@ function QueueInbox({
   const [teamTick, setTeamTick] = useState(0)
   // The chat threads on the Mac, and per row the newest reply already seen
   // in this browser (null until read), for the rows' teal bars.
-  const [chatRows, setChatRows] = useState<ChatRows>({})
+  // The rows of the owner's own chat (from the Mac) and of the teammates'
+  // chats (from the team's server): together they make `chatRows` below.
+  const [macChatRows, setChatRows] = useState<ChatRows>({})
+  const [teamChatRows, setTeamChatRows] = useState<ChatRows>({})
   const [chatSeen, setChatSeen] = useState<Record<string, string> | null>(null)
   // Bumped by the F key so the chat box takes focus.
   const [chatFocus, setChatFocus] = useState(0)
@@ -2861,9 +2868,11 @@ function QueueInbox({
         }
         const seen: Record<string, string> = {}
         if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
-          // Threads that have gone (cleared) drop out.
+          // Every one is kept: the teammates' rows come a moment after the
+          // Mac's, and a thread cleared and begun again has newer replies
+          // than its old mark anyway.
           for (const [id, at] of Object.entries(saved)) {
-            if (rows[id] && typeof at === 'string') seen[id] = at
+            if (typeof at === 'string') seen[id] = at
           }
           return seen
         }
@@ -2885,6 +2894,46 @@ function QueueInbox({
     }
   }, [chatOn, agent])
 
+  // The teammates' chats too, for the owner, from the team's server: an
+  // item Rob asked Fable about goes up under "Fable chats" like one of his
+  // own (Bryce, 30 Nov 2026: "it should go up in Fable chats"). Asked less
+  // often than the Mac, since each ask goes through the relay. A failed ask
+  // keeps the last rows.
+  const teamRowsOn = chatOn && chatKindNow === 'mac' && teamOnline
+  useEffect(() => {
+    if (!teamRowsOn) {
+      setTeamChatRows({})
+      return
+    }
+    let alive = true
+    const poll = async () => {
+      if (document.visibilityState !== 'visible') return
+      try {
+        const res = await teamChatFetch('/chat/status', {})
+        const data = (await res.json()) as { rows?: unknown; error?: string }
+        if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`)
+        if (alive) setTeamChatRows(cleanStatusRows(data.rows))
+      } catch (e) {
+        console.warn(
+          "[queue] the teammates' chats could not be read:",
+          e instanceof Error ? e.message : e
+        )
+      }
+    }
+    void poll()
+    const t = setInterval(() => void poll(), TEAM_STATUS_MS)
+    document.addEventListener('visibilitychange', poll)
+    return () => {
+      alive = false
+      clearInterval(t)
+      document.removeEventListener('visibilitychange', poll)
+    }
+  }, [teamRowsOn])
+  const chatRows = useMemo(
+    () => mergeStatusRows(macChatRows, teamChatRows),
+    [macChatRows, teamChatRows]
+  )
+
   // The items a chat reply is under way on (queue-chat-replying.ts): as
   // this page's chat panels say, and, for the owner, as the Mac says of
   // the items Fable is answering. Decisions on them wait for the reply,
@@ -2896,8 +2945,9 @@ function QueueInbox({
     []
   )
   const held = useMemo(
-    () => heldIds(replying, chatOn ? chatRows : {}),
-    [replying, chatOn, chatRows]
+    // Only his own chat's replies hold his decisions, not a teammate's.
+    () => heldIds(replying, chatOn ? macChatRows : {}),
+    [replying, chatOn, macChatRows]
   )
   const heldRef = useRef(held)
   heldRef.current = held
@@ -7188,9 +7238,13 @@ function Row({
           {!isOpen(item) ? (
             <>
               <span
-                className={`${styles.withIcon} ${isRejected(item) ? styles.no : styles.yes}`}
+                className={`${styles.withIcon} ${isRejected(item) ? styles.no : ''}`}
               >
-                <Icon src={doneIcon(item)} size={12} />
+                <Icon
+                  src={doneIcon(item)}
+                  size={12}
+                  className={isRejected(item) ? '' : styles.yes}
+                />
                 {doneLabel(item)}
               </span>
               <span>{ago(decidedAtOf(item))}</span>
@@ -7198,8 +7252,17 @@ function Row({
             </>
           ) : (
             item.verdict && (
-              <span className={`${styles.withIcon} ${verdictClass(item)}`}>
-                <Icon src={verdictIcon(item)} size={12} />
+              // A go (Publish, Fix): teal tick, grey word (Bryce, 30 Nov 2026:
+              // the text shouldn't be teal). Unsure and Reject keep their
+              // colour on both.
+              <span
+                className={`${styles.withIcon} ${verdictClass(item) === styles.yes ? '' : verdictClass(item)}`}
+              >
+                <Icon
+                  src={verdictIcon(item)}
+                  size={12}
+                  className={verdictClass(item)}
+                />
                 {item.verdict}
               </span>
             )

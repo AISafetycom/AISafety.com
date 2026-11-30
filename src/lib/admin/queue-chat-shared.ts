@@ -219,3 +219,55 @@ export function copyThread(
 export function copyEmail(t: OtherThread): string {
   return t.id.startsWith('copy:') && t.id.includes('@') ? t.id.slice(5) : ''
 }
+
+// ─── Which items have a chat, for the list ──────────────────────────────────
+
+/** Per Queue row: the newest Fable reply's time, and whether Fable is
+ *  answering on it now. What the Mac's /chat/status and the team agent's
+ *  answer. */
+export type ChatStatusRows = Record<
+  string,
+  { last?: string; answering?: boolean }
+>
+
+/** The team agent's /chat/status rows, made safe to use: row ids of the
+ *  right shape, a string `last`, a true `answering`. {} for anything else. */
+export function cleanStatusRows(raw: unknown): ChatStatusRows {
+  const out: ChatStatusRows = {}
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out
+  for (const [id, r] of Object.entries(raw as Record<string, unknown>)) {
+    if (!/^rec[A-Za-z0-9]{14}$/.test(id)) continue
+    if (!r || typeof r !== 'object' || Array.isArray(r)) continue
+    const row = r as { last?: unknown; answering?: unknown }
+    const one: { last?: string; answering?: boolean } = {}
+    if (typeof row.last === 'string' && row.last) one.last = row.last
+    if (row.answering === true) one.answering = true
+    if (one.last || one.answering) out[id] = one
+  }
+  return out
+}
+
+/** The owner's rows and the teammates' together, so an item Rob asked
+ *  Fable about goes up under "Fable chats" too (Bryce, 30 November 2026:
+ *  "it should go up in Fable chats"): the newer reply wins, and either one
+ *  answering counts. */
+export function mergeStatusRows(
+  mine: ChatStatusRows,
+  theirs: ChatStatusRows
+): ChatStatusRows {
+  const out: ChatStatusRows = { ...mine }
+  for (const [id, t] of Object.entries(theirs)) {
+    const m = out[id]
+    if (!m) {
+      out[id] = t
+      continue
+    }
+    const last = (m.last ?? '') >= (t.last ?? '') ? m.last : t.last
+    const answering = m.answering || t.answering
+    out[id] = {
+      ...(last ? { last } : {}),
+      ...(answering ? { answering: true } : {}),
+    }
+  }
+  return out
+}
