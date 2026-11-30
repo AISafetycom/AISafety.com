@@ -126,6 +126,7 @@ Each page adds its own bar, and seriousness is a separate gate: on topic isn't t
 
 **/founders** – incubators, accelerators, fiscal sponsors, venture funds, and tools for starting an AI safety organization.
 - Cause-general ones qualify if the organization addresses AI x-risk.
+- A fiscal sponsor is listed only when it offers sponsorship as a service of its own, not when it comes only with a funder's grants.
 - A directory that mostly lists what our own pages already cover (founder programs, funders, events) isn't added.
 
 **/advisors** – advising services: mostly career and contribution advice, plus some coaching and operational support.
