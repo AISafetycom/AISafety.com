@@ -7238,13 +7238,9 @@ function Row({
           {!isOpen(item) ? (
             <>
               <span
-                className={`${styles.withIcon} ${isRejected(item) ? styles.no : ''}`}
+                className={`${styles.withIcon} ${isRejected(item) ? styles.no : styles.yes}`}
               >
-                <Icon
-                  src={doneIcon(item)}
-                  size={12}
-                  className={isRejected(item) ? '' : styles.yes}
-                />
+                <Icon src={doneIcon(item)} size={12} />
                 {doneLabel(item)}
               </span>
               <span>{ago(decidedAtOf(item))}</span>
@@ -7252,17 +7248,8 @@ function Row({
             </>
           ) : (
             item.verdict && (
-              // A go (Publish, Fix): teal tick, grey word (Bryce, 30 Nov 2026:
-              // the text shouldn't be teal). Unsure and Reject keep their
-              // colour on both.
-              <span
-                className={`${styles.withIcon} ${verdictClass(item) === styles.yes ? '' : verdictClass(item)}`}
-              >
-                <Icon
-                  src={verdictIcon(item)}
-                  size={12}
-                  className={verdictClass(item)}
-                />
+              <span className={`${styles.withIcon} ${verdictClass(item)}`}>
+                <Icon src={verdictIcon(item)} size={12} />
                 {item.verdict}
               </span>
             )
