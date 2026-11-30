@@ -120,6 +120,7 @@ Each page adds its own bar, and seriousness is a separate gate: on topic isn't t
 - Blogs and newsletters also need some signal of significance e.g. a recognized author or organization, or a reasonable-sized audience (hundreds of subscribers, not dozens).
 - An organization's own newsletter or feed isn't a media channel, especially when the organization is already listed. Essays instead of announcements don't change that unless the publication stands apart as its own product.
 - A blog or newsletter that mainly sets out one person's own research agenda isn't listed.
+- A newsletter or blog focused on one country's AI policy isn't listed, except for the countries that matter most for frontier AI, such as the USA, China, and the UK.
 - A feed of teasers pointing at writing elsewhere isn't listed.
 - Standalone articles are rare: only canonical, evergreen introductions make it.
 
