@@ -9337,7 +9337,9 @@ function Detail({
               />
               {spotted && !recordGone && item.targetRecord && (
                 <MapSpot
-                  key={item.id}
+                  // One strip for every /map addition, so the map is not
+                  // drawn again on each (MapSpot.tsx).
+                  key="map-spot"
                   record={item.targetRecord}
                   {...pinOf(
                     shownFields,
