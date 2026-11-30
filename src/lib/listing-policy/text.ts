@@ -43,6 +43,7 @@ These are real problems, they're just not what this site covers:
 - Bias and fairness, deepfakes, misinformation and AI persuasion, content moderation, surveillance, privacy and civil liberties, child safety, copyright, job displacement and the economic impact of AI, AI for good, and AI literacy about near-term harms.
 - Machine ethics and moral-reasoning evaluations, meaning work on whether models judge right and wrong, even when it is framed in alignment or x-risk terms. Work whose own subject is alignment or loss of control and that includes an ethics track is judged normally.
 - AI welfare, digital minds, AI consciousness, AI and animals.
+- Robot and physical AI safety, meaning whether robots and other embodied systems behave safely.
 - "Better futures" work, meaning how well the future goes if humanity survives, even when some sessions cover x-risk. S-risk and gradual disempowerment still count.
 - General AI policy, AI diplomacy, and great-power competition or export controls framed as geopolitics.
 - The economics of AI, and benchmarks, leaderboards, or evaluations that only measure or push what AI can do.
