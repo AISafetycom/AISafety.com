@@ -6,9 +6,9 @@
   Founder toolkit, Recurring training) show their cards by Sort, and an
   addition with no Sort lands at the very top (Bryce, 30 Sept 2026: "we
   need a way of setting where in the list it's sorted to"). This shows
-  where it sits now among the published listings, nudges it up or down,
-  and opens the whole list to put it after any one of them. The choice is
-  an edit to Sort like any other: kept on the row, written by Publish.
+  where it sits now among the published listings and opens the whole list
+  to put it after any one of them. The choice is an edit to Sort like any
+  other: kept on the row, written by Publish.
 */
 
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -243,34 +243,11 @@ export default function Position({
       <span className={styles.label}>Position on the page</span>
       <div className={own.line}>
         {summary}
-        {order !== undefined && (
-          <span className={own.sortNumber}>
-            {sort === null ? 'no Sort' : `Sort ${sort}`}
-            {edited && <em className={styles.edited}>edited</em>}
-          </span>
+        {order !== undefined && edited && (
+          <em className={styles.edited}>edited</em>
         )}
         {order !== undefined && canEdit && (
           <span className={own.controls}>
-            <button
-              type="button"
-              className={own.nudge}
-              title="Up one place"
-              aria-label="Up one place"
-              disabled={sort === null || slot <= unsorted}
-              onClick={() => place(slot - 1)}
-            >
-              <Icon src="/images/icons/arrow-up.svg" size={16} />
-            </button>
-            <button
-              type="button"
-              className={own.nudge}
-              title="Down one place"
-              aria-label="Down one place"
-              disabled={slot >= list.length}
-              onClick={() => place(slot + 1)}
-            >
-              <Icon src="/images/icons/arrow-down.svg" size={16} />
-            </button>
             <button
               type="button"
               className={own.move}
@@ -333,7 +310,6 @@ export default function Position({
                   >
                     <span className={own.tag}>New</span>
                     <span className={own.rowName}>{name}</span>
-                    <span className={own.rowSort}>{sort ?? '—'}</span>
                   </li>
                 )
               }
@@ -356,7 +332,6 @@ export default function Position({
                       {row.p.featured && (
                         <span className={own.featured}>Featured</span>
                       )}
-                      <span className={own.rowSort}>{row.p.sort ?? '—'}</span>
                     </>
                   )}
                   <span className={own.after}>
