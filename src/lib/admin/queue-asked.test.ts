@@ -8,6 +8,8 @@ import {
   latestAsked,
   reviewStage,
   waitEnds,
+  waitedBefore,
+  waitedFor,
   type Asked,
 } from './queue-asked'
 
@@ -429,5 +431,85 @@ describe('an answer pasted into the chat', () => {
     expect(
       reviewStage({ type: 'Add', asked: a }, Date.parse('2026-11-28T08:10:00Z'))
     ).toBeNull()
+  })
+})
+
+describe('waitedBefore', () => {
+  const DECIDED = '2026-11-30T09:00:00Z'
+  const sent = asked({ sentAt: SENT })
+
+  it('says how long a rejected item waited with no answer', () => {
+    const w = waitedBefore({
+      status: 'Rejected',
+      asked: sent,
+      decidedAt: DECIDED,
+    })
+    expect(w).toMatchObject({
+      sentAt: SENT,
+      endedAt: DECIDED,
+      days: 13,
+      answered: false,
+    })
+  })
+
+  it('ends the wait at their answer', () => {
+    const answer = {
+      at: '2026-11-18T12:00:00Z',
+      who: 'Leonard',
+      text: 'Yes',
+      link: null,
+      reviewed: false,
+      reviewedAt: null,
+      review: null,
+    }
+    const w = waitedBefore({
+      status: 'Published',
+      asked: asked({ sentAt: SENT, answer }),
+      decidedAt: DECIDED,
+    })
+    expect(w).toMatchObject({ endedAt: answer.at, days: 2, answered: true })
+  })
+
+  it('does not count an answer that came after the decision', () => {
+    const answer = {
+      at: '2026-12-01T12:00:00Z',
+      who: null,
+      text: 'Late',
+      link: null,
+      reviewed: false,
+      reviewedAt: null,
+      review: null,
+    }
+    const w = waitedBefore({
+      status: 'Rejected',
+      asked: asked({ sentAt: SENT, answer }),
+      decidedAt: DECIDED,
+    })
+    expect(w).toMatchObject({ endedAt: DECIDED, answered: false })
+  })
+
+  it('has no length without a decision time', () => {
+    const w = waitedBefore({ status: 'Rejected', asked: sent, decidedAt: null })
+    expect(w).toMatchObject({ endedAt: null, days: null })
+  })
+
+  it('is null for an open item, a draft, or no question', () => {
+    expect(
+      waitedBefore({ status: 'Pending', asked: sent, decidedAt: null })
+    ).toBeNull()
+    expect(
+      waitedBefore({ status: 'Rejected', asked: asked(), decidedAt: DECIDED })
+    ).toBeNull()
+    expect(
+      waitedBefore({ status: 'Rejected', asked: null, decidedAt: DECIDED })
+    ).toBeNull()
+  })
+})
+
+describe('waitedFor', () => {
+  it('reads days in words', () => {
+    expect(waitedFor(0)).toBe('less than a day')
+    expect(waitedFor(1)).toBe('1 day')
+    expect(waitedFor(14)).toBe('14 days')
   })
 })
