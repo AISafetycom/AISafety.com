@@ -62,9 +62,10 @@ with the "Mac" dot at the top right.
 
    It runs detached through `~/DevServers/devserver.py` when that exists
    (stop it with `python3 ~/DevServers/devserver.py stop 3471`), else in the
-   foreground with `npx next dev`. Use the shell, not the Browser pane's
+   foreground with `next dev`. Use the shell, not the Browser pane's
    `preview_start`: a server started that way could not serve `/admin/queue`
-   on 12 November 2026.
+   on 12 November 2026. On Windows, run it from Git Bash. The script hands
+   Node `C:/` paths and file URLs there.
 
 2. Print both sign-in lines:
 

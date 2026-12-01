@@ -12,6 +12,15 @@
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
+# Git Bash on Windows: Node is a Windows program, so it needs C:/… paths, and
+# file URLs for what it imports.
+if command -v cygpath >/dev/null 2>&1; then
+  here=$(cygpath -m "$here")
+  root=$(cygpath -m "$root")
+  here_url="file:///$here"
+else
+  here_url="file://$here"
+fi
 port=${1:-3471}
 case "$port" in --*) port=3471 ;; esac
 
@@ -41,7 +50,7 @@ for a in "$@"; do
 done
 if [ ! -f "$root/.admin-dev/users.json" ]; then
   node --input-type=module -e "
-    import { DEMO_USERS } from '$here/seed.mjs'
+    import { DEMO_USERS } from '$here_url/seed.mjs'
     import { writeFileSync } from 'node:fs'
     const at = new Date().toISOString()
     writeFileSync('$root/.admin-dev/users.json', JSON.stringify({
@@ -75,7 +84,7 @@ export KV_REST_API_TOKEN=
 export UPSTASH_REDIS_REST_URL=
 export UPSTASH_REDIS_REST_TOKEN=
 export BLOB_READ_WRITE_TOKEN=
-export NODE_OPTIONS="--import $here/fake-airtable.mjs ${NODE_OPTIONS:-}"
+export NODE_OPTIONS="--import $here_url/fake-airtable.mjs ${NODE_OPTIONS:-}"
 
 cd "$root"
 # The stand-in for the team chat's server (and, with --mac-chat, for the
@@ -98,4 +107,6 @@ fi
 if [ -f "$HOME/DevServers/devserver.py" ]; then
   exec python3 "$HOME/DevServers/devserver.py" start "$root" --port "$port"
 fi
-exec npx next dev -p "$port"
+# Next's own entry, not npx: on Windows npx.cmd reads npm's prefix from a node
+# run that also preloads fake-airtable.mjs, whose log line spoils that read.
+exec node "$root/node_modules/next/dist/bin/next" dev -p "$port"

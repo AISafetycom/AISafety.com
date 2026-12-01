@@ -106,23 +106,30 @@ describe('access requests', () => {
     expect(await store.listRequests()).toEqual([])
   })
 
-  it('stops recording new strangers when the list is full', async () => {
-    const { MAX_ACCESS_REQUESTS } = await import('./users-store')
-    for (let i = 0; i < MAX_ACCESS_REQUESTS; i++) {
-      expect(await store.recordRequest(`p${i}@example.com`, null, 't')).toBe(
+  // A full list of file writes: longer than vitest's 5 seconds on Windows.
+  it(
+    'stops recording new strangers when the list is full',
+    {
+      timeout: 30_000,
+    },
+    async () => {
+      const { MAX_ACCESS_REQUESTS } = await import('./users-store')
+      for (let i = 0; i < MAX_ACCESS_REQUESTS; i++) {
+        expect(await store.recordRequest(`p${i}@example.com`, null, 't')).toBe(
+          true
+        )
+      }
+      expect(
+        await store.recordRequest('one-too-many@example.com', null, 't')
+      ).toBe(false)
+      // …but a repeat from someone already listed is still counted.
+      expect(await store.recordRequest('p0@example.com', 'P Zero', 't2')).toBe(
         true
       )
+      expect(
+        (await store.listRequests()).find(r => r.email === 'p0@example.com')
+          ?.count
+      ).toBe(2)
     }
-    expect(
-      await store.recordRequest('one-too-many@example.com', null, 't')
-    ).toBe(false)
-    // …but a repeat from someone already listed is still counted.
-    expect(await store.recordRequest('p0@example.com', 'P Zero', 't2')).toBe(
-      true
-    )
-    expect(
-      (await store.listRequests()).find(r => r.email === 'p0@example.com')
-        ?.count
-    ).toBe(2)
-  })
+  )
 })
