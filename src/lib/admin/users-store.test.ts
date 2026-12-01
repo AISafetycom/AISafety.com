@@ -106,6 +106,7 @@ describe('access requests', () => {
     expect(await store.listRequests()).toEqual([])
   })
 
+  // A full list of file writes: longer than vitest's 5 seconds on Windows.
   it('stops recording new strangers when the list is full', async () => {
     const { MAX_ACCESS_REQUESTS } = await import('./users-store')
     for (let i = 0; i < MAX_ACCESS_REQUESTS; i++) {
@@ -124,5 +125,5 @@ describe('access requests', () => {
       (await store.listRequests()).find(r => r.email === 'p0@example.com')
         ?.count
     ).toBe(2)
-  })
+  }, 30_000)
 })

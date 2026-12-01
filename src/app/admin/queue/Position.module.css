@@ -60,13 +60,6 @@
   cursor: pointer;
 }
 
-.sortNumber {
-  font-size: 12px;
-  color: var(--q-muted);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
 .controls {
   display: inline-flex;
   align-items: center;
@@ -74,7 +67,6 @@
   margin-left: auto;
 }
 
-.nudge,
 .move {
   display: inline-flex;
   align-items: center;
@@ -91,10 +83,6 @@
   cursor: pointer;
 }
 
-.nudge {
-  width: 30px;
-}
-
 .move {
   padding: 0 10px;
 }
@@ -103,12 +91,6 @@
   margin-left: 2px;
 }
 
-.nudge:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-
-.nudge:not(:disabled):hover,
 .move:hover {
   border-color: var(--q-accent);
   color: var(--q-accent);
@@ -134,7 +116,7 @@
 
 .row {
   display: grid;
-  grid-template-columns: 28px minmax(0, 1fr) auto auto auto;
+  grid-template-columns: 28px minmax(0, 1fr) auto auto;
   align-items: center;
   gap: 10px;
   min-height: 30px;
@@ -174,14 +156,6 @@
   overflow-wrap: anywhere;
 }
 
-.rowSort {
-  grid-column: 4;
-  color: var(--q-muted);
-  font-size: 12px;
-  font-weight: 400;
-  font-variant-numeric: tabular-nums;
-}
-
 .tag,
 .featured {
   padding: 1px 7px;
@@ -205,7 +179,7 @@
 }
 
 .after {
-  grid-column: 5;
+  grid-column: 4;
   color: var(--q-accent);
   font-size: 12px;
   visibility: hidden;
