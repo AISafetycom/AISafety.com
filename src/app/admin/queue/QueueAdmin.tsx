@@ -163,6 +163,11 @@ import {
 import type { ChatKind } from '@/lib/admin/queue-team-chat'
 import { teamChatFetch } from '@/lib/admin/queue-team-chat-transport'
 import { cleanStatusRows, mergeStatusRows } from '@/lib/admin/queue-chat-shared'
+import {
+  askedMark,
+  pastChatJoins,
+  pastChatsToRead,
+} from '@/lib/admin/queue-past-chats'
 import type { QueueMode } from '@/lib/admin/access'
 import { STATUS_ICONS as FUNDER_STATUS_ICONS } from '@/app/funding/card'
 import { STATUS_ICONS as MAP_STATUS_ICONS } from '@/app/map/card'
@@ -372,6 +377,9 @@ const EARLIER_MAX = 60
  *  results from being too crowded somehow e.g. by making past decisions
  *  less loud"). */
 const EARLIER_FEW = 3
+/** The most past decisions with a Fable chat read in one go (the API's
+ *  QUEUE_ITEMS_MAX); the rest follow with the next reading of the chats. */
+const PAST_CHATS_READ_MAX = 50
 
 const KIND_WORD: Record<QueueItem['type'], string> = {
   Add: 'Addition',
@@ -3055,6 +3063,63 @@ function QueueInbox({
     })
   }, [chatOn, chatRows, openId])
 
+  // A past decision chatted on with Fable joins the section too, until
+  // its reply is read (queue-past-chats.ts). The list the page reads holds
+  // only open rows and the last day's, so the older ones with an unread
+  // reply are read here, a few at a time, and kept like one opened from
+  // the search. Each is read once per reply.
+  const pastAskedRef = useRef<Record<string, string>>({})
+  useEffect(() => {
+    if (!items || !chatOn || !chatSeen) return
+    const held = new Set(items.map(i => i.id))
+    const ids = pastChatsToRead(
+      chatRows,
+      held,
+      chatSeen,
+      pastAskedRef.current,
+      PAST_CHATS_READ_MAX
+    )
+    if (!ids.length) return
+    for (const id of ids) pastAskedRef.current[id] = askedMark(chatRows[id])
+    const rows = chatRows
+    const seen = chatSeen
+    fetch(`${API}?ids=${ids.join(',')}`, { cache: 'no-store' })
+      .then(async res => {
+        const data = (await res.json()) as {
+          items?: QueueItem[]
+          error?: string
+        }
+        if (!res.ok || !data.items) {
+          throw new Error(data.error ?? `HTTP ${res.status}`)
+        }
+        const joining = data.items.filter(
+          i =>
+            !isOpen(i) && pastChatJoins(decidedAtOf(i), rows[i.id], seen[i.id])
+        )
+        if (!joining.length) return
+        for (const i of joining) keptRef.current.add(i.id)
+        setItems(prev => {
+          if (!prev) return prev
+          const have = new Set(prev.map(i => i.id))
+          const added = joining.filter(i => !have.has(i.id))
+          return added.length ? [...prev, ...added] : prev
+        })
+        void loadTargets(joining).then(found =>
+          setItems(prev => (prev ? prev.map(i => withTarget(i, found)) : prev))
+        )
+      })
+      .catch(e => {
+        // Asked again with the next reading of the chats.
+        for (const id of ids) delete pastAskedRef.current[id]
+        console.warn('[queue] past decisions with a Fable chat not read', e)
+      })
+  }, [items, chatOn, chatRows, chatSeen])
+
+  // The past decision opened from the section: it stays there while it is
+  // open, though opening it reads its reply, so its row does not vanish
+  // from under him; it goes once he moves on.
+  const [pastHold, setPastHold] = useState<string | null>(null)
+
   /** The strongest mark among `list`, for a folded heading's dot. */
   const markAmong = (list: QueueItem[]): FableMark | null => {
     let mark: FableMark | null = null
@@ -3136,6 +3201,7 @@ function QueueInbox({
 
   const ordered = useMemo(() => {
     const groups = noSections<QueueItem>()
+    const listChatRows: ChatRows = chatOn ? chatRows : {}
     const done: QueueItem[] = []
     const perKind: Record<Kind, number> = {
       additions: 0,
@@ -3208,6 +3274,21 @@ function QueueInbox({
         // Today's decisions, plus one linked from the address bar however
         // old: that link promised to show it.
         if (decidedToday || item.id === selectedId) done.push(item)
+        // Chatted on with Fable since it was decided, reply unread: under
+        // "Fable chats" as well, to go back to (queue-past-chats.ts). Not
+        // in the walk: Tab and auto-advance only go through open items.
+        if (
+          !search &&
+          kindOf(item) === kind &&
+          fableTop.includes(item.id) &&
+          (pastChatJoins(
+            decidedAtOf(item),
+            listChatRows[item.id],
+            chatSeen?.[item.id]
+          ) ||
+            (item.id === pastHold && item.id === openId))
+        )
+          groups.fable.push(item)
         continue
       }
       const k = kindOf(item)
@@ -3378,7 +3459,7 @@ function QueueInbox({
     for (const s of SECTIONS) {
       if (search || collapsed[s]) continue
       if (!pages[s].length) {
-        walk.push(...groups[s])
+        walk.push(...groups[s].filter(isOpen))
         continue
       }
       for (const p of pages[s]) {
@@ -3423,10 +3504,25 @@ function QueueInbox({
     earlierDocs,
     listingDates,
     fableTop,
+    chatOn,
+    chatRows,
+    chatSeen,
+    pastHold,
+    openId,
     visitorsOf,
     mode,
     me,
   ])
+
+  // Hold the past decision opened while it was in the section; let go
+  // once another item is open.
+  useEffect(() => {
+    if (pastHold === openId) return
+    const shown =
+      openId !== null &&
+      ordered.groups.fable.some(i => i.id === openId && !isOpen(i))
+    setPastHold(shown ? openId : null)
+  }, [openId, pastHold, ordered.groups.fable])
 
   selectedIdRef.current = selectedId
   // The line about a Publish pressed too soon belongs to the item it was
@@ -6426,7 +6522,12 @@ function QueueInbox({
                             <Row
                               key={item.id}
                               item={item}
-                              active={item.id === selectedId && !showDone}
+                              // A past decision under "Fable chats" opens
+                              // as a decision, like one from Done today.
+                              active={
+                                item.id === selectedId &&
+                                showDone === !isOpen(item)
+                              }
                               working={pending[item.id] ?? null}
                               failed={
                                 !pending[item.id] &&
@@ -6446,7 +6547,11 @@ function QueueInbox({
                                   ? visitorsNote(item)
                                   : undefined
                               }
-                              onClick={() => select(item.id)}
+                              onClick={() =>
+                                isOpen(item)
+                                  ? select(item.id)
+                                  : showDecided(item.id)
+                              }
                               onLogoError={() => logoDied(item)}
                             />
                           ))

@@ -17,6 +17,9 @@
        while a search is typed)
   GET  /api/admin/queue?id=<rec>               → { item } – one row as it is now
        (the page follows a Reopen with it until the Mac is done)
+  GET  /api/admin/queue?ids=<rec>,<rec>,…      → { items } – up to 50 rows as
+       they are now, in one read: the past decisions with a Fable chat, for
+       the list's "Fable chats" section (missing rows are left out)
   GET  /api/admin/queue?target=<tbl>/<rec>     → { fields, attachments, schema,
        shown } (live; `shown` is the record's fingerprint, which the page
        sends back when it publishes an addition – queue-shown.ts; &fresh=1
@@ -152,6 +155,7 @@ import {
   flagItem,
   getPageOrder,
   getQueueItem,
+  getQueueItems,
   laterItem,
   listDecided,
   listForListing,
@@ -238,6 +242,10 @@ export async function GET(req: NextRequest) {
   try {
     if (req.nextUrl.searchParams.get('decided') === '1') {
       return json({ items: await listDecided() })
+    }
+    const several = req.nextUrl.searchParams.get('ids')
+    if (several !== null) {
+      return json({ items: await getQueueItems(several.split(',')) })
     }
     const one = req.nextUrl.searchParams.get('id')
     if (one) {
