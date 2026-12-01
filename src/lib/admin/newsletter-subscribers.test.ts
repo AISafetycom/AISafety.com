@@ -25,7 +25,7 @@ describe('historyStale', () => {
 
   it('works the figures out when there are none or they are three hours old', () => {
     expect(historyStale(null)).toBe(true)
-    const lists = ['6', '7', '8', '9']
+    const lists = ['6', '7', '8', '9', 'all']
     expect(historyStale(kept(NOW - 2 * HOUR_MS, lists))).toBe(false)
     expect(historyStale(kept(NOW - 4 * HOUR_MS, lists))).toBe(true)
   })
@@ -35,6 +35,11 @@ describe('historyStale', () => {
     // Updates (list 9) moved in November 2026: figures kept from before
     // then are worked out again with it.
     expect(historyStale(kept(NOW - HOUR_MS, ['6', '7', '8']))).toBe(true)
+  })
+
+  it('works them out again at once without the All newsletters line', () => {
+    // Figures kept before 1 December 2026 have no `all`.
+    expect(historyStale(kept(NOW - HOUR_MS, ['6', '7', '8', '9']))).toBe(true)
   })
 
   it('leaves them alone without ActiveCampaign', () => {

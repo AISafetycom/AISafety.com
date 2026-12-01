@@ -129,27 +129,27 @@ describe('chartDateLabels', () => {
   })
 
   it('labels weekly columns the same way, in weeks', () => {
-    const twenty = chartDateLabels(series('2026-10-12', 20, 7))
-    expect(indices(twenty)).toEqual([1, 3, 5, 7, 9, 11, 13, 15, 17, 19])
-    expect(shown(twenty, 1).at(-1)).toBe('12 Oct')
+    const fourteen = chartDateLabels(series('2026-10-12', 14, 7))
+    expect(indices(fourteen)).toEqual([1, 3, 5, 7, 9, 11, 13])
+    expect(shown(fourteen, 1).at(-1)).toBe('12 Oct')
 
+    // Past 100 days, months (see 'long charts').
     const sixty = chartDateLabels(series('2026-10-12', 60, 7))
-    expect(indices(sixty)).toEqual([
-      4, 9, 14, 19, 24, 29, 34, 39, 44, 49, 54, 59,
-    ])
     expect(shown(sixty, 1)).toEqual([
-      '22 Sep 2025',
-      '27 Oct',
-      '1 Dec',
-      '5 Jan 2026',
-      '9 Feb',
-      '16 Mar',
-      '20 Apr',
-      '25 May',
-      '29 Jun',
-      '3 Aug',
-      '7 Sep',
-      '12 Oct',
+      'Sep 2025',
+      'Oct',
+      'Nov',
+      'Dec',
+      'Jan 2026',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
     ])
   })
 
@@ -202,7 +202,8 @@ describe('chartDateLabels', () => {
   })
 
   it('keeps its promises for every series length', () => {
-    for (let n = 1; n <= 200; n++) {
+    // Up to 101 days: longer ones get month labels ('long charts').
+    for (let n = 1; n <= 101; n++) {
       const labels = chartDateLabels(series('2026-10-13', n))
       const step = labelStep(n)
       expect(labels.at(-1)!.index).toBe(n - 1)
@@ -281,5 +282,62 @@ describe('chartHourLabels', () => {
 
   it('has nothing to label without hours', () => {
     expect(chartHourLabels([])).toEqual([])
+  })
+})
+
+describe('long charts', () => {
+  it('keep their days up to 100 days', () => {
+    expect(chartDateLabels(series('2026-12-01', 101))[0].text).toMatch(/^\d/)
+  })
+
+  it('label months past 100 days, with the year on January', () => {
+    const labels = chartDateLabels(series('2026-12-01', 200))
+    expect(shown(labels, 1)).toEqual([
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ])
+    // Each sits on the 1st of its month.
+    const days = series('2026-12-01', 200)
+    expect(labels.map(l => days[l.index].slice(8))).toEqual(Array(7).fill('01'))
+    const year = shown(chartDateLabels(series('2026-03-01', 200)), 1)
+    expect(year).toContain('Jan 2026')
+    expect(year[0]).toBe('Sep 2025')
+  })
+
+  it('label quarters past 15 months, weekly columns too', () => {
+    const daily = shown(chartDateLabels(series('2026-12-01', 1117)), 1)
+    expect(daily[0]).toBe('Jan 2024')
+    expect(daily).toEqual([
+      'Jan 2024',
+      'Apr',
+      'Jul',
+      'Oct',
+      'Jan 2025',
+      'Apr',
+      'Jul',
+      'Oct',
+      'Jan 2026',
+      'Apr',
+      'Jul',
+      'Oct',
+    ])
+    const weekly = shown(chartDateLabels(series('2026-11-30', 160, 7)), 1)
+    expect(weekly.slice(0, 3)).toEqual(['Jan 2024', 'Apr', 'Jul'])
+  })
+
+  it('label years past about four years', () => {
+    expect(shown(chartDateLabels(series('2026-12-01', 2200)), 1)).toEqual([
+      '2021',
+      '2022',
+      '2023',
+      '2024',
+      '2025',
+      '2026',
+    ])
   })
 })
