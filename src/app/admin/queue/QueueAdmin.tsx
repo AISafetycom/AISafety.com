@@ -32,6 +32,8 @@ import {
   askedState,
   reviewStage,
   waitEnds,
+  waitedBefore,
+  waitedFor,
   type AskedState,
 } from '@/lib/admin/queue-asked'
 import {
@@ -8909,6 +8911,64 @@ function Detail({
         )}
       </>
     )
+  // Looking back on a decided item: the question he waited on before
+  // deciding, how long, and whether they answered (queue-asked.ts,
+  // waitedBefore).
+  const waited = isOpen(item) ? null : waitedBefore(item)
+  // Their answer once they gave one, else the question he sent.
+  const waitedLink = waited
+    ? ((waited.answered ? waited.asked.answer?.link : null) ??
+      waited.asked.sentLink)
+    : null
+  const waitedBlock = waited ? (
+    <section className={`${styles.block} ${styles.pushback}`}>
+      <h3 className={`${styles.h3} ${styles.withIcon}`}>
+        <Icon src={ICON.timer} size={12} />
+        {waited.days === null
+          ? 'You waited on them before deciding'
+          : `You waited ${waitedFor(waited.days)} on them before deciding`}
+        {waitedLink && (
+          <a
+            className={styles.pushbackLink}
+            href={waitedLink}
+            target="_blank"
+            rel="noreferrer"
+          >
+            Open in Gmail
+          </a>
+        )}
+      </h3>
+      <p className={styles.found}>
+        <span className={styles.foundLabel}>
+          You asked on {dayMonth(waited.sentAt)}
+        </span>{' '}
+        {waited.asked.text || 'Your question has no text of its own.'}
+      </p>
+      {waited.answered && waited.asked.answer ? (
+        <>
+          <p className={styles.found}>
+            <span className={styles.foundLabel}>
+              {waited.asked.answer.who || 'They'} answered
+              {waited.asked.answer.at
+                ? ` on ${dayMonth(waited.asked.answer.at)}`
+                : ''}
+            </span>
+          </p>
+          <p className={styles.pushbackText}>
+            {waited.asked.answer.text ||
+              'Their email has no text of its own. Open it in Gmail.'}
+          </p>
+        </>
+      ) : (
+        <p className={styles.found}>
+          <span className={styles.foundLabel}>No answer</span>{' '}
+          {waited.endedAt
+            ? `by the time you decided on ${dayMonth(waited.endedAt)}`
+            : 'before you decided'}
+        </p>
+      )}
+    </section>
+  ) : null
   const returnBlock = pushback ? (
     <section className={`${styles.block} ${styles.pushback}`}>
       <h3 className={`${styles.h3} ${styles.withIcon}`}>
@@ -9200,6 +9260,7 @@ function Detail({
           focusTick={askFocus}
         />
         {askedBlock}
+        {waitedBlock}
         {item.passed && isOpen(item) && (
           <p
             className={`${styles.note} ${styles.withIcon} ${styles.returnNote}`}
