@@ -1192,6 +1192,35 @@ export async function queueTargets(
   return out
 }
 
+/** The most rows getQueueItems reads in one go: one Airtable read, its
+ *  formula well inside a URL's length. */
+export const QUEUE_ITEMS_MAX = 50
+
+/** Several rows by id, in one read: the past decisions the page holds a
+ *  Fable chat on, so they can sit under "Fable chats" though the list it
+ *  reads has only open rows and the last day's (Bryce, 1 Dec 2026: "it
+ *  should still turn up under the Fable chat section so that I can go back
+ *  to it"). Ids that are not record ids are left out; rows that are gone
+ *  are simply not in the answer. The rejection replies written in advance
+ *  are left off, as in listDecided. */
+export async function getQueueItems(ids: string[]): Promise<QueueItem[]> {
+  const wanted = [...new Set(ids.filter(isRecordId))].slice(0, QUEUE_ITEMS_MAX)
+  if (!wanted.length) return []
+  const params = new URLSearchParams()
+  params.set('returnFieldsByFieldId', 'true')
+  // isRecordId has checked each id is letters and digits only.
+  params.set(
+    'filterByFormula',
+    `OR(${wanted.map(id => `RECORD_ID()='${id}'`).join(',')})`
+  )
+  const rows = await listAll<RawFields>(QUEUE_TABLE_ID, params)
+  return rows.map(r => {
+    const fields = { ...r.fields }
+    delete fields[F.rejectDrafts]
+    return rowToItem({ ...r, fields })
+  })
+}
+
 export async function getQueueItem(id: string): Promise<QueueItem | null> {
   if (!isRecordId(id)) return null
   const res = await airtableRequest(
