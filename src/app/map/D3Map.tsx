@@ -24,8 +24,6 @@ interface MapOrg {
   title: string
   tooltipTitle: string
   shortName: string | null
-  /** Names it had before a rebrand, searchable for a year. */
-  formerNames?: string[]
   description: string
   category: string
   status: string
