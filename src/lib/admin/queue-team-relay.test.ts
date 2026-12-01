@@ -887,34 +887,28 @@ describe('how long things are kept', () => {
   })
 
   // 90 rounds of file writes: longer than vitest's 5 seconds on Windows.
-  it(
-    'keeps a reply alive for as long as the agent keeps speaking',
-    {
-      timeout: 30_000,
-    },
-    async () => {
-      const { relay, advance } = setup()
-      const { id } = await ask(relay, '/chat', { id: 'recA' })
-      await relay.next(0)
-      await relay.chunks(id, { status: 200, chunks: [{ seq: 0, text: 'a' }] })
-      // Half an hour of a quiet reply: an empty call every 20 seconds.
-      for (let i = 0; i < 90; i++) {
-        advance(20_000)
-        await relay.chunks(id, { chunks: [] })
-      }
-      await relay.chunks(id, { chunks: [{ seq: 1, text: 'b' }], done: true })
-      // The page can still read all of it, and only its asker.
-      expect(await status(relay.poll(id, MEL.email, { waitMs: 0 }))).toBe(403)
-      expect(await relay.poll(id, ROB.email, { waitMs: 0 })).toEqual({
-        status: 200,
-        chunks: [
-          { seq: 0, text: 'a' },
-          { seq: 1, text: 'b' },
-        ],
-        done: true,
-      })
+  it('keeps a reply alive for as long as the agent keeps speaking', async () => {
+    const { relay, advance } = setup()
+    const { id } = await ask(relay, '/chat', { id: 'recA' })
+    await relay.next(0)
+    await relay.chunks(id, { status: 200, chunks: [{ seq: 0, text: 'a' }] })
+    // Half an hour of a quiet reply: an empty call every 20 seconds.
+    for (let i = 0; i < 90; i++) {
+      advance(20_000)
+      await relay.chunks(id, { chunks: [] })
     }
-  )
+    await relay.chunks(id, { chunks: [{ seq: 1, text: 'b' }], done: true })
+    // The page can still read all of it, and only its asker.
+    expect(await status(relay.poll(id, MEL.email, { waitMs: 0 }))).toBe(403)
+    expect(await relay.poll(id, ROB.email, { waitMs: 0 })).toEqual({
+      status: 200,
+      chunks: [
+        { seq: 0, text: 'a' },
+        { seq: 1, text: 'b' },
+      ],
+      done: true,
+    })
+  }, 30_000)
 
   it('forgets a request 15 minutes after the agent’s last word', async () => {
     const { relay, advance } = setup()
@@ -989,29 +983,23 @@ describe('whether the chat’s server is online', () => {
 
 describe('what one person may ask in a minute', () => {
   // Hundreds of file writes: longer than vitest's 5 seconds on Windows.
-  it(
-    'counts messages, other requests and reads each by themselves',
-    {
-      timeout: 30_000,
-    },
-    async () => {
-      const { relay, advance } = setup()
-      for (const [kind, most] of [
-        ['send', TEAM_SENDS_PER_MINUTE],
-        ['read', TEAM_READS_PER_MINUTE],
-        ['poll', TEAM_POLLS_PER_MINUTE],
-      ] as const) {
-        for (let i = 0; i < most; i++) {
-          expect(await relay.limit(ROB.email, kind)).toBeNull()
-        }
-        expect(await relay.limit(ROB.email, kind)).toBe(TEAM_BUSY)
+  it('counts messages, other requests and reads each by themselves', async () => {
+    const { relay, advance } = setup()
+    for (const [kind, most] of [
+      ['send', TEAM_SENDS_PER_MINUTE],
+      ['read', TEAM_READS_PER_MINUTE],
+      ['poll', TEAM_POLLS_PER_MINUTE],
+    ] as const) {
+      for (let i = 0; i < most; i++) {
+        expect(await relay.limit(ROB.email, kind)).toBeNull()
       }
-      // Someone else is counted by themselves, and a new minute starts again.
-      expect(await relay.limit(MEL.email, 'send')).toBeNull()
-      advance(60_000)
-      expect(await relay.limit(ROB.email, 'send')).toBeNull()
+      expect(await relay.limit(ROB.email, kind)).toBe(TEAM_BUSY)
     }
-  )
+    // Someone else is counted by themselves, and a new minute starts again.
+    expect(await relay.limit(MEL.email, 'send')).toBeNull()
+    advance(60_000)
+    expect(await relay.limit(ROB.email, 'send')).toBeNull()
+  }, 30_000)
 
   it('counts the bytes they send, 30 MB a minute', async () => {
     const { relay, advance } = setup()
