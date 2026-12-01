@@ -214,7 +214,8 @@ describe('subscriberTiles', () => {
   const range = { startMs: NOW - 30 * DAY_MS, endMs: null }
 
   it('joins Substack’s issues to the list since the move', () => {
-    const [events, training, ...rest] = subscriberTiles(subs(), range)
+    const [all, events, training, ...rest] = subscriberTiles(subs(), range)
+    expect(all.key).toBe('subscribers-all')
     // Funding has no export and its list isn't read yet: no tile.
     expect(rest).toEqual([])
     expect(events.label).toBe('Events subscribers')
@@ -236,7 +237,7 @@ describe('subscriberTiles', () => {
   })
 
   it('draws the list alone, and says how to add the Substack years', () => {
-    const [events] = subscriberTiles(subs({ substack: new Map() }), range)
+    const [, events] = subscriberTiles(subs({ substack: new Map() }), range)
     expect(events.from).toBeNull()
     expect(events.first).toBe(day('2026-10-08'))
     expect(events.note).toContain('add its export below')
@@ -281,10 +282,58 @@ describe('subscriberTiles', () => {
 
   it('shows a range in the past as it ended', () => {
     const sept = { startMs: day('2026-09-12'), endMs: day('2026-09-20') - 1 }
-    const [events] = subscriberTiles(subs(), sept)
+    const [, events] = subscriberTiles(subs(), sept)
     expect(events.value).toBe(2800)
     expect(events.from).toBe(2737)
     expect(events.last).toBe(day('2026-09-19'))
+  })
+})
+
+describe('the All newsletters tile', () => {
+  const later = Date.parse('2026-12-01T09:00:00Z')
+  const subs = (all?: { t: number; n: number }[]): NewsletterSubscribers => ({
+    history: {
+      v: 1,
+      builtAt: later,
+      unplaced: 0,
+      days: all ? { all } : {},
+    },
+    live: null,
+    liveAt: later,
+    substack: new Map(),
+  })
+
+  it('draws the fixed figures, then the lists’ own since 17 November', () => {
+    const [all] = subscriberTiles(
+      subs([
+        { t: day('2026-11-16'), n: 1 },
+        { t: day('2026-11-17'), n: 3960 },
+        { t: day('2026-12-01'), n: 4095 },
+      ]),
+      { startMs: day('2026-11-14'), endMs: null }
+    )
+    expect(all.key).toBe('subscribers-all')
+    expect(all.label).toBe('All newsletters')
+    expect(all.value).toBe(4095)
+    // The fixed figures on 14–16 November; the list's day before the move
+    // isn't drawn.
+    expect(all.points.map(p => p.v)).toEqual([3906, 3912, 3926, 3960, 4095])
+    expect(all.from).toBe(3906)
+    expect(all.note).toContain('someone on several counts once')
+    expect(all.note).toContain(
+      'Events and Training moved on 8 October 2026, Funding on 21 October 2026, Updates on 17 November 2026'
+    )
+    expect(all.note).toContain('latest count worked out')
+  })
+
+  it('starts at the first issue, and says when the newest figures are missing', () => {
+    const [all] = subscriberTiles(subs(), { startMs: null, endMs: null })
+    expect(all.points[0]).toMatchObject({ t: day('2023-11-10'), v: 7 })
+    expect(all.value).toBe(3926)
+    expect(all.markers).toEqual([
+      { t: day('2026-10-08'), label: 'Moved to ActiveCampaign' },
+    ])
+    expect(all.note).toContain('are being worked out')
   })
 })
 
