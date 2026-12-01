@@ -106,7 +106,7 @@ Each page adds its own bar, and seriousness is a separate gate: on topic isn't t
 - The main question is whether the group addresses x-risk: a multi-cause group where x-risk is only a sliver doesn't clear it.
 - Being new isn't held against you, nor is being national. A group that hasn't held its first meetup yet can still be listed, and a site that calls itself pre-launch isn't a strike.
 - We look for a home people can find (a site, a join link, or an open discussion space) and x-risk framing there. The bar here is low, so a thin site that doesn't name an organizer can still be listed. A group whose only footprint is a few event pages and a LinkedIn page is marginal but likely to be accepted.
-- A listed network's chapters are covered by the parent listing.
+- A listed network's chapters are covered by the parent listing. The exception is Impact Hubs' temporary coworking hubs: each city hub is listed on its own while it runs.
 - Coworking hubs go here, not on /map, although one that also runs its own programs can earn a /map entry too.
 
 **/self-study** – courses, curricula, guides, and reading lists built to teach.
@@ -158,5 +158,5 @@ An existing listing isn't a guarantee, and we review and remove listings often.
 - **Tell us if we misread you.** If we missed x-risk work on your site or picked the wrong page, show us where. Reply to our email or use the "Send us an email" button.
 - **Suggest a correction.** If you think another listing shouldn't be there, use "Suggest correction" on that page and say why.
 
-Last updated: 30 November 2026
+Last updated: 1 December 2026
 `
