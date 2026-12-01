@@ -309,7 +309,9 @@ describe('what one person may ask in a minute', () => {
       200
     )
   })
-  it('is 240 other requests', async () => {
+  // This one and "600 reads" each write the store hundreds of times, which
+  // takes longer than vitest's 5 seconds on Windows.
+  it('is 240 other requests', { timeout: 30_000 }, async () => {
     for (let i = 0; i < TEAM_READS_PER_MINUTE; i++) {
       await send({ path: i % 2 ? '/chat/file' : '/chat/history', body: {} })
     }
@@ -329,7 +331,7 @@ describe('what one person may ask in a minute', () => {
     expect(over.status).toBe(429)
     expect(over.body.error).toBe(TEAM_TOO_MUCH)
   })
-  it('is 600 reads of an answer', async () => {
+  it('is 600 reads of an answer', { timeout: 30_000 }, async () => {
     const { body } = await send({ path: '/chat/history', body: {} })
     await pickUp()
     await agent({

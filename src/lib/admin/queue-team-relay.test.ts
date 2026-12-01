@@ -886,6 +886,7 @@ describe('how long things are kept', () => {
     expect(kept(dir, 'req')).toHaveLength(0)
   })
 
+  // 90 rounds of file writes: longer than vitest's 5 seconds on Windows.
   it('keeps a reply alive for as long as the agent keeps speaking', async () => {
     const { relay, advance } = setup()
     const { id } = await ask(relay, '/chat', { id: 'recA' })
@@ -907,7 +908,7 @@ describe('how long things are kept', () => {
       ],
       done: true,
     })
-  })
+  }, 30_000)
 
   it('forgets a request 15 minutes after the agent’s last word', async () => {
     const { relay, advance } = setup()
@@ -981,6 +982,7 @@ describe('whether the chat’s server is online', () => {
 })
 
 describe('what one person may ask in a minute', () => {
+  // Hundreds of file writes: longer than vitest's 5 seconds on Windows.
   it('counts messages, other requests and reads each by themselves', async () => {
     const { relay, advance } = setup()
     for (const [kind, most] of [
@@ -997,7 +999,7 @@ describe('what one person may ask in a minute', () => {
     expect(await relay.limit(MEL.email, 'send')).toBeNull()
     advance(60_000)
     expect(await relay.limit(ROB.email, 'send')).toBeNull()
-  })
+  }, 30_000)
 
   it('counts the bytes they send, 30 MB a minute', async () => {
     const { relay, advance } = setup()

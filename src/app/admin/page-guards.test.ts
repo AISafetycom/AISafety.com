@@ -60,7 +60,8 @@ describe('admin pages', () => {
       expect(area, `${route} is under no area in ACCESS_AREAS`).toBeDefined()
       const src = readFileSync(file, 'utf8')
       const body = src.slice(src.indexOf('export default'))
-      const firstAwait = body.match(/\bawait\s+([^\n;]+)/)?.[1]
+      // \r too: a Windows checkout ends its lines with \r\n.
+      const firstAwait = body.match(/\bawait\s+([^\r\n;]+)/)?.[1]
       expect(firstAwait).toBe(`requireAccess('${area}')`)
     })
   }
