@@ -57,6 +57,8 @@ export function labelStep(columns: number): number {
 export function chartDateLabels(days: readonly string[]): ChartDateLabel[] {
   const n = days.length
   if (n === 0) return []
+  const calendar = calendarLabels(days)
+  if (calendar) return calendar
   const step = labelStep(n)
   const indices: number[] = []
   for (let i = n - 1; i >= 0; i -= step) indices.unshift(i)
@@ -78,6 +80,72 @@ export function chartDateLabels(days: readonly string[]): ChartDateLabel[] {
     return {
       index,
       text: `${day} ${MONTHS[month - 1]}`,
+      year: yearFrom == null ? null : String(year),
+      keep,
+      yearFrom,
+    }
+  })
+}
+
+/** A series longer than this many days is labeled by month (or quarter, or
+ *  year) instead of by day: over a year, "12 Jan" and "8 Apr" are dates
+ *  nobody needs (Bryce, 1 December 2026). The 90-day range keeps its days. */
+export const CALENDAR_LABELS_AFTER_DAYS = 100
+
+/** Months (then quarters, then years) are used while there are at most this
+ *  many of them across the chart. */
+const CALENDAR_LABEL_MAX = 15
+
+/** Month, quarter or year labels for a long series, or null for one short
+ *  enough to keep its days. Each label sits on the first column in its
+ *  month (a quarter starts in January, April, July or October), reads
+ *  "Oct", and carries its year on January and wherever chartDateLabels'
+ *  rule puts it; year labels read "2025". Thinned from the newest label
+ *  back, like the days. */
+function calendarLabels(days: readonly string[]): ChartDateLabel[] | null {
+  const n = days.length
+  const first = parseDay(days[0])
+  const last = parseDay(days[n - 1])
+  const spanDays =
+    (Date.UTC(last.year, last.month - 1, last.day) -
+      Date.UTC(first.year, first.month - 1, first.day)) /
+    86_400_000
+  if (spanDays <= CALENDAR_LABELS_AFTER_DAYS) return null
+  const parsed = days.map(parseDay)
+  // Each column's month, quarter and year, counted from year 0.
+  const unit = (every: 1 | 3 | 12) => (d: { year: number; month: number }) =>
+    Math.floor((d.year * 12 + d.month - 1) / every)
+  // The columns where a new month (quarter, year) starts.
+  const starts = (every: 1 | 3 | 12) => {
+    const of = unit(every)
+    const out: number[] = []
+    for (let i = 1; i < n; i++)
+      if (of(parsed[i]) !== of(parsed[i - 1])) out.push(i)
+    return out
+  }
+  const every = ([1, 3] as const).find(
+    e => starts(e).length <= CALENDAR_LABEL_MAX
+  )
+  const indices = every ? starts(every) : starts(12)
+  if (indices.length === 0) return null
+  const spansYears = first.year !== last.year
+  const lastK = indices.length - 1
+  return indices.map((index, k) => {
+    const fromEnd = lastK - k
+    const keep: LabelThinning =
+      fromEnd % 8 === 0 ? 8 : fromEnd % 4 === 0 ? 4 : fromEnd % 2 === 0 ? 2 : 1
+    const { year, month } = parsed[index]
+    if (!every)
+      return { index, text: String(year), year: null, keep, yearFrom: null }
+    const yearFrom =
+      THINNINGS.find(
+        t =>
+          t <= keep &&
+          (k < t ? spansYears : parsed[indices[k - t]].year !== year)
+      ) ?? null
+    return {
+      index,
+      text: MONTHS[month - 1],
       year: yearFrom == null ? null : String(year),
       keep,
       yearFrom,
