@@ -51,6 +51,8 @@ describe('the demo Airtable', () => {
       'recDEMOQUEUE00006',
       'recDEMOQUEUE00007',
       'recDEMOQUEUE00008',
+      'recDEMOQUEUE00009',
+      'recDEMOQUEUE00010',
     ])
     const res = await fetch(`${base}/tblonlKwIFJ7Aa8QN/recDEMOQUEUE00001`, {
       method: 'PATCH',
