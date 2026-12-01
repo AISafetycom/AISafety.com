@@ -3063,25 +3063,26 @@ function QueueInbox({
     })
   }, [chatOn, chatRows, openId])
 
-  // A past decision chatted on with Fable joins the section too, until a
-  // week after the newest reply (queue-past-chats.ts). The list the page
-  // reads holds only open rows and the last day's, so the older ones with
-  // a recent reply are read here, a few at a time, and kept like one
-  // opened from the search. Each is read once per reply.
+  // A past decision chatted on with Fable joins the section too, until
+  // its reply is read (queue-past-chats.ts). The list the page reads holds
+  // only open rows and the last day's, so the older ones with an unread
+  // reply are read here, a few at a time, and kept like one opened from
+  // the search. Each is read once per reply.
   const pastAskedRef = useRef<Record<string, string>>({})
   useEffect(() => {
-    if (!items || !chatOn) return
+    if (!items || !chatOn || !chatSeen) return
     const held = new Set(items.map(i => i.id))
     const ids = pastChatsToRead(
       chatRows,
       held,
+      chatSeen,
       pastAskedRef.current,
-      Date.now(),
       PAST_CHATS_READ_MAX
     )
     if (!ids.length) return
     for (const id of ids) pastAskedRef.current[id] = askedMark(chatRows[id])
     const rows = chatRows
+    const seen = chatSeen
     fetch(`${API}?ids=${ids.join(',')}`, { cache: 'no-store' })
       .then(async res => {
         const data = (await res.json()) as {
@@ -3093,7 +3094,7 @@ function QueueInbox({
         }
         const joining = data.items.filter(
           i =>
-            !isOpen(i) && pastChatJoins(decidedAtOf(i), rows[i.id], Date.now())
+            !isOpen(i) && pastChatJoins(decidedAtOf(i), rows[i.id], seen[i.id])
         )
         if (!joining.length) return
         for (const i of joining) keptRef.current.add(i.id)
@@ -3112,7 +3113,12 @@ function QueueInbox({
         for (const id of ids) delete pastAskedRef.current[id]
         console.warn('[queue] past decisions with a Fable chat not read', e)
       })
-  }, [items, chatOn, chatRows])
+  }, [items, chatOn, chatRows, chatSeen])
+
+  // The past decision opened from the section: it stays there while it is
+  // open, though opening it reads its reply, so its row does not vanish
+  // from under him; it goes once he moves on.
+  const [pastHold, setPastHold] = useState<string | null>(null)
 
   /** The strongest mark among `list`, for a folded heading's dot. */
   const markAmong = (list: QueueItem[]): FableMark | null => {
@@ -3268,14 +3274,19 @@ function QueueInbox({
         // Today's decisions, plus one linked from the address bar however
         // old: that link promised to show it.
         if (decidedToday || item.id === selectedId) done.push(item)
-        // Chatted on with Fable since it was decided: under "Fable chats"
-        // as well, to go back to (queue-past-chats.ts). Not in the walk:
-        // Tab and auto-advance only go through open items.
+        // Chatted on with Fable since it was decided, reply unread: under
+        // "Fable chats" as well, to go back to (queue-past-chats.ts). Not
+        // in the walk: Tab and auto-advance only go through open items.
         if (
           !search &&
           kindOf(item) === kind &&
           fableTop.includes(item.id) &&
-          pastChatJoins(decidedAtOf(item), listChatRows[item.id], Date.now())
+          (pastChatJoins(
+            decidedAtOf(item),
+            listChatRows[item.id],
+            chatSeen?.[item.id]
+          ) ||
+            (item.id === pastHold && item.id === openId))
         )
           groups.fable.push(item)
         continue
@@ -3495,10 +3506,23 @@ function QueueInbox({
     fableTop,
     chatOn,
     chatRows,
+    chatSeen,
+    pastHold,
+    openId,
     visitorsOf,
     mode,
     me,
   ])
+
+  // Hold the past decision opened while it was in the section; let go
+  // once another item is open.
+  useEffect(() => {
+    if (pastHold === openId) return
+    const shown =
+      openId !== null &&
+      ordered.groups.fable.some(i => i.id === openId && !isOpen(i))
+    setPastHold(shown ? openId : null)
+  }, [openId, pastHold, ordered.groups.fable])
 
   selectedIdRef.current = selectedId
   // The line about a Publish pressed too soon belongs to the item it was

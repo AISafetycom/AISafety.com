@@ -1,60 +1,65 @@
 import { describe, expect, it } from 'vitest'
-import {
-  askedMark,
-  pastChatJoins,
-  pastChatsToRead,
-  PAST_CHAT_DAYS,
-} from './queue-past-chats'
+import { askedMark, pastChatJoins, pastChatsToRead } from './queue-past-chats'
 
 const NOW = Date.parse('2026-12-01T12:00:00Z')
 const DAY = 24 * 60 * 60 * 1000
 const at = (msAgo: number) => new Date(NOW - msAgo).toISOString()
 
 describe('pastChatJoins', () => {
-  it('joins when Fable replied after the decision', () => {
-    expect(pastChatJoins(at(3 * DAY), { last: at(DAY) }, NOW)).toBe(true)
+  it('joins while a reply after the decision is unread', () => {
+    expect(pastChatJoins(at(3 * DAY), { last: at(DAY) }, undefined)).toBe(true)
+    expect(pastChatJoins(at(3 * DAY), { last: at(DAY) }, at(2 * DAY))).toBe(
+      true
+    )
+  })
+
+  it('leaves once the reply is read', () => {
+    expect(pastChatJoins(at(3 * DAY), { last: at(DAY) }, at(DAY))).toBe(false)
+  })
+
+  it('stays however old the unread reply is', () => {
+    expect(
+      pastChatJoins(at(60 * DAY), { last: at(30 * DAY) }, at(40 * DAY))
+    ).toBe(true)
   })
 
   it('stays out for a chat from before the decision', () => {
-    expect(pastChatJoins(at(DAY), { last: at(3 * DAY) }, NOW)).toBe(false)
+    expect(pastChatJoins(at(DAY), { last: at(3 * DAY) }, undefined)).toBe(false)
   })
 
-  it('joins while Fable is answering on a decision', () => {
-    expect(pastChatJoins(at(30 * DAY), { answering: true }, NOW)).toBe(true)
+  it('joins while Fable is answering on a decision, read or not', () => {
+    expect(pastChatJoins(at(30 * DAY), { answering: true }, undefined)).toBe(
+      true
+    )
     expect(
-      pastChatJoins(at(30 * DAY), { last: at(40 * DAY), answering: true }, NOW)
+      pastChatJoins(
+        at(30 * DAY),
+        { last: at(40 * DAY), answering: true },
+        at(40 * DAY)
+      )
     ).toBe(true)
-  })
-
-  it('leaves a week after the newest reply', () => {
-    const decided = at(20 * DAY)
-    expect(
-      pastChatJoins(decided, { last: at(PAST_CHAT_DAYS * DAY - 1000) }, NOW)
-    ).toBe(true)
-    expect(
-      pastChatJoins(decided, { last: at(PAST_CHAT_DAYS * DAY + 1000) }, NOW)
-    ).toBe(false)
   })
 
   it('never joins without a chat or a decision time', () => {
-    expect(pastChatJoins(at(DAY), undefined, NOW)).toBe(false)
-    expect(pastChatJoins(null, { last: at(1000) }, NOW)).toBe(false)
-    expect(pastChatJoins(at(DAY), {}, NOW)).toBe(false)
+    expect(pastChatJoins(at(DAY), undefined, undefined)).toBe(false)
+    expect(pastChatJoins(null, { last: at(1000) }, undefined)).toBe(false)
+    expect(pastChatJoins(at(DAY), {}, undefined)).toBe(false)
   })
 })
 
 describe('pastChatsToRead', () => {
   const rows = {
     recNewNewNewNew0001: { last: at(DAY) },
-    recOldOldOldOld0002: { last: at(30 * DAY) },
+    recReadReadRead0002: { last: at(2 * DAY) },
     recHeldHeldHeld0003: { last: at(DAY) },
     recLiveLiveLive0004: { answering: true },
     recNewerNewerNe0005: { last: at(1000) },
   }
   const held = new Set(['recHeldHeldHeld0003'])
+  const seen = { recReadReadRead0002: at(2 * DAY) }
 
-  it('reads the recent chats the page does not hold, newest first', () => {
-    expect(pastChatsToRead(rows, held, {}, NOW, 50)).toEqual([
+  it('reads the unread chats the page does not hold, newest first', () => {
+    expect(pastChatsToRead(rows, held, seen, {}, 50)).toEqual([
       'recNewerNewerNe0005',
       'recNewNewNewNew0001',
       'recLiveLiveLive0004',
@@ -67,13 +72,13 @@ describe('pastChatsToRead', () => {
       recNewerNewerNe0005: at(DAY),
       recLiveLiveLive0004: askedMark(rows.recLiveLiveLive0004),
     }
-    expect(pastChatsToRead(rows, held, asked, NOW, 50)).toEqual([
+    expect(pastChatsToRead(rows, held, seen, asked, 50)).toEqual([
       'recNewerNewerNe0005',
     ])
   })
 
   it('reads no more than the most it is given', () => {
-    expect(pastChatsToRead(rows, held, {}, NOW, 1)).toEqual([
+    expect(pastChatsToRead(rows, held, seen, {}, 1)).toEqual([
       'recNewerNewerNe0005',
     ])
   })
