@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import type { SearchEntry, SearchType } from './data/search-index'
-import { search, typeForPath, withLiveEntries } from './search'
+import {
+  matchedFormerName,
+  search,
+  typeForPath,
+  withLiveEntries,
+} from './search'
 
 function entry(type: SearchType, title: string): SearchEntry {
   return {
@@ -342,5 +347,46 @@ describe('search: matching what the cards show', () => {
       'Co-Founder',
       'Reading list',
     ])
+  })
+})
+
+describe('former names', () => {
+  const bruin = {
+    ...entry('community', 'Bruin AI Safety'),
+    formerNames: ['AI Safety at UCLA'],
+  }
+  const atlas = {
+    ...entry('map', 'Atlas'),
+    formerNames: ['Atlas Computing'],
+  }
+  const index = [
+    entry('community', 'AI Safety Berlin'),
+    entry('job', 'Computing Lead'),
+    bruin,
+    atlas,
+  ]
+  const titles = (query: string) => search(index, query, null).map(e => e.title)
+
+  it('finds a renamed listing by its old name, first', () => {
+    expect(titles('ai safety at ucla')).toEqual(['Bruin AI Safety'])
+    expect(titles('ucla')).toEqual(['Bruin AI Safety'])
+    expect(titles('atlas computing')).toEqual(['Atlas'])
+    expect(titles('Atlas Comp')[0]).toBe('Atlas')
+  })
+
+  it('still finds it by its new name', () => {
+    expect(titles('bruin')).toEqual(['Bruin AI Safety'])
+  })
+
+  it('names the old name only when that is what was searched', () => {
+    expect(matchedFormerName(bruin, 'ai safety at ucla')).toBe(
+      'AI Safety at UCLA'
+    )
+    expect(matchedFormerName(bruin, 'ucl')).toBe('AI Safety at UCLA')
+    expect(matchedFormerName(bruin, 'bruin')).toBeNull()
+    expect(matchedFormerName(bruin, 'ai safety')).toBeNull()
+    expect(matchedFormerName(atlas, 'atlas')).toBeNull()
+    expect(matchedFormerName(atlas, 'atlas computing')).toBe('Atlas Computing')
+    expect(matchedFormerName(entry('map', 'X'), 'x')).toBeNull()
   })
 })

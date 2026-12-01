@@ -18,6 +18,8 @@ export interface MapSearchOrg {
   title: string
   tooltipTitle: string
   shortName: string | null
+  /** Names it had before a rebrand, searchable for a year. */
+  formerNames?: string[]
   category: string
   mapLogo: string | null
   // The listing's site, recorded with a pick so the dashboard can show it.
@@ -182,9 +184,13 @@ export default function MapSearch({
     for (const org of orgs) {
       // title is the 'Long name for cards' field, which carries bracketed
       // acronyms like "(CARMA)" — so acronym queries match real data.
-      const fields = [org.title, org.shortName ?? '', org.tooltipTitle].map(f =>
-        f.toLowerCase()
-      )
+      // A name it had before a rebrand finds it too, for a year.
+      const fields = [
+        org.title,
+        org.shortName ?? '',
+        org.tooltipTitle,
+        ...(org.formerNames ?? []),
+      ].map(f => f.toLowerCase())
       if (fields.some(f => f.startsWith(q))) prefix.push(org)
       else if (fields.some(f => f.includes(q))) rest.push(org)
     }

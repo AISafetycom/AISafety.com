@@ -59,6 +59,8 @@ interface MapOrg {
   title: string
   tooltipTitle: string
   shortName: string | null
+  /** Names it had before a rebrand, searchable for a year. */
+  formerNames?: string[]
   description: string
   category: string
   status: string
@@ -138,11 +140,13 @@ export default function MapClient({
       if (!searchQuery) return true
       // Folded like the site search: "tubingen" finds Tübingen.
       const query = foldForSearch(searchQuery)
-      // The pin label ("EA Forum") and pin tooltip name count as names too.
+      // The pin label ("EA Forum"), pin tooltip name and any name it had
+      // before a rebrand count as names too.
       return [
         org.title,
         org.shortName ?? '',
         org.tooltipTitle,
+        ...(org.formerNames ?? []),
         org.description,
       ].some(text => foldForSearch(text).includes(query))
     },
