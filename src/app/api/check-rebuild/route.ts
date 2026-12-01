@@ -66,6 +66,8 @@ const TABLES: Array<{
     tableId: 'tblEEIbj6dW5oS4cX',
     filter: '{fldpjcvh7n6w4cIsi} = TRUE()', // Publish?
   },
+  // Old names of renamed listings: /map's search reads them at build time.
+  { name: 'former-names', tableId: 'tblKdvoPvXIiBktSa' },
 ]
 
 // Module-level cooldowns prevent hammering the Vercel deploy hook. The hook is

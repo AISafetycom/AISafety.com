@@ -253,12 +253,15 @@ function bare(folded: string): string {
 interface FoldedEntry {
   title: string
   titleBare: string
+  // Names it had before a rebrand, matched like the title.
+  formerNames: string[]
+  formerNamesBare: string[]
   subtitle: string
   category: string
   // Card text the result row doesn't show.
   keywords: string
   description: string
-  // All five, to rule a listing out with one test.
+  // All of them, to rule a listing out with one test.
   all: string
   allBare: string
 }
@@ -274,10 +277,20 @@ function folded(entry: SearchEntry): FoldedEntry {
     const category = foldForSearch(entry.category)
     const keywords = foldForSearch(entry.keywords ?? '')
     const description = foldForSearch(entry.description)
-    const all = [title, subtitle, category, keywords, description].join('\n')
+    const formerNames = (entry.formerNames ?? []).map(foldForSearch)
+    const all = [
+      title,
+      ...formerNames,
+      subtitle,
+      category,
+      keywords,
+      description,
+    ].join('\n')
     f = {
       title,
       titleBare: bare(title),
+      formerNames,
+      formerNamesBare: formerNames.map(bare),
       subtitle,
       category,
       keywords,
@@ -426,6 +439,36 @@ function completesCategoryWord(r: TokenRegex, category: string): boolean {
   return false
 }
 
+// How well one word matches a title: the listing's own, or a name it had
+// before a rebrand, which counts the same for a year (see getFormerNames).
+function titleScore(r: TokenRegex, f: FoldedEntry): number {
+  let best = 0
+  for (const title of [f.title, ...f.formerNames]) {
+    if (title === r.token) return SCORE.TITLE_EXACT
+    if (r.exactWord.test(title)) best = Math.max(best, SCORE.TITLE_WORD)
+    else if (r.wholeWord.test(title)) best = Math.max(best, SCORE.TITLE_FORM)
+    else if (r.wordPrefix.test(title)) best = Math.max(best, SCORE.TITLE_PREFIX)
+  }
+  return best
+}
+
+// The best of the lower fields, so card text added as keywords never lowers
+// a listing that its description already matched. Other forms count in the
+// short labels, not in descriptions, where "futures" finding every "future"
+// is mostly noise.
+function lowerFieldScore(r: TokenRegex, f: FoldedEntry): number {
+  const hits = f.description.match(r.exactWordGlobal)?.length ?? 0
+  return Math.max(
+    r.wholeWord.test(f.category)
+      ? SCORE.CATEGORY_WORD
+      : completesCategoryWord(r, f.category)
+        ? SCORE.CATEGORY_PREFIX
+        : 0,
+    r.wholeWord.test(f.keywords) ? SCORE.KEYWORD_WORD : 0,
+    Math.min(SCORE.DESCRIPTION_PER_HIT * hits, SCORE.DESCRIPTION_MAX)
+  )
+}
+
 // Word boundaries avoid substring false-positives ("NIST" matches "(NIST)"
 // but not "administering"). Description hits scale with occurrence count.
 function scoreEntry(
@@ -450,29 +493,13 @@ function scoreEntry(
       if (r.exactWord.test(f.all)) score += SCORE.STOPWORD
       continue
     }
-    let textScore = 0
-    if (f.title === r.token) textScore = SCORE.TITLE_EXACT
-    else if (r.exactWord.test(f.title)) textScore = SCORE.TITLE_WORD
-    else if (r.wholeWord.test(f.title)) textScore = SCORE.TITLE_FORM
-    else if (r.wordPrefix.test(f.title)) textScore = SCORE.TITLE_PREFIX
-    else if (r.wholeWord.test(f.subtitle)) textScore = SCORE.SUBTITLE_WORD
-    else if (r.wordPrefix.test(f.subtitle)) textScore = SCORE.SUBTITLE_PREFIX
-    else {
-      // The best of the lower fields, so card text added as keywords never
-      // lowers a listing that its description already matched. Other forms
-      // count in the short labels, not in descriptions, where "futures"
-      // finding every "future" is mostly noise.
-      const hits = f.description.match(r.exactWordGlobal)?.length ?? 0
-      textScore = Math.max(
-        r.wholeWord.test(f.category)
-          ? SCORE.CATEGORY_WORD
-          : completesCategoryWord(r, f.category)
-            ? SCORE.CATEGORY_PREFIX
-            : 0,
-        r.wholeWord.test(f.keywords) ? SCORE.KEYWORD_WORD : 0,
-        Math.min(SCORE.DESCRIPTION_PER_HIT * hits, SCORE.DESCRIPTION_MAX)
-      )
-    }
+    const textScore =
+      titleScore(r, f) ||
+      (r.wholeWord.test(f.subtitle)
+        ? SCORE.SUBTITLE_WORD
+        : r.wordPrefix.test(f.subtitle)
+          ? SCORE.SUBTITLE_PREFIX
+          : lowerFieldScore(r, f))
 
     if (typeWord(r)) {
       score += Math.max(textScore, SCORE.TYPE_WORD)
@@ -551,7 +578,10 @@ export function search(
     if (score === 0) continue
     const f = folded(entry)
     // The whole title typed out, punctuation aside, comes first.
-    if (phraseBare !== null && f.titleBare === phraseBare) {
+    if (
+      phraseBare !== null &&
+      (f.titleBare === phraseBare || f.formerNamesBare.includes(phraseBare))
+    ) {
       score += SCORE.TITLE_EXACT
     } else if (phraseSpaced !== null && f.allBare.includes(phraseSpaced)) {
       score += SCORE.PHRASE
@@ -588,6 +618,33 @@ export function search(
     groupOrder.unshift('page')
   }
   return groupOrder.flatMap(type => groups.get(type)!)
+}
+
+/** The old name to show under a result ("Formerly …") when the search was
+ *  for that name rather than the current one: every word typed is in the
+ *  old name (the last one may be half typed) and not all are in the title. */
+export function matchedFormerName(
+  entry: SearchEntry,
+  query: string
+): string | null {
+  if (!entry.formerNames?.length) return null
+  const words = foldForSearch(query.trim())
+    .split(/\s+/)
+    .map(cleanToken)
+    .filter(w => w && !STOPWORDS.has(w))
+  if (words.length === 0) return null
+  const has = (name: string) => {
+    const nameWords = bare(name).split(' ')
+    return words.every((w, i) =>
+      nameWords.some(n =>
+        i === words.length - 1 ? n.startsWith(bare(w)) : n === bare(w)
+      )
+    )
+  }
+  const f = folded(entry)
+  if (has(f.title)) return null
+  const i = f.formerNames.findIndex(has)
+  return i === -1 ? null : entry.formerNames[i]
 }
 
 // Input must be display-ordered; flatIndex lookups depend on it.
