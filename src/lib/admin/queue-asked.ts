@@ -321,3 +321,73 @@ export function askedDay(iso: string): string {
     month: 'short',
   })
 }
+
+/*
+  Looking back on a decided item (Bryce, 1 Dec 2026, on Safe AI Belgium,
+  rejected after waiting on its organizers: "after having waited on the
+  response from someone for their listing, … I could see that I had waited
+  for a bit if I'm looking back on a listing to see why I rejected or
+  accepted it"). Once the item is decided the question no longer moves it,
+  but the page still says that he asked, how long he waited, and whether
+  they answered.
+*/
+
+/** A question he waited on before deciding. */
+export interface Waited {
+  asked: Asked
+  /** When he sent it. */
+  sentAt: string
+  /** When the wait ended: their answer, else his decision; null when
+   *  neither time is known. */
+  endedAt: string | null
+  /** Whole days from sending to `endedAt`; null when that is unknown. */
+  days: number | null
+  /** They answered before he decided (or he kept no decision time). */
+  answered: boolean
+}
+
+/** Pure: the question a decided item waited on, or null when it had none
+ *  that went out (a draft never sent was no wait). `decidedAt` is when he
+ *  decided it. An open item says where its question stands instead
+ *  (askedState). */
+export function waitedBefore(item: {
+  status: string
+  asked: Asked | null
+  decidedAt: string | null
+}): Waited | null {
+  const asked = item.asked
+  if (!asked?.sentAt) return null
+  if (['Pending', 'Revising', 'Failed'].includes(item.status)) return null
+  const sent = Date.parse(asked.sentAt)
+  const decided = item.decidedAt ? Date.parse(item.decidedAt) : NaN
+  const answerAt = asked.answer?.at ? Date.parse(asked.answer.at) : NaN
+  // An answer that came in after he had decided did not end the wait.
+  const answered =
+    Boolean(asked.answer) &&
+    !(
+      Number.isFinite(answerAt) &&
+      Number.isFinite(decided) &&
+      answerAt > decided
+    )
+  const endedAt = answered
+    ? (asked.answer?.at ?? null)
+    : Number.isFinite(decided)
+      ? (item.decidedAt as string)
+      : null
+  const ended = endedAt ? Date.parse(endedAt) : NaN
+  return {
+    asked,
+    sentAt: asked.sentAt,
+    endedAt,
+    days: Number.isFinite(ended)
+      ? Math.max(0, Math.floor((ended - sent) / DAY_MS))
+      : null,
+    answered,
+  }
+}
+
+/** Pure: "14 days", "1 day" or "less than a day". */
+export function waitedFor(days: number): string {
+  if (days < 1) return 'less than a day'
+  return days === 1 ? '1 day' : `${days} days`
+}

@@ -332,6 +332,88 @@ export function seed(now = Date.now()) {
         reply: { to: 'alex.demo@example.org', name: 'Alex Demo' },
       }),
     }),
+    // Two decided additions he waited on first (queue-asked.ts,
+    // waitedBefore): one rejected after no answer, one published once they
+    // answered. Done today shows how long each waited.
+    row('recDEMOQUEUE00009', 340, {
+      [F.title]: 'Demo: Riverside Tech Futures',
+      [F.type]: 'Add',
+      [F.source]: 'Form',
+      [F.status]: 'Rejected',
+      [F.page]: '/communities',
+      [F.targetTable]: COMMUNITIES,
+      [F.targetRecord]: 'recDEMOCOMMUNITY2',
+      [F.verdict]: 'Unsure',
+      [F.reasons]: '- The page does not say whether it covers AI safety',
+      [F.decidedAt]: iso(now - 3 * 3_600_000),
+      [F.history]: JSON.stringify([
+        {
+          at: iso(now - 3 * 3_600_000),
+          by: 'Bryce Demo',
+          did: 'reject',
+          reason: 'Not about AI safety',
+        },
+      ]),
+      [F.proposal]: JSON.stringify({
+        kind: 'add',
+        name: 'Demo: Riverside Tech Futures',
+        fields: { Name: 'Demo: Riverside Tech Futures' },
+        reply: {
+          to: 'kim.demo@example.org',
+          name: 'Kim Demo',
+          asked: {
+            at: iso(now - 13 * 86_400_000 - 4 * 3_600_000),
+            text: 'To what extent does the group discuss risks from advanced AI?',
+            to: 'kim.demo@example.org',
+            sent: {
+              at: iso(now - 13 * 86_400_000 - 4 * 3_600_000),
+              link: 'https://mail.google.com/mail/u/0/#all/demo0000000001',
+            },
+          },
+        },
+      }),
+    }),
+    row('recDEMOQUEUE00010', 200, {
+      [F.title]: 'Demo: Lakeside AI Safety Circle',
+      [F.type]: 'Add',
+      [F.source]: 'Form',
+      [F.status]: 'Applied',
+      [F.page]: '/communities',
+      [F.targetTable]: COMMUNITIES,
+      [F.targetRecord]: 'recDEMOCOMMUNITY3',
+      [F.verdict]: 'Publish',
+      [F.reasons]: '- A local group meeting monthly on AI safety',
+      [F.decidedAt]: iso(now - 5 * 3_600_000),
+      [F.appliedAt]: iso(now - 5 * 3_600_000),
+      [F.history]: JSON.stringify([
+        { at: iso(now - 5 * 3_600_000), by: 'Bryce Demo', did: 'accept' },
+      ]),
+      [F.proposal]: JSON.stringify({
+        kind: 'add',
+        name: 'Demo: Lakeside AI Safety Circle',
+        fields: { Name: 'Demo: Lakeside AI Safety Circle' },
+        reply: {
+          to: 'lee.demo@example.org',
+          name: 'Lee Demo',
+          asked: {
+            at: iso(now - 8 * 86_400_000),
+            text: 'Is the group still meeting?',
+            to: 'lee.demo@example.org',
+            sent: {
+              at: iso(now - 8 * 86_400_000),
+              link: 'https://mail.google.com/mail/u/0/#all/demo0000000002',
+            },
+            answer: {
+              at: iso(now - 5 * 86_400_000 - 6 * 3_600_000),
+              from: 'lee.demo@example.org',
+              name: 'Lee Demo',
+              text: 'Yes, every first Thursday. Our next one is on the 4th.',
+              link: 'https://mail.google.com/mail/u/0/#all/demo0000000003',
+            },
+          },
+        },
+      }),
+    }),
   ])
   const records = {
     [EVENTS]: {
@@ -352,6 +434,17 @@ export function seed(now = Date.now()) {
         Name: 'Demo: Crypto and AI Builders',
         Link: 'https://example.org/crypto-ai',
         Description: 'A chat for people building trading bots.',
+      },
+      recDEMOCOMMUNITY2: {
+        Name: 'Demo: Riverside Tech Futures',
+        Link: 'https://example.org/riverside',
+        Description: 'Monthly talks on where technology is heading.',
+      },
+      recDEMOCOMMUNITY3: {
+        Name: 'Demo: Lakeside AI Safety Circle',
+        Link: 'https://example.org/lakeside',
+        Description: 'A local group that meets monthly to discuss AI safety.',
+        'Publish?': true,
       },
     },
     [FUNDING]: {
