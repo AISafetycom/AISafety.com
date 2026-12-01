@@ -236,11 +236,11 @@ describe('subscriberTiles', () => {
     expect(training.value).toBe(3031)
   })
 
-  it('draws the list alone, and says how to add the Substack years', () => {
+  it('draws the list alone when there’s no Substack export', () => {
     const [, events] = subscriberTiles(subs({ substack: new Map() }), range)
     expect(events.from).toBeNull()
     expect(events.first).toBe(day('2026-10-08'))
-    expect(events.note).toContain('add its export below')
+    expect(events.note).toContain('its Substack export was never added')
   })
 
   it('charts Funding from its own move day', () => {

@@ -100,7 +100,6 @@ import RefreshIfStale from './RefreshIfStale'
 import PreloadLink, { type Preload } from './PreloadLink'
 import SortableTable, { type SortColumn, type SortValue } from './SortableTable'
 import TrendChart, { type TrendTile } from './TrendChart'
-import SubstackUpload from './SubstackUpload'
 import {
   eventTiles,
   feedDays,
@@ -490,8 +489,6 @@ export default async function AnalyticsPage({
   // Org pages put figures outside the admin, so only Admin admin's editors
   // make them (the API checks the same).
   const canShare = canEdit(access, 'manageUsers')
-  // Adding a newsletter's Substack export is for the people who send them.
-  const canAddExport = canEdit(access, 'newsletter')
 
   const sp = await searchParams
   const query = readQuery(sp)
@@ -517,14 +514,7 @@ export default async function AnalyticsPage({
           first(sp.source)
         )
       : null
-  const live = (
-    <AnalyticsView
-      sp={sp}
-      query={query}
-      canShare={canShare}
-      canAddExport={canAddExport}
-    />
-  )
+  const live = <AnalyticsView sp={sp} query={query} canShare={canShare} />
   if (!saved) return live
   return (
     <Suspense
@@ -533,7 +523,6 @@ export default async function AnalyticsPage({
           sp={sp}
           query={query}
           canShare={canShare}
-          canAddExport={canAddExport}
           saved={saved}
         />
       }
@@ -549,15 +538,12 @@ async function AnalyticsView({
   sp,
   query,
   canShare,
-  canAddExport,
   saved,
 }: {
   sp: SearchParams
   query: Query
   /** May make org pages from the Org lookup tab. */
   canShare: boolean
-  /** May add a newsletter's Substack export on the Newsletters tab. */
-  canAddExport: boolean
   saved?: { at: number; data: DashboardData }
 }) {
   const { range, unique, tabReq, onResourceTab } = query
@@ -1362,7 +1348,6 @@ async function AnalyticsView({
                 tiles={newsletterTiles}
                 label="Newsletter subscribers and signups"
               />
-              {canAddExport && <SubstackUpload />}
             </Panel>
           )}
 

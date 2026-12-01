@@ -415,7 +415,7 @@ export function subscriberTiles(
           `${n.label} subscribers = people on the ${n.label} list in ActiveCampaign at the end of each day, leaving out unsubscribes, bounces, and any signup still waiting for its confirming click (every signup needed one until 12 November 2026).`,
           exported
             ? `Before ${dayWords(moved)} ${wasOnSubstack}, and the line shows how many people each issue was emailed to. Substack’s own subscriber count is higher, as it includes readers of its app who don’t get email.`
-            : `Before ${dayWords(moved)} ${wasOnSubstack}; add its export below to chart those years.`,
+            : `Before ${dayWords(moved)} ${wasOnSubstack}, and its Substack export was never added, so the line starts at the move.`,
           subs.history
             ? ''
             : 'The day-by-day figures since the move are being worked out and show on the next load.',
