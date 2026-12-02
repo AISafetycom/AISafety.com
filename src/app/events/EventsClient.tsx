@@ -22,7 +22,7 @@ import {
   APPLICATION_FILTER_OPTIONS,
   applicationFilterValue,
 } from '@/lib/application-filter'
-import ModeToggle from '@/components/ModeToggle'
+import Tabs from '@/components/Tabs'
 import StickyBar, { scrollToAnchor } from '@/components/StickyBar'
 import { EVENT_TYPES, eventTypeColor } from '@/lib/event-types'
 import { selectFeatured, withRandomStandIns } from '@/lib/featured'
@@ -497,8 +497,8 @@ export default function EventsClient({ events }: EventsClientProps) {
       {/* Sticky so it's always clear which of the two event sets is shown */}
       <div ref={toggleAnchorRef} aria-hidden="true" />
       <StickyBar className="margin-bottom-32px">
-        <ModeToggle
-          mode={mode}
+        <Tabs
+          value={mode}
           onChange={switchMode}
           ariaLabel="Event format"
           tabs={[

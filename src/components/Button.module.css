@@ -115,6 +115,11 @@
 .clear:disabled {
   color: var(--teal-grey-500);
 }
+/* A wide fill has further to grow than a round icon-only one, so at the same
+   duration it feels sluggish: buttons with a label grow it faster. */
+.clear:not(.iconOnly)::before {
+  transition-duration: 0.06s;
+}
 @media (prefers-reduced-motion: reduce) {
   .clear::before {
     transform: none;
