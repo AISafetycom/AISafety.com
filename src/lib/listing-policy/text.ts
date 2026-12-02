@@ -103,6 +103,7 @@ Each page adds its own bar, and seriousness is a separate gate: on topic isn't t
 
 **/communities** – local and online groups people can join.
 - A group needs its own joinable space (e.g. a channel in someone else's server doesn't count).
+- A chat space for studying one listed course's material is too narrow to list on its own. The course's listing covers it.
 - The main question is whether the group addresses x-risk: a multi-cause group where x-risk is only a sliver doesn't clear it.
 - Being new isn't held against you, nor is being national. A group that hasn't held its first meetup yet can still be listed, and a site that calls itself pre-launch isn't a strike.
 - We look for a home people can find (a site, a join link, or an open discussion space) and x-risk framing there. The bar here is low, so a thin site that doesn't name an organizer can still be listed. A group whose only footprint is a few event pages and a LinkedIn page is marginal but likely to be accepted.
@@ -158,5 +159,5 @@ An existing listing isn't a guarantee, and we review and remove listings often.
 - **Tell us if we misread you.** If we missed x-risk work on your site or picked the wrong page, show us where. Reply to our email or use the "Send us an email" button.
 - **Suggest a correction.** If you think another listing shouldn't be there, use "Suggest correction" on that page and say why.
 
-Last updated: 1 December 2026
+Last updated: 2 December 2026
 `

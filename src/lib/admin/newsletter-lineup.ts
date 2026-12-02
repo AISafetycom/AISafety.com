@@ -250,15 +250,18 @@ export function pickClosingFunders(
 }
 
 /** Pure: the record ids an issue listed as closing soon: its "Closing in
- *  the next two weeks" section ("Closing soon" before 7 September 2026). */
+ *  the next two weeks" section ("Closing soon" before 7 September 2026),
+ *  found by its heading as built, whatever it was edited to on
+ *  /admin/newsletter. */
 export function closingKeys(
   groups: ReadonlyArray<{
     label: string
+    builtLabel?: string
     cards: ReadonlyArray<{ key: string }>
   }>
 ): string[] {
   return groups
-    .filter(g => /^closing\b/i.test(g.label.trim()))
+    .filter(g => /^closing\b/i.test((g.builtLabel ?? g.label).trim()))
     .flatMap(g => g.cards.map(c => c.key))
 }
 

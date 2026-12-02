@@ -2380,7 +2380,7 @@ function NewslettersPagePanel({ stats }: { stats: NewslettersPageStats }) {
  *  /admin/newsletter, and put back. */
 function CardEditsPanel({ counts }: { counts: CardEditCounts | null }) {
   return (
-    <Panel title="Cards removed from drafts">
+    <Panel title="Cards and sections removed from drafts">
       {counts === null ? (
         <p className={styles.dim}>
           Couldn&apos;t read the counts just now — try refreshing in a moment.
@@ -2397,6 +2397,15 @@ function CardEditsPanel({ counts }: { counts: CardEditCounts | null }) {
               name: 'Put back later, from the list of removed cards',
               count: counts['put-back'],
             },
+            { name: 'Whole sections removed', count: counts['remove-section'] },
+            {
+              name: 'Sections put back with Undo, right after removing',
+              count: counts['put-back-section-undo'],
+            },
+            {
+              name: 'Sections put back later, from the list',
+              count: counts['put-back-section'],
+            },
           ]}
           labelHead="What"
           countHead="Count"
@@ -2405,7 +2414,8 @@ function CardEditsPanel({ counts }: { counts: CardEditCounts | null }) {
       <p className={styles.caption}>
         Cards taken out of a newsletter draft with the trash button on
         /admin/newsletter, and how many were put back, test lists included.
-        Counted per day (UTC), since Put back arrived on 29 October 2026.
+        Counted per day (UTC), since Put back arrived on 29 October 2026; whole
+        sections since 2 December 2026.
       </p>
     </Panel>
   )

@@ -172,11 +172,15 @@ with the "Mac" dot at the top right.
     the record as it is now, and the next Publish goes.
 
 13. Decisions wait for the chat. As Rob, open an addition, say `slow` in
-    the chat, and look at the buttons while the reply is being written:
-    they are off, with "Fable is still replying on this item. You can
-    decide when the reply is done." under them, and A does nothing. When
-    the reply ends they come back, and the page has read the item and its
-    record again.
+    the chat, and press **Suggest publish** (or A) while the reply is being
+    written: the page moves on, the item's row says "after Fable's reply",
+    and the toast says "Suggests publish once Fable's reply is done", with
+    Undo. Open the item again and it says the same, with Cancel. When the
+    reply ends, the page reads the item and its record again and the
+    suggestion goes. On another addition, say `verdict` instead, press A
+    at once and open the item again while it waits: the reply changes the
+    verdict, so nothing is suggested, and the item is back in the list with
+    "Not suggested: Fable's reply changed this item after you decided".
 
 /admin/users shows Rob's card with "Bryce checks first" ticked; unticking it
 or ticking it again writes the change to the log with the old and new value.

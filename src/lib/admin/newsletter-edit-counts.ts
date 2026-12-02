@@ -1,6 +1,7 @@
 /*
   How often cards are taken out of a newsletter draft on /admin/newsletter
-  and put back (29 Oct 2026, with Put back): whether the undo gets used, and
+  and put back (29 Oct 2026, with Put back; whole sections since 2 Dec
+  2026): whether the undo gets used, and
   from where (the Undo link in the Removed line, or Put back in the list of
   removed cards later on). Admin pages load no visitor analytics, so the
   routes count here, server-side: one Upstash hash per UTC day, a count per
@@ -12,9 +13,23 @@ import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import { Redis } from '@upstash/redis'
 
-export type CardEditKind = 'remove' | 'put-back' | 'put-back-undo'
+export type CardEditKind =
+  | 'remove'
+  | 'put-back'
+  | 'put-back-undo'
+  // whole sections, since 2 Dec 2026
+  | 'remove-section'
+  | 'put-back-section'
+  | 'put-back-section-undo'
 
-const KINDS: CardEditKind[] = ['remove', 'put-back', 'put-back-undo']
+const KINDS: CardEditKind[] = [
+  'remove',
+  'put-back',
+  'put-back-undo',
+  'remove-section',
+  'put-back-section',
+  'put-back-section-undo',
+]
 
 /** The first day counted (UTC midnight). */
 export const CARD_EDITS_SINCE_MS = Date.UTC(2026, 9, 29)
@@ -95,7 +110,7 @@ export async function readCardEdits(range: {
   endMs: number | null
 }): Promise<CardEditCounts | null> {
   const days = daysBetween(range.startMs, range.endMs ?? Date.now())
-  const out: CardEditCounts = { remove: 0, 'put-back': 0, 'put-back-undo': 0 }
+  const out = Object.fromEntries(KINDS.map(k => [k, 0])) as CardEditCounts
   if (days.length === 0) return out
   try {
     let hashes: Array<Record<string, unknown> | null>

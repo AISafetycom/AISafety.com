@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  addRowsRaw,
   cardGroups,
   contentChecks,
   contentDigest,
@@ -17,12 +18,19 @@ import {
   removalCopy,
   removeCardHtml,
   removedCards,
+  removedSections,
+  removeSectionHtml,
+  restoreSectionHtml,
+  sectionRemovalCopy,
+  type RemovedSectionCopy,
   ReorderError,
   restoreCardHtml,
   reorderHtml,
   sendTestCopy,
   setFieldsHtml,
   setFitHtml,
+  setHeadingHtml,
+  slotIcon,
   TestSendError,
   baseIssueName,
   editLockFor,
@@ -48,6 +56,9 @@ import cardEdit from './__fixtures__/newsletter-card-edit.json'
 import cardRemove from './__fixtures__/newsletter-card-remove.json'
 import cardPutBack from './__fixtures__/newsletter-card-put-back.json'
 import siteCardEdit from './__fixtures__/newsletter-site-card-edit.json'
+import headingEdit from './__fixtures__/newsletter-heading-edit.json'
+import sectionRemove from './__fixtures__/newsletter-section-remove.json'
+import addRow from './__fixtures__/newsletter-card-add-row.json'
 
 // Fixtures generated with the pipeline's own function
 // (~/Newsletter/ac.py content_digest) on 3 September 2026. The two sides
@@ -128,6 +139,8 @@ describe('cardGroups', () => {
       {
         id: 'g0',
         label: 'New events',
+        builtLabel: 'New events',
+        heading: null,
         cards: [
           {
             key: 'a',
@@ -136,6 +149,7 @@ describe('cardGroups', () => {
             fit: null,
             pipelineFit: null,
             fields: [],
+            slots: [],
             site: false,
           },
           {
@@ -145,6 +159,7 @@ describe('cardGroups', () => {
             fit: null,
             pipelineFit: null,
             fields: [],
+            slots: [],
             site: false,
           },
           {
@@ -154,6 +169,7 @@ describe('cardGroups', () => {
             fit: null,
             pipelineFit: null,
             fields: [],
+            slots: [],
             site: false,
           },
         ],
@@ -805,7 +821,356 @@ describe('card text fields', () => {
   })
 })
 
+/* ─── Lines added to a card (2 Dec 2026) ─────────────────────────────── */
+
+describe('lines a card lacks (mirrors ~/Newsletter/render.py add_rows)', () => {
+  const sha = (html: string) =>
+    createHash('sha256').update(html, 'utf8').digest('hex')
+  const esc = (s: string) =>
+    s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  interface AddRowEmail {
+    input: string
+    cases: Array<{
+      group: string
+      key: string
+      rows: Record<string, { icon: string; text: string }>
+      expectedHtmlSha256: string
+      expectedText: string
+    }>
+  }
+  // JSON imports type each case's rows separately; they share one shape.
+  const fixture = addRow as unknown as Record<
+    'funding' | 'training' | 'events',
+    AddRowEmail
+  >
+  const emails = [fixture.funding, fixture.training, fixture.events]
+  const cardOf = (html: string, key: string) =>
+    cardGroups(html)!
+      .flatMap(g => g.cards)
+      .find(c => c.key === key)!
+  const plainRows = (c: {
+    rows: Record<string, { icon: string; text: string }>
+  }) =>
+    Object.fromEntries(
+      Object.entries(c.rows).map(([n, r]) => [n, r.text])
+    ) as Record<string, string>
+
+  it('adds them byte for byte like the pipeline, case after case', () => {
+    for (const email of emails) {
+      let html = email.input
+      for (const c of email.cases) {
+        const rows = Object.fromEntries(
+          Object.entries(c.rows).map(([n, r]) => [
+            n,
+            { icon: r.icon, html: esc(r.text) },
+          ])
+        )
+        const out = addRowsRaw(html, c.group, c.key, rows)
+        expect(sha(out.html)).toBe(c.expectedHtmlSha256)
+        expect(out.text).toBe(c.expectedText)
+        html = out.html
+      }
+    }
+  })
+
+  it('adds them from the editor with the icon the site would pick', () => {
+    for (const email of emails) {
+      let html = email.input
+      for (const c of email.cases) {
+        for (const [n, r] of Object.entries(c.rows))
+          expect(slotIcon(n, r.text)).toBe(r.icon)
+        const out = setFieldsHtml(html, c.group, c.key, plainRows(c))
+        expect(sha(out.html)).toBe(c.expectedHtmlSha256)
+        html = out.html
+      }
+    }
+  })
+
+  it('offers each missing line where it would go', () => {
+    const lightcone = cardOf(fixture.funding.input, 'recgJ8r2zWoOkmZbe')
+    expect(lightcone.fields.map(f => f.name)).toEqual([
+      'title',
+      'desc',
+      'b0',
+      'b1',
+    ])
+    expect(lightcone.slots).toEqual([
+      { name: 'bgrant', label: 'Grant size', at: 4 },
+    ])
+    expect(cardOf(fixture.funding.input, 'recMjI8b5pKstyGHP').slots).toEqual([])
+    const training = cardOf(fixture.training.input, 'rec5Nm1iL4lUnEytz')
+    expect(training.fields.map(f => f.name)).toEqual([
+      'title',
+      'm0',
+      'desc',
+      'b0',
+      'b1',
+      'b2',
+      'b3',
+    ])
+    expect(training.slots).toEqual([
+      { name: 'mplace', label: 'Location', at: 1 },
+      { name: 'bstipend', label: 'Stipend', at: 3 },
+    ])
+    const event = cardOf(fixture.events.input, 'recUvpAOxpxBiZHnV')
+    expect(event.slots).toEqual([
+      { name: 'mtime', label: 'Time', at: 3 },
+      { name: 'bhost', label: 'Host', at: 4 },
+      { name: 'bcost', label: 'Cost', at: 4 },
+      { name: 'bapply', label: 'Applications', at: 4 },
+    ])
+  })
+
+  it('shows an added line as an edit named after what it is', () => {
+    const [c] = fixture.funding.cases
+    const out = setFieldsHtml(fixture.funding.input, c.group, c.key, {
+      bgrant: 'Grant size: Up to $1M & more',
+    })
+    const card = cardOf(out.html, c.key)
+    expect(card.slots).toEqual([])
+    expect(card.fields.at(-1)).toEqual({
+      name: 'bgrant',
+      label: 'Grant size',
+      value: 'Grant size: Up to $1M & more',
+      original: '',
+      hasLink: false,
+      icon: 'grant-size',
+      added: true,
+    })
+    expect(card.fields.filter(f => f.added).map(f => f.name)).toEqual([
+      'bgrant',
+    ])
+  })
+
+  it('takes an added line out again, leaving the email as it was', () => {
+    for (const email of emails) {
+      let html = email.input
+      const keys = new Set<string>()
+      for (const c of email.cases) {
+        html = setFieldsHtml(html, c.group, c.key, plainRows(c)).html
+        keys.add(`${c.group}:${c.key}:${Object.keys(c.rows).join(',')}`)
+      }
+      for (const c of [...email.cases].reverse()) {
+        const cleared = Object.fromEntries(
+          Object.keys(c.rows).map(n => [n, ''])
+        )
+        html = setFieldsHtml(html, c.group, c.key, cleared).html
+      }
+      expect(html).toBe(email.input)
+    }
+  })
+
+  it('gives an added line the icon its text calls for', () => {
+    const [c] = fixture.training.cases
+    let html = setFieldsHtml(fixture.training.input, c.group, c.key, {
+      bstipend: 'Stipend',
+    }).html
+    expect(html).toContain('<!--f:bstipend:money-->Stipend<!--/f-->')
+    html = setFieldsHtml(html, c.group, c.key, {
+      bstipend: 'No stipend',
+    }).html
+    expect(html).toContain('<!--f:bstipend:money-off-->No stipend<!--/f-->')
+    expect(html).toContain('/icons/money-off.png')
+    expect(html).not.toContain('/icons/money.png')
+  })
+
+  it('still refuses to empty a line the card was built with, or an unknown one', () => {
+    const [c] = fixture.funding.cases
+    expect(() =>
+      setFieldsHtml(fixture.funding.input, c.group, c.key, { b1: ' ' })
+    ).toThrow(FieldError)
+    expect(() =>
+      setFieldsHtml(fixture.funding.input, c.group, c.key, {
+        bstipend: 'Stipend',
+      })
+    ).toThrow(FieldError)
+    expect(() =>
+      setFieldsHtml(fixture.funding.input, c.group, c.key, {
+        bstatus: 'Applications open',
+      })
+    ).toThrow(FieldError)
+    // An empty box left empty changes nothing.
+    expect(
+      setFieldsHtml(fixture.funding.input, c.group, c.key, { bgrant: '' }).html
+    ).toBe(fixture.funding.input)
+  })
+})
+
 /* ─── Card text edits on site cards (sitecards.py layout, 3 Oct 2026) ─── */
+
+describe('section headings (mirrors ~/Newsletter/render.py set_heading)', () => {
+  const sha = (html: string) =>
+    createHash('sha256').update(html, 'utf8').digest('hex')
+
+  it('gives byte-identical output to the pipeline, edit after edit', () => {
+    let html = headingEdit.input
+    for (const c of headingEdit.cases) {
+      const out = setHeadingHtml(html, c.group, c.heading)
+      expect(sha(out.html)).toBe(c.expectedHtmlSha256)
+      expect(out.text).toBe(c.expectedText)
+      html = out.html
+    }
+  })
+
+  it('shows each heading, and the heading as built once it was edited', () => {
+    const before = cardGroups(headingEdit.input)!
+    expect(before.map(g => [g.id, g.label, g.builtLabel, g.heading])).toEqual([
+      [
+        'g0',
+        'Closing in the next two weeks',
+        'Closing in the next two weeks',
+        { value: 'Closing in the next two weeks', original: null },
+      ],
+      [
+        'g1',
+        'Always open',
+        'Always open',
+        { value: 'Always open', original: null },
+      ],
+    ])
+    const [first] = headingEdit.cases
+    const after = cardGroups(
+      setHeadingHtml(headingEdit.input, first.group, first.heading).html
+    )!
+    expect(after[0].label).toBe('Closing soon & in the next two weeks')
+    expect(after[0].builtLabel).toBe('Closing in the next two weeks')
+    expect(after[0].heading).toEqual({
+      value: 'Closing soon & in the next two weeks',
+      original: 'Closing in the next two weeks',
+    })
+    // The card text edit made before the fixture's cases stays.
+    expect(after[0].cards[0].fields.find(f => f.name === 'desc')?.value).toBe(
+      'Grants & prizes for corrigibility research.'
+    )
+  })
+
+  it('puts a heading back as built as not edited', () => {
+    let html = headingEdit.input
+    for (const c of headingEdit.cases)
+      html = setHeadingHtml(html, c.group, c.heading).html
+    const groups = cardGroups(html)!
+    expect(groups[0].heading).toEqual({
+      value: 'Closing in the next two weeks',
+      original: null,
+    })
+    expect(groups[1].heading?.original).toBe('Always open')
+  })
+
+  it('refuses an empty heading and a section without one', () => {
+    expect(() => setHeadingHtml(headingEdit.input, 'g0', '   ')).toThrow(
+      FieldError
+    )
+    expect(() => setHeadingHtml(headingEdit.input, 'g5', 'x')).toThrow(
+      FieldError
+    )
+  })
+
+  it('has no heading to edit in an email built without the markers', () => {
+    const groups = cardGroups(siteCardEdit.funding.input)!
+    expect(groups.every(g => g.heading === null)).toBe(true)
+  })
+})
+
+describe('removed sections (mirrors ~/Newsletter/render.py remove_section)', () => {
+  const sha = (s: string) =>
+    createHash('sha256').update(s, 'utf8').digest('hex')
+  const body = (html: string) => html.split('<!--aisafety-cards:')[0]
+
+  it('gives byte-identical output and copies to the pipeline, section after section', () => {
+    let html = sectionRemove.input
+    for (const c of sectionRemove.cases) {
+      const copy = sectionRemovalCopy(html, c.group)
+      expect([copy.b, copy.path, sha(copy.body)]).toEqual([
+        c.expectedCopy.b,
+        c.expectedCopy.path,
+        c.expectedCopy.sha256,
+      ])
+      const out = removeSectionHtml(html, c.group)
+      expect(sha(out.html)).toBe(c.expectedHtmlSha256)
+      expect(out.text).toBe(c.expectedText)
+      expect(cardGroups(out.html)!.map(g => [g.id, g.label])).toEqual(
+        c.expectedSections
+      )
+      html = out.html
+    }
+  })
+
+  it('lists what went, and keeps the cards removed one by one before', () => {
+    const [first, second] = sectionRemove.cases
+    const once = removeSectionHtml(sectionRemove.input, first.group).html
+    const twice = removeSectionHtml(once, second.group).html
+    const sections = removedSections(twice)
+    expect(sections.map(s => [s.group, s.label])).toEqual([
+      ['g1', 'Closing soon'],
+      ['g0', 'Newly announced'],
+    ])
+    expect(sections.every(s => s.titles.length > 0)).toBe(true)
+    expect(removedCards(twice)).toEqual(removedCards(sectionRemove.input))
+    expect(body(twice)).toContain('<!--x:g1-->')
+    expect(body(twice)).not.toContain('<!--h:g1-->')
+  })
+
+  it('puts sections back byte for byte, last out first in', () => {
+    let html = sectionRemove.input
+    const copies: RemovedSectionCopy[] = []
+    const steps = [html]
+    for (const c of sectionRemove.cases) {
+      copies.push(JSON.parse(sectionRemovalCopy(html, c.group).body))
+      html = removeSectionHtml(html, c.group).html
+      steps.push(html)
+    }
+    for (let i = copies.length - 1; i >= 0; i--) {
+      const back = restoreSectionHtml(html, copies[i])
+      expect(back.html).toBe(steps[i])
+      html = back.html
+    }
+    expect(removedSections(html)).toEqual([])
+  })
+
+  it('puts a section back where it was whatever the order', () => {
+    const [a, b] = sectionRemove.cases
+    const copyA = JSON.parse(
+      sectionRemovalCopy(sectionRemove.input, a.group).body
+    ) as RemovedSectionCopy
+    const once = removeSectionHtml(sectionRemove.input, a.group).html
+    const copyB = JSON.parse(
+      sectionRemovalCopy(once, b.group).body
+    ) as RemovedSectionCopy
+    const twice = removeSectionHtml(once, b.group).html
+    // First out, first in: the email is as it was all the same.
+    const out = restoreSectionHtml(restoreSectionHtml(twice, copyA).html, copyB)
+    expect(out.html).toBe(sectionRemove.input)
+  })
+
+  it('refuses what it can’t take out or bring back', () => {
+    const [a, b] = sectionRemove.cases
+    expect(() => removeSectionHtml(sectionRemove.input, 'g9')).toThrow(
+      RemoveCardError
+    )
+    const twice = removeSectionHtml(
+      removeSectionHtml(sectionRemove.input, a.group).html,
+      b.group
+    ).html
+    // The last section with cards stays.
+    expect(() => removeSectionHtml(twice, 'g2')).toThrow(RemoveCardError)
+    // An email built before the heading markers.
+    expect(() => removeSectionHtml(siteCardEdit.funding.input, 'g0')).toThrow(
+      /rebuild it first/
+    )
+    const copyA = JSON.parse(
+      sectionRemovalCopy(sectionRemove.input, a.group).body
+    ) as RemovedSectionCopy
+    // Not removed (or put back already).
+    expect(() => restoreSectionHtml(sectionRemove.input, copyA)).toThrow(
+      PutBackError
+    )
+    // Someone else's copy.
+    const once = removeSectionHtml(sectionRemove.input, a.group).html
+    expect(() => restoreSectionHtml(once, { ...copyA, g: 'g0' })).toThrow(
+      PutBackError
+    )
+  })
+})
 
 describe('card text fields on site cards', () => {
   const { group, training, events } = siteCardEdit
