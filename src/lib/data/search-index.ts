@@ -35,6 +35,9 @@ export type SearchType =
 
 export interface SearchEntry {
   type: SearchType
+  /** The listing's Airtable record id, which the corrections form sends
+   *  with a listing picked by name. Pages and jobs have none. */
+  id?: string
   title: string
   subtitle: string
   description: string
@@ -46,6 +49,10 @@ export interface SearchEntry {
   keywords?: string
   /** Shown only for a search for its name (see search() in lib/search). */
   nameOnly?: boolean
+  /** A training program from the recurring list (/training?view=recurring)
+   *  rather than an upcoming cohort, which the corrections form tells
+   *  apart. */
+  recurring?: boolean
   /** Names the listing had before a rebrand, for a year after it (the
    *  Former names table). Search matches them like the title. */
   formerNames?: string[]
@@ -264,6 +271,7 @@ async function getEventEntries(former: FormerNames): Promise<SearchEntry[]> {
           : e.mode
     return {
       type: 'event' as const,
+      id: e.id,
       title: e.name,
       formerNames: formerNamesFor(former, e.id, e.name),
       subtitle: e.host,
@@ -313,6 +321,7 @@ async function getTrainingEntries(former: FormerNames): Promise<SearchEntry[]> {
         : ''
     entries.push({
       type: 'training',
+      id: p.id,
       title: p.name,
       formerNames: formerNamesFor(former, p.id, p.name),
       // Host isn't shown on /training and isn't maintained, so don't
@@ -337,6 +346,8 @@ async function getTrainingEntries(former: FormerNames): Promise<SearchEntry[]> {
     const url = realUrl(p.url)
     entries.push({
       type: 'training',
+      id: p.id,
+      recurring: true,
       title: p.name,
       formerNames: formerNamesFor(former, p.id, p.name),
       subtitle: '',
@@ -357,6 +368,7 @@ async function getAdvisorEntries(former: FormerNames): Promise<SearchEntry[]> {
   const advisors = await getAdvisors()
   return advisors.map(a => ({
     type: 'advisor' as const,
+    id: a.id,
     title: a.name,
     formerNames: formerNamesFor(former, a.id, a.name),
     subtitle: '',
@@ -378,6 +390,7 @@ async function getCommunityEntries(
   const communities = await getCommunities()
   return communities.map(c => ({
     type: 'community' as const,
+    id: c.id,
     title: c.name,
     formerNames: formerNamesFor(former, c.id, c.name),
     subtitle: '',
@@ -395,6 +408,7 @@ async function getCourseEntries(former: FormerNames): Promise<SearchEntry[]> {
   const courses = await getCourses()
   return courses.map(c => ({
     type: 'course' as const,
+    id: c.id,
     title: c.name,
     formerNames: formerNamesFor(former, c.id, c.name),
     // The card's "By <organizer>" line.
@@ -410,6 +424,7 @@ async function getFounderEntries(former: FormerNames): Promise<SearchEntry[]> {
   const founders = await getFounderResources()
   return founders.map(f => ({
     type: 'founder' as const,
+    id: f.id,
     title: f.name,
     formerNames: formerNamesFor(former, f.id, f.name),
     subtitle: '',
@@ -424,6 +439,7 @@ async function getFunderEntries(former: FormerNames): Promise<SearchEntry[]> {
   const funders = await getFunders()
   return funders.map(f => ({
     type: 'funder' as const,
+    id: f.id,
     title: f.name,
     formerNames: formerNamesFor(former, f.id, f.name),
     subtitle: '',
@@ -489,6 +505,7 @@ async function getMapEntries(former: FormerNames): Promise<SearchEntry[]> {
     if (/^https?:\/\/(www\.)?aisafety\.com/i.test(o.link)) continue
     entries.push({
       type: 'map',
+      id: o.id,
       title: o.title,
       formerNames: formerNamesFor(
         former,
@@ -512,6 +529,7 @@ async function getMediaEntries(former: FormerNames): Promise<SearchEntry[]> {
   const media = await getMediaChannels()
   return media.map(m => ({
     type: 'media' as const,
+    id: m.id,
     title: m.name,
     formerNames: formerNamesFor(former, m.id, m.name),
     subtitle: '',
