@@ -1911,6 +1911,8 @@ function ReorderPanel({
   const [headingText, setHeadingText] = useState('')
   const [savingHeading, setSavingHeading] = useState(false)
   const [headingError, setHeadingError] = useState<string | null>(null)
+  /** At least one heading save went through since its editor opened. */
+  const [headingSavedOnce, setHeadingSavedOnce] = useState(false)
 
   // Chrome doesn't always fire dragend on a row React moved in the DOM while
   // it was being dragged, which left that row dimmed after the drop (Bryce,
@@ -2173,6 +2175,7 @@ function ReorderPanel({
             return s ? { ...g, label: s.label, heading: s.heading } : g
           })
         )
+        setHeadingSavedOnce(true)
         onSaved(body.cards, '')
         return true
       } catch (err) {
@@ -2206,6 +2209,7 @@ function ReorderPanel({
     setHeadingOpen(g.id)
     setHeadingText(g.heading?.value ?? g.label)
     setHeadingError(null)
+    setHeadingSavedOnce(false)
   }
 
   async function closeHeading() {
@@ -2549,18 +2553,28 @@ function ReorderPanel({
                       </div>
                     )}
                 </div>
-                {headingOpen === g.id && !headingClean && (
-                  <p className={styles.noticeError}>
-                    A heading can’t be empty.
+                {headingOpen === g.id && (
+                  <p
+                    className={
+                      headingError || !headingClean
+                        ? styles.noticeError
+                        : styles.notice
+                    }
+                    role="status"
+                    aria-live="polite"
+                  >
+                    {headingError
+                      ? `Not saved: ${headingError}`
+                      : !headingClean
+                        ? 'Not saved yet: the heading can’t be empty.'
+                        : savingHeading
+                          ? `Saving…${slowNote}`
+                          : pendingHeading
+                            ? 'Saves when you pause typing.'
+                            : headingSavedOnce
+                              ? 'All changes saved to the draft.'
+                              : 'Changes save by themselves as you type.'}
                   </p>
-                )}
-                {headingOpen === g.id && headingError && (
-                  <p className={styles.noticeError}>
-                    Not saved: {headingError}
-                  </p>
-                )}
-                {headingOpen === g.id && savingHeading && (
-                  <p className={styles.notice}>Saving…{slowNote}</p>
                 )}
               </div>
             </Collapse>

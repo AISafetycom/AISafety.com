@@ -522,9 +522,12 @@
   gap: 8px;
 }
 
-.reorderGroupLabel {
+.reorderGroupHead .reorderGroupLabel {
   flex: 1;
   min-width: 0;
+}
+
+.reorderGroupLabel {
   font-size: 12px;
   font-weight: 600;
   color: var(--teal-grey-300);
