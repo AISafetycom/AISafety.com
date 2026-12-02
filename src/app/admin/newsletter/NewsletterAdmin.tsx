@@ -42,6 +42,10 @@ interface CardInfo {
   /** Every piece of text on the card (title, lines under it, description,
    *  rows at the bottom); empty for drafts built before 25 Sept 2026. */
   fields: CardField[]
+  /** Lines this kind of card can show that this one lacks (2 Dec 2026):
+   *  shown as empty boxes, `at` = the index in `fields` each sits before.
+   *  Typing in one adds the line to the card. */
+  slots: Array<{ name: string; label: string; at: number }>
 }
 
 interface CardField {
@@ -53,6 +57,31 @@ interface CardField {
   hasLink: boolean
   /** The row's icon; null for the title and the description. */
   icon?: string | null
+  /** Added on this page to a card that lacked it: emptying it takes it out. */
+  added?: boolean
+  /** An empty box for a line the card lacks (editorFields). */
+  slot?: boolean
+}
+
+/** The editor's boxes for a card in the email's order: its text, with the
+ *  lines it lacks as empty boxes where they'd go. */
+function editorFields(card: CardInfo): CardField[] {
+  const empty = (at: number) =>
+    (card.slots ?? [])
+      .filter(s => s.at === at)
+      .map(s => ({
+        name: s.name,
+        label: s.label,
+        value: '',
+        original: null,
+        hasLink: false,
+        icon: null,
+        slot: true,
+      }))
+  return [
+    ...card.fields.flatMap((f, i) => [...empty(i), f]),
+    ...empty(card.fields.length),
+  ]
 }
 
 /** A listing in a waiting email that changed since the email was built (see
@@ -1987,7 +2016,7 @@ function ReorderPanel({
   /** The boxes that differ from the card as saved. */
   function changesFor(card: CardInfo) {
     const fields: Record<string, string> = {}
-    for (const f of card.fields) {
+    for (const f of editorFields(card)) {
       const v = (values[f.name] ?? f.value).replace(/\s+/g, ' ').trim()
       if (v !== f.value) fields[f.name] = v
     }
@@ -2008,7 +2037,7 @@ function ReorderPanel({
     (editingCard &&
       pending &&
       editingCard.fields.find(
-        f => f.name in pending.fields && !pending.fields[f.name]
+        f => f.name in pending.fields && !pending.fields[f.name] && !f.added
       )) ||
     null
 
@@ -2068,6 +2097,7 @@ function ReorderPanel({
                     fit: s.fit,
                     pipelineFit: s.pipelineFit,
                     fields: s.fields,
+                    slots: s.slots,
                   }
                 : c
             }),
@@ -2817,7 +2847,7 @@ function ReorderPanel({
                 </li>,
                 <Collapse as="li" key={`${c.key}-edit`} open={open}>
                   <div className={styles.fitEditor}>
-                    {c.fields.map((f, n) => {
+                    {editorFields(c).map((f, n) => {
                       const v = values[f.name] ?? f.value
                       const vPlain = v.replace(/\s+/g, ' ').trim()
                       const onSite =
@@ -2833,6 +2863,9 @@ function ReorderPanel({
                             {f.label}
                             <GrowingTextarea
                               value={v}
+                              placeholder={
+                                f.slot ? 'Not on this card' : undefined
+                              }
                               autoFocus={n === 0}
                               onChange={e =>
                                 setValues(vs => ({
@@ -2855,7 +2888,11 @@ function ReorderPanel({
                                 <button
                                   type="button"
                                   className={styles.rowButton}
-                                  title={f.original}
+                                  title={
+                                    f.added
+                                      ? 'The card was built without this line'
+                                      : f.original
+                                  }
                                   onClick={() =>
                                     setValues(vs => ({
                                       ...vs,
@@ -2863,7 +2900,7 @@ function ReorderPanel({
                                     }))
                                   }
                                 >
-                                  As built
+                                  {f.added ? 'Take the line out' : 'As built'}
                                 </button>
                               </div>
                             )}

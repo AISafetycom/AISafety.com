@@ -167,9 +167,18 @@ export function compareCard(
   card: CardInfo,
   site: SiteField[]
 ): { changes: FieldChange[]; updatable: boolean; note: string | null } {
+  // Lines added on the approval page (newsletter.ts, "Lines added to a
+  // card") are his own edits, never a change on the listing: compare without
+  // them, and without a line the listing has since gained that reads exactly
+  // like one of them.
+  const fields = card.fields.filter(f => !f.added)
+  const addedText = new Set(
+    card.fields.filter(f => f.added).map(f => tidy(f.value))
+  )
+  site = site.filter(f => !addedText.has(f.value))
   const bySite = new Map(site.map(f => [f.name, f]))
   const changes: FieldChange[] = []
-  for (const f of card.fields) {
+  for (const f of fields) {
     const s = bySite.get(f.name)
     if (!s) continue
     const built = tidy(f.original ?? f.value)
@@ -187,13 +196,13 @@ export function compareCard(
     email === now ||
     (email === 'tag' && (now === 'money' || now === 'money-off'))
   const sameShape =
-    card.fields.length === site.length &&
-    card.fields.every(
+    fields.length === site.length &&
+    fields.every(
       (f, i) => f.name === site[i].name && sameIcon(f.icon, site[i].icon)
     )
   if (sameShape) return { changes, updatable: true, note: null }
   // Rows added, gone or with another icon: list what the site has instead.
-  const have = new Set(card.fields.map(f => tidy(f.value)))
+  const have = new Set(fields.map(f => tidy(f.value)))
   const extra = site.filter(f => !have.has(f.value)).map(f => f.value)
   return {
     changes,

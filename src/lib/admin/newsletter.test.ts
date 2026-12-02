@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  addRowsRaw,
   cardGroups,
   contentChecks,
   contentDigest,
@@ -29,6 +30,7 @@ import {
   setFieldsHtml,
   setFitHtml,
   setHeadingHtml,
+  slotIcon,
   TestSendError,
   baseIssueName,
   editLockFor,
@@ -56,6 +58,7 @@ import cardPutBack from './__fixtures__/newsletter-card-put-back.json'
 import siteCardEdit from './__fixtures__/newsletter-site-card-edit.json'
 import headingEdit from './__fixtures__/newsletter-heading-edit.json'
 import sectionRemove from './__fixtures__/newsletter-section-remove.json'
+import addRow from './__fixtures__/newsletter-card-add-row.json'
 
 // Fixtures generated with the pipeline's own function
 // (~/Newsletter/ac.py content_digest) on 3 September 2026. The two sides
@@ -146,6 +149,7 @@ describe('cardGroups', () => {
             fit: null,
             pipelineFit: null,
             fields: [],
+            slots: [],
             site: false,
           },
           {
@@ -155,6 +159,7 @@ describe('cardGroups', () => {
             fit: null,
             pipelineFit: null,
             fields: [],
+            slots: [],
             site: false,
           },
           {
@@ -164,6 +169,7 @@ describe('cardGroups', () => {
             fit: null,
             pipelineFit: null,
             fields: [],
+            slots: [],
             site: false,
           },
         ],
@@ -812,6 +818,181 @@ describe('card text fields', () => {
     expect(() =>
       setFieldsHtml(input, group, 'recNope', { title: 'x' })
     ).toThrow(FieldError)
+  })
+})
+
+/* ─── Lines added to a card (2 Dec 2026) ─────────────────────────────── */
+
+describe('lines a card lacks (mirrors ~/Newsletter/render.py add_rows)', () => {
+  const sha = (html: string) =>
+    createHash('sha256').update(html, 'utf8').digest('hex')
+  const esc = (s: string) =>
+    s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  interface AddRowEmail {
+    input: string
+    cases: Array<{
+      group: string
+      key: string
+      rows: Record<string, { icon: string; text: string }>
+      expectedHtmlSha256: string
+      expectedText: string
+    }>
+  }
+  // JSON imports type each case's rows separately; they share one shape.
+  const fixture = addRow as unknown as Record<
+    'funding' | 'training' | 'events',
+    AddRowEmail
+  >
+  const emails = [fixture.funding, fixture.training, fixture.events]
+  const cardOf = (html: string, key: string) =>
+    cardGroups(html)!
+      .flatMap(g => g.cards)
+      .find(c => c.key === key)!
+  const plainRows = (c: {
+    rows: Record<string, { icon: string; text: string }>
+  }) =>
+    Object.fromEntries(
+      Object.entries(c.rows).map(([n, r]) => [n, r.text])
+    ) as Record<string, string>
+
+  it('adds them byte for byte like the pipeline, case after case', () => {
+    for (const email of emails) {
+      let html = email.input
+      for (const c of email.cases) {
+        const rows = Object.fromEntries(
+          Object.entries(c.rows).map(([n, r]) => [
+            n,
+            { icon: r.icon, html: esc(r.text) },
+          ])
+        )
+        const out = addRowsRaw(html, c.group, c.key, rows)
+        expect(sha(out.html)).toBe(c.expectedHtmlSha256)
+        expect(out.text).toBe(c.expectedText)
+        html = out.html
+      }
+    }
+  })
+
+  it('adds them from the editor with the icon the site would pick', () => {
+    for (const email of emails) {
+      let html = email.input
+      for (const c of email.cases) {
+        for (const [n, r] of Object.entries(c.rows))
+          expect(slotIcon(n, r.text)).toBe(r.icon)
+        const out = setFieldsHtml(html, c.group, c.key, plainRows(c))
+        expect(sha(out.html)).toBe(c.expectedHtmlSha256)
+        html = out.html
+      }
+    }
+  })
+
+  it('offers each missing line where it would go', () => {
+    const lightcone = cardOf(fixture.funding.input, 'recgJ8r2zWoOkmZbe')
+    expect(lightcone.fields.map(f => f.name)).toEqual([
+      'title',
+      'desc',
+      'b0',
+      'b1',
+    ])
+    expect(lightcone.slots).toEqual([
+      { name: 'bgrant', label: 'Grant size', at: 4 },
+    ])
+    expect(cardOf(fixture.funding.input, 'recMjI8b5pKstyGHP').slots).toEqual([])
+    const training = cardOf(fixture.training.input, 'rec5Nm1iL4lUnEytz')
+    expect(training.fields.map(f => f.name)).toEqual([
+      'title',
+      'm0',
+      'desc',
+      'b0',
+      'b1',
+      'b2',
+      'b3',
+    ])
+    expect(training.slots).toEqual([
+      { name: 'mplace', label: 'Location', at: 1 },
+      { name: 'bstipend', label: 'Stipend', at: 3 },
+    ])
+    const event = cardOf(fixture.events.input, 'recUvpAOxpxBiZHnV')
+    expect(event.slots).toEqual([
+      { name: 'mtime', label: 'Time', at: 3 },
+      { name: 'bhost', label: 'Host', at: 4 },
+      { name: 'bcost', label: 'Cost', at: 4 },
+      { name: 'bapply', label: 'Applications', at: 4 },
+    ])
+  })
+
+  it('shows an added line as an edit named after what it is', () => {
+    const [c] = fixture.funding.cases
+    const out = setFieldsHtml(fixture.funding.input, c.group, c.key, {
+      bgrant: 'Grant size: Up to $1M & more',
+    })
+    const card = cardOf(out.html, c.key)
+    expect(card.slots).toEqual([])
+    expect(card.fields.at(-1)).toEqual({
+      name: 'bgrant',
+      label: 'Grant size',
+      value: 'Grant size: Up to $1M & more',
+      original: '',
+      hasLink: false,
+      icon: 'grant-size',
+      added: true,
+    })
+    expect(card.fields.filter(f => f.added).map(f => f.name)).toEqual([
+      'bgrant',
+    ])
+  })
+
+  it('takes an added line out again, leaving the email as it was', () => {
+    for (const email of emails) {
+      let html = email.input
+      const keys = new Set<string>()
+      for (const c of email.cases) {
+        html = setFieldsHtml(html, c.group, c.key, plainRows(c)).html
+        keys.add(`${c.group}:${c.key}:${Object.keys(c.rows).join(',')}`)
+      }
+      for (const c of [...email.cases].reverse()) {
+        const cleared = Object.fromEntries(
+          Object.keys(c.rows).map(n => [n, ''])
+        )
+        html = setFieldsHtml(html, c.group, c.key, cleared).html
+      }
+      expect(html).toBe(email.input)
+    }
+  })
+
+  it('gives an added line the icon its text calls for', () => {
+    const [c] = fixture.training.cases
+    let html = setFieldsHtml(fixture.training.input, c.group, c.key, {
+      bstipend: 'Stipend',
+    }).html
+    expect(html).toContain('<!--f:bstipend:money-->Stipend<!--/f-->')
+    html = setFieldsHtml(html, c.group, c.key, {
+      bstipend: 'No stipend',
+    }).html
+    expect(html).toContain('<!--f:bstipend:money-off-->No stipend<!--/f-->')
+    expect(html).toContain('/icons/money-off.png')
+    expect(html).not.toContain('/icons/money.png')
+  })
+
+  it('still refuses to empty a line the card was built with, or an unknown one', () => {
+    const [c] = fixture.funding.cases
+    expect(() =>
+      setFieldsHtml(fixture.funding.input, c.group, c.key, { b1: ' ' })
+    ).toThrow(FieldError)
+    expect(() =>
+      setFieldsHtml(fixture.funding.input, c.group, c.key, {
+        bstipend: 'Stipend',
+      })
+    ).toThrow(FieldError)
+    expect(() =>
+      setFieldsHtml(fixture.funding.input, c.group, c.key, {
+        bstatus: 'Applications open',
+      })
+    ).toThrow(FieldError)
+    // An empty box left empty changes nothing.
+    expect(
+      setFieldsHtml(fixture.funding.input, c.group, c.key, { bgrant: '' }).html
+    ).toBe(fixture.funding.input)
   })
 })
 

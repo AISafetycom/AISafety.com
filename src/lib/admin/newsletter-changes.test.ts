@@ -47,6 +47,7 @@ function testBenchCard(
     fit: null,
     pipelineFit: null,
     site: false,
+    slots: [],
     fields: [
       {
         name: 'title',
@@ -55,6 +56,7 @@ function testBenchCard(
         original: null,
         hasLink: false,
         icon: null,
+        added: false,
       },
       {
         name: 'm0',
@@ -63,6 +65,7 @@ function testBenchCard(
         original: null,
         hasLink: false,
         icon: 'pin',
+        added: false,
       },
       {
         name: 'm1',
@@ -71,6 +74,7 @@ function testBenchCard(
         original: null,
         hasLink: false,
         icon: 'calendar',
+        added: false,
       },
       {
         name: 'desc',
@@ -79,6 +83,7 @@ function testBenchCard(
         original: null,
         hasLink: false,
         icon: null,
+        added: false,
       },
       {
         name: 'b0',
@@ -87,6 +92,7 @@ function testBenchCard(
         original: null,
         hasLink: false,
         icon: 'person',
+        added: false,
       },
       {
         name: 'b1',
@@ -95,6 +101,7 @@ function testBenchCard(
         original: null,
         hasLink: false,
         icon: 'tag',
+        added: false,
       },
       {
         name: 'b2',
@@ -103,6 +110,7 @@ function testBenchCard(
         original: null,
         hasLink: false,
         icon: 'paper',
+        added: false,
       },
     ],
   }
@@ -318,6 +326,40 @@ describe('compareCard', () => {
     expect(compareCard(card, site()).changes).toEqual([])
   })
 
+  it('leaves a line added on the approval page alone, and one the listing gained since that reads the same', () => {
+    const card = testBenchCard('18 Oct 2026', '18 Oct 2026')
+    card.fields.splice(3, 0, {
+      name: 'mtime',
+      label: 'Time',
+      value: '18:00 – 20:30',
+      original: '',
+      hasLink: false,
+      icon: 'timer',
+      added: true,
+    })
+    expect(compareCard(card, site())).toEqual({
+      changes: [],
+      updatable: true,
+      note: null,
+    })
+    const withTime = site({
+      titleMeta: [
+        { icon: '/images/icons/pin.svg', label: null, value: 'Paris, France' },
+        {
+          icon: '/images/icons/calendar.svg',
+          label: null,
+          value: '18 Oct 2026',
+        },
+        {
+          icon: '/images/icons/timer.svg',
+          label: null,
+          value: '18:00 – 20:30',
+        },
+      ],
+    })
+    expect(compareCard(card, withTime).updatable).toBe(true)
+  })
+
   it('says the card can’t be updated line by line when a row changes shape', () => {
     const r = compareCard(
       testBenchCard('18 Oct 2026', '18 Oct 2026'),
@@ -377,6 +419,7 @@ describe('listingAlerts', () => {
           fit: null,
           pipelineFit: null,
           fields: [],
+          slots: [],
           site: false,
         },
         {
@@ -386,6 +429,7 @@ describe('listingAlerts', () => {
           fit: null,
           pipelineFit: null,
           fields: [],
+          slots: [],
           site: false,
         },
       ],
@@ -513,6 +557,7 @@ describe('listingAlerts', () => {
             original: null,
             hasLink: false,
             icon: null,
+            added: false,
           },
           {
             name: 'b0',
@@ -521,6 +566,7 @@ describe('listingAlerts', () => {
             original: null,
             hasLink: false,
             icon: 'form-check',
+            added: false,
           },
           {
             name: 'b1',
@@ -529,6 +575,7 @@ describe('listingAlerts', () => {
             original: null,
             hasLink: false,
             icon: 'tag',
+            added: false,
           },
         ],
       }
