@@ -114,6 +114,8 @@ export const INTERNAL_TABLES: { tableId: string; tableName: string }[] = [
   // /about), so the bot no longer searches the table. A rebuilt page moves it
   // back to RESOURCE_TABLES.
   { tableId: 'tblHT29QNgMYKB8iW', tableName: 'Projects' },
+  { tableId: 'tblUGMxxOAcfdGBWj', tableName: 'Queue chat copies' },
+  { tableId: 'tblKdvoPvXIiBktSa', tableName: 'Former names' },
 ]
 
 export interface CoverageResult {

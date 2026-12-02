@@ -7,6 +7,11 @@ import { getFunders } from './funding'
 import { getJobs, type Job } from './jobs'
 import { getMapData } from './map'
 import { getMediaChannels } from './media-channels'
+import {
+  formerNamesFor,
+  getFormerNames,
+  type FormerNames,
+} from './former-names'
 import { applicationLabel } from '@/lib/funding-meta'
 import { focusLabel } from '@/lib/advisor-meta'
 import {
@@ -48,6 +53,9 @@ export interface SearchEntry {
    *  rather than an upcoming cohort, which the corrections form tells
    *  apart. */
   recurring?: boolean
+  /** Names the listing had before a rebrand, for a year after it (the
+   *  Former names table). Search matches them like the title. */
+  formerNames?: string[]
 }
 
 function page(
@@ -243,7 +251,7 @@ function addedName(name: string | null, title: string): string {
   return words(name).every(w => titleWords.has(w)) ? '' : name.trim()
 }
 
-async function getEventEntries(): Promise<SearchEntry[]> {
+async function getEventEntries(former: FormerNames): Promise<SearchEntry[]> {
   const events = await getEvents()
   return events.map(e => {
     const url = realUrl(e.url)
@@ -265,6 +273,7 @@ async function getEventEntries(): Promise<SearchEntry[]> {
       type: 'event' as const,
       id: e.id,
       title: e.name,
+      formerNames: formerNamesFor(former, e.id, e.name),
       subtitle: e.host,
       description: e.description,
       category: [
@@ -296,7 +305,7 @@ function trainingKeywords(p: ProgramBase): string {
     .join(' · ')
 }
 
-async function getTrainingEntries(): Promise<SearchEntry[]> {
+async function getTrainingEntries(former: FormerNames): Promise<SearchEntry[]> {
   const [upcoming, recurring] = await Promise.all([
     getTrainingPrograms(),
     getRecurringPrograms(),
@@ -314,6 +323,7 @@ async function getTrainingEntries(): Promise<SearchEntry[]> {
       type: 'training',
       id: p.id,
       title: p.name,
+      formerNames: formerNamesFor(former, p.id, p.name),
       // Host isn't shown on /training and isn't maintained, so don't
       // display or match on it.
       subtitle: '',
@@ -339,6 +349,7 @@ async function getTrainingEntries(): Promise<SearchEntry[]> {
       id: p.id,
       recurring: true,
       title: p.name,
+      formerNames: formerNamesFor(former, p.id, p.name),
       subtitle: '',
       description: p.description,
       category: ['Recurring', p.type.join(', '), p.location || p.mode]
@@ -353,12 +364,13 @@ async function getTrainingEntries(): Promise<SearchEntry[]> {
   return entries
 }
 
-async function getAdvisorEntries(): Promise<SearchEntry[]> {
+async function getAdvisorEntries(former: FormerNames): Promise<SearchEntry[]> {
   const advisors = await getAdvisors()
   return advisors.map(a => ({
     type: 'advisor' as const,
     id: a.id,
     title: a.name,
+    formerNames: formerNamesFor(former, a.id, a.name),
     subtitle: '',
     description: a.description,
     // The card's lines: Focus as the row shows it, who it's for and
@@ -372,12 +384,15 @@ async function getAdvisorEntries(): Promise<SearchEntry[]> {
   }))
 }
 
-async function getCommunityEntries(): Promise<SearchEntry[]> {
+async function getCommunityEntries(
+  former: FormerNames
+): Promise<SearchEntry[]> {
   const communities = await getCommunities()
   return communities.map(c => ({
     type: 'community' as const,
     id: c.id,
     title: c.name,
+    formerNames: formerNamesFor(former, c.id, c.name),
     subtitle: '',
     description: c.description,
     category: [c.platformText, c.focus, c.location ?? '']
@@ -389,12 +404,13 @@ async function getCommunityEntries(): Promise<SearchEntry[]> {
   }))
 }
 
-async function getCourseEntries(): Promise<SearchEntry[]> {
+async function getCourseEntries(former: FormerNames): Promise<SearchEntry[]> {
   const courses = await getCourses()
   return courses.map(c => ({
     type: 'course' as const,
     id: c.id,
     title: c.name,
+    formerNames: formerNamesFor(former, c.id, c.name),
     // The card's "By <organizer>" line.
     subtitle: addedName(c.organizer, c.name),
     description: c.description,
@@ -404,12 +420,13 @@ async function getCourseEntries(): Promise<SearchEntry[]> {
   }))
 }
 
-async function getFounderEntries(): Promise<SearchEntry[]> {
+async function getFounderEntries(former: FormerNames): Promise<SearchEntry[]> {
   const founders = await getFounderResources()
   return founders.map(f => ({
     type: 'founder' as const,
     id: f.id,
     title: f.name,
+    formerNames: formerNamesFor(former, f.id, f.name),
     subtitle: '',
     description: f.description,
     category: f.type,
@@ -418,12 +435,13 @@ async function getFounderEntries(): Promise<SearchEntry[]> {
   }))
 }
 
-async function getFunderEntries(): Promise<SearchEntry[]> {
+async function getFunderEntries(former: FormerNames): Promise<SearchEntry[]> {
   const funders = await getFunders()
   return funders.map(f => ({
     type: 'funder' as const,
     id: f.id,
     title: f.name,
+    formerNames: formerNamesFor(former, f.id, f.name),
     subtitle: '',
     description: f.description,
     // The card's lines: the status as the row shows it, who can apply and
@@ -463,11 +481,12 @@ function jobKeywords(j: Job): string {
     .join(' · ')
 }
 
-async function getJobEntries(): Promise<SearchEntry[]> {
+async function getJobEntries(former: FormerNames): Promise<SearchEntry[]> {
   const jobs = await getJobs()
   return jobs.map(j => ({
     type: 'job' as const,
     title: j.name,
+    formerNames: formerNamesFor(former, j.id, j.name),
     subtitle: j.organization,
     description: j.description,
     category: [j.location, j.roleType, j.skillSet].filter(Boolean).join(' · '),
@@ -477,7 +496,7 @@ async function getJobEntries(): Promise<SearchEntry[]> {
   }))
 }
 
-async function getMapEntries(): Promise<SearchEntry[]> {
+async function getMapEntries(former: FormerNames): Promise<SearchEntry[]> {
   const mapData = await getMapData()
   const entries: SearchEntry[] = []
   for (const o of mapData.records) {
@@ -488,6 +507,13 @@ async function getMapEntries(): Promise<SearchEntry[]> {
       type: 'map',
       id: o.id,
       title: o.title,
+      formerNames: formerNamesFor(
+        former,
+        o.id,
+        o.title,
+        o.tooltipTitle,
+        o.shortName
+      ),
       // The short name on the map pin.
       subtitle: addedName(o.shortName, o.title),
       description: o.description,
@@ -499,12 +525,13 @@ async function getMapEntries(): Promise<SearchEntry[]> {
   return entries
 }
 
-async function getMediaEntries(): Promise<SearchEntry[]> {
+async function getMediaEntries(former: FormerNames): Promise<SearchEntry[]> {
   const media = await getMediaChannels()
   return media.map(m => ({
     type: 'media' as const,
     id: m.id,
     title: m.name,
+    formerNames: formerNamesFor(former, m.id, m.name),
     subtitle: '',
     description: m.description,
     category: m.type,
@@ -517,19 +544,21 @@ async function getMediaEntries(): Promise<SearchEntry[]> {
 export type ListingSearchType = Exclude<SearchType, 'page'>
 
 // One builder per resource page, in the order the index lists them.
-const ENTRY_BUILDERS: Record<ListingSearchType, () => Promise<SearchEntry[]>> =
-  {
-    advisor: getAdvisorEntries,
-    community: getCommunityEntries,
-    course: getCourseEntries,
-    event: getEventEntries,
-    training: getTrainingEntries,
-    founder: getFounderEntries,
-    funder: getFunderEntries,
-    job: getJobEntries,
-    map: getMapEntries,
-    media: getMediaEntries,
-  }
+const ENTRY_BUILDERS: Record<
+  ListingSearchType,
+  (former: FormerNames) => Promise<SearchEntry[]>
+> = {
+  advisor: getAdvisorEntries,
+  community: getCommunityEntries,
+  course: getCourseEntries,
+  event: getEventEntries,
+  training: getTrainingEntries,
+  founder: getFounderEntries,
+  funder: getFunderEntries,
+  job: getJobEntries,
+  map: getMapEntries,
+  media: getMediaEntries,
+}
 
 export function isListingSearchType(type: string): type is ListingSearchType {
   return (Object.keys(ENTRY_BUILDERS) as string[]).includes(type)
@@ -543,12 +572,15 @@ export function isListingSearchType(type: string): type is ListingSearchType {
 export async function buildSearchEntries(
   type: ListingSearchType
 ): Promise<SearchEntry[]> {
-  return ENTRY_BUILDERS[type]()
+  return ENTRY_BUILDERS[type](await getFormerNames())
 }
 
 export async function buildSearchIndex(): Promise<SearchEntry[]> {
+  const former = await getFormerNames()
   const sections = await Promise.all(
-    (Object.keys(ENTRY_BUILDERS) as ListingSearchType[]).map(buildSearchEntries)
+    (Object.keys(ENTRY_BUILDERS) as ListingSearchType[]).map(type =>
+      ENTRY_BUILDERS[type](former)
+    )
   )
   return [...sections.flat(), ...STATIC_PAGES]
 }

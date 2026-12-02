@@ -16,8 +16,10 @@
 
 import { Redis } from '@upstash/redis'
 import {
+  ALL_NEWSLETTERS_FROM,
   NEWSLETTERS,
   listDays,
+  unionDays,
   type ListDay,
   type ListRecord,
 } from '@/lib/analytics/subscribers'
@@ -30,7 +32,9 @@ export interface ListHistory {
   v: 1
   /** When it was worked out, epoch ms. */
   builtAt: number
-  /** By list id: the list's size at the end of each day since the move. */
+  /** By list id: the list's size at the end of each day since the move.
+   *  Under `all`: how many different people were on at least one list, each
+   *  day since ALL_NEWSLETTERS_FROM. */
   days: Record<string, ListDay[]>
   /** Memberships that had ended without a date for it, so couldn't be
    *  placed (none so far). */
@@ -121,6 +125,7 @@ async function acGet<T = any>(path: string): Promise<T> {
 }
 
 interface RawContactList {
+  contact?: string
   list?: string
   status?: string
   sdate?: string | null
@@ -155,6 +160,7 @@ async function readRecords(lists: Set<string>): Promise<ListRecord[]> {
     .filter(r => r.list && lists.has(r.list))
     .map(r => ({
       list: r.list as string,
+      contact: r.contact,
       status: String(r.status ?? ''),
       sdate: r.sdate ?? null,
       udate: r.udate ?? null,
@@ -219,6 +225,17 @@ export async function refreshSubscriberHistory(): Promise<RefreshOutcome> {
       // Each list from its own move day.
       for (const m of moved)
         days[m.list] = days[m.list].filter(d => d.t >= m.since)
+      const all = unionDays(
+        records,
+        moved.map(m => m.list),
+        Date.parse(`${ALL_NEWSLETTERS_FROM}T00:00:00Z`),
+        Date.now()
+      )
+      days.all = all.days
+      if (all.unplaced > unplaced)
+        console.warn(
+          `[analytics] ${all.unplaced - unplaced} ActiveCampaign memberships had no contact id; left out of the All newsletters line`
+        )
       if (unplaced > 0)
         console.warn(
           `[analytics] ${unplaced} ActiveCampaign memberships ended without a date; left out of the subscriber history`
@@ -246,7 +263,8 @@ export async function refreshSubscriberHistory(): Promise<RefreshOutcome> {
 }
 
 /** Whether the kept figures are missing, old enough to work out again, or
- *  without a list that has moved since they were worked out. */
+ *  without a list that has moved since they were worked out (or the All
+ *  newsletters line, which figures kept before 1 December 2026 lack). */
 export function historyStale(h: ListHistory | null): boolean {
   const moved = movedLists()
   return (
@@ -254,7 +272,8 @@ export function historyStale(h: ListHistory | null): boolean {
     moved.length > 0 &&
     (!h ||
       Date.now() - h.builtAt > REFRESH_AFTER_MS ||
-      moved.some(m => !h.days[m.list]))
+      moved.some(m => !h.days[m.list]) ||
+      !h.days.all)
   )
 }
 

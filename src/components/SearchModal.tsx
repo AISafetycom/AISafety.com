@@ -15,6 +15,7 @@ import {
   TYPE_PATH,
   countsByType,
   groupByType,
+  matchedFormerName,
   search,
   type LoadState,
 } from '@/lib/search'
@@ -376,7 +377,12 @@ export default function SearchModal({
               {items.map(entry => {
                 const flatIndex = results.indexOf(entry)
                 const isExternal = /^https?:|^mailto:/i.test(entry.url)
-                const showSubtitle = !!entry.subtitle
+                // Found by the name it had before a rebrand: say so, in
+                // place of the usual second line, so the new name makes sense.
+                const formerName = matchedFormerName(entry, query)
+                const subtitle = formerName
+                  ? `Formerly ${formerName}`
+                  : entry.subtitle
                 return (
                   <a
                     key={`${entry.type}-${entry.title}-${flatIndex}`}
@@ -414,11 +420,11 @@ export default function SearchModal({
                       >
                         {entry.title}
                       </p>
-                      {showSubtitle && (
+                      {subtitle && (
                         <p
                           className={`${styles['result-subtitle']} paragraph-xs-bold`}
                         >
-                          {entry.subtitle}
+                          {subtitle}
                         </p>
                       )}
                       {entry.description && (

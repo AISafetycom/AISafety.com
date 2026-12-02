@@ -795,9 +795,9 @@ button.earlierMore {
 }
 
 /* What Fable checked before its verdict on a requested change (18 Nov
-   2026): under the reasons, a row per claim – what the request said and
-   how it fared, what the public pages say, then where, as links named by
-   their host. */
+   2026): under the reasons, one line per claim – what the request said
+   and how it fared. What the public pages say, and the links, fold out
+   on a click (27 Nov 2026: the open rows filled the panel). */
 .checked {
   display: grid;
   gap: 6px;
@@ -805,7 +805,7 @@ button.earlierMore {
 
 .checkedList {
   display: grid;
-  gap: 10px;
+  gap: 4px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -814,13 +814,23 @@ button.earlierMore {
   color: var(--q-text);
 }
 
-.checkedList li {
-  display: grid;
-  gap: 2px;
+.checkedClaim summary {
+  cursor: pointer;
+  color: var(--q-text);
 }
 
-.checkedClaim {
-  font-size: 12px;
+.checkedClaim summary:hover .checkedFared {
+  color: var(--q-text);
+}
+
+.checkedFared {
+  color: var(--q-muted);
+}
+
+.checkedFound {
+  display: grid;
+  gap: 2px;
+  margin: 4px 0 6px;
   color: var(--q-muted);
 }
 
@@ -2599,6 +2609,33 @@ select.input {
   gap: 8px;
 }
 
+/* The public wording opens for typing on a click (27 Nov 2026): the reply
+   draft's pencil, and its side line darkens on hover. */
+.quoteEditable {
+  position: relative;
+  padding-right: 44px;
+  cursor: text;
+}
+
+.quoteEditable:hover,
+.quoteEditable:focus-visible {
+  border-left-color: var(--q-text-2);
+  background: var(--q-panel-2);
+  outline: none;
+}
+
+/* Its box as tall as the words were, so the buttons below stay put when it
+   opens and closes: a click on Apply lands where it was aimed. */
+.publicInput {
+  padding: 9px 13px;
+  line-height: 1.5;
+}
+
+.quoteEditable:hover .draftHint,
+.quoteEditable:focus-visible .draftHint {
+  opacity: 1;
+}
+
 /* The verdict mark: a filled circle in the accent (or the danger colour
    for a rejection), so the outcome reads before the words do. */
 .toastMark {
@@ -2804,6 +2841,23 @@ select.input {
   gap: 14px;
   padding-top: 4px;
   border-top: 1px solid var(--q-border);
+}
+
+/* Someone else's chat on the item, among this one's messages: a rule down
+   its left and a heading with whose chat it is. */
+.chatOther {
+  display: grid;
+  gap: 14px;
+  padding-left: 12px;
+  border-left: 2px solid var(--q-border-strong);
+}
+
+.chatOtherHead {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--q-muted);
 }
 
 .chatMsg {
@@ -3590,4 +3644,52 @@ button.chatFileChip:hover {
 .putBack:hover,
 .putBack:focus-visible {
   color: var(--q-text);
+}
+
+/* ─── Bryce checks first (queue-suggest.ts) ──────────────────────────── */
+
+/* A suggestion or a question on the item, above its fields: the call
+   first, in the accent colour (it is the thing to confirm), then what came
+   with it. */
+.forBryce {
+  border-left: 3px solid var(--q-accent);
+  margin-bottom: 16px;
+  gap: 8px;
+}
+
+.forBryceHead {
+  margin: 0;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--q-text);
+}
+
+.forBryceText {
+  color: var(--q-text-2);
+  white-space: pre-wrap;
+}
+
+/* On a list row: who suggested what, brighter than the rest of the line
+   like Urgent's reason. */
+.forBryceTag {
+  color: var(--q-accent);
+  font-weight: 600;
+}
+
+/* The suggester's note, ahead of the buttons it goes with. */
+.suggestNote {
+  flex: 1 1 220px;
+  max-width: 360px;
+  height: 36px;
+  resize: none;
+}
+
+/* The saved copy of a source a teammate can't open (queue-source.ts): a
+   long thread or newsletter scrolls inside its box instead of pushing the
+   item down the page. */
+.savedText {
+  max-height: 360px;
+  overflow-y: auto;
 }

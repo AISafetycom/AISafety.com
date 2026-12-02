@@ -43,6 +43,7 @@ These are real problems, they're just not what this site covers:
 - Bias and fairness, deepfakes, misinformation and AI persuasion, content moderation, surveillance, privacy and civil liberties, child safety, copyright, job displacement and the economic impact of AI, AI for good, and AI literacy about near-term harms.
 - Machine ethics and moral-reasoning evaluations, meaning work on whether models judge right and wrong, even when it is framed in alignment or x-risk terms. Work whose own subject is alignment or loss of control and that includes an ethics track is judged normally.
 - AI welfare, digital minds, AI consciousness, AI and animals.
+- Robot and physical AI safety, meaning whether robots and other embodied systems behave safely.
 - "Better futures" work, meaning how well the future goes if humanity survives, even when some sessions cover x-risk. S-risk and gradual disempowerment still count.
 - General AI policy, AI diplomacy, and great-power competition or export controls framed as geopolitics.
 - The economics of AI, and benchmarks, leaderboards, or evaluations that only measure or push what AI can do.
@@ -98,29 +99,36 @@ Each page adds its own bar, and seriousness is a separate gate: on topic isn't t
 - A micro-grant for one narrow task isn't listed, such as a few thousand dollars to write one report on the funder's own project. Small grants for any in-scope work are fine, and so is a well-funded call on a single topic.
 - Fellowships where you do the work as part of a program go on /training. A grant-style one (a stipend you can live or work on, no employer) can go here.
 - Funders that are closed for now or invitation-only stay on the page, flagged as not accepting.
+- A funder that has shut down or been inactive for a long time may be removed.
 
 **/communities** – local and online groups people can join.
 - A group needs its own joinable space (e.g. a channel in someone else's server doesn't count).
+- A chat space for studying one listed course's material is too narrow to list on its own. The course's listing covers it.
 - The main question is whether the group addresses x-risk: a multi-cause group where x-risk is only a sliver doesn't clear it.
 - Being new isn't held against you, nor is being national. A group that hasn't held its first meetup yet can still be listed, and a site that calls itself pre-launch isn't a strike.
 - We look for a home people can find (a site, a join link, or an open discussion space) and x-risk framing there. The bar here is low, so a thin site that doesn't name an organizer can still be listed. A group whose only footprint is a few event pages and a LinkedIn page is marginal but likely to be accepted.
-- A listed network's chapters are covered by the parent listing.
+- A listed network's chapters are covered by the parent listing. The exception is Impact Hubs' temporary coworking hubs: each city hub is listed on its own while it runs.
 - Coworking hubs go here, not on /map, although one that also runs its own programs can earn a /map entry too.
 
 **/self-study** – courses, curricula, guides, and reading lists built to teach.
 - A survey of the field or a research agenda isn't a learning resource.
 - Jailbreak and adversarial-ML material is borderline.
 - It has to be current, and we usually don't add near-duplicates of existing listings.
+- A resource built on someone else's reading list has to add a lot of its own. A concept map or summaries of that list usually aren't enough.
+- A resource that is mostly AI-written isn't listed.
 
 **/media-channels** – blogs, newsletters, podcasts, YouTube channels, forums, Twitter/X lists, books, and a few standalone articles.
 - AI safety has to be a substantial, recurring focus.
 - Blogs and newsletters also need some signal of significance e.g. a recognized author or organization, or a reasonable-sized audience (hundreds of subscribers, not dozens).
 - An organization's own newsletter or feed isn't a media channel, especially when the organization is already listed. Essays instead of announcements don't change that unless the publication stands apart as its own product.
+- A blog or newsletter that mainly sets out one person's own research agenda isn't listed.
+- A newsletter or blog focused on one country's AI policy isn't listed, except for the countries that matter most for frontier AI, such as the USA, China, and the UK.
 - A feed of teasers pointing at writing elsewhere isn't listed.
 - Standalone articles are rare: only canonical, evergreen introductions make it.
 
 **/founders** – incubators, accelerators, fiscal sponsors, venture funds, and tools for starting an AI safety organization.
 - Cause-general ones qualify if the organization addresses AI x-risk.
+- A fiscal sponsor is listed only when it offers sponsorship as a service of its own, not when it comes only with a funder's grants.
 - A directory that mostly lists what our own pages already cover (founder programs, funders, events) isn't added.
 
 **/advisors** – advising services: mostly career and contribution advice, plus some coaching and operational support.
@@ -151,5 +159,5 @@ An existing listing isn't a guarantee, and we review and remove listings often.
 - **Tell us if we misread you.** If we missed x-risk work on your site or picked the wrong page, show us where. Reply to our email or use the "Send us an email" button.
 - **Suggest a correction.** If you think another listing shouldn't be there, use "Suggest correction" on that page and say why.
 
-Last updated: 25 November 2026
+Last updated: 2 December 2026
 `

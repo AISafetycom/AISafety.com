@@ -15,6 +15,13 @@ import {
   wavesLabel,
 } from '@/lib/admin/newsletter-warmup'
 import Icon from '@/components/Icon'
+import {
+  QUEUE_ONLY_LINK,
+  queueItemHref,
+  queueOnlyLead,
+  queueOnlyText,
+  type QueueOnly,
+} from '@/lib/admin/newsletter-queue-only'
 import { webPath } from '@/lib/newsletter-web'
 import adminStyles from '../admin.module.css'
 import { Collapse } from '../Collapse'
@@ -61,6 +68,12 @@ interface ListingAlert {
     status: string
     changes: Array<{ field: string; from: string; to: string }>
     reason: string | null
+    /** The fingerprint of the Queue row these changes were read from; sent
+     *  back with Fix, which is refused when the row has changed since. */
+    shown?: string | null
+    /** Why Fix leaves this item to the Queue (edits saved there, or a
+     *  suggestion or question waiting on it); null when Fix may apply it. */
+    queueOnly?: QueueOnly | null
   }>
   changes: Array<{ name: string; label: string; email: string; site: string }>
   /** The card can be rewritten from the listing line by line. */
@@ -93,6 +106,10 @@ const ORDER_SAVE_DELAY_MS = 500
 interface CardGroup {
   id: string
   label: string
+  /** The heading the email draws, which the panel can rewrite (2 Dec 2026);
+   *  `original` = the heading as built when it was edited since. Null when
+   *  the email draws none there (a split issue's single section). */
+  heading: { value: string; original: string | null } | null
   cards: CardInfo[]
 }
 
@@ -104,6 +121,21 @@ interface RemovedCard {
   /** Its copy and place were recorded (removed since 29 Oct 2026), so Put
    *  back can bring it back. */
   canPutBack: boolean
+}
+
+/** A whole section taken out of the draft on this page (2 Dec 2026). */
+interface RemovedSection {
+  group: string
+  label: string
+  /** Its cards' titles when it went. */
+  titles: string[]
+}
+
+/** What a section removal or put back did to the cards' Newsletter ticks
+ *  in Airtable (Events and Training; Funding listings have none). */
+interface SectionTicks {
+  changed: number
+  failed: string[]
 }
 
 interface Draft {
@@ -159,6 +191,8 @@ interface Draft {
   cards: CardGroup[] | null
   /** Cards taken out of it on this page, oldest first. */
   removed: RemovedCard[]
+  /** Whole sections taken out of it on this page, oldest first. */
+  removedSections: RemovedSection[]
 }
 
 /** Something to look at before sending: leftover words (TEST, TODO…) or a
@@ -1085,7 +1119,8 @@ export default function NewsletterAdmin({
     draftId: string,
     cards: CardGroup[],
     text: string,
-    removed?: RemovedCard[]
+    removed?: RemovedCard[],
+    removedSections?: RemovedSection[]
   ) {
     setData(d =>
       d
@@ -1093,7 +1128,12 @@ export default function NewsletterAdmin({
             ...d,
             drafts: d.drafts.map(x =>
               x.id === draftId
-                ? { ...x, cards, ...(removed ? { removed } : {}) }
+                ? {
+                    ...x,
+                    cards,
+                    ...(removed ? { removed } : {}),
+                    ...(removedSections ? { removedSections } : {}),
+                  }
                 : x
             ),
           }
@@ -1188,6 +1228,11 @@ export default function NewsletterAdmin({
           campaign: draft.id,
           key: alert.key,
           queue: queueId,
+          // What this page listed for that Broom item (the fingerprint that
+          // came with its changes): the Fix goes on that, or not at all.
+          shown: queueId
+            ? (alert.broom.find(b => b.id === queueId)?.shown ?? undefined)
+            : undefined,
           message: draft.messageId ?? undefined,
         }),
       })
@@ -1200,6 +1245,11 @@ export default function NewsletterAdmin({
         error?: string
         problems?: string[]
       }
+      // Broom's change is no longer the one listed here (412), or the item
+      // is not one to apply from here any more (409: decided meanwhile, or
+      // left to the Queue): nothing was applied, and the listings are read
+      // again so the list says what the row holds now.
+      if (res.status === 412 || res.status === 409) recheckListings(draft.id)
       if (!res.ok || !body.cards || !body.alerts)
         throw new Error(
           body.problems?.join('; ') ?? body.error ?? `HTTP ${res.status}`
@@ -1639,8 +1689,8 @@ export default function NewsletterAdmin({
                       <ReorderPanel
                         key={draft.id}
                         draft={draft}
-                        onSaved={(cards, text, removed) =>
-                          draftChanged(draft.id, cards, text, removed)
+                        onSaved={(cards, text, removed, sections) =>
+                          draftChanged(draft.id, cards, text, removed, sections)
                         }
                         onUnsavedChange={pending =>
                           setUnsavedId(id =>
@@ -1823,7 +1873,12 @@ function ReorderPanel({
   onUnsavedChange,
 }: {
   draft: Draft
-  onSaved: (cards: CardGroup[], notice: string, removed?: RemovedCard[]) => void
+  onSaved: (
+    cards: CardGroup[],
+    notice: string,
+    removed?: RemovedCard[],
+    removedSections?: RemovedSection[]
+  ) => void
   /** True while something here isn't in the draft yet; the page holds Send
    *  test and Approve & send back until it is. */
   onUnsavedChange: (unsaved: boolean) => void
@@ -1863,13 +1918,17 @@ function ReorderPanel({
     card: CardInfo
   } | null>(null)
   const [removeShown, removeClosing] = useClosing(removing)
+  /** The section waiting on its Remove dialog (2 Dec 2026). */
+  const [removingSection, setRemovingSection] = useState<CardGroup | null>(null)
+  const [sectionShown, sectionClosing] = useClosing(removingSection)
   /** A removal or a put back in flight, or how the last one went (said in
-   *  the panel); `undo` = the card just removed, which the line offers to
-   *  put back. */
+   *  the panel); `undo` = the card just removed, `undoSection` the section
+   *  just removed, which the line offers to put back. */
   const [removeNote, setRemoveNote] = useState<{
     kind: 'busy' | 'ok' | 'error'
     text: string
     undo?: { gid: string; key: string; title: string }
+    undoSection?: { gid: string; label: string }
   } | null>(null)
   const removeBusy = removeNote?.kind === 'busy'
   /** The cards taken out of this draft, oldest first (Put back, 29 Oct
@@ -1877,6 +1936,20 @@ function ReorderPanel({
   const [removed, setRemoved] = useState<RemovedCard[]>(
     () => draft.removed ?? []
   )
+  /** The sections taken out of this draft, oldest first (2 Dec 2026, Bryce:
+   *  "I need to be able to delete an entire section"). */
+  const [removedSecs, setRemovedSecs] = useState<RemovedSection[]>(
+    () => draft.removedSections ?? []
+  )
+  /** The section whose heading is open in its editor, and the text in its
+   *  box (Bryce, 2 Dec 2026: "we need to be able to edit the header to newly
+   *  announced / newly added"). Saves itself like card text. */
+  const [headingOpen, setHeadingOpen] = useState<string | null>(null)
+  const [headingText, setHeadingText] = useState('')
+  const [savingHeading, setSavingHeading] = useState(false)
+  const [headingError, setHeadingError] = useState<string | null>(null)
+  /** At least one heading save went through since its editor opened. */
+  const [headingSavedOnce, setHeadingSavedOnce] = useState(false)
 
   // Chrome doesn't always fire dragend on a row React moved in the DOM while
   // it was being dragged, which left that row dimmed after the drop (Bryce,
@@ -2086,6 +2159,98 @@ function ReorderPanel({
         status: { error: err instanceof Error ? err.message : String(err) },
       })
     }
+  }
+
+  const headingGroup =
+    (headingOpen && groups.find(g => g.id === headingOpen)) || null
+  const headingClean = headingText.replace(/\s+/g, ' ').trim()
+  const pendingHeading =
+    headingGroup?.heading && headingClean !== headingGroup.heading.value
+      ? headingClean
+      : null
+
+  /** Write the open section heading into the draft. Resolves true when
+   *  there was nothing to save or the save went through. */
+  async function saveHeading(): Promise<boolean> {
+    if (inFlight.current) await inFlight.current
+    if (!headingGroup || pendingHeading === null) return true
+    if (!pendingHeading) return false
+    const gid = headingGroup.id
+    const heading = pendingHeading
+    const run = (async () => {
+      setSavingHeading(true)
+      setHeadingError(null)
+      try {
+        const res = await fetch('/api/admin/newsletter/heading', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            campaign: draft.id,
+            message: draft.messageId ?? undefined,
+            group: gid,
+            heading,
+          }),
+        })
+        const body = (await res.json()) as {
+          error?: string
+          problems?: string[]
+          cards?: CardGroup[]
+        }
+        if (!res.ok || !body.cards) {
+          throw new Error(
+            body.problems?.length
+              ? body.problems.join('; ')
+              : (body.error ?? `HTTP ${res.status}`)
+          )
+        }
+        // The saved headings become the baseline; the box keeps what's in it
+        // and any unsaved card order stays on screen.
+        const saved = new Map(body.cards.map(g => [g.id, g]))
+        setGroups(gs =>
+          gs.map(g => {
+            const s = saved.get(g.id)
+            return s ? { ...g, label: s.label, heading: s.heading } : g
+          })
+        )
+        setHeadingSavedOnce(true)
+        onSaved(body.cards, '')
+        return true
+      } catch (err) {
+        setHeadingError(err instanceof Error ? err.message : String(err))
+        return false
+      } finally {
+        setSavingHeading(false)
+      }
+    })()
+    inFlight.current = run
+    const ok = await run
+    inFlight.current = null
+    return ok
+  }
+
+  const saveHeadingRef = useRef(saveHeading)
+  useEffect(() => {
+    saveHeadingRef.current = saveHeading
+  })
+  useEffect(() => {
+    if (!pendingHeading || savingHeading) return
+    const timer = window.setTimeout(
+      () => void saveHeadingRef.current(),
+      AUTOSAVE_DELAY_MS
+    )
+    return () => window.clearTimeout(timer)
+  }, [pendingHeading, savingHeading])
+
+  async function openHeading(g: CardGroup) {
+    if (!(await saveHeading())) return
+    setHeadingOpen(g.id)
+    setHeadingText(g.heading?.value ?? g.label)
+    setHeadingError(null)
+    setHeadingSavedOnce(false)
+  }
+
+  async function closeHeading() {
+    if (await saveHeading()) setHeadingOpen(null)
   }
 
   function move(gid: string, from: number, to: number) {
@@ -2314,9 +2479,107 @@ function ReorderPanel({
     inFlight.current = null
   }
 
+  /** Take a whole section out of the draft, or put one back (2 Dec 2026,
+   *  Bryce: "I need to be able to delete an entire section"). The draft's
+   *  answer replaces the cards on screen; the panel says what happened to
+   *  the cards' Newsletter ticks. Waits for a save in flight, like Remove. */
+  async function sectionChange(
+    section: { gid: string; label: string },
+    how: 'remove' | 'undo' | 'list'
+  ) {
+    const removing = how === 'remove'
+    setRemovingSection(null)
+    if (removing) {
+      // Its open editors go with it, unsaved text and all.
+      if (editing?.gid === section.gid) setEditing(null)
+      if (headingOpen === section.gid) setHeadingOpen(null)
+    }
+    if (inFlight.current) await inFlight.current
+    const run = (async () => {
+      setRemoveNote({
+        kind: 'busy',
+        text: `${removing ? 'Removing' : 'Putting back'} the section “${section.label}”…`,
+      })
+      try {
+        const res = await fetch(
+          `/api/admin/newsletter/${removing ? 'remove-section' : 'put-back-section'}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              campaign: draft.id,
+              message: draft.messageId ?? undefined,
+              group: section.gid,
+              ...(removing ? {} : { from: how }),
+            }),
+          }
+        )
+        const body = (await res.json()) as {
+          error?: string
+          problems?: string[]
+          cards?: CardGroup[]
+          removed?: RemovedCard[]
+          removedSections?: RemovedSection[]
+          ticks?: SectionTicks
+        }
+        if (!res.ok || !body.cards) {
+          throw new Error(
+            body.problems?.length
+              ? body.problems.join('; ')
+              : (body.error ?? `HTTP ${res.status}`)
+          )
+        }
+        setGroups(body.cards.map(g => ({ ...g, cards: [...g.cards] })))
+        setRemoved(body.removed ?? [])
+        setRemovedSecs(body.removedSections ?? [])
+        onSaved(body.cards, '', body.removed ?? [], body.removedSections ?? [])
+        const ticks = body.ticks ?? { changed: 0, failed: [] }
+        const n = ticks.changed
+        const boxes =
+          n === 1 ? 'Its card’s Newsletter box' : `${n} Newsletter boxes`
+        const failed = ticks.failed.length
+        setRemoveNote({
+          kind: 'ok',
+          text: removing
+            ? `Removed the section “${section.label}”.${
+                n > 0
+                  ? ` ${boxes} in Airtable ${n === 1 ? 'is' : 'are'} unticked, so Pen can use ${n === 1 ? 'it' : 'them'} in a later issue.`
+                  : ''
+              }${
+                failed > 0
+                  ? ` ${failed === 1 ? 'One Newsletter box' : `${failed} Newsletter boxes`} in Airtable couldn’t be unticked (${ticks.failed[0]}): untick ${failed === 1 ? 'it' : 'them'} there if ${failed === 1 ? 'it' : 'they'} should go in a later issue.`
+                  : ''
+              }`
+            : `Put back the section “${section.label}” where it was.${
+                n > 0
+                  ? ` ${boxes} in Airtable ${n === 1 ? 'is' : 'are'} ticked again.`
+                  : ''
+              }${
+                failed > 0
+                  ? ` ${failed === 1 ? 'One Newsletter box' : `${failed} Newsletter boxes`} in Airtable couldn’t be ticked again (${ticks.failed[0]}): tick ${failed === 1 ? 'it' : 'them'} there, or Pen may pick ${failed === 1 ? 'it' : 'them'} for a later issue too.`
+                  : ''
+              }`,
+          undoSection: removing ? section : undefined,
+        })
+        return true
+      } catch (err) {
+        setRemoveNote({
+          kind: 'error',
+          text: `The section “${section.label}” not ${
+            removing ? 'removed' : 'put back'
+          }: ${err instanceof Error ? err.message : String(err)}`,
+        })
+        return false
+      }
+    })()
+    inFlight.current = run
+    await run
+    inFlight.current = null
+  }
+
   // ActiveCampaign sometimes takes 10+ seconds a request; say so rather than
   // leave "Saving…" looking stuck.
-  const busy = saving || savingCard || removeBusy
+  const busy = saving || savingCard || savingHeading || removeBusy
   const [slow, setSlow] = useState(false)
   useEffect(() => {
     if (!busy) {
@@ -2332,7 +2595,13 @@ function ReorderPanel({
   // a test copy or an approval sent now would go out without it, so the page
   // waits. Cleared when the panel closes.
   const unsaved =
-    Boolean(pendingKey) || dirty || saving || savingCard || removeBusy
+    Boolean(pendingKey) ||
+    pendingHeading !== null ||
+    dirty ||
+    saving ||
+    savingCard ||
+    savingHeading ||
+    removeBusy
   const unsavedRef = useRef(onUnsavedChange)
   useEffect(() => {
     unsavedRef.current = onUnsavedChange
@@ -2363,7 +2632,99 @@ function ReorderPanel({
       {groups.map(g => (
         <div key={g.id} className={styles.reorderGroup}>
           {groups.length > 1 && (
-            <div className={styles.reorderGroupLabel}>{g.label}</div>
+            <div className={styles.reorderGroupHead}>
+              <span className={styles.reorderGroupLabel}>
+                {g.label}
+                {g.heading?.original != null && headingOpen !== g.id && (
+                  <span className={styles.rowEdited}> · edited</span>
+                )}
+              </span>
+              {g.heading && (
+                <button
+                  type="button"
+                  className={styles.rowButton}
+                  disabled={saving}
+                  aria-expanded={headingOpen === g.id}
+                  aria-label={`${
+                    headingOpen === g.id ? 'Close' : 'Edit'
+                  } the heading “${g.label}”`}
+                  onClick={() =>
+                    void (headingOpen === g.id
+                      ? closeHeading()
+                      : openHeading(g))
+                  }
+                >
+                  {headingOpen === g.id ? 'Close' : 'Edit'}
+                </button>
+              )}
+              {g.heading && (
+                <button
+                  type="button"
+                  className={`${styles.rowButton} ${styles.rowIconButton}`}
+                  disabled={busy || dirty}
+                  aria-label={`Remove the section “${g.label}” from this issue`}
+                  title="Remove the whole section from this issue"
+                  onClick={() => setRemovingSection(g)}
+                >
+                  <Icon src="/images/icons/trash.svg" size={16} />
+                </button>
+              )}
+            </div>
+          )}
+          {g.heading && (
+            <Collapse open={headingOpen === g.id}>
+              <div className={styles.fitEditor}>
+                <div className={styles.fieldBlock}>
+                  <label className={styles.fitLabel}>
+                    Section heading
+                    <GrowingTextarea
+                      value={headingOpen === g.id ? headingText : g.label}
+                      autoFocus
+                      onChange={e => setHeadingText(e.target.value)}
+                      onBlur={() => void saveHeading()}
+                    />
+                  </label>
+                  {g.heading.original !== null &&
+                    headingClean !== g.heading.original && (
+                      <div className={styles.fieldActions}>
+                        <button
+                          type="button"
+                          className={styles.rowButton}
+                          title={g.heading.original}
+                          onClick={() =>
+                            setHeadingText(g.heading?.original ?? '')
+                          }
+                        >
+                          As built
+                        </button>
+                      </div>
+                    )}
+                </div>
+                {headingOpen === g.id && (
+                  <p
+                    className={
+                      headingError || !headingClean
+                        ? styles.noticeError
+                        : styles.notice
+                    }
+                    role="status"
+                    aria-live="polite"
+                  >
+                    {headingError
+                      ? `Not saved: ${headingError}`
+                      : !headingClean
+                        ? 'Not saved yet: the heading can’t be empty.'
+                        : savingHeading
+                          ? `Saving…${slowNote}`
+                          : pendingHeading
+                            ? 'Saves when you pause typing.'
+                            : headingSavedOnce
+                              ? 'All changes saved to the draft.'
+                              : 'Changes save by themselves as you type.'}
+                  </p>
+                )}
+              </div>
+            </Collapse>
           )}
           <ol className={styles.reorderList}>
             {g.cards.map((c, i) => {
@@ -2596,51 +2957,90 @@ function ReorderPanel({
           </ol>
         </div>
       ))}
-      {removed.length > 0 && (
+      {(removed.length > 0 || removedSecs.length > 0) && (
         <div className={styles.reorderGroup}>
           <div className={styles.reorderGroupLabel}>
             Removed from this issue
           </div>
           <ul className={styles.reorderList}>
-            {[...removed].reverse().map(r => (
+            {[...removedSecs].reverse().map(r => (
               <li
-                key={`${r.group}:${r.key}`}
+                key={`section:${r.group}`}
                 className={`${styles.reorderRow} ${styles.removedRow}`}
               >
                 <span className={styles.reorderTitle}>
-                  {r.title}
-                  {groups.length > 1 && (
-                    <span className={styles.removedSection}>
-                      {' '}
-                      · {groups.find(g => g.id === r.group)?.label ?? r.group}
-                    </span>
-                  )}
-                </span>
-                {r.canPutBack ? (
-                  <button
-                    type="button"
-                    className={styles.rowButton}
-                    disabled={busy || dirty}
-                    aria-label={`Put “${r.title}” back into this issue`}
-                    onClick={() =>
-                      void putBack(
-                        { gid: r.group, key: r.key, title: r.title },
-                        'list'
-                      )
-                    }
-                  >
-                    Put back
-                  </button>
-                ) : (
-                  <span
-                    className={styles.removedSection}
-                    title="Removed before Put back existed (29 October 2026), so its copy wasn’t kept. A rebuild of the issue with --put-back brings it back."
-                  >
-                    Needs a rebuild to put back
+                  {r.label}
+                  <span className={styles.removedSection}>
+                    {' '}
+                    · whole section
+                    {r.titles.length > 0 &&
+                      `, ${r.titles.length} card${r.titles.length === 1 ? '' : 's'}`}
                   </span>
-                )}
+                </span>
+                <button
+                  type="button"
+                  className={styles.rowButton}
+                  disabled={busy || dirty}
+                  title={r.titles.join(' · ')}
+                  aria-label={`Put the section “${r.label}” back into this issue`}
+                  onClick={() =>
+                    void sectionChange({ gid: r.group, label: r.label }, 'list')
+                  }
+                >
+                  Put back
+                </button>
               </li>
             ))}
+            {[...removed].reverse().map(r => {
+              const sectionOut = removedSecs.find(s => s.group === r.group)
+              return (
+                <li
+                  key={`${r.group}:${r.key}`}
+                  className={`${styles.reorderRow} ${styles.removedRow}`}
+                >
+                  <span className={styles.reorderTitle}>
+                    {r.title}
+                    {groups.length + removedSecs.length > 1 && (
+                      <span className={styles.removedSection}>
+                        {' '}
+                        ·{' '}
+                        {groups.find(g => g.id === r.group)?.label ??
+                          sectionOut?.label ??
+                          r.group}
+                      </span>
+                    )}
+                  </span>
+                  {r.canPutBack ? (
+                    <button
+                      type="button"
+                      className={styles.rowButton}
+                      disabled={busy || dirty || Boolean(sectionOut)}
+                      title={
+                        sectionOut
+                          ? 'Its section is out of this issue: put the section back first'
+                          : undefined
+                      }
+                      aria-label={`Put “${r.title}” back into this issue`}
+                      onClick={() =>
+                        void putBack(
+                          { gid: r.group, key: r.key, title: r.title },
+                          'list'
+                        )
+                      }
+                    >
+                      Put back
+                    </button>
+                  ) : (
+                    <span
+                      className={styles.removedSection}
+                      title="Removed before Put back existed (29 October 2026), so its copy wasn’t kept. A rebuild of the issue with --put-back brings it back."
+                    >
+                      Needs a rebuild to put back
+                    </span>
+                  )}
+                </li>
+              )
+            })}
           </ul>
         </div>
       )}
@@ -2685,30 +3085,54 @@ function ReorderPanel({
         >
           {removeNote.text}
           {removeNote.kind === 'busy' && slowNote}
-          {removeNote.kind === 'ok' && removeNote.undo && (
-            <>
-              {' '}
-              <button
-                type="button"
-                className={styles.rowButton}
-                disabled={busy || dirty}
-                onClick={() => {
-                  const undo = removeNote.undo
-                  if (undo) void putBack(undo, 'undo')
-                }}
-              >
-                Undo
-              </button>
-            </>
-          )}
+          {removeNote.kind === 'ok' &&
+            (removeNote.undo || removeNote.undoSection) && (
+              <>
+                {' '}
+                <button
+                  type="button"
+                  className={styles.rowButton}
+                  disabled={busy || dirty}
+                  onClick={() => {
+                    const { undo, undoSection } = removeNote
+                    if (undo) void putBack(undo, 'undo')
+                    else if (undoSection)
+                      void sectionChange(undoSection, 'undo')
+                  }}
+                >
+                  Undo
+                </button>
+              </>
+            )}
         </p>
       )}
       {removeShown && (
-        <ConfirmRemoveCard
-          title={removeShown.card.title}
+        <ConfirmRemove
+          question={`Remove “${removeShown.card.title}” from this issue?`}
+          note="It comes out of this email now, and a rebuild of the issue leaves it out too. Its Newsletter box in Airtable is unticked, so Pen can put it in a later issue."
+          confirmLabel="Remove card"
           closing={removeClosing}
           onCancel={() => setRemoving(null)}
           onConfirm={() => void removeCard(removeShown.gid, removeShown.card)}
+        />
+      )}
+      {sectionShown && (
+        <ConfirmRemove
+          question={`Remove the whole “${sectionShown.label}” section from this issue?`}
+          note={`Its heading and ${
+            sectionShown.cards.length === 1
+              ? `its card (${sectionShown.cards[0].title})`
+              : `all ${sectionShown.cards.length} of its cards`
+          } come out of this email now, and a rebuild of the issue leaves the section out too. Events and Training cards get their Newsletter box in Airtable unticked, so Pen can put them in a later issue. Put back brings the section back.`}
+          confirmLabel="Remove section"
+          closing={sectionClosing}
+          onCancel={() => setRemovingSection(null)}
+          onConfirm={() =>
+            void sectionChange(
+              { gid: sectionShown.id, label: sectionShown.label },
+              'remove'
+            )
+          }
         />
       )}
     </div>
@@ -2759,6 +3183,9 @@ function ListingChanges({
           const fix = a.broom.find(b => b.status !== 'Revising') ?? null
           const revising = a.broom.length > 0 && !fix
           const busy = busyKey === a.key
+          // Edits saved on the item in the Queue, or a suggestion or a
+          // question waiting on it: decided there, where all of it shows.
+          const held = fix?.queueOnly ?? null
           return (
             <li key={a.key} className={styles.changeItem}>
               <span className={styles.changeName}>{a.title}</span>
@@ -2793,11 +3220,15 @@ function ListingChanges({
                   <button
                     type="button"
                     className={styles.rowButton}
-                    disabled={disabled || (fix != null && !canQueue)}
+                    disabled={
+                      disabled || (fix != null && !canQueue) || held != null
+                    }
                     title={
-                      fix && !canQueue
-                        ? 'Applying a Broom fix needs Queue access'
-                        : undefined
+                      held
+                        ? queueOnlyText(held)
+                        : fix && !canQueue
+                          ? 'Applying a Broom fix needs Queue access'
+                          : undefined
                     }
                     onClick={() => onFix(a, fix?.id ?? null)}
                   >
@@ -2807,6 +3238,15 @@ function ListingChanges({
                         ? 'Fix listing and email'
                         : 'Update email'}
                   </button>
+                </span>
+              )}
+              {canFix && fix && held && (
+                <span className={`${styles.changeLine} ${styles.muted}`}>
+                  {queueOnlyLead(held)}:{' '}
+                  <a className={styles.changeLink} href={queueItemHref(fix.id)}>
+                    {QUEUE_ONLY_LINK}
+                  </a>
+                  .
                 </span>
               )}
               {revising && (
@@ -3665,17 +4105,21 @@ function ConfirmDelete({
   )
 }
 
-/** Confirmation for Remove on a card row: what removing does, in plain
- *  words. Focus starts on "Go back". */
-function ConfirmRemoveCard({
-  title,
+/** Confirmation for Remove on a card row or a section: what removing does,
+ *  in plain words. Focus starts on "Go back". */
+function ConfirmRemove({
+  question,
+  note,
+  confirmLabel,
   closing = false,
   onCancel,
   onConfirm,
 }: {
+  question: string
+  note: string
+  confirmLabel: string
   /** Playing its closing animation: shown, but no longer usable. */
   closing?: boolean
-  title: string
   onCancel: () => void
   onConfirm: () => void
 }) {
@@ -3702,13 +4146,9 @@ function ConfirmRemoveCard({
         onClick={e => e.stopPropagation()}
       >
         <h2 id="confirm-remove-card-title" className={styles.dialogTitle}>
-          Remove “{title}” from this issue?
+          {question}
         </h2>
-        <p className={styles.dialogNote}>
-          It comes out of this email now, and a rebuild of the issue leaves it
-          out too. Its Newsletter box in Airtable is unticked, so Pen can put it
-          in a later issue.
-        </p>
+        <p className={styles.dialogNote}>{note}</p>
         <div className={styles.dialogActions}>
           <button
             ref={backRef}
@@ -3723,7 +4163,7 @@ function ConfirmRemoveCard({
             className={styles.buttonPrimary}
             onClick={onConfirm}
           >
-            Remove card
+            {confirmLabel}
           </button>
         </div>
       </div>

@@ -4,7 +4,9 @@
 
 import type { NewsletterSubscribers } from '@/lib/admin/newsletter-subscribers'
 import type { DateRange } from '@/lib/analytics/events'
+import { ALL_NEWSLETTERS_BEFORE } from '@/lib/analytics/all-newsletters-before'
 import {
+  ALL_NEWSLETTERS_FROM,
   NEWSLETTERS,
   subscriberPoints,
   valueAt,
@@ -273,19 +275,123 @@ export function feedTile(
   }
 }
 
-/** The Newsletters tab's subscriber tiles: each newsletter's subscribers now
- *  (at the range's end, for a range in the past), where it stood when the
- *  range began, and the line between: its Substack issues before the move,
- *  its ActiveCampaign list's size at the end of each day since. A newsletter
- *  with nothing to draw (no export, and its list not read yet) gets no
- *  tile. */
+/** The part of a subscriber line a range shows: its first and last day,
+ *  the points between (opening with the figure the line had on its first
+ *  day, when no point falls on it), and its From with the words for it.
+ *  Null when the range has nothing to draw. */
+function subscriberWindow(
+  points: { t: number; v: number; note: string }[],
+  range: DateRange,
+  end: number
+) {
+  const day = (t: number) => Math.floor(t / DAY_MS) * DAY_MS
+  if (points.length === 0) return null
+  const first = Math.max(
+    range.startMs != null ? day(range.startMs) : points[0].t,
+    points[0].t
+  )
+  const last = day(end)
+  const shown = points.filter(p => p.t >= first && p.t <= last)
+  // Weekly issues leave days without a point, so the chart starts with the
+  // figure it had on its first day, as of the issue before.
+  const before = points.filter(p => p.t < first).slice(-1)[0]
+  if (!before && shown.length === 0) return null
+  const opening =
+    before && (shown.length === 0 || shown[0].t > first)
+      ? [{ t: first, v: before.v, note: `as of ${dayWords(before.t)}` }]
+      : []
+  const from =
+    range.startMs != null ? valueAt(points, range.startMs) : points[0].v
+  const fromWords =
+    range.startMs == null
+      ? `From = the first issue, on ${dayWords(points[0].t)}.`
+      : from == null
+        ? 'There’s no From, since the range begins before the first issue.'
+        : `From = the figure on ${dayWords(range.startMs)}.`
+  return {
+    first,
+    last,
+    points: [...opening, ...shown],
+    from,
+    fromWords,
+    value: valueAt(points, end) ?? 0,
+  }
+}
+
+/** "Events and Training moved on 8 October 2026, Funding on 21 October
+ *  2026, …": the newsletters grouped by the day they moved. */
+function movedWords(): string {
+  const byDay = new Map<string, string[]>()
+  for (const n of NEWSLETTERS)
+    byDay.set(n.movedOn, [...(byDay.get(n.movedOn) ?? []), n.label])
+  return [...byDay]
+    .map(
+      ([d, labels], i) =>
+        `${labels.join(' and ')}${i === 0 ? ' moved' : ''} on ${dayWords(Date.parse(`${d}T00:00:00Z`))}`
+    )
+    .join(', ')
+}
+
+/** The All newsletters tile: how many different people get at least one of
+ *  the newsletters, so someone on several counts once. Up to the day before
+ *  the last move it's the fixed figures worked out from the Substack exports
+ *  and the lists (all-newsletters-before.ts); since then, the lists' own
+ *  figures, worked out with the rest every three hours. */
+function allNewslettersTile(
+  subs: NewsletterSubscribers,
+  range: DateRange,
+  end: number
+): TrendTile | null {
+  const days = subs.history?.days.all
+  const points = subscriberPoints(
+    ALL_NEWSLETTERS_BEFORE.map(([d, n]) => ({
+      t: Date.parse(`${d}T00:00:00Z`),
+      n,
+    })),
+    days ?? [],
+    ALL_NEWSLETTERS_FROM,
+    null
+  )
+  const w = subscriberWindow(points, range, end)
+  if (!w) return null
+  const firstMove = Math.min(
+    ...NEWSLETTERS.map(n => Date.parse(`${n.movedOn}T00:00:00Z`))
+  )
+  return {
+    key: 'subscribers-all',
+    label: 'All newsletters',
+    unit: 'people',
+    value: w.value,
+    from: w.from,
+    note: [
+      `All newsletters = how many different people get at least one of the newsletters (${NEWSLETTERS.map(n => n.label).join(', ')}), so someone on several counts once. Since ${dayWords(Date.parse(`${ALL_NEWSLETTERS_FROM}T00:00:00Z`))} it’s the people on at least one of their lists in ActiveCampaign at the end of each day, leaving out unsubscribes, bounces, and signups still waiting for a confirming click.`,
+      `Before then, a newsletter still on Substack counts the people its latest issue was emailed to (${movedWords()}), matched with the lists by email. Those figures were worked out once, on 1 December 2026.`,
+      days
+        ? 'Unlike the other tiles, the last point is the latest count worked out (every three hours), not a live one.'
+        : `The figures since ${dayWords(Date.parse(`${ALL_NEWSLETTERS_FROM}T00:00:00Z`))} are being worked out and show on the next load.`,
+      w.fromWords,
+    ].join(' '),
+    step: 'day',
+    first: w.first,
+    last: w.last,
+    points: w.points,
+    markers: [{ t: firstMove, label: 'Moved to ActiveCampaign' }],
+  }
+}
+
+/** The Newsletters tab's subscriber tiles: All newsletters first, then each
+ *  newsletter's subscribers now (at the range's end, for a range in the
+ *  past), where it stood when the range began, and the line between: its
+ *  Substack issues before the move, its ActiveCampaign list's size at the
+ *  end of each day since. A newsletter with nothing to draw (no export, and
+ *  its list not read yet) gets no tile. */
 export function subscriberTiles(
   subs: NewsletterSubscribers,
   range: DateRange
 ): TrendTile[] {
-  const day = (t: number) => Math.floor(t / DAY_MS) * DAY_MS
   const end = Math.min(range.endMs ?? subs.liveAt, subs.liveAt)
-  const tiles: TrendTile[] = []
+  const all = allNewslettersTile(subs, range, end)
+  const tiles: TrendTile[] = all ? [all] : []
   for (const n of NEWSLETTERS) {
     const exported = subs.substack.get(n.substack)
     const live = subs.live?.[n.list]
@@ -295,29 +401,8 @@ export function subscriberTiles(
       n.movedOn,
       live != null ? { t: subs.liveAt, n: live } : null
     )
-    if (points.length === 0) continue
-    const first = Math.max(
-      range.startMs != null ? day(range.startMs) : points[0].t,
-      points[0].t
-    )
-    const last = day(end)
-    const shown = points.filter(p => p.t >= first && p.t <= last)
-    // Weekly issues leave days without a point, so the chart starts with the
-    // figure it had on its first day, as of the issue before.
-    const before = points.filter(p => p.t < first).slice(-1)[0]
-    if (!before && shown.length === 0) continue
-    const opening =
-      before && (shown.length === 0 || shown[0].t > first)
-        ? [{ t: first, v: before.v, note: `as of ${dayWords(before.t)}` }]
-        : []
-    const from =
-      range.startMs != null ? valueAt(points, range.startMs) : points[0].v
-    const fromWords =
-      range.startMs == null
-        ? `From = the first issue, on ${dayWords(points[0].t)}.`
-        : from == null
-          ? 'There’s no From, since the range begins before the first issue.'
-          : `From = the figure on ${dayWords(range.startMs)}.`
+    const w = subscriberWindow(points, range, end)
+    if (!w) continue
     const moved = n.movedOn ? Date.parse(`${n.movedOn}T00:00:00Z`) : null
     // Events and Training were one newsletter on Substack.
     const together = NEWSLETTERS.filter(m => m.substack === n.substack)
@@ -330,7 +415,7 @@ export function subscriberTiles(
           `${n.label} subscribers = people on the ${n.label} list in ActiveCampaign at the end of each day, leaving out unsubscribes, bounces, and any signup still waiting for its confirming click (every signup needed one until 12 November 2026).`,
           exported
             ? `Before ${dayWords(moved)} ${wasOnSubstack}, and the line shows how many people each issue was emailed to. Substack’s own subscriber count is higher, as it includes readers of its app who don’t get email.`
-            : `Before ${dayWords(moved)} ${wasOnSubstack}; add its export below to chart those years.`,
+            : `Before ${dayWords(moved)} ${wasOnSubstack}, and its Substack export was never added, so the line starts at the move.`,
           subs.history
             ? ''
             : 'The day-by-day figures since the move are being worked out and show on the next load.',
@@ -345,13 +430,13 @@ export function subscriberTiles(
       key: `subscribers-${n.key}`,
       label: moved ? `${n.label} subscribers` : `${n.label} (Substack)`,
       unit: 'subscribers',
-      value: valueAt(points, end) ?? 0,
-      from,
-      note: [...what, fromWords].filter(Boolean).join(' '),
+      value: w.value,
+      from: w.from,
+      note: [...what, w.fromWords].filter(Boolean).join(' '),
       step: 'day',
-      first,
-      last,
-      points: [...opening, ...shown],
+      first: w.first,
+      last: w.last,
+      points: w.points,
       markers:
         moved != null ? [{ t: moved, label: 'Moved to ActiveCampaign' }] : [],
     })

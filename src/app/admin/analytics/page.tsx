@@ -100,7 +100,6 @@ import RefreshIfStale from './RefreshIfStale'
 import PreloadLink, { type Preload } from './PreloadLink'
 import SortableTable, { type SortColumn, type SortValue } from './SortableTable'
 import TrendChart, { type TrendTile } from './TrendChart'
-import SubstackUpload from './SubstackUpload'
 import {
   eventTiles,
   feedDays,
@@ -490,8 +489,6 @@ export default async function AnalyticsPage({
   // Org pages put figures outside the admin, so only Admin admin's editors
   // make them (the API checks the same).
   const canShare = canEdit(access, 'manageUsers')
-  // Adding a newsletter's Substack export is for the people who send them.
-  const canAddExport = canEdit(access, 'newsletter')
 
   const sp = await searchParams
   const query = readQuery(sp)
@@ -517,14 +514,7 @@ export default async function AnalyticsPage({
           first(sp.source)
         )
       : null
-  const live = (
-    <AnalyticsView
-      sp={sp}
-      query={query}
-      canShare={canShare}
-      canAddExport={canAddExport}
-    />
-  )
+  const live = <AnalyticsView sp={sp} query={query} canShare={canShare} />
   if (!saved) return live
   return (
     <Suspense
@@ -533,7 +523,6 @@ export default async function AnalyticsPage({
           sp={sp}
           query={query}
           canShare={canShare}
-          canAddExport={canAddExport}
           saved={saved}
         />
       }
@@ -549,15 +538,12 @@ async function AnalyticsView({
   sp,
   query,
   canShare,
-  canAddExport,
   saved,
 }: {
   sp: SearchParams
   query: Query
   /** May make org pages from the Org lookup tab. */
   canShare: boolean
-  /** May add a newsletter's Substack export on the Newsletters tab. */
-  canAddExport: boolean
   saved?: { at: number; data: DashboardData }
 }) {
   const { range, unique, tabReq, onResourceTab } = query
@@ -1362,7 +1348,6 @@ async function AnalyticsView({
                 tiles={newsletterTiles}
                 label="Newsletter subscribers and signups"
               />
-              {canAddExport && <SubstackUpload />}
             </Panel>
           )}
 
@@ -2395,7 +2380,7 @@ function NewslettersPagePanel({ stats }: { stats: NewslettersPageStats }) {
  *  /admin/newsletter, and put back. */
 function CardEditsPanel({ counts }: { counts: CardEditCounts | null }) {
   return (
-    <Panel title="Cards removed from drafts">
+    <Panel title="Cards and sections removed from drafts">
       {counts === null ? (
         <p className={styles.dim}>
           Couldn&apos;t read the counts just now — try refreshing in a moment.
@@ -2412,6 +2397,15 @@ function CardEditsPanel({ counts }: { counts: CardEditCounts | null }) {
               name: 'Put back later, from the list of removed cards',
               count: counts['put-back'],
             },
+            { name: 'Whole sections removed', count: counts['remove-section'] },
+            {
+              name: 'Sections put back with Undo, right after removing',
+              count: counts['put-back-section-undo'],
+            },
+            {
+              name: 'Sections put back later, from the list',
+              count: counts['put-back-section'],
+            },
           ]}
           labelHead="What"
           countHead="Count"
@@ -2420,7 +2414,8 @@ function CardEditsPanel({ counts }: { counts: CardEditCounts | null }) {
       <p className={styles.caption}>
         Cards taken out of a newsletter draft with the trash button on
         /admin/newsletter, and how many were put back, test lists included.
-        Counted per day (UTC), since Put back arrived on 29 October 2026.
+        Counted per day (UTC), since Put back arrived on 29 October 2026; whole
+        sections since 2 December 2026.
       </p>
     </Panel>
   )
@@ -3368,6 +3363,23 @@ function ChatbotView({
             { label: 'Clicked a result', value: funnel.clicked },
           ]}
         />
+      </Panel>
+
+      <Panel title="Documents and dictation · unique users">
+        <div className={styles.funnel}>
+          <Stat label="attached a document" value={n(funnel.attached)} />
+          <Stat label="started dictating" value={n(funnel.dictationStarted)} />
+          <Stat
+            label="sent a dictated message"
+            value={n(funnel.dictatedSent)}
+          />
+        </div>
+        <p className={styles.caption}>
+          Counted since both were added to the chatbot. The dictation button
+          only shows on computers, in browsers that can do it (not Firefox).
+          Each dictated message is marked “[Dictated with the microphone.]” in
+          the chatbot log.
+        </p>
       </Panel>
 
       <Panel title="Repeat use · unique users">

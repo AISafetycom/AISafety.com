@@ -191,8 +191,8 @@ export default async function Home() {
             <div className="featured-img">
               <Image
                 loading="lazy"
-                src="/images/ai-horizons-forum-logo.webp"
-                alt="AI Horizons Forum logo"
+                src="/images/ea-global-logo.webp"
+                alt="EA Global logo"
                 width={64}
                 height={64}
                 className="card-image"
@@ -200,27 +200,27 @@ export default async function Home() {
             </div>
             <div>
               <h3 className="shadow-text padding-bottom-8px">
-                AI Horizons Forum
+                EA Global: San Francisco 2027
               </h3>
               <p className="paragraph-small-bold shadow-text">
                 {/* Format: "DATE · CITY, COUNTRY" – short month so it stays on one line */}
-                12–13 Dec 2026 · San Francisco, USA
+                19–21 Mar 2027 · San Francisco, USA
               </p>
             </div>
           </div>
           <p className="padding-bottom-40px">
-            Talks, 1-1s, and structured networking for people working to make
-            transformative AI go well, and those well-positioned to join them.
+            3-day conference with talks, workshops, and networking in AI safety
+            and other effective altruism cause areas.
           </p>
           <Button
             as={TrackedLink}
             variant="clear-border"
-            href="https://www.aihorizonsforum.org/"
+            href="https://www.effectivealtruism.org/ea-global/events/ea-global-san-francisco-2027"
             target="_blank"
             rel="noopener noreferrer"
             trackingPage="Home"
-            trackingName="AI Horizons Forum"
-            trackingId="rec53p2JXaFG6dsEO"
+            trackingName="EA Global: San Francisco 2027"
+            trackingId="rec9PPW15ifwaxW8K"
           >
             Learn more
           </Button>

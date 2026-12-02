@@ -22,6 +22,12 @@
   The canvas is the map editor's own (MapEditorCanvas). Nothing here touches
   the public /map's code; a moved listing reaches it like any edit in the
   map editor.
+
+  The strip stays open from one /map addition to the next rather than being
+  built again for each: drawing every pin anew held Tab up for about a
+  second on a slower computer (Rob, 30 November 2026). So what belongs to
+  one item (the moves and their Undo, the note, the opening view, its
+  suggestion) starts again whenever `record` changes.
 */
 
 import {
@@ -375,6 +381,26 @@ export default function MapSpot({
   const [history, setHistory] = useState<Moved[]>([])
   const [note, setNote] = useState<MoveNote | null>(null)
 
+  // Another item now: its own moves, note and Undo, and a map that could
+  // not be read is tried again (as a strip opened afresh would).
+  const [shownFor, setShownFor] = useState(record)
+  if (shownFor !== record) {
+    setShownFor(record)
+    setMoved({})
+    setHistory([])
+    setNote(null)
+    if (error) {
+      setError(null)
+      setAttempt(n => n + 1)
+    }
+  }
+  // The item on screen now: a save that lands after it has changed still
+  // moves the pin, but its note and Undo belonged to the item before.
+  const recordRef = useRef(record)
+  useEffect(() => {
+    recordRef.current = record
+  })
+
   useEffect(() => {
     let alive = true
     readMap().then(
@@ -490,8 +516,12 @@ export default function MapSpot({
   useEffect(() => {
     onSuggestRef.current(suggested)
   }, [suggested])
-  // Leaving the item takes its suggestion with it.
-  useEffect(() => () => onSuggestRef.current(null), [])
+  // Leaving the item takes its suggestion with it: the callback held is
+  // the one for the item it was made for.
+  useEffect(() => {
+    const leave = onSuggestRef.current
+    return () => leave(null)
+  }, [record])
 
   const ready =
     Boolean(others) && ground !== undefined && alikeNow !== undefined
@@ -544,15 +574,15 @@ export default function MapSpot({
     at?.y,
   ])
 
-  // Open on the spot (or on its area, when it has none yet), once.
-  const opened = useRef(false)
+  // Open on the spot (or on its area, when it has none yet), once per item.
+  const opened = useRef<string | null>(null)
   useEffect(() => {
-    if (!ready || opened.current) return
-    opened.current = true
+    if (!ready || opened.current === record) return
+    opened.current = record
     const areaLabel = AREA_LABELS.find(l => l.label === area)
     const centre = at ?? (areaLabel ? { x: areaLabel.x, y: areaLabel.y } : null)
     if (centre) controlsRef.current.focusOn(centre.x, centre.y, OPEN_ZOOM, true)
-  }, [ready, at, area])
+  }, [ready, at, area, record])
 
   // Publish pressed with no place: bring the strip into view.
   useEffect(() => {
@@ -584,6 +614,8 @@ export default function MapSpot({
     kind: 'move' | 'undo'
   ) => {
     const name = r.labelName || r.title
+    const startedOn = record
+    const here = () => recordRef.current === startedOn
     setMoved(m => ({ ...m, [r.id]: to }))
     setNote({
       kind: 'saving',
@@ -593,6 +625,7 @@ export default function MapSpot({
       if (result.kind === 'saved') {
         justPlaced.set(r.id, { ...result.at, at: Date.now() })
         setMoved(m => ({ ...m, [r.id]: result.at }))
+        if (!here()) return
         if (kind === 'move') {
           setHistory(h => [...h, { id: r.id, name, from, to: result.at }])
         }
@@ -609,6 +642,7 @@ export default function MapSpot({
         else justPlaced.delete(r.id)
         forgetMap()
         setMoved(m => ({ ...m, [r.id]: result.at }))
+        if (!here()) return
         // An older Undo for it would now put back the wrong place.
         setHistory(h => h.filter(e => e.id !== r.id))
         setNote({
@@ -619,6 +653,7 @@ export default function MapSpot({
         })
       } else {
         setMoved(m => ({ ...m, [r.id]: from }))
+        if (!here()) return
         if (kind === 'undo') {
           setHistory(h => [...h, { id: r.id, name, from: to, to: from }])
         }
@@ -703,6 +738,7 @@ export default function MapSpot({
         {at && (
           <span className={own.numbers}>
             <Coordinate
+              key={`${record}:x`}
               name="x"
               value={at.x}
               max={GRID_BOUNDS.x[1]}
@@ -710,6 +746,7 @@ export default function MapSpot({
               onChange={x => move(x, at.y)}
             />
             <Coordinate
+              key={`${record}:y`}
               name="y"
               value={at.y}
               max={GRID_BOUNDS.y[1]}
