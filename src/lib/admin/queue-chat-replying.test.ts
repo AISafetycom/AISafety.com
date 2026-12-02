@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import {
+  afterReply,
   heldIds,
   holdsDecisions,
   panelReplying,
+  QUIET_MS,
   repliesEnded,
+  waitStep,
   withPanelWord,
 } from './queue-chat-replying'
 
@@ -105,5 +108,76 @@ describe('when a reply has ended', () => {
     const before = heldIds({ recA: true }, rows)
     const now = heldIds({ recA: false }, rows)
     expect(repliesEnded(before, now)).toEqual(['recA'])
+  })
+})
+
+describe('a decision pressed while a reply was under way', () => {
+  const seen = { verdict: 'Publish', reasons: 'Fits /events', shown: 'abc' }
+  it('goes through when the reply left the item as he saw it', () => {
+    expect(afterReply(seen, { ...seen })).toBe('decide')
+  })
+  it('does not when the reply changed the verdict or the reasons', () => {
+    expect(afterReply(seen, { ...seen, verdict: 'Unsure' })).toBe('changed')
+    expect(
+      afterReply(seen, { ...seen, reasons: 'Fits /events\nAnd more' })
+    ).toBe('changed')
+  })
+  it('does not when the reply changed what it is made on', () => {
+    // An addition's record, a change's changes, a rule's edits.
+    expect(afterReply(seen, { ...seen, shown: 'def' })).toBe('changed')
+  })
+  it('does not when the item could not be read again', () => {
+    expect(afterReply(seen, null)).toBe('unread')
+    // Read, but with nothing to compare the fingerprint to.
+    expect(afterReply(seen, { ...seen, shown: null })).toBe('unread')
+  })
+  it('compares only the fingerprints it had', () => {
+    const none = { ...seen, shown: null }
+    expect(afterReply(none, { ...seen, shown: 'new' })).toBe('decide')
+    expect(afterReply(none, { ...none })).toBe('decide')
+  })
+  it('reads a missing verdict as no verdict', () => {
+    const blank = { ...seen, verdict: null }
+    expect(afterReply(blank, { ...seen, verdict: '' })).toBe('decide')
+  })
+})
+
+describe('when a waiting decision goes', () => {
+  const quiet = (at: number) => () => ({ underWay: false, at })
+  it('goes on a second quiet answer far enough after the first', () => {
+    const first = waitStep({}, ['recA'], quiet(1000))
+    expect(first).toEqual({ marks: { recA: 1000 }, due: [] })
+    // The same answer looked at again: nothing new.
+    expect(waitStep(first.marks, ['recA'], quiet(1000)).due).toEqual([])
+    const early = waitStep(first.marks, ['recA'], quiet(1000 + QUIET_MS - 1))
+    expect(early.due).toEqual([])
+    const late = waitStep(early.marks, ['recA'], quiet(1000 + QUIET_MS))
+    expect(late).toEqual({ marks: {}, due: ['recA'] })
+  })
+  it('starts again when a reply is under way meanwhile', () => {
+    // A message that waited its turn starts as the reply before it ends.
+    const one = waitStep({}, ['recA'], quiet(0))
+    const busy = waitStep(one.marks, ['recA'], () => ({
+      underWay: true,
+      at: 2000,
+    }))
+    expect(busy.marks).toEqual({})
+    const again = waitStep(busy.marks, ['recA'], quiet(QUIET_MS + 1))
+    expect(again).toEqual({ marks: { recA: QUIET_MS + 1 }, due: [] })
+  })
+  it('waits while the chat has not answered, or could not', () => {
+    expect(waitStep({}, ['recA'], () => undefined)).toEqual({
+      marks: {},
+      due: [],
+    })
+    const failed = waitStep({ recA: 0 }, ['recA'], () => ({
+      underWay: null,
+      at: QUIET_MS * 10,
+    }))
+    expect(failed).toEqual({ marks: {}, due: [] })
+  })
+  it('keeps marks only for the items still waiting', () => {
+    const one = waitStep({ recA: 0, recB: 0 }, ['recB'], quiet(1))
+    expect(one.marks).toEqual({ recB: 0 })
   })
 })
