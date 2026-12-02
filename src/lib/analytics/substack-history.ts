@@ -1,6 +1,7 @@
-// The Substack histories added on the Newsletters tab (SubstackUpload): one
-// per publication, the counts from its latest export (substack-export.ts),
-// no addresses. Production and preview keep them in the same Upstash
+// The Substack histories added on the Newsletters tab while it had its
+// "Add a Substack export" button (taken away on 1 December 2026, once every
+// newsletter's was in): one per publication, the counts from its latest
+// export (substack-export.ts), no addresses. Production and preview keep them in the same Upstash
 // database as the events; a laptop without those keys keeps them in
 // .analytics-dev/ instead.
 
@@ -82,29 +83,4 @@ export async function readSubstackHistories(): Promise<
     })
   }
   return out
-}
-
-/** Save a publication's history, replacing the one before. An export older
- *  than the saved one is refused (`'older'`) so a stale download can't wind
- *  the history back. */
-export async function saveSubstackHistory(
-  h: SubstackHistory,
-  savedBy: string
-): Promise<'saved' | 'older'> {
-  const current = (await readSubstackHistories()).get(h.publication)
-  if (current && h.asOf < current.asOf) return 'older'
-  const saved: SavedSubstackHistory = {
-    ...h,
-    savedAt: new Date().toISOString(),
-    savedBy,
-  }
-  if (store) {
-    await store.hset(KEY, { [h.publication]: JSON.stringify(saved) })
-  } else {
-    const doc = await readDev()
-    doc[h.publication] = saved
-    await fs.mkdir(path.dirname(DEV_FILE), { recursive: true })
-    await fs.writeFile(DEV_FILE, JSON.stringify(doc, null, 2))
-  }
-  return 'saved'
 }

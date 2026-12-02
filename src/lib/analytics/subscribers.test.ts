@@ -4,6 +4,7 @@ import {
   SUBSTACK_PUBLICATIONS,
   listDays,
   subscriberPoints,
+  unionDays,
   valueAt,
   type ListRecord,
 } from './subscribers'
@@ -64,6 +65,35 @@ describe('listDays', () => {
     )
     expect(unplaced).toBe(1)
     expect(days['6'].map(d => d.n)).toEqual([4])
+  })
+})
+
+describe('unionDays', () => {
+  it('counts someone on several lists once, until they leave the last', () => {
+    const r = (
+      contact: string | undefined,
+      list: string,
+      status: string,
+      sdate: string,
+      udate: string | null = null
+    ): ListRecord => ({ contact, list, status, sdate, udate })
+    const { days, unplaced } = unionDays(
+      [
+        r('1', '6', '1', '2026-11-17T01:00:00Z'),
+        r('1', '7', '1', '2026-11-17T01:00:00Z'),
+        r('2', '8', '2', '2026-11-17T01:00:00Z', '2026-11-18T12:00:00Z'),
+        r('2', '9', '1', '2026-11-18T13:00:00Z'),
+        r('3', '6', '3', '2026-11-17T01:00:00Z', '2026-11-18T12:00:00Z'),
+        r('4', '6', '0', '2026-11-17T01:00:00Z'),
+        r('5', '5', '1', '2026-11-17T01:00:00Z'),
+        r(undefined, '6', '1', '2026-11-17T01:00:00Z'),
+      ],
+      ['6', '7', '8', '9'],
+      day('2026-11-17'),
+      day('2026-11-19')
+    )
+    expect(unplaced).toBe(1)
+    expect(days.map(d => d.n)).toEqual([3, 2, 2])
   })
 })
 

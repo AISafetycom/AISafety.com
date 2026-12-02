@@ -61,6 +61,9 @@ export const SUBSTACK_PUBLICATIONS = [
  *  hold it. */
 export interface ListRecord {
   list: string
+  /** The contact's id, so someone on several lists counts once in the All
+   *  newsletters line. Missing in figures kept before 1 December 2026. */
+  contact?: string
   /** '0' unconfirmed (a signup that hasn't clicked the link), '1' active,
    *  '2' unsubscribed, '3' bounced. */
   status: string
@@ -120,6 +123,54 @@ export function listDays(
       out.push({ t, n })
     }
     days[list] = out
+  }
+  return { days, unplaced }
+}
+
+/** The day the All newsletters line starts drawing from the lists
+ *  themselves: every newsletter had moved by then. Before it, the line is
+ *  the fixed figures in all-newsletters-before.ts. */
+export const ALL_NEWSLETTERS_FROM = UPDATES_MOVED_ON
+
+/** How many different people were on at least one of `lists` at the end of
+ *  every day from `fromMs` to `toMs`, counted as listDays counts each list.
+ *  Memberships without a contact id can't be matched up, so they're left
+ *  out and counted in `unplaced`, as are those listDays can't place. */
+export function unionDays(
+  records: ListRecord[],
+  lists: string[],
+  fromMs: number,
+  toMs: number
+): { days: ListDay[]; unplaced: number } {
+  const first = Math.floor(fromMs / DAY_MS) * DAY_MS
+  const last = Math.floor(toMs / DAY_MS) * DAY_MS
+  const wanted = new Set(lists)
+  const people = new Map<string, { join: number; leave: number }[]>()
+  let unplaced = 0
+  for (const r of records) {
+    if (!wanted.has(r.list) || r.status === '0') continue
+    const join = r.sdate ? Date.parse(r.sdate) : NaN
+    const leave =
+      r.status === '1'
+        ? Number.POSITIVE_INFINITY
+        : (r.status === '2' || r.status === '3') && r.udate
+          ? Date.parse(r.udate)
+          : NaN
+    if (!r.contact || Number.isNaN(join) || Number.isNaN(leave)) {
+      unplaced++
+      continue
+    }
+    const spans = people.get(r.contact) ?? []
+    spans.push({ join, leave })
+    people.set(r.contact, spans)
+  }
+  const days: ListDay[] = []
+  for (let t = first; t <= last; t += DAY_MS) {
+    const end = t + DAY_MS - 1
+    let n = 0
+    for (const spans of people.values())
+      if (spans.some(s => s.join <= end && s.leave > end)) n++
+    days.push({ t, n })
   }
   return { days, unplaced }
 }
