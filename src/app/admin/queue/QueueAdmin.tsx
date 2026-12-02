@@ -603,6 +603,14 @@ const CHAT_SEEN_KEY = 'aisafety-admin-queue:chat-seen'
 const CHAT_STATUS_MS = 3000
 // The teammates' chats, asked of the team's server through the relay.
 const TEAM_STATUS_MS = 20 * 1000
+// A teammate's own chats, asked the same way, more often.
+const OWN_TEAM_STATUS_MS = 10 * 1000
+// The owner's chats in a teammate's list, from his Mac's copies (the site
+// reads those at most every 30 seconds anyway).
+const COPY_STATUS_MS = 30 * 1000
+// Set once a teammate's browser has counted the owner's chats so far as
+// seen (the first read of them).
+const COPIES_SEEN_KEY = 'aisafety-admin-queue:chat-seen-copies'
 
 function sectionOf(item: QueueItem): Section {
   if (item.type === 'Rule' || item.source === 'Teach') return 'rules'
@@ -2118,6 +2126,32 @@ const FABLE_MARK_TITLE: Record<FableMark, string> = {
   new: 'Fable has answered since you last looked',
 }
 
+/** The seen marks a page starts from, on its first read of the chats: the
+ *  ones saved in this browser, or else every reply so far, so that only
+ *  what comes from now on gets a bar. */
+function firstSeen(rows: ChatRows): Record<string, string> {
+  let saved: unknown = null
+  try {
+    saved = JSON.parse(localStorage.getItem(CHAT_SEEN_KEY) ?? 'null')
+  } catch {
+    // storage refused: start from what is there now
+  }
+  const seen: Record<string, string> = {}
+  if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
+    // Every one is kept: the teammates' rows come a moment after the
+    // Mac's, and a thread cleared and begun again has newer replies than
+    // its old mark anyway.
+    for (const [id, at] of Object.entries(saved)) {
+      if (typeof at === 'string') seen[id] = at
+    }
+    return seen
+  }
+  for (const [id, r] of Object.entries(rows)) {
+    if (r.last) seen[id] = r.last
+  }
+  return seen
+}
+
 /** Every chat thread's state on the Mac; null when the agent did not say
  *  (offline, or a version without /chat/status). */
 async function fetchChatRows(agent: AgentInfo): Promise<ChatRows | null> {
@@ -2926,41 +2960,22 @@ function QueueInbox({
   }, [agent])
 
   // Which rows Fable is answering, or has answered since they were last
-  // open: asked of the Mac every few seconds while the tab is in view.
-  const chatOn = canEdit && agentChat && agent !== null
+  // open. The owner's own chat: asked of the Mac every few seconds while
+  // the tab is in view. Everyone else's: of the team's server (below),
+  // which answers each person with their own chats (Bryce, 2 Dec 2026:
+  // "Rob is unable to see the Fable chats").
+  const macChatOn = canEdit && agentChat && agent !== null
+  const teamChatOn = canEdit && chatKindNow === 'team' && teamOnline
+  const chatOn = macChatOn || teamChatOn
   useEffect(() => {
-    if (!chatOn || !agent) return
+    if (!macChatOn || !agent) return
     let alive = true
     const poll = async () => {
       if (document.visibilityState !== 'visible') return
       const rows = await fetchChatRows(agent)
       if (!alive || !rows) return
       setChatRows(rows)
-      setChatSeen(prev => {
-        if (prev) return prev
-        let saved: unknown = null
-        try {
-          saved = JSON.parse(localStorage.getItem(CHAT_SEEN_KEY) ?? 'null')
-        } catch {
-          // storage refused: start from what is there now
-        }
-        const seen: Record<string, string> = {}
-        if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
-          // Every one is kept: the teammates' rows come a moment after the
-          // Mac's, and a thread cleared and begun again has newer replies
-          // than its old mark anyway.
-          for (const [id, at] of Object.entries(saved)) {
-            if (typeof at === 'string') seen[id] = at
-          }
-          return seen
-        }
-        // The first time in this browser, every reply so far counts as
-        // seen: only what comes from now on gets a bar.
-        for (const [id, r] of Object.entries(rows)) {
-          if (r.last) seen[id] = r.last
-        }
-        return seen
-      })
+      setChatSeen(prev => prev ?? firstSeen(rows))
     }
     void poll()
     const t = setInterval(() => void poll(), CHAT_STATUS_MS)
@@ -2970,14 +2985,17 @@ function QueueInbox({
       clearInterval(t)
       document.removeEventListener('visibilitychange', poll)
     }
-  }, [chatOn, agent])
+  }, [macChatOn, agent])
 
-  // The teammates' chats too, for the owner, from the team's server: an
-  // item Rob asked Fable about goes up under "Fable chats" like one of his
-  // own (Bryce, 30 Nov 2026: "it should go up in Fable chats"). Asked less
-  // often than the Mac, since each ask goes through the relay. A failed ask
-  // keeps the last rows.
-  const teamRowsOn = chatOn && chatKindNow === 'mac' && teamOnline
+  // The team's server: for the owner, the teammates' chats, so an item Rob
+  // asked Fable about goes up under "Fable chats" like one of his own
+  // (Bryce, 30 Nov 2026: "it should go up in Fable chats"); for a teammate,
+  // their own chats (the owner's come from his copies, below). Asked less often than
+  // the Mac, since each ask goes through the relay. A failed ask keeps the
+  // last rows.
+  const teamOwn = chatKindNow === 'team'
+  const teamRowsOn =
+    teamOnline && (teamOwn ? teamChatOn : macChatOn && chatKindNow === 'mac')
   useEffect(() => {
     if (!teamRowsOn) {
       setTeamChatRows({})
@@ -2990,26 +3008,101 @@ function QueueInbox({
         const res = await teamChatFetch('/chat/status', {})
         const data = (await res.json()) as { rows?: unknown; error?: string }
         if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`)
-        if (alive) setTeamChatRows(cleanStatusRows(data.rows))
+        if (!alive) return
+        const rows = cleanStatusRows(data.rows)
+        setTeamChatRows(rows)
+        if (teamOwn) setChatSeen(prev => prev ?? firstSeen(rows))
       } catch (e) {
         console.warn(
-          "[queue] the teammates' chats could not be read:",
+          teamOwn
+            ? '[queue] your Fable chats could not be read:'
+            : "[queue] the teammates' chats could not be read:",
           e instanceof Error ? e.message : e
         )
       }
     }
     void poll()
-    const t = setInterval(() => void poll(), TEAM_STATUS_MS)
+    const t = setInterval(
+      () => void poll(),
+      teamOwn ? OWN_TEAM_STATUS_MS : TEAM_STATUS_MS
+    )
     document.addEventListener('visibilitychange', poll)
     return () => {
       alive = false
       clearInterval(t)
       document.removeEventListener('visibilitychange', poll)
     }
-  }, [teamRowsOn])
+  }, [teamRowsOn, teamOwn])
+
+  // The owner's chats too, for a teammate, from the copies his Mac keeps:
+  // an item Bryce asked Fable about goes up under "Fable chats" in Rob's
+  // list, as Rob's do in his (Bryce, 2 Dec 2026). The first read in a
+  // browser counts every reply so far as seen, like the first read of
+  // one's own chats; until it is done they stay out of the list, so none
+  // flashes up as new.
+  const [copyRows, setCopyRows] = useState<ChatRows | null>(null)
+  const [copiesShown, setCopiesShown] = useState(false)
+  useEffect(() => {
+    if (!teamChatOn) {
+      setCopyRows(null)
+      return
+    }
+    let alive = true
+    const poll = async () => {
+      if (document.visibilityState !== 'visible') return
+      try {
+        const res = await fetch(`${API}/chat/shared?status=1`, {
+          cache: 'no-store',
+        })
+        const data = (await res.json()) as { rows?: unknown; error?: string }
+        if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`)
+        if (alive) setCopyRows(cleanStatusRows(data.rows))
+      } catch (e) {
+        console.warn(
+          "[queue] the owner's Fable chats could not be read:",
+          e instanceof Error ? e.message : e
+        )
+      }
+    }
+    void poll()
+    const t = setInterval(() => void poll(), COPY_STATUS_MS)
+    document.addEventListener('visibilitychange', poll)
+    return () => {
+      alive = false
+      clearInterval(t)
+      document.removeEventListener('visibilitychange', poll)
+    }
+  }, [teamChatOn])
+  useEffect(() => {
+    if (copiesShown || !copyRows || !chatSeen) return
+    let before = false
+    try {
+      before = localStorage.getItem(COPIES_SEEN_KEY) === '1'
+    } catch {
+      // storage refused: counted as seen again on each load
+    }
+    if (!before) {
+      const seen = { ...chatSeen }
+      for (const [id, r] of Object.entries(copyRows)) {
+        if (r.last && (seen[id] ?? '') < r.last) seen[id] = r.last
+      }
+      setChatSeen(seen)
+      try {
+        localStorage.setItem(COPIES_SEEN_KEY, '1')
+      } catch {
+        // as above
+      }
+    }
+    setCopiesShown(true)
+  }, [copiesShown, copyRows, chatSeen])
+
   const chatRows = useMemo(
-    () => mergeStatusRows(macChatRows, teamChatRows),
-    [macChatRows, teamChatRows]
+    () =>
+      mergeStatusRows(
+        mergeStatusRows(macChatRows, teamChatRows),
+        copiesShown && copyRows ? copyRows : {}
+      ),
+    [macChatRows, teamChatRows, copiesShown, copyRows]
   )
 
   // The items a chat reply is under way on (queue-chat-replying.ts): as
@@ -3024,8 +3117,8 @@ function QueueInbox({
   )
   const held = useMemo(
     // Only his own chat's replies hold his decisions, not a teammate's.
-    () => heldIds(replying, chatOn ? macChatRows : {}),
-    [replying, chatOn, macChatRows]
+    () => heldIds(replying, macChatOn ? macChatRows : {}),
+    [replying, macChatOn, macChatRows]
   )
   const heldRef = useRef(held)
   heldRef.current = held

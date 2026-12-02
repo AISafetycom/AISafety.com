@@ -267,15 +267,21 @@ describe('what the page may ask for', () => {
     const got = await agent({ op: 'next', wait: 0 })
     expect(got.body.requests).toHaveLength(6)
   })
-  it('passes on /chat/status for an owner alone', async () => {
-    expect((await send({ path: '/chat/status', body: {} })).status).toBe(403)
+  it('passes on /chat/status for anyone who works the Queue, saying who asks', async () => {
+    // The agent answers each person with their own chats, and the owner
+    // with every teammate's: who is asking comes from the session.
+    expect((await send({ path: '/chat/status', body: {} })).status).toBe(200)
     vi.stubEnv('QUEUE_CHAT_OWNERS', 'owner@example.org')
     h.me = { email: 'Owner@example.org', name: 'Owner' }
     h.mode = 'edit'
     expect((await send({ path: '/chat/status', body: {} })).status).toBe(200)
-    // Only the owner's reached the agent.
     const got = await agent({ op: 'next', wait: 0 })
-    expect(got.body.requests).toHaveLength(1)
+    const asked = (got.body.requests ?? []) as { who: { email: string } }[]
+    // As the session has it: the agent lowercases it before its owner check.
+    expect(asked.map(r => r.who.email)).toEqual([
+      ROB.email,
+      'Owner@example.org',
+    ])
   })
   it('refuses a body that is not an object, or not JSON', async () => {
     expect((await send({ path: '/chat', body: 'hello' })).status).toBe(400)
