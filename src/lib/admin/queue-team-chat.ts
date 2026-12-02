@@ -59,12 +59,12 @@ export function chatKind(who: {
 
 /** The agent paths the chat panel itself calls (Chat.tsx): send a message
  *  and stream the reply, read the thread, Stop, take a waiting message off
- *  the list, Start over, and fetch a file sent earlier. Plus, for the owner
- *  alone, /chat/status: which items have a teammate's chat, so his list
- *  puts them under "Fable chats" (30 Nov 2026; the relay route and the
- *  agent both refuse anyone else). Nothing else is relayed: not /act (the
- *  side effects of a decision), not /ping, not dictation, not the rule
- *  routes. */
+ *  the list, Start over, and fetch a file sent earlier. Plus /chat/status,
+ *  which items have a chat with a Fable reply, for the list's "Fable
+ *  chats": the agent answers the owner with every teammate's (30 Nov 2026)
+ *  and anyone else with their own (2 Dec 2026). Nothing else is relayed:
+ *  not /act (the side effects of a decision), not /ping, not dictation,
+ *  not the rule routes. */
 export const TEAM_CHAT_PATHS = [
   '/chat',
   '/chat/history',
@@ -74,9 +74,6 @@ export const TEAM_CHAT_PATHS = [
   '/chat/file',
   '/chat/status',
 ] as const
-
-/** The paths only an owner may send through the relay. */
-export const OWNER_ONLY_PATHS: ReadonlySet<string> = new Set(['/chat/status'])
 
 export type TeamChatPath = (typeof TEAM_CHAT_PATHS)[number]
 
