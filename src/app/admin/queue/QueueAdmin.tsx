@@ -142,10 +142,14 @@ import {
 import { CHAT_SOURCE, chatHeading } from '@/lib/admin/queue-chat-source'
 import {
   REPLY_HOLDS,
+  afterReply,
   heldIds,
   repliesEnded,
+  waitStep,
   withPanelWord,
+  type QuietMarks,
   type Replying,
+  type Seen,
 } from '@/lib/admin/queue-chat-replying'
 import {
   RECORD_NOT_READ,
@@ -599,6 +603,14 @@ const CHAT_SEEN_KEY = 'aisafety-admin-queue:chat-seen'
 const CHAT_STATUS_MS = 3000
 // The teammates' chats, asked of the team's server through the relay.
 const TEAM_STATUS_MS = 20 * 1000
+// A teammate's own chats, asked the same way, more often.
+const OWN_TEAM_STATUS_MS = 10 * 1000
+// The owner's chats in a teammate's list, from his Mac's copies (the site
+// reads those at most every 30 seconds anyway).
+const COPY_STATUS_MS = 30 * 1000
+// Set once a teammate's browser has counted the owner's chats so far as
+// seen (the first read of them).
+const COPIES_SEEN_KEY = 'aisafety-admin-queue:chat-seen-copies'
 
 function sectionOf(item: QueueItem): Section {
   if (item.type === 'Rule' || item.source === 'Teach') return 'rules'
@@ -1843,6 +1855,70 @@ function workingLabel(item: QueueItem, action: Decision, d?: Draft): string {
   return 'Applying…'
 }
 
+/** A decision waiting for Fable's reply on its item, in its own words:
+ *  what it does once the reply is done ("Publishes"), and what is said
+ *  when it does not go through ("Not published"). */
+const AFTER_REPLY_WORDS: Record<string, [string, string]> = {
+  'Publishing…': ['Publishes', 'Not published'],
+  'Rejecting…': ['Rejects', 'Not rejected'],
+  'Deleting…': ['Deletes', 'Not deleted'],
+  'Setting it aside…': ['Goes out of the list for a week', 'Not set aside'],
+  'Accepting…': ['Accepts', 'Not accepted'],
+  'Applying…': ['Applies', 'Not applied'],
+}
+
+function afterReplyWords(
+  item: QueueItem,
+  action: Decision,
+  mode: QueueMode,
+  d?: Draft
+): [string, string] {
+  if (mode === 'suggest') {
+    const word = suggestWord(action as SuggestDid, item.type).toLowerCase()
+    return [`Suggests ${word}`, 'Not suggested']
+  }
+  return (
+    AFTER_REPLY_WORDS[workingLabel(item, action, d)] ?? ['Goes', 'Not done']
+  )
+}
+
+/** What a decision is made on, for the check after a reply
+ *  (queue-chat-replying.ts). */
+function seenOf(item: QueueItem, shown: string | null): Seen {
+  return {
+    verdict: item.verdict ?? null,
+    reasons: (item.reasons ?? []).join('\n'),
+    shown,
+  }
+}
+
+/** A decision pressed while Fable was still replying on its item: it waits
+ *  on the page and goes through once the reply has ended, unless the reply
+ *  changed the item (queue-chat-replying.ts). */
+interface ReplyWait {
+  /** The item as he decided it. */
+  item: QueueItem
+  action: Decision
+  extra: Record<string, unknown>
+  inPlace: boolean
+  /** What it was made on, compared once the reply has ended. */
+  seen: Seen
+  /** The fingerprint the decision goes with (queue-shown.ts). */
+  shown: string | null
+  /** The draft as it was: a suggestion goes with its edits and note. */
+  draft: Draft
+}
+
+/** How a decision is made: `inPlace` from the rule pop-up (the page stays
+ *  where it is); `fromWait` one that waited for Fable's reply, which goes
+ *  with what he saw (`shown`, `draft`) and lands quietly. */
+type ActOpts = {
+  inPlace?: boolean
+  fromWait?: boolean
+  shown?: string | null
+  draft?: Draft
+}
+
 interface Draft {
   /** reject: picking a reason. delete: asked to confirm, since a delete
    *  has no Undo. */
@@ -2048,6 +2124,32 @@ type FableMark = 'answering' | 'new'
 const FABLE_MARK_TITLE: Record<FableMark, string> = {
   answering: 'Fable is answering',
   new: 'Fable has answered since you last looked',
+}
+
+/** The seen marks a page starts from, on its first read of the chats: the
+ *  ones saved in this browser, or else every reply so far, so that only
+ *  what comes from now on gets a bar. */
+function firstSeen(rows: ChatRows): Record<string, string> {
+  let saved: unknown = null
+  try {
+    saved = JSON.parse(localStorage.getItem(CHAT_SEEN_KEY) ?? 'null')
+  } catch {
+    // storage refused: start from what is there now
+  }
+  const seen: Record<string, string> = {}
+  if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
+    // Every one is kept: the teammates' rows come a moment after the
+    // Mac's, and a thread cleared and begun again has newer replies than
+    // its old mark anyway.
+    for (const [id, at] of Object.entries(saved)) {
+      if (typeof at === 'string') seen[id] = at
+    }
+    return seen
+  }
+  for (const [id, r] of Object.entries(rows)) {
+    if (r.last) seen[id] = r.last
+  }
+  return seen
 }
 
 /** Every chat thread's state on the Mac; null when the agent did not say
@@ -2341,7 +2443,7 @@ function QueueInbox({
       item: QueueItem,
       action: Action,
       extra?: Record<string, unknown>,
-      opts?: { inPlace?: boolean }
+      opts?: ActOpts
     ) => Promise<void>
   >(async () => {})
   // The local agent on the owner's Mac: its port + a token from the API
@@ -2858,41 +2960,22 @@ function QueueInbox({
   }, [agent])
 
   // Which rows Fable is answering, or has answered since they were last
-  // open: asked of the Mac every few seconds while the tab is in view.
-  const chatOn = canEdit && agentChat && agent !== null
+  // open. The owner's own chat: asked of the Mac every few seconds while
+  // the tab is in view. Everyone else's: of the team's server (below),
+  // which answers each person with their own chats (Bryce, 2 Dec 2026:
+  // "Rob is unable to see the Fable chats").
+  const macChatOn = canEdit && agentChat && agent !== null
+  const teamChatOn = canEdit && chatKindNow === 'team' && teamOnline
+  const chatOn = macChatOn || teamChatOn
   useEffect(() => {
-    if (!chatOn || !agent) return
+    if (!macChatOn || !agent) return
     let alive = true
     const poll = async () => {
       if (document.visibilityState !== 'visible') return
       const rows = await fetchChatRows(agent)
       if (!alive || !rows) return
       setChatRows(rows)
-      setChatSeen(prev => {
-        if (prev) return prev
-        let saved: unknown = null
-        try {
-          saved = JSON.parse(localStorage.getItem(CHAT_SEEN_KEY) ?? 'null')
-        } catch {
-          // storage refused: start from what is there now
-        }
-        const seen: Record<string, string> = {}
-        if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
-          // Every one is kept: the teammates' rows come a moment after the
-          // Mac's, and a thread cleared and begun again has newer replies
-          // than its old mark anyway.
-          for (const [id, at] of Object.entries(saved)) {
-            if (typeof at === 'string') seen[id] = at
-          }
-          return seen
-        }
-        // The first time in this browser, every reply so far counts as
-        // seen: only what comes from now on gets a bar.
-        for (const [id, r] of Object.entries(rows)) {
-          if (r.last) seen[id] = r.last
-        }
-        return seen
-      })
+      setChatSeen(prev => prev ?? firstSeen(rows))
     }
     void poll()
     const t = setInterval(() => void poll(), CHAT_STATUS_MS)
@@ -2902,14 +2985,17 @@ function QueueInbox({
       clearInterval(t)
       document.removeEventListener('visibilitychange', poll)
     }
-  }, [chatOn, agent])
+  }, [macChatOn, agent])
 
-  // The teammates' chats too, for the owner, from the team's server: an
-  // item Rob asked Fable about goes up under "Fable chats" like one of his
-  // own (Bryce, 30 Nov 2026: "it should go up in Fable chats"). Asked less
-  // often than the Mac, since each ask goes through the relay. A failed ask
-  // keeps the last rows.
-  const teamRowsOn = chatOn && chatKindNow === 'mac' && teamOnline
+  // The team's server: for the owner, the teammates' chats, so an item Rob
+  // asked Fable about goes up under "Fable chats" like one of his own
+  // (Bryce, 30 Nov 2026: "it should go up in Fable chats"); for a teammate,
+  // their own chats (the owner's come from his copies, below). Asked less often than
+  // the Mac, since each ask goes through the relay. A failed ask keeps the
+  // last rows.
+  const teamOwn = chatKindNow === 'team'
+  const teamRowsOn =
+    teamOnline && (teamOwn ? teamChatOn : macChatOn && chatKindNow === 'mac')
   useEffect(() => {
     if (!teamRowsOn) {
       setTeamChatRows({})
@@ -2922,26 +3008,101 @@ function QueueInbox({
         const res = await teamChatFetch('/chat/status', {})
         const data = (await res.json()) as { rows?: unknown; error?: string }
         if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`)
-        if (alive) setTeamChatRows(cleanStatusRows(data.rows))
+        if (!alive) return
+        const rows = cleanStatusRows(data.rows)
+        setTeamChatRows(rows)
+        if (teamOwn) setChatSeen(prev => prev ?? firstSeen(rows))
       } catch (e) {
         console.warn(
-          "[queue] the teammates' chats could not be read:",
+          teamOwn
+            ? '[queue] your Fable chats could not be read:'
+            : "[queue] the teammates' chats could not be read:",
           e instanceof Error ? e.message : e
         )
       }
     }
     void poll()
-    const t = setInterval(() => void poll(), TEAM_STATUS_MS)
+    const t = setInterval(
+      () => void poll(),
+      teamOwn ? OWN_TEAM_STATUS_MS : TEAM_STATUS_MS
+    )
     document.addEventListener('visibilitychange', poll)
     return () => {
       alive = false
       clearInterval(t)
       document.removeEventListener('visibilitychange', poll)
     }
-  }, [teamRowsOn])
+  }, [teamRowsOn, teamOwn])
+
+  // The owner's chats too, for a teammate, from the copies his Mac keeps:
+  // an item Bryce asked Fable about goes up under "Fable chats" in Rob's
+  // list, as Rob's do in his (Bryce, 2 Dec 2026). The first read in a
+  // browser counts every reply so far as seen, like the first read of
+  // one's own chats; until it is done they stay out of the list, so none
+  // flashes up as new.
+  const [copyRows, setCopyRows] = useState<ChatRows | null>(null)
+  const [copiesShown, setCopiesShown] = useState(false)
+  useEffect(() => {
+    if (!teamChatOn) {
+      setCopyRows(null)
+      return
+    }
+    let alive = true
+    const poll = async () => {
+      if (document.visibilityState !== 'visible') return
+      try {
+        const res = await fetch(`${API}/chat/shared?status=1`, {
+          cache: 'no-store',
+        })
+        const data = (await res.json()) as { rows?: unknown; error?: string }
+        if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`)
+        if (alive) setCopyRows(cleanStatusRows(data.rows))
+      } catch (e) {
+        console.warn(
+          "[queue] the owner's Fable chats could not be read:",
+          e instanceof Error ? e.message : e
+        )
+      }
+    }
+    void poll()
+    const t = setInterval(() => void poll(), COPY_STATUS_MS)
+    document.addEventListener('visibilitychange', poll)
+    return () => {
+      alive = false
+      clearInterval(t)
+      document.removeEventListener('visibilitychange', poll)
+    }
+  }, [teamChatOn])
+  useEffect(() => {
+    if (copiesShown || !copyRows || !chatSeen) return
+    let before = false
+    try {
+      before = localStorage.getItem(COPIES_SEEN_KEY) === '1'
+    } catch {
+      // storage refused: counted as seen again on each load
+    }
+    if (!before) {
+      const seen = { ...chatSeen }
+      for (const [id, r] of Object.entries(copyRows)) {
+        if (r.last && (seen[id] ?? '') < r.last) seen[id] = r.last
+      }
+      setChatSeen(seen)
+      try {
+        localStorage.setItem(COPIES_SEEN_KEY, '1')
+      } catch {
+        // as above
+      }
+    }
+    setCopiesShown(true)
+  }, [copiesShown, copyRows, chatSeen])
+
   const chatRows = useMemo(
-    () => mergeStatusRows(macChatRows, teamChatRows),
-    [macChatRows, teamChatRows]
+    () =>
+      mergeStatusRows(
+        mergeStatusRows(macChatRows, teamChatRows),
+        copiesShown && copyRows ? copyRows : {}
+      ),
+    [macChatRows, teamChatRows, copiesShown, copyRows]
   )
 
   // The items a chat reply is under way on (queue-chat-replying.ts): as
@@ -2956,8 +3117,8 @@ function QueueInbox({
   )
   const held = useMemo(
     // Only his own chat's replies hold his decisions, not a teammate's.
-    () => heldIds(replying, chatOn ? macChatRows : {}),
-    [replying, chatOn, macChatRows]
+    () => heldIds(replying, macChatOn ? macChatRows : {}),
+    [replying, macChatOn, macChatRows]
   )
   const heldRef = useRef(held)
   heldRef.current = held
@@ -4370,11 +4531,8 @@ function QueueInbox({
       staleLive(id)
       forgetCard(item)
       void refreshRow(item)
-      if (draftsRef.current[id]?.error === REPLY_HOLDS) {
-        setDraft(id, { error: null })
-      }
     }
-  }, [held, staleLive, refreshRow, setDraft])
+  }, [held, staleLive, refreshRow])
 
   /** "Bryce checks first" (queue-suggest.ts): a decision pressed by someone
    *  whose decisions are suggestions. Its own path, not act's: nothing a
@@ -4383,31 +4541,41 @@ function QueueInbox({
    *  fireworks). The edits and reply draft as the page has them go with
    *  it, the item moves to With Bryce, and the page moves on. */
   const suggestDecision = useCallback(
-    async (item: QueueItem, did: Decision, extra: Record<string, unknown>) => {
+    async (
+      item: QueueItem,
+      did: Decision,
+      extra: Record<string, unknown>,
+      // One that waited for Fable's reply (ActOpts): what was shown and the
+      // draft as it was then, and it lands quietly.
+      pin?: { shown: string | null; draft?: Draft }
+    ) => {
       if (mode !== 'suggest' || !isOpen(item)) return
       // An edit still waiting to be saved goes with the suggestion instead:
       // a save landing after it would be refused.
       clearTimeout(saveTimers.current[item.id])
       delete touchedKeys.current[item.id]
       const d =
-        draftsRef.current[item.id] ?? draftOfRow(itemsRef.current, item.id)
+        pin?.draft ??
+        draftsRef.current[item.id] ??
+        draftOfRow(itemsRef.current, item.id)
       const internal = d.keepInternal ?? item.rulePublicChoice === 'internal'
       const word = suggestWord(did as SuggestDid, item.type)
       setDraft(item.id, { busy: true, error: null })
-      setToast({
+      const working: Toast = {
         item,
         no: did === 'reject' || did === 'delete',
         later: did === 'later',
         suggested: true,
         state: 'working',
         text: `Suggesting ${word.toLowerCase()}…`,
-      })
+      }
+      setToast(prev => (pin && prev?.item.id !== item.id ? prev : working))
       const walk = ordered.walk
       const i = walk.findIndex(x => x.id === item.id)
       const free = (x: QueueItem) =>
         x.id !== item.id && !pendingRef.current[x.id]
       const next =
-        selectedIdRef.current === item.id
+        selectedIdRef.current === item.id && !pin
           ? fableFirst(
               item.id,
               walk.slice(i + 1).find(free) ??
@@ -4415,6 +4583,9 @@ function QueueInbox({
               free
             )
           : undefined
+      const shown = pin
+        ? pin.shown
+        : shownFor(itemsRef.current, liveRef.current, item, did)
       let status = 0
       try {
         const res = await fetch(API, {
@@ -4439,11 +4610,7 @@ function QueueInbox({
             // What this page showed: a change's changes, a rule's edits,
             // or the record of an addition it would publish
             // (queue-shown.ts).
-            ...(shownFor(itemsRef.current, liveRef.current, item, did)
-              ? {
-                  shown: shownFor(itemsRef.current, liveRef.current, item, did),
-                }
-              : {}),
+            ...(shown ? { shown } : {}),
           }),
         })
         status = res.status
@@ -4809,26 +4976,329 @@ function QueueInbox({
     [openEarlier, select]
   )
 
+  // Decisions pressed while Fable was still replying on their item
+  // (queue-chat-replying.ts): each waits here, with its item marked as on
+  // its way, and goes through once the reply has ended, unless the reply
+  // changed the item. The page moves on meanwhile.
+  const [replyWaits, setReplyWaits] = useState<Record<string, ReplyWait>>({})
+  const replyWaitsRef = useRef(replyWaits)
+  const putReplyWait = useCallback((id: string, wait: ReplyWait | null) => {
+    const next = { ...replyWaitsRef.current }
+    if (wait) next[id] = wait
+    else delete next[id]
+    replyWaitsRef.current = next
+    setReplyWaits(next)
+  }, [])
+  // The chat's last answer on each waiting item (whether a reply is under
+  // way there), the marks of how long each has been quiet, and the asks
+  // and checks on their way.
+  const replyAnswers = useRef<
+    Record<string, { underWay: boolean | null; at: number }>
+  >({})
+  const quietMarks = useRef<QuietMarks>({})
+  const replyAsks = useRef<Set<string>>(new Set())
+  const replyChecks = useRef<Set<string>>(new Set())
+
+  const waitForReply = useCallback(
+    (
+      item: QueueItem,
+      action: Decision,
+      extra: Record<string, unknown>,
+      opts: ActOpts
+    ) => {
+      const d =
+        draftsRef.current[item.id] ?? draftOfRow(itemsRef.current, item.id)
+      // What the decision goes with, as the page shows it now.
+      const shown = shownFor(itemsRef.current, liveRef.current, item, action)
+      // An addition is compared on its record as read now, whatever the
+      // decision; a change or a rule on its own fingerprint.
+      const read = liveRef.current[item.id]
+      const seenPrint =
+        item.type === 'Add'
+          ? read && !read.stale
+            ? (read.shown ?? null)
+            : null
+          : shown
+      // The reply draft as it reads now goes with the accept, as act sends
+      // it: a reply landing later may rewrite the box.
+      const reply = draftsRef.current[item.id]?.reply ?? null
+      delete replyAnswers.current[item.id]
+      putReplyWait(item.id, {
+        item,
+        action,
+        extra:
+          action === 'accept' && reply !== null && mode !== 'suggest'
+            ? { replyDraft: reply, ...extra }
+            : extra,
+        inPlace: Boolean(opts.inPlace),
+        seen: seenOf(item, seenPrint),
+        shown,
+        draft: d,
+      })
+      setDraft(item.id, { busy: true, error: null })
+      lastDecidedRef.current = item.id
+      decidedAtRef.current = Date.now()
+      setUndoable(null)
+      pendingRef.current = { ...pendingRef.current, [item.id]: action }
+      setPending(pendingRef.current)
+      const [goes] = afterReplyWords(item, action, mode, d)
+      setToast({
+        item,
+        no: action === 'reject' || action === 'delete',
+        later: action === 'later',
+        state: 'working',
+        text: `${goes} once Fable’s reply is done`,
+        sub: 'If the reply changes this item, it comes back to you instead',
+      })
+      if (opts.inPlace) return
+      const walk = ordered.walk
+      const i = walk.findIndex(x => x.id === item.id)
+      const free = (x: QueueItem) =>
+        x.id !== item.id && !pendingRef.current[x.id]
+      const next = fableFirst(
+        item.id,
+        walk.slice(i + 1).find(free) ??
+          walk.slice(0, Math.max(0, i)).reverse().find(free),
+        free
+      )
+      if (next) reveal(next)
+    },
+    [putReplyWait, mode, setDraft, ordered.walk, fableFirst, reveal]
+  )
+
+  /** A waiting decision that does not go: Undo pressed, the reply changed
+   *  the item, the page could not read it again, or it was decided
+   *  somewhere else meanwhile. The item is back in the list as it was. */
+  const dropReplyWait = useCallback(
+    (id: string, why: 'undo' | 'changed' | 'unread' | 'closed') => {
+      const wait = replyWaitsRef.current[id]
+      if (!wait) return
+      putReplyWait(id, null)
+      const rest = { ...pendingRef.current }
+      delete rest[id]
+      pendingRef.current = rest
+      setPending(rest)
+      const [, not] = afterReplyWords(wait.item, wait.action, mode, wait.draft)
+      const note =
+        why === 'changed'
+          ? `${not}: Fable’s reply changed this item after you decided. Have another look.`
+          : why === 'unread'
+            ? `${not}: the page couldn’t read this item again after Fable’s reply. Have another look.`
+            : null
+      setDraft(id, { busy: false, error: note })
+      if (why === 'undo') {
+        setToast(prev =>
+          prev && prev.item.id === id
+            ? {
+                item: prev.item,
+                no: false,
+                state: 'done',
+                text: 'Back in the queue',
+                sub: 'Nothing was decided',
+                undone: true,
+              }
+            : prev
+        )
+        select(id)
+      } else if (why === 'closed') {
+        setToast(prev =>
+          prev && prev.item.id === id
+            ? {
+                item: prev.item,
+                no: false,
+                state: 'failed',
+                text: `${not} · it was decided somewhere else meanwhile`,
+                sub: 'Moved to Done today',
+              }
+            : prev
+        )
+      } else {
+        // He thinks it is done: the toast says it is not, whatever it shows.
+        setToast({
+          item: wait.item,
+          no: false,
+          state: 'failed',
+          text: `${not} · ${why === 'changed' ? 'Fable’s reply changed this item' : 'the item couldn’t be read again'}`,
+          sub: 'Still in the list',
+        })
+      }
+    },
+    [putReplyWait, mode, setDraft, select]
+  )
+
+  /** The reply on a waiting decision's item has ended: read the item again
+   *  and make the decision if the reply left it as he saw it. */
+  const settleReplyWait = useCallback(
+    async (id: string) => {
+      const wait = replyWaitsRef.current[id]
+      if (!wait || replyChecks.current.has(id)) return
+      replyChecks.current.add(id)
+      try {
+        let after: Seen | null = null
+        let open = true
+        try {
+          const res = await fetch(`${API}?id=${encodeURIComponent(id)}`, {
+            cache: 'no-store',
+          })
+          const data = (await res.json()) as { item?: QueueItem }
+          if (res.ok && data.item) {
+            open = isOpen(data.item)
+            let print =
+              wait.item.type === 'Add' ? null : (data.item.shown ?? null)
+            // An addition's record, read again when there is one to
+            // compare with.
+            const { targetTable, targetRecord } = wait.item
+            if (
+              wait.item.type === 'Add' &&
+              wait.seen.shown !== null &&
+              targetTable &&
+              targetRecord
+            ) {
+              const target = `${targetTable}/${targetRecord}`
+              const rec = await fetch(
+                `${API}?target=${encodeURIComponent(target)}`,
+                { cache: 'no-store' }
+              )
+              const read = (await rec.json()) as { shown?: string }
+              print =
+                rec.ok && typeof read.shown === 'string' ? read.shown : null
+            }
+            after = seenOf(data.item, print)
+          }
+        } catch (e) {
+          // Said on the item: it is not decided.
+          console.warn('Queue: could not read an item again after a reply', e)
+          after = null
+        }
+        // Undone while it was being read.
+        if (replyWaitsRef.current[id] !== wait) return
+        if (!open) {
+          dropReplyWait(id, 'closed')
+          void load()
+          return
+        }
+        const verdict = afterReply(wait.seen, after)
+        if (verdict !== 'decide') {
+          dropReplyWait(id, verdict)
+          // A panel he left mid-reply keeps saying a reply is under way
+          // there: it is not, so the item is read again as any item is
+          // when its reply ends, and the next decision on it goes at once.
+          if (selectedIdRef.current !== id) {
+            setReplying(prev => withPanelWord(prev, id, null))
+          }
+          return
+        }
+        // Made now as if pressed now: act marks it as on its way again (a
+        // suggestion's own path does not), and if act stops short (a rule's
+        // public wording still unsaved) the item is not left marked.
+        putReplyWait(id, null)
+        const rest = { ...pendingRef.current }
+        delete rest[id]
+        pendingRef.current = rest
+        setPending(rest)
+        setDraft(id, { busy: false })
+        await actRef.current(wait.item, wait.action, wait.extra, {
+          inPlace: wait.inPlace,
+          fromWait: true,
+          shown: wait.shown,
+          draft: wait.draft,
+        })
+      } finally {
+        replyChecks.current.delete(id)
+      }
+    },
+    [dropReplyWait, putReplyWait, load, setDraft]
+  )
+
+  // While decisions wait: ask the chat about each item every few seconds
+  // (a panel he has left keeps its old word, so its own word counts only
+  // for the item in view), and settle each once two answers in a row,
+  // QUIET_MS apart, say no reply is under way there.
+  const replyWaitIds = Object.keys(replyWaits).sort().join(',')
+  const macHistory = canEdit && agentChat && agent !== null ? agent : null
+  const teamHistory = canEdit && chatKindNow === 'team'
+  useEffect(() => {
+    if (!replyWaitIds) {
+      quietMarks.current = {}
+      return
+    }
+    const ids = replyWaitIds.split(',')
+    const ask = async (id: string) => {
+      if (replyAsks.current.has(id)) return
+      replyAsks.current.add(id)
+      let underWay: boolean | null = null
+      try {
+        const res = macHistory
+          ? await fetch(`http://127.0.0.1:${macHistory.port}/chat/history`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ id, token: macHistory.token }),
+              cache: 'no-store',
+            })
+          : teamHistory
+            ? await teamChatFetch('/chat/history', { id })
+            : null
+        if (res?.ok) {
+          const data = (await res.json()) as { pending?: unknown }
+          if (typeof data.pending === 'boolean') underWay = data.pending
+        }
+      } catch {
+        // No answer counts as a reply under way: asked again next time.
+      } finally {
+        replyAnswers.current[id] = { underWay, at: Date.now() }
+        replyAsks.current.delete(id)
+      }
+    }
+    const look = () => {
+      const now = Date.now()
+      for (const id of ids) {
+        const last = replyAnswers.current[id]
+        if (!last || now - last.at >= CHAT_STATUS_MS) void ask(id)
+      }
+      const step = waitStep(quietMarks.current, ids, id =>
+        // The item in view: its own panel knows at once, and knows of a
+        // message it is still sending.
+        selectedIdRef.current === id && heldRef.current.has(id)
+          ? { underWay: true, at: now }
+          : replyAnswers.current[id]
+      )
+      quietMarks.current = step.marks
+      for (const id of step.due) void settleReplyWait(id)
+    }
+    look()
+    const t = setInterval(look, 1000)
+    return () => clearInterval(t)
+  }, [replyWaitIds, macHistory, teamHistory, settleReplyWait])
+
+  // A decision still waiting is lost with the page: the browser asks first.
+  useEffect(() => {
+    if (!replyWaitIds) return
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault()
+      e.returnValue = ''
+    }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [replyWaitIds])
+
   const act = useCallback(
     async (
       item: QueueItem,
       action: Action,
       extra: Record<string, unknown> = {},
       // inPlace: decided from the rule pop-up, so the page stays on the item
-      // he is reading (no move to the next one, no fireworks).
-      opts: { inPlace?: boolean } = {}
+      // he is reading (no move to the next one, no fireworks). fromWait: a
+      // decision that waited for Fable's reply (ActOpts).
+      opts: ActOpts = {}
     ) => {
       if (!canEdit) return
-      // A chat reply for this item is still being written on this page: a
-      // decision waits for it, since the reply may change what the item is
-      // about (queue-chat-replying.ts). The page reads the item again when
-      // the reply ends.
-      if (isDecision(action) && isOpen(item) && heldRef.current.has(item.id)) {
-        // The item in focus says so under its buttons already: that note
-        // flashes. Any other (the rule pop-up, a Retry) gets it as its
-        // error.
-        if (selectedIdRef.current === item.id) setBlockedFlash(n => n + 1)
-        else setDraft(item.id, { busy: false, error: REPLY_HOLDS })
+      // A decision already waits on this item for Fable's reply: its Cancel
+      // comes first.
+      if (
+        isDecision(action) &&
+        !opts.fromWait &&
+        replyWaitsRef.current[item.id]
+      ) {
         return
       }
       // An addition is published as its record stands, so Publish (or the
@@ -4840,7 +5310,9 @@ function QueueInbox({
       // site is asked, and says what is wrong.
       // Said in a line under the buttons, not as an error: nothing failed,
       // and the item stays where it is.
+      // One that waited for Fable's reply goes with the read he decided on.
       if (
+        !opts.fromWait &&
         publishWaits({
           publishes: wantsRecordShown(item, action) && isOpen(item),
           inFocus: selectedIdRef.current === item.id,
@@ -4855,9 +5327,29 @@ function QueueInbox({
       if (isDecision(action)) {
         setRecordWait(was => (was === item.id ? null : was))
       }
+      // A chat reply for this item is still being written: the reply may
+      // change what the item is about, so the decision waits for it on the
+      // page and goes through once it has ended, unless it changed the item
+      // (queue-chat-replying.ts). The page moves on now.
+      if (
+        isDecision(action) &&
+        isOpen(item) &&
+        !opts.fromWait &&
+        heldRef.current.has(item.id)
+      ) {
+        waitForReply(item, action, extra, opts)
+        return
+      }
       // Bryce checks first: a decision is a suggestion, on its own path.
       if (mode === 'suggest' && isDecision(action)) {
-        await suggestDecision(item, action, extra)
+        await suggestDecision(
+          item,
+          action,
+          extra,
+          opts.fromWait
+            ? { shown: opts.shown ?? null, draft: opts.draft }
+            : undefined
+        )
         return
       }
       setDraft(item.id, { busy: true, error: null })
@@ -4873,12 +5365,19 @@ function QueueInbox({
       // screen, rather than the copy this call was handed.
       // For an addition it publishes, that is the record as this page read
       // it.
-      let shown = shownFor(itemsRef.current, liveRef.current, item, action)
+      let shown =
+        opts.shown !== undefined
+          ? opts.shown
+          : shownFor(itemsRef.current, liveRef.current, item, action)
       // The draft the page shows, made from the row when there is none yet
       // (a suggested Apply brings its choice for the wording).
+      // One that waited for Fable's reply goes with the draft as it was.
       const internal =
-        (draftsRef.current[item.id] ?? draftOfRow(itemsRef.current, item.id))
-          .keepInternal ?? item.rulePublicChoice === 'internal'
+        (
+          opts.draft ??
+          draftsRef.current[item.id] ??
+          draftOfRow(itemsRef.current, item.id)
+        ).keepInternal ?? item.rulePublicChoice === 'internal'
       if (action === 'accept' && item.type === 'Rule' && pub) {
         const saving = publicSaves.current[item.id]
         if (saving) {
@@ -4935,15 +5434,20 @@ function QueueInbox({
       if (decision) {
         // The page moves on now; the write lands behind it. The previous
         // decision stops being U's target (the Done list still has it).
-        lastDecidedRef.current = item.id
-        decidedAtRef.current = Date.now()
-        setUndoable(null)
+        // One that waited for Fable's reply did all that when it was
+        // pressed: it lands quietly now, wherever he is.
+        if (!opts.fromWait) {
+          lastDecidedRef.current = item.id
+          decidedAtRef.current = Date.now()
+          setUndoable(null)
+        }
         pendingRef.current = { ...pendingRef.current, [item.id]: action }
         setPending(pendingRef.current)
         // The last item on the open tab: fireworks (Bryce, 13 Oct 2026).
         const k = kindOf(item)
         if (
           !opts.inPlace &&
+          !opts.fromWait &&
           k === kind &&
           !searching &&
           !(itemsRef.current ?? []).some(
@@ -4952,14 +5456,19 @@ function QueueInbox({
         ) {
           setCheer({ kind: k, id: item.id, at: Date.now() })
         }
-        setToast({
+        const working: Toast = {
           item,
           no: action === 'reject' || action === 'delete',
           later: action === 'later',
           deleted: action === 'delete',
           state: 'working',
           text: workingLabel(item, action, drafts[item.id]),
-        })
+        }
+        // A newer decision owns the toast: one that waited for Fable's
+        // reply takes it back only from itself.
+        setToast(prev =>
+          opts.fromWait && prev?.item.id !== item.id ? prev : working
+        )
         if (copyText) {
           navigator.clipboard.writeText(copyText).then(
             () =>
@@ -4982,14 +5491,15 @@ function QueueInbox({
         const i = walk.findIndex(x => x.id === item.id)
         const free = (x: QueueItem) =>
           x.id !== item.id && !pendingRef.current[x.id]
-        const next = opts.inPlace
-          ? undefined
-          : fableFirst(
-              item.id,
-              walk.slice(i + 1).find(free) ??
-                walk.slice(0, Math.max(0, i)).reverse().find(free),
-              free
-            )
+        const next =
+          opts.inPlace || opts.fromWait
+            ? undefined
+            : fableFirst(
+                item.id,
+                walk.slice(i + 1).find(free) ??
+                  walk.slice(0, Math.max(0, i)).reverse().find(free),
+                free
+              )
         if (next) reveal(next)
       } else if (action === 'undo') {
         // The write takes a second or two: the toast says so straight away,
@@ -5333,6 +5843,7 @@ function QueueInbox({
       followReopen,
       mode,
       suggestDecision,
+      waitForReply,
     ]
   )
   actRef.current = act
@@ -5395,14 +5906,22 @@ function QueueInbox({
   }
 
   // Undo pressed on a decision still on its way: undone the moment it lands.
-  const queueUndo = useCallback((id: string) => {
-    undoAfterRef.current.add(id)
-    setToast(prev =>
-      prev && prev.item.id === id
-        ? { ...prev, copied: undefined, sub: 'Undoing as soon as it lands…' }
-        : prev
-    )
-  }, [])
+  // One still waiting for Fable's reply has not gone: it is dropped now.
+  const queueUndo = useCallback(
+    (id: string) => {
+      if (replyWaitsRef.current[id]) {
+        dropReplyWait(id, 'undo')
+        return
+      }
+      undoAfterRef.current.add(id)
+      setToast(prev =>
+        prev && prev.item.id === id
+          ? { ...prev, copied: undefined, sub: 'Undoing as soon as it lands…' }
+          : prev
+      )
+    },
+    [dropReplyWait]
+  )
 
   useEffect(() => {
     // A decision on its way, or one that failed, stays up until dealt with;
@@ -6410,6 +6929,7 @@ function QueueInbox({
                             item.id === selectedId && showDone === decided
                           }
                           working={pending[item.id] ?? null}
+                          waits={item.id in replyWaits}
                           failed={
                             !pending[item.id] && Boolean(draft(item.id).error)
                           }
@@ -6502,6 +7022,7 @@ function QueueInbox({
                                         item.id === selectedId && !showDone
                                       }
                                       working={pending[item.id] ?? null}
+                                      waits={item.id in replyWaits}
                                       failed={
                                         !pending[item.id] &&
                                         Boolean(draft(item.id).error)
@@ -6529,6 +7050,7 @@ function QueueInbox({
                                 showDone === !isOpen(item)
                               }
                               working={pending[item.id] ?? null}
+                              waits={item.id in replyWaits}
                               failed={
                                 !pending[item.id] &&
                                 Boolean(draft(item.id).error)
@@ -6627,6 +7149,20 @@ function QueueInbox({
                 onSavePublic={text => savePublic(selected, text)}
                 onRowChanged={() => void refreshRow(selected)}
                 replyHolds={isOpen(selected) && held.has(selected.id)}
+                replyWait={
+                  replyWaits[selected.id]
+                    ? `${
+                        afterReplyWords(
+                          replyWaits[selected.id].item,
+                          replyWaits[selected.id].action,
+                          mode,
+                          replyWaits[selected.id].draft
+                        )[0]
+                      } once Fable’s reply is done`
+                    : null
+                }
+                onCancelWait={() => dropReplyWait(selected.id, 'undo')}
+                onWaitOverrun={() => dropReplyWait(selected.id, 'changed')}
                 recordWaits={recordWait === selected.id}
                 onReplying={on => onReplying(selected.id, on)}
                 chatAgent={canEdit && agentChat ? agent : null}
@@ -7238,6 +7774,7 @@ function Row({
   item,
   active,
   working,
+  waits = false,
   failed,
   fable = null,
   showPage = true,
@@ -7254,6 +7791,8 @@ function Row({
   active: boolean
   /** The decision on its way to Airtable, if one is. */
   working: Decision | null
+  /** That decision waits for Fable's reply on the item first. */
+  waits?: boolean
   /** The last decision on it did not land; the error is on the detail. */
   failed: boolean
   /** Fable is answering in its chat, or answered since it was last open. */
@@ -7368,7 +7907,13 @@ function Row({
             </span>
           )}
           {item.reopening && <ReopeningTag reopening={item.reopening} />}
-          {working && (
+          {working && waits && (
+            <span className={styles.withIcon}>
+              <Icon src={ICON.timer} size={12} />
+              after Fable’s reply
+            </span>
+          )}
+          {working && !waits && (
             <span className={styles.withIcon}>
               <span className={styles.spinner} />
               {workingLabel(item, working).replace('…', '').toLowerCase()}
@@ -8064,6 +8609,9 @@ function Detail({
   onSavePublic,
   onRowChanged,
   replyHolds = false,
+  replyWait = null,
+  onCancelWait,
+  onWaitOverrun,
   recordWaits = false,
   onReplying,
   chatAgent,
@@ -8135,9 +8683,16 @@ function Detail({
   /** The chat moved the item into or out of Waiting on them: read the row
    *  again. */
   onRowChanged: () => void
-  /** A chat reply for this item is still being written: its decisions
-   *  wait (queue-chat-replying.ts). */
+  /** A chat reply for this item is still being written: a decision now
+   *  waits for it (queue-chat-replying.ts). */
   replyHolds?: boolean
+  /** A decision on this item waits for Fable's reply: what it will do
+   *  ("Publishes once Fable's reply is done"), with Cancel. */
+  replyWait?: string | null
+  onCancelWait?: () => void
+  /** The chat changed what is on the item while a decision waits on it
+   *  (its edits, reply or decline): the decision is not made. */
+  onWaitOverrun?: () => void
   /** Publish was pressed while the item's record was still being read:
    *  a line under the buttons says so (queue-record-read.ts). */
   recordWaits?: boolean
@@ -9931,15 +10486,26 @@ function Detail({
                 !COMPUTED_TYPES.has(types.get(k)?.type ?? '')
               }
               decided={decidedOf(item)}
+              // A decision waiting for Fable's reply was made on the item
+              // as it was: whatever the chat puts on it stops that decision
+              // (queue-chat-replying.ts).
               onSetEdits={edits => {
-                if (isOpen(item) && !locked) setD({ edits })
+                if (isOpen(item) && !locked) {
+                  setD({ edits })
+                  if (replyWait) onWaitOverrun?.()
+                }
               }}
               onSetReply={text => {
-                if (isOpen(item) && !locked) setD({ reply: text })
+                if (isOpen(item) && !locked) {
+                  setD({ reply: text })
+                  if (replyWait) onWaitOverrun?.()
+                }
               }}
               onSetDecline={text => {
-                if (isOpen(item) && !locked)
+                if (isOpen(item) && !locked) {
                   setD({ decline: text, editingDecline: false })
+                  if (replyWait) onWaitOverrun?.()
+                }
               }}
               onWrote={onWrote}
               onRowChanged={onRowChanged}
@@ -10010,6 +10576,20 @@ function Detail({
               )
             )}
           </div>
+        ) : replyWait ? (
+          <div className={styles.buttons}>
+            <span className={`${styles.note} ${styles.withIcon}`}>
+              <Icon src={ICON.timer} size={12} />
+              {replyWait}. If the reply changes this item, it comes back to you
+              instead.
+            </span>
+            {onCancelWait && (
+              <button className={styles.ghost} onClick={onCancelWait}>
+                <Icon src={ICON.undo} size={12} />
+                Cancel
+              </button>
+            )}
+          </div>
         ) : lockedFb && !lockedMine ? (
           <p className={styles.note}>
             {`${firstName(lockedFb.by)} suggested ${suggestWord(lockedFb.did, item.type)} · waiting for ${CHECKER_NAME}. It can’t be changed until ${CHECKER_NAME} decides it.`}
@@ -10054,8 +10634,7 @@ function Detail({
               <button
                 autoFocus
                 className={`${styles.button} ${styles.danger}`}
-                disabled={d.busy || replyHolds}
-                title={replyHolds ? REPLY_HOLDS : undefined}
+                disabled={d.busy}
                 onClick={() => act('delete')}
               >
                 <Icon src={ICON.trash} size={12} />
@@ -10088,7 +10667,7 @@ function Detail({
                 <button
                   key={chip}
                   className={`${styles.chip} ${d.chip === chip ? styles.chipOn : ''}`}
-                  disabled={d.busy || replyHolds}
+                  disabled={d.busy}
                   onMouseEnter={() => setD({ focusChip: chip })}
                   onMouseLeave={() => setD({ focusChip: null })}
                   onFocus={() => setD({ focusChip: chip })}
@@ -10124,8 +10703,7 @@ function Detail({
             <div className={styles.buttons}>
               <button
                 className={`${styles.button} ${styles.danger}`}
-                disabled={d.busy || replyHolds}
-                title={replyHolds ? REPLY_HOLDS : undefined}
+                disabled={d.busy}
                 // While the reason box listens, its words go in first.
                 onClick={() =>
                   reasonRef.current
@@ -10169,21 +10747,18 @@ function Detail({
               className={`${styles.button} ${styles.primary}`}
               disabled={
                 d.busy ||
-                replyHolds ||
                 Boolean(item.passed) ||
                 unplaced ||
                 unfilled.length > 0
               }
               title={
-                replyHolds
-                  ? REPLY_HOLDS
-                  : item.passed
-                    ? passedBlock(item.passed)
-                    : unplaced
-                      ? NO_PLACE
-                      : unfilled.length > 0
-                        ? fillFirst(unfilled)
-                        : undefined
+                item.passed
+                  ? passedBlock(item.passed)
+                  : unplaced
+                    ? NO_PLACE
+                    : unfilled.length > 0
+                      ? fillFirst(unfilled)
+                      : undefined
               }
               onClick={() =>
                 act('accept', {
@@ -10211,8 +10786,7 @@ function Detail({
             </button>
             <button
               className={`${styles.button} ${styles.danger}`}
-              disabled={d.busy || replyHolds}
-              title={replyHolds ? REPLY_HOLDS : undefined}
+              disabled={d.busy}
               onClick={() => setD({ mode: 'reject' })}
             >
               <Icon src={ICON.x} size={12} />
@@ -10220,12 +10794,8 @@ function Detail({
             </button>
             <button
               className={styles.ghost}
-              disabled={d.busy || replyHolds}
-              title={
-                replyHolds
-                  ? REPLY_HOLDS
-                  : 'Out of the list for a week, then back for another look'
-              }
+              disabled={d.busy}
+              title="Out of the list for a week, then back for another look"
               onClick={() => act('later')}
             >
               <Icon src={ICON.clock} size={12} />
@@ -10251,23 +10821,19 @@ function Detail({
             )}
             <button
               className={styles.ghost}
-              disabled={d.busy || replyHolds}
-              title={
-                replyHolds
-                  ? REPLY_HOLDS
-                  : 'Gone for good, as if deleted in Airtable: no reply, nothing for Fable to learn, no Undo'
-              }
+              disabled={d.busy}
+              title="Gone for good, as if deleted in Airtable: no reply, nothing for Fable to learn, no Undo"
               onClick={() => setD({ mode: 'delete' })}
             >
               <Icon src={ICON.trash} size={12} />
               {suggestLabel(mode, 'Delete')} <kbd>X</kbd>
             </button>
             {askButton}
-            {replyHolds && !d.busy && blockedNote('reply', REPLY_HOLDS)}
-            {recordWaits &&
-              !replyHolds &&
+            {replyHolds &&
+              !recordWaits &&
               !d.busy &&
-              blockedNote('record', RECORD_NOT_READ)}
+              blockedNote('reply', REPLY_HOLDS)}
+            {recordWaits && !d.busy && blockedNote('record', RECORD_NOT_READ)}
             {item.passed &&
               !d.busy &&
               blockedNote('passed', passedBlock(item.passed))}

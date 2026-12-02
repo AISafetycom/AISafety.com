@@ -8,6 +8,18 @@
 // there, and reads the item again (the row and its record) when the reply
 // ends, so what is decided next is what the chat left (28 Nov 2026).
 //
+// Held, not refused (2 Dec 2026, Bryce: "change it so that I can decide on
+// an item even when Fable is still replying, as long as it doesn't break
+// anything"). A decision pressed while the reply is under way waits on the
+// page and goes through once the reply has ended, made on what he saw: the
+// page reads the item again first, and when the reply changed it (its
+// verdict, its reasons, or what the decision is made on, queue-shown.ts)
+// the decision is not made and the item comes back to him. So nothing the
+// reply does lands after the decision, and nothing is decided on an item
+// the reply rewrote. While it waits, the page asks the chat itself whether
+// a reply is under way there (`waitStep`), since a panel he has left keeps
+// its old word.
+//
 // "Under way" is what this page can see: its own chat panel for the item
 // (sending, streaming, a reply the server is still writing after a reload,
 // messages waiting their turn), and for the owner the Mac's word on which
@@ -102,6 +114,74 @@ export function heldIds(panels: Replying, answering: Answering): Set<string> {
   return out
 }
 
-/** Said under the buttons while they wait, and when a key asks anyway. */
+/** Said under the buttons while a reply is under way. */
 export const REPLY_HOLDS =
-  'Fable is still replying on this item. You can decide when the reply is done.'
+  'Fable is still replying. A decision now goes through when the reply is done, unless the reply changes this item.'
+
+/** What a decision pressed mid-reply was made on, as the page showed it. */
+export interface Seen {
+  verdict: string | null
+  /** Fable's reasons, one a line. */
+  reasons: string
+  /** The fingerprint the decision goes with (queue-shown.ts): an
+   *  addition's record as the page read it, or a change's changes, a
+   *  rule's edits. Null when the page had none to compare. */
+  shown: string | null
+}
+
+/** Once the reply has ended: make the decision, or not, because the reply
+ *  changed the item, or because the page could not read it again. */
+export type AfterReply = 'decide' | 'changed' | 'unread'
+
+/** Whether a decision that waited for a reply goes through. `before` is
+ *  the item as he decided it; `after` as it reads now the reply has ended
+ *  (null: the read failed). Only what the item had a fingerprint of is
+ *  compared on it: a read that comes back without one, when there was one
+ *  before, cannot say it is unchanged. */
+export function afterReply(before: Seen, after: Seen | null): AfterReply {
+  if (!after) return 'unread'
+  if ((before.verdict ?? '') !== (after.verdict ?? '')) return 'changed'
+  if (before.reasons !== after.reasons) return 'changed'
+  if (before.shown !== null) {
+    if (after.shown === null) return 'unread'
+    if (after.shown !== before.shown) return 'changed'
+  }
+  return 'decide'
+}
+
+/** How long a waiting decision's item must stay quiet: two answers from
+ *  the chat at least this far apart, and none between them, saying no
+ *  reply is under way there. One is not enough: a message waiting its turn
+ *  behind the reply that just ended starts a moment later. */
+export const QUIET_MS = 2500
+
+/** For each waiting item, the time of the first of its quiet answers in a
+ *  row. */
+export type QuietMarks = Readonly<Record<string, number>>
+
+/** The chat's last answer on an item: whether a reply is under way there
+ *  (null: it did not answer, which counts as under way), and when. */
+export interface ChatAnswer {
+  underWay: boolean | null
+  at: number
+}
+
+/** One look at the items whose decisions wait, with the chat's last
+ *  answer on each (none yet: undefined). Returns the new marks and the
+ *  items whose decisions go now; those leave the marks. */
+export function waitStep(
+  marks: QuietMarks,
+  ids: readonly string[],
+  answer: (id: string) => ChatAnswer | undefined
+): { marks: QuietMarks; due: string[] } {
+  const next: Record<string, number> = {}
+  const due: string[] = []
+  for (const id of ids) {
+    const a = answer(id)
+    if (!a || a.underWay !== false) continue
+    const since = marks[id] ?? a.at
+    if (a.at - since >= QUIET_MS) due.push(id)
+    else next[id] = since
+  }
+  return { marks: next, due }
+}

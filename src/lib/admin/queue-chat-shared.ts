@@ -193,6 +193,7 @@ export const COPY_FIELD = {
   email: 'fldOfmw3EYpTuD5Jc', // Email: whose chat it is
   name: 'fld7pirM0ktJd2bMT', // Name: shown beside their messages
   messages: 'fldhFHjQRdToSVjov', // Messages: JSON, the slim copy
+  last: 'fldnuNvopWU7vSgBu', // Last reply: Fable's newest reply in it
 } as const
 
 /** One copy record's fields (by id) as a thread; null when it holds
@@ -243,6 +244,30 @@ export function cleanStatusRows(raw: unknown): ChatStatusRows {
     if (typeof row.last === 'string' && row.last) one.last = row.last
     if (row.answering === true) one.answering = true
     if (one.last || one.answering) out[id] = one
+  }
+  return out
+}
+
+/** The copies' rows for someone else's list (Bryce, 2 December 2026: Rob's
+ *  list should show his chats too): per Queue row, when Fable last replied
+ *  in the owner's chat there. The asker's own copy, if they have one, is
+ *  left out (their page has the thread itself); so is a record whose row
+ *  id or time isn't the right shape. */
+export function copyStatusRows(
+  records: { fields?: Record<string, unknown> }[],
+  mine: string
+): ChatStatusRows {
+  const me = mine.trim().toLowerCase()
+  const out: ChatStatusRows = {}
+  for (const r of records) {
+    const f = r.fields ?? {}
+    const row = f[COPY_FIELD.row]
+    const last = f[COPY_FIELD.last]
+    const mail = f[COPY_FIELD.email]
+    if (typeof row !== 'string' || !/^rec[A-Za-z0-9]{14}$/.test(row)) continue
+    if (typeof last !== 'string' || !/^\d{4}-\d\d-\d\dT/.test(last)) continue
+    if (typeof mail === 'string' && mail.trim().toLowerCase() === me) continue
+    if ((out[row]?.last ?? '') < last) out[row] = { last }
   }
   return out
 }
