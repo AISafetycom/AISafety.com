@@ -599,9 +599,14 @@ const CHAT_SEEN_KEY = 'aisafety-admin-queue:chat-seen'
 const CHAT_STATUS_MS = 3000
 // The teammates' chats, asked of the team's server through the relay.
 const TEAM_STATUS_MS = 20 * 1000
-// A teammate's own chats, asked the same way: the only chats their list
-// shows, so asked more often.
+// A teammate's own chats, asked the same way, more often.
 const OWN_TEAM_STATUS_MS = 10 * 1000
+// The owner's chats in a teammate's list, from his Mac's copies (the site
+// reads those at most every 30 seconds anyway).
+const COPY_STATUS_MS = 30 * 1000
+// Set once a teammate's browser has counted the owner's chats so far as
+// seen (the first read of them).
+const COPIES_SEEN_KEY = 'aisafety-admin-queue:chat-seen-copies'
 
 function sectionOf(item: QueueItem): Section {
   if (item.type === 'Rule' || item.source === 'Teach') return 'rules'
@@ -2917,7 +2922,7 @@ function QueueInbox({
   // The team's server: for the owner, the teammates' chats, so an item Rob
   // asked Fable about goes up under "Fable chats" like one of his own
   // (Bryce, 30 Nov 2026: "it should go up in Fable chats"); for a teammate,
-  // their own chats, the only ones their list shows. Asked less often than
+  // their own chats (the owner's come from his copies, below). Asked less often than
   // the Mac, since each ask goes through the relay. A failed ask keeps the
   // last rows.
   const teamOwn = chatKindNow === 'team'
@@ -2960,9 +2965,76 @@ function QueueInbox({
       document.removeEventListener('visibilitychange', poll)
     }
   }, [teamRowsOn, teamOwn])
+
+  // The owner's chats too, for a teammate, from the copies his Mac keeps:
+  // an item Bryce asked Fable about goes up under "Fable chats" in Rob's
+  // list, as Rob's do in his (Bryce, 2 Dec 2026). The first read in a
+  // browser counts every reply so far as seen, like the first read of
+  // one's own chats; until it is done they stay out of the list, so none
+  // flashes up as new.
+  const [copyRows, setCopyRows] = useState<ChatRows | null>(null)
+  const [copiesShown, setCopiesShown] = useState(false)
+  useEffect(() => {
+    if (!teamChatOn) {
+      setCopyRows(null)
+      return
+    }
+    let alive = true
+    const poll = async () => {
+      if (document.visibilityState !== 'visible') return
+      try {
+        const res = await fetch(`${API}/chat/shared?status=1`, {
+          cache: 'no-store',
+        })
+        const data = (await res.json()) as { rows?: unknown; error?: string }
+        if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`)
+        if (alive) setCopyRows(cleanStatusRows(data.rows))
+      } catch (e) {
+        console.warn(
+          "[queue] the owner's Fable chats could not be read:",
+          e instanceof Error ? e.message : e
+        )
+      }
+    }
+    void poll()
+    const t = setInterval(() => void poll(), COPY_STATUS_MS)
+    document.addEventListener('visibilitychange', poll)
+    return () => {
+      alive = false
+      clearInterval(t)
+      document.removeEventListener('visibilitychange', poll)
+    }
+  }, [teamChatOn])
+  useEffect(() => {
+    if (copiesShown || !copyRows || !chatSeen) return
+    let before = false
+    try {
+      before = localStorage.getItem(COPIES_SEEN_KEY) === '1'
+    } catch {
+      // storage refused: counted as seen again on each load
+    }
+    if (!before) {
+      const seen = { ...chatSeen }
+      for (const [id, r] of Object.entries(copyRows)) {
+        if (r.last && (seen[id] ?? '') < r.last) seen[id] = r.last
+      }
+      setChatSeen(seen)
+      try {
+        localStorage.setItem(COPIES_SEEN_KEY, '1')
+      } catch {
+        // as above
+      }
+    }
+    setCopiesShown(true)
+  }, [copiesShown, copyRows, chatSeen])
+
   const chatRows = useMemo(
-    () => mergeStatusRows(macChatRows, teamChatRows),
-    [macChatRows, teamChatRows]
+    () =>
+      mergeStatusRows(
+        mergeStatusRows(macChatRows, teamChatRows),
+        copiesShown && copyRows ? copyRows : {}
+      ),
+    [macChatRows, teamChatRows, copiesShown, copyRows]
   )
 
   // The items a chat reply is under way on (queue-chat-replying.ts): as
