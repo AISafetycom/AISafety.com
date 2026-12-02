@@ -5,7 +5,10 @@
 
   Edits text on one card inside a pipeline draft in ActiveCampaign: any of
   its fields (`title`, `m0`… lines under the title, `desc`, `b0`… rows at the
-  bottom — plain text, not empty) and, on funding cards, the "Consider
+  bottom — plain text, not empty), a line the card lacks by its slot name
+  (`bgrant`, `mtime`…, newsletter.ts CARD_SLOT_NAMES; 2 Dec 2026: empty
+  boxes in the editor; emptying an added line takes it out again) and, on
+  funding cards, the "Consider
   applying if" line (`fit`; empty removes it). Rebuilds the plain-text
   version and re-stamps the content marker so the draft still verifies.
   The page saves by itself as Bryce types (25 Sept 2026), one card at a
@@ -29,6 +32,7 @@ import { canSendNewsletter } from '@/lib/admin/auth'
 import { isSameOriginRequest } from '@/lib/admin/origin'
 import {
   DraftProblemError,
+  CARD_SLOT_NAMES,
   editDraftCard,
   FieldError,
   FitError,
@@ -81,7 +85,7 @@ export async function POST(req: NextRequest) {
   if (fields && typeof fields === 'object' && !Array.isArray(fields)) {
     fieldsOk = Object.entries(fields).every(
       ([name, value]) =>
-        FIELD_NAME_RE.test(name) &&
+        (FIELD_NAME_RE.test(name) || CARD_SLOT_NAMES.has(name)) &&
         typeof value === 'string' &&
         value.length <= MAX_LENGTH
     )

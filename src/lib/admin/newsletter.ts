@@ -2704,11 +2704,23 @@ export interface CardInfo {
    *  email shows it (title, lines under it, description, rows at the
    *  bottom). Empty for drafts built before 25 Sept 2026. */
   fields: CardField[]
+  /** The lines this kind of card can show that this one lacks (2 Dec 2026),
+   *  which the editor offers as empty boxes; typing in one adds the line.
+   *  `at` = the index in `fields` the box sits before (fields.length = after
+   *  the last). */
+  slots: CardSlot[]
   /** The manifest says the site's own card code drew this card: Funding
    *  cards since 28 Oct 2026, unless PEN_CARDS switched them back to Pen's
    *  wording. Events and Training cards never carry the flag (it would
    *  change their emails); theirs come from the site since 2 Oct 2026. */
   site: boolean
+}
+
+export interface CardSlot {
+  /** The name the line gets once added (`bgrant`, `mtime`…). */
+  name: string
+  label: string
+  at: number
 }
 
 export interface CardField {
@@ -2728,6 +2740,9 @@ export interface CardField {
    *  description. Lets the listing check (newsletter-changes.ts) tell a
    *  changed line from a row that changed shape. */
   icon: string | null
+  /** A line added on this page to a card that lacked it (its text as built
+   *  is ''); emptying it takes it out again. */
+  added: boolean
 }
 
 export interface CardGroup {
@@ -2905,13 +2920,16 @@ export function cardGroups(html: string): CardGroup[] | null {
     const meta = info.get(`${b.gid}:${b.key}`)
     const fit = FIT_HTML_RE.exec(b.raw)
     const pipelineFit = meta?.fit ?? null
+    const kind = cardKind(manifest, b.gid, b.key)
+    const fields = cardFields(b.raw, meta?.o ?? {}, meta?.fit != null)
     g.cards.push({
       key: b.key,
       title: meta?.title ?? b.key,
       logo: meta?.logo ?? null,
       fit: fit ? stripHtml(fit[1]) : pipelineFit != null ? '' : null,
       pipelineFit: pipelineFit != null ? stripHtml(pipelineFit) : null,
-      fields: cardFields(b.raw, meta?.o ?? {}, meta?.fit != null),
+      fields,
+      slots: meta ? cardSlots(b.raw, kind, fields) : [],
       site: meta?.site ?? false,
     })
   }
@@ -3834,6 +3852,9 @@ function fieldLabel(
 ) {
   if (name === 'title') return 'Title'
   if (name === 'desc') return 'Description'
+  // A line added on this page is named after what it is.
+  const slot = SLOT_BY_NAME.get(name)
+  if (slot) return slot.label
   // Since 26 Nov 2026 an event's Cost row has the money icon too (site PR
   // 907), crossed out when free. Its values start "Free" or "Pay to attend";
   // a training program's stipend values never do.
@@ -3871,6 +3892,7 @@ function cardFields(
           : null,
       hasLink: /<a\s/i.test(m[3]),
       icon: m[2] ?? null,
+      added: SLOT_BY_NAME.has(m[1]) && orig === '',
     })
   }
   return out
@@ -3984,20 +4006,593 @@ export function setFieldsRaw(
 
 /** `setFieldsRaw()` for plain text from the editor: whitespace collapsed,
  *  escaped. A field can't be emptied (a line with no text would still show
- *  its icon). */
+ *  its icon), except a line added on this page, which goes again. A name
+ *  that is one of the card's empty slots (`cardSlots`) adds that line, with
+ *  the icon its text calls for; an added line's icon follows its text on
+ *  every edit ("Stipend" → "No stipend" crosses the money out). */
 export function setFieldsHtml(
   html: string,
   gid: string,
   key: string,
   values: Record<string, string>
 ): { html: string; text: string } {
-  const escaped: Record<string, string> = {}
+  const manifest = readManifest(html)
+  if (!manifest) throw new FieldError('no card manifest in this email')
+  const block = cardBlocks(html).find(b => b.gid === gid && b.key === key)
+  if (!block) throw new FieldError(`unknown card ${gid}:${key}`)
+  const entry = manifest.groups
+    .find(g => g.id === gid)
+    ?.cards.find(c => c.key === key)
+  const kind = cardKind(manifest, gid, key)
+  const present = new Map(
+    [...block.raw.matchAll(FIELD_RE)].map(m => [m[1], m[2] ?? null])
+  )
+  const isAdded = (name: string) =>
+    SLOT_BY_NAME.has(name) && entry?.o?.[name] === ''
+  const open = new Set(cardSlots(block.raw, kind, null).map(s => s.name))
+  const edits: Record<string, string> = {}
+  const icons: Record<string, string> = {}
+  const adds: Record<string, AddedRow> = {}
+  const removes: string[] = []
   for (const [name, value] of Object.entries(values)) {
     const clean = value.replace(/\s+/g, ' ').trim()
-    if (!clean) throw new FieldError(`the ${name} text can't be empty`)
-    escaped[name] = escapeHtml(clean)
+    const slot = SLOT_BY_NAME.get(name)
+    if (present.has(name)) {
+      if (!clean) {
+        if (!isAdded(name))
+          throw new FieldError(`the ${name} text can't be empty`)
+        removes.push(name)
+        continue
+      }
+      edits[name] = escapeHtml(clean)
+      if (slot && isAdded(name) && slot.icon(clean) !== present.get(name))
+        icons[name] = slot.icon(clean)
+    } else if (slot && open.has(name)) {
+      if (clean)
+        adds[name] = { icon: slot.icon(clean), html: escapeHtml(clean) }
+    } else {
+      throw new FieldError(`card ${gid}:${key} has no '${name}' text`)
+    }
   }
-  return setFieldsRaw(html, gid, key, escaped)
+  let out: { html: string; text: string } | null = null
+  if (removes.length > 0) out = removeAddedRowsRaw(html, gid, key, removes)
+  if (Object.keys(edits).length > 0)
+    out = setFieldsRaw(out?.html ?? html, gid, key, edits)
+  if (out)
+    for (const [name, icon] of Object.entries(icons))
+      out = {
+        html: swapRowIcon(out.html, gid, key, name, icon),
+        text: out.text,
+      }
+  if (Object.keys(adds).length > 0)
+    out = addRowsRaw(out?.html ?? html, gid, key, adds)
+  if (out) return out
+  // Nothing to write (an empty box left empty): the email as it is.
+  const order: Record<string, string[]> = {}
+  for (const b of cardBlocks(html)) (order[b.gid] ??= []).push(b.key)
+  return { html, text: rebuildText(manifest, order) }
+}
+
+/* ─── Lines added to a card ─────────────────────────────────────────── */
+
+// A card shows only the rows its listing has; the editor offers the others
+// as empty boxes (Bryce, 2 Dec 2026: "I want to be able to edit fields which
+// are missing … any field that may be displayed on the card"). A line typed
+// into one is added under a name of its own (`bgrant`, `mtime`…, never a
+// place like `b2`, so it keeps its name while other rows come and go), with
+// its text as built recorded as '' in the card's `o`: every other path (the
+// listing check, the edit counts, render.py `merge_fields`) then treats it
+// as an edit, and a rebuild adds it again unless the listing has that line
+// by then. Emptying the box takes the line out again. `addRowsRaw()` is the
+// same algorithm as render.py `add_rows()` — keep them in step (fixture
+// __fixtures__/newsletter-card-add-row.json, ~/Newsletter
+// tests/make_add_row_fixture.py). Taking a line out and its icon following
+// its text happen here only.
+
+type CardKind = 'funding' | 'events' | 'training'
+
+interface Slot {
+  /** The added line's field name; `m…` under the title, `b…` at the bottom. */
+  name: string
+  label: string
+  /** The icons that row can have on the site's card. */
+  icons: string[]
+  /** The icon the site's card would give this text. */
+  icon: (text: string) => string
+}
+
+interface AddedRow {
+  icon: string
+  /** The line's HTML fragment. */
+  html: string
+}
+
+const PLACE_SLOT: Slot = {
+  name: 'mplace',
+  label: 'Location',
+  icons: ['pin', 'computer'],
+  icon: t => (t.toLowerCase() === 'online' ? 'computer' : 'pin'),
+}
+const DATES_SLOT: Slot = {
+  name: 'mdate',
+  label: 'Dates',
+  icons: ['calendar'],
+  icon: () => 'calendar',
+}
+const APPLY_SLOT: Slot = {
+  name: 'bapply',
+  label: 'Applications',
+  icons: ['paper', 'paper-closed'],
+  icon: t => (/not yet open|closed/i.test(t) ? 'paper-closed' : 'paper'),
+}
+
+/** Each kind of card's possible rows, in the order the site's card builders
+ *  draw them (funding/card.ts funderMeta, events/card.ts and training/card.ts
+ *  titleMetaFor + bottomMetaFor). An event's Cost row had the tag icon
+ *  before 26 Nov 2026. Same list, order and icons as render.py SLOTS. */
+const SLOTS: Record<CardKind, Slot[]> = {
+  funding: [
+    {
+      name: 'bstatus',
+      label: 'Accepting applications',
+      icons: ['form-check', 'form-pause', 'paper-with-x'],
+      icon: t =>
+        /^not currently/i.test(t)
+          ? 'form-pause'
+          : /^invite only/i.test(t)
+            ? 'paper-with-x'
+            : 'form-check',
+    },
+    {
+      name: 'bwho',
+      label: 'Who can apply',
+      icons: ['team'],
+      icon: () => 'team',
+    },
+    {
+      name: 'bgrant',
+      label: 'Grant size',
+      icons: ['grant-size'],
+      icon: () => 'grant-size',
+    },
+  ],
+  events: [
+    PLACE_SLOT,
+    DATES_SLOT,
+    {
+      name: 'mtime',
+      label: 'Time',
+      icons: ['timer', 'timer-half'],
+      icon: () => 'timer',
+    },
+    { name: 'bhost', label: 'Host', icons: ['person'], icon: () => 'person' },
+    {
+      name: 'bcost',
+      label: 'Cost',
+      icons: ['money', 'money-off', 'tag'],
+      icon: t => (/^free/i.test(t) ? 'money-off' : 'money'),
+    },
+    APPLY_SLOT,
+  ],
+  training: [
+    PLACE_SLOT,
+    DATES_SLOT,
+    {
+      name: 'bstipend',
+      label: 'Stipend',
+      icons: ['money', 'money-off'],
+      icon: t => (/^no stipend/i.test(t) ? 'money-off' : 'money'),
+    },
+    {
+      name: 'bhours',
+      label: 'Time commitment',
+      icons: ['timer', 'timer-half'],
+      icon: t => (/^part/i.test(t) ? 'timer-half' : 'timer'),
+    },
+    {
+      name: 'bentry',
+      label: 'Entry bar',
+      icons: ['entry-low', 'entry-mid', 'entry-high'],
+      icon: t =>
+        /\blow\b/i.test(t)
+          ? 'entry-low'
+          : /\bhigh\b/i.test(t)
+            ? 'entry-high'
+            : 'entry-mid',
+    },
+    { name: 'bfocus', label: 'Focus', icons: ['target'], icon: () => 'target' },
+    APPLY_SLOT,
+  ],
+}
+
+const SLOT_BY_NAME = new Map(
+  Object.values(SLOTS)
+    .flat()
+    .map(s => [s.name, s])
+)
+
+/** The names an added line can have, for the card API's body check. */
+export const CARD_SLOT_NAMES: ReadonlySet<string> = new Set(SLOT_BY_NAME.keys())
+
+/** The icon the page gives a line typed into a slot (exported for tests). */
+export function slotIcon(name: string, text: string): string | null {
+  return SLOT_BY_NAME.get(name)?.icon(text.replace(/\s+/g, ' ').trim()) ?? null
+}
+
+const ROW_RE =
+  /<table cellpadding="0" cellspacing="0" role="presentation" style="margin-top:(\d+)px;"><tr><td width="16"[\s\S]*?<\/tr><\/table>/g
+const ROW_ICON_RE = /(\/icons\/)[a-z0-9-]+(\.png)/
+const FIELD_ONE_RE = new RegExp(FIELD_RE.source)
+const LINKED_CARD_END = '<!--[if !mso]><!--></a><!--<![endif]-->'
+
+/** Funding cards carry Pen's fit line in the manifest ('' = none);
+ *  otherwise the section's heading as built says training. Mirrors
+ *  render.py `card_kind()`. */
+function cardKind(manifest: Manifest, gid: string, key: string): CardKind {
+  const group = manifest.groups.find(g => g.id === gid)
+  const entry = group?.cards.find(c => c.key === key)
+  if (entry && entry.fit !== undefined) return 'funding'
+  const label = group?.lo || group?.label || ''
+  return label.toLowerCase().includes('training') ? 'training' : 'events'
+}
+
+interface Row {
+  start: number
+  end: number
+  margin: number
+  name: string
+  icon: string | null
+  inner: string
+}
+
+/** Every row on the card (icon + text line), in order. */
+function cardRows(card: string): Row[] {
+  const out: Row[] = []
+  for (const m of card.matchAll(ROW_RE)) {
+    const f = FIELD_ONE_RE.exec(m[0])
+    if (!f) continue
+    const start = m.index ?? 0
+    out.push({
+      start,
+      end: start + m[0].length,
+      margin: Number(m[1]),
+      name: f[1],
+      icon: f[2] ?? null,
+      inner: f[3],
+    })
+  }
+  return out
+}
+
+/** A row's place in SLOTS[kind]: by its own name for an added line, else the
+ *  first slot on its side of the card that takes its icon; null for a row
+ *  no slot covers (Pen's "target" detail lines). */
+function slotRank(
+  kind: CardKind,
+  name: string,
+  icon: string | null
+): number | null {
+  const slots = SLOTS[kind]
+  const own = slots.findIndex(s => s.name === name)
+  if (own >= 0) return own
+  const i = slots.findIndex(
+    s => s.name[0] === name[0] && icon !== null && s.icons.includes(icon)
+  )
+  return i >= 0 ? i : null
+}
+
+/** The slots this card lacks, where its editor shows them (`at` = the index
+ *  in `fields` the box sits before). None on a card without a description
+ *  (a "Recently closed" card), and lines under the title only next to
+ *  another one there (the header's layout changes without one). `fields`
+ *  null = names only. */
+function cardSlots(
+  raw: string,
+  kind: CardKind,
+  fields: CardField[] | null
+): CardSlot[] {
+  const names = [...raw.matchAll(FIELD_RE)].map(m => m[1])
+  if (!names.includes('desc')) return []
+  const rows = cardRows(raw)
+  const filled = new Set(rows.map(r => slotRank(kind, r.name, r.icon)))
+  const list = fields ?? names.map(name => ({ name }))
+  const at = (slot: Slot, rank: number) => {
+    const side = rows.filter(r => r.name[0] === slot.name[0])
+    const next = side.find(r => {
+      const s = slotRank(kind, r.name, r.icon)
+      return s !== null && s > rank
+    })
+    const near = next ?? side[side.length - 1]
+    const i = near ? list.findIndex(f => f.name === near.name) : -1
+    if (i < 0) return list.length
+    return next ? i : i + 1
+  }
+  return SLOTS[kind].flatMap((slot, rank) =>
+    filled.has(rank) ||
+    (slot.name[0] === 'm' && !rows.some(r => r.name[0] === 'm'))
+      ? []
+      : [{ name: slot.name, label: slot.label, at: at(slot, rank) }]
+  )
+}
+
+/** The card's text segment with `value` put next to the row it follows
+ *  (`after`) or precedes (`before`), both plain: as one more " · " part of
+ *  the line that has it (a row's own text may hold " · ", like "9 days ·
+ *  Starts 12 Oct 2026"), else as its own line before the description, else
+ *  before the link line, else at the end. Mirrors render.py `_add_plain()`. */
+function addPlain(
+  segment: string,
+  value: string,
+  after: string | null,
+  before: string | null,
+  desc: string
+): string {
+  const lines = segment.split('\n')
+  for (const [near, afterIt] of [
+    [after, true],
+    [before, false],
+  ] as const) {
+    if (!near) continue
+    const want = near.split(' · ')
+    for (let i = 0; i < lines.length; i++) {
+      if (!lines[i].startsWith('  ')) continue
+      const parts = lines[i].slice(2).split(' · ')
+      let at = -1
+      for (let j = 0; j + want.length <= parts.length; j++) {
+        if (want.every((w, k) => parts[j + k] === w)) {
+          at = j
+          break
+        }
+      }
+      if (at >= 0) {
+        parts.splice(afterIt ? at + want.length : at, 0, value)
+        lines[i] = '  ' + parts.join(' · ')
+        return lines.join('\n')
+      }
+    }
+  }
+  let at = lines.findIndex((l, i) => i > 0 && desc !== '' && l === '  ' + desc)
+  if (at < 0)
+    at = lines.findIndex((l, i) => i > 0 && /^ {2}https?:\/\//.test(l))
+  if (at < 0) {
+    at = lines.length
+    while (at > 1 && lines[at - 1] === '') at--
+  }
+  lines.splice(at, 0, '  ' + value)
+  return lines.join('\n')
+}
+
+/** The card's text segment with an added line's text taken out again: its
+ *  " · " parts, or its whole line when nothing else is on it. Unchanged when
+ *  it isn't there (the text version is a best effort). */
+function removePlain(segment: string, value: string): string {
+  const want = value.split(' · ')
+  const lines = segment.split('\n')
+  for (let i = 0; i < lines.length; i++) {
+    if (!lines[i].startsWith('  ') || lines[i].startsWith('* ')) continue
+    const parts = lines[i].slice(2).split(' · ')
+    for (let j = 0; j + want.length <= parts.length; j++) {
+      if (!want.every((w, k) => parts[j + k] === w)) continue
+      parts.splice(j, want.length)
+      if (parts.length > 0) lines[i] = '  ' + parts.join(' · ')
+      else lines.splice(i, 1)
+      return lines.join('\n')
+    }
+  }
+  return segment
+}
+
+/** The card with one row added where its slot goes: before the first row of
+ *  a later slot on its side of the card, else after that side's last row,
+ *  else (bottom rows only) at the end of the card. The new row is a copy of
+ *  a row already in the email with its margin, icon and text swapped; one
+ *  that becomes its side's first takes the old first row's margin, which
+ *  moves to 4px. Also returns the plain text of the rows it follows and
+ *  precedes. Mirrors render.py `_add_row()`. */
+function addRow(
+  html: string,
+  card: string,
+  kind: CardKind,
+  name: string,
+  row: AddedRow
+): { card: string; after: string | null; before: string | null } {
+  const side = name[0]
+  const all = cardRows(card)
+  const rows = all.filter(r => r.name[0] === side)
+  const rank = slotRank(kind, name, row.icon) ?? -1
+  const src = all.length > 0 ? card : html
+  const found = all.length > 0 ? all : cardRows(html)
+  if (found.length === 0)
+    throw new FieldError('there is no row in this email to copy')
+  const template = src.slice(found[0].start, found[0].end)
+  const build = (margin: number) =>
+    template
+      .replace(/style="margin-top:\d+px;"/, `style="margin-top:${margin}px;"`)
+      .replace(ROW_ICON_RE, (_, a: string, b: string) => `${a}${row.icon}${b}`)
+      .replace(
+        FIELD_ONE_RE,
+        () => `<!--f:${name}:${row.icon}-->${row.html}<!--/f-->`
+      )
+  const next = rows.find(r => {
+    const s = slotRank(kind, r.name, r.icon)
+    return s !== null && s > rank
+  })
+  if (next) {
+    const first = next === rows[0]
+    const old = card.slice(next.start, next.end)
+    const moved = first
+      ? old.replace(
+          `style="margin-top:${next.margin}px;"`,
+          'style="margin-top:4px;"'
+        )
+      : old
+    const prev = first ? null : rows[rows.indexOf(next) - 1]
+    return {
+      card:
+        card.slice(0, next.start) +
+        build(first ? next.margin : 4) +
+        moved +
+        card.slice(next.end),
+      after: prev ? stripHtml(prev.inner) : null,
+      before: stripHtml(next.inner),
+    }
+  }
+  if (rows.length > 0) {
+    const last = rows[rows.length - 1]
+    return {
+      card: card.slice(0, last.end) + build(4) + card.slice(last.end),
+      after: stripHtml(last.inner),
+      before: null,
+    }
+  }
+  if (side !== 'b')
+    throw new FieldError(
+      'a line under the title can only go next to another one'
+    )
+  let at = card.lastIndexOf(LINKED_CARD_END)
+  if (at < 0) at = card.lastIndexOf('</td></tr>')
+  if (at < 0) throw new FieldError('can’t find the end of the card')
+  return {
+    card: card.slice(0, at) + build(0) + card.slice(at),
+    after: null,
+    before: null,
+  }
+}
+
+/** The card, its manifest entry and segment, for the row edits below. */
+function rowEditTarget(html: string, gid: string, key: string) {
+  const manifest = readManifest(html)
+  if (!manifest) throw new FieldError('no card manifest in this email')
+  const block = cardBlocks(html).find(b => b.gid === gid && b.key === key)
+  if (!block) throw new FieldError(`unknown card ${gid}:${key}`)
+  const entry = manifest.groups
+    .find(g => g.id === gid)
+    ?.cards.find(c => c.key === key)
+  if (!entry)
+    throw new FieldError(`card ${gid}:${key} is missing from the manifest`)
+  const seg = manifest.text.find(s => s.c === `${gid}:${key}`)
+  return { manifest, block, entry, seg }
+}
+
+/** The email with `card` in place of the block, the manifest re-encoded and
+ *  the plain text rebuilt in the cards' current order. */
+function withCard(
+  html: string,
+  block: Block,
+  card: string,
+  manifest: Manifest
+): { html: string; text: string } {
+  const encoded = Buffer.from(JSON.stringify(manifest), 'utf8').toString(
+    'base64'
+  )
+  const out = (
+    html.slice(0, block.start) +
+    card +
+    html.slice(block.end)
+  ).replace(MANIFEST_RE, () => `<!--aisafety-cards:${encoded}-->`)
+  const order: Record<string, string[]> = {}
+  for (const b of cardBlocks(out)) (order[b.gid] ??= []).push(b.key)
+  return { html: out, text: rebuildText(manifest, order) }
+}
+
+/** Pure: lines added to one card — `rows` maps slot names to an icon and an
+ *  HTML fragment, added in their slots' order — each recorded as built
+ *  empty in the card's manifest entry and put in its plain-text segment,
+ *  and the plain text rebuilt. Throws FieldError for an unknown card, a
+ *  name that isn't one of the card's slots, a slot the card already fills,
+ *  or a line under the title on a card with none. Mirrors render.py
+ *  `add_rows()` byte for byte. */
+export function addRowsRaw(
+  html: string,
+  gid: string,
+  key: string,
+  rows: Record<string, AddedRow>
+): { html: string; text: string } {
+  const { manifest, block, entry, seg } = rowEditTarget(html, gid, key)
+  const kind = cardKind(manifest, gid, key)
+  const order = SLOTS[kind].map(s => s.name)
+  const desc = [...block.raw.matchAll(FIELD_RE)].find(m => m[1] === 'desc')
+  const descText = desc ? stripHtml(desc[3]) : ''
+  const rank = (n: string) => order.indexOf(n)
+  let card = block.raw
+  for (const name of Object.keys(rows).sort((a, b) => rank(a) - rank(b))) {
+    if (!order.includes(name))
+      throw new FieldError(`a ${kind} card has no '${name}' line`)
+    const want = slotRank(kind, name, null)
+    if (cardRows(card).some(r => slotRank(kind, r.name, r.icon) === want))
+      throw new FieldError(`card ${gid}:${key} already has its '${name}' line`)
+    const r = addRow(html, card, kind, name, rows[name])
+    card = r.card
+    entry.o ??= {}
+    entry.o[name] = ''
+    if (seg)
+      seg.t = addPlain(
+        seg.t,
+        stripHtml(rows[name].html),
+        r.after,
+        r.before,
+        descText
+      )
+  }
+  return withCard(html, block, card, manifest)
+}
+
+/** Pure: lines added on this page taken out of one card again, with their
+ *  text in the plain-text segment and their `o` entry; the next row on that
+ *  side takes a removed first row's margin. Site only. */
+function removeAddedRowsRaw(
+  html: string,
+  gid: string,
+  key: string,
+  names: string[]
+): { html: string; text: string } {
+  const { manifest, block, entry, seg } = rowEditTarget(html, gid, key)
+  let card = block.raw
+  for (const name of names) {
+    if (entry.o?.[name] !== '')
+      throw new FieldError(`the ${name} line wasn’t added here`)
+    const rows = cardRows(card)
+    const row = rows.find(r => r.name === name)
+    if (!row) throw new FieldError(`card ${gid}:${key} has no '${name}' text`)
+    const side = rows.filter(r => r.name[0] === name[0])
+    const next = side[side.indexOf(row) + 1]
+    card =
+      next && side[0] === row
+        ? card.slice(0, row.start) +
+          card.slice(row.end, next.start) +
+          card
+            .slice(next.start, next.end)
+            .replace(
+              `style="margin-top:${next.margin}px;"`,
+              `style="margin-top:${row.margin}px;"`
+            ) +
+          card.slice(next.end)
+        : card.slice(0, row.start) + card.slice(row.end)
+    delete entry.o[name]
+    if (Object.keys(entry.o).length === 0) delete entry.o
+    if (seg) seg.t = removePlain(seg.t, stripHtml(row.inner))
+  }
+  return withCard(html, block, card, manifest)
+}
+
+/** The email with an added line's icon swapped (its row's image and its
+ *  marker); the text version is unchanged. */
+function swapRowIcon(
+  html: string,
+  gid: string,
+  key: string,
+  name: string,
+  icon: string
+): string {
+  const block = cardBlocks(html).find(b => b.gid === gid && b.key === key)
+  const row = block && cardRows(block.raw).find(r => r.name === name)
+  if (!block || !row) return html
+  const old = block.raw.slice(row.start, row.end)
+  const next = old
+    .replace(ROW_ICON_RE, (_, a: string, b: string) => `${a}${icon}${b}`)
+    .replace(`<!--f:${name}:${row.icon}-->`, `<!--f:${name}:${icon}-->`)
+  const card = block.raw.slice(0, row.start) + next + block.raw.slice(row.end)
+  return html.slice(0, block.start) + card + html.slice(block.end)
 }
 
 /** Edit text on one card inside a draft — any of its fields, and on funding
