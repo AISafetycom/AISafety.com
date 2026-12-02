@@ -137,6 +137,69 @@ function applySiteLook(map: any) {
   })
 }
 
+// The communities that get a pin: in-person ones with a location.
+function toMapPins(communities: Community[]) {
+  return communities
+    .filter(
+      c =>
+        c.latitude !== null &&
+        c.longitude !== null &&
+        !c.type.every(t => t.toLowerCase() === 'online') &&
+        // Inactive communities are left off the map on purpose; they stay
+        // in the cards below, where the Activity level filter shows them.
+        c.activityLevel !== 'Inactive'
+    )
+    .map(c => {
+      const typeStr = c.type.join(' ').toLowerCase()
+      let locationType = 'city'
+      if (typeStr.includes('country')) locationType = 'country'
+      else if (typeStr.includes('continent') || typeStr.includes('global'))
+        locationType = 'continent'
+      return {
+        // Airtable record id — lets analytics join map interactions back
+        // to the exact source record.
+        id: c.id,
+        name: c.name,
+        description: c.description,
+        type: locationType,
+        coordinates: [c.longitude!, c.latitude!] as [number, number],
+        location: c.location || '',
+        link: c.joinLink,
+        logo: c.logo || '',
+      }
+    })
+}
+
+type MapPin = ReturnType<typeof toMapPins>[number]
+
+function toFeatureCollection(pins: MapPin[]) {
+  return {
+    type: 'FeatureCollection' as const,
+    features: pins.map((pin, index) => ({
+      type: 'Feature' as const,
+      id: index,
+      properties: {
+        id: index,
+        // Distinct name on purpose — `id` above is the feature index
+        // that the hover/tap state machine keys on; `recordId` is the
+        // Airtable record id that analytics reports.
+        recordId: pin.id,
+        name: pin.name,
+        description: pin.description,
+        type: pin.type,
+        link: pin.link,
+        location: pin.location,
+        logo: pin.logo,
+        hover: false,
+      },
+      geometry: {
+        type: 'Point' as const,
+        coordinates: pin.coordinates,
+      },
+    })),
+  }
+}
+
 export default function CommunitiesMap({ communities }: CommunitiesMapProps) {
   const mapContainerRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<any>(null)
@@ -146,6 +209,11 @@ export default function CommunitiesMap({ communities }: CommunitiesMapProps) {
   // ready. Without these refs the browser may garbage-collect the decoded
   // bitmap and the first tooltip hover still pays the decode cost.
   const preloadedLogosRef = useRef<HTMLImageElement[]>([])
+  // The newest list from the server. The map is built once, so a page refresh
+  // (preview mode's auto-refresh after an Airtable edit) reaches the pins only
+  // through updatePinsRef, which the map sets once its pins are on.
+  const communitiesRef = useRef(communities)
+  const updatePinsRef = useRef<((next: Community[]) => void) | null>(null)
   const [scriptLoaded, setScriptLoaded] = useState(false)
   const [pinsLoaded, setPinsLoaded] = useState(false)
 
@@ -157,36 +225,6 @@ export default function CommunitiesMap({ communities }: CommunitiesMapProps) {
     const mapboxgl = window.mapboxgl
     const mapContainer = mapContainerRef.current
     const tooltip = tooltipRef.current
-
-    const mapCommunities = communities
-      .filter(
-        c =>
-          c.latitude !== null &&
-          c.longitude !== null &&
-          !c.type.every(t => t.toLowerCase() === 'online') &&
-          // Inactive communities are left off the map on purpose; they stay
-          // in the cards below, where the Activity level filter shows them.
-          c.activityLevel !== 'Inactive'
-      )
-      .map(c => {
-        const typeStr = c.type.join(' ').toLowerCase()
-        let locationType = 'city'
-        if (typeStr.includes('country')) locationType = 'country'
-        else if (typeStr.includes('continent') || typeStr.includes('global'))
-          locationType = 'continent'
-        return {
-          // Airtable record id — lets analytics join map interactions back
-          // to the exact source record.
-          id: c.id,
-          name: c.name,
-          description: c.description,
-          type: locationType,
-          coordinates: [c.longitude!, c.latitude!] as [number, number],
-          location: c.location || '',
-          link: c.joinLink,
-          logo: c.logo || '',
-        }
-      })
 
     mapboxgl.accessToken =
       'pk.eyJ1IjoiYWxpZ25tZW50ZWNvc3lzdGVtZGV2ZWxvcG1lbnQiLCJhIjoiY201YnNnbnpzNTEyNTJtcHYzMWVhand6OSJ9._HknM4VVUlEU6mbv8NagGw'
@@ -331,31 +369,15 @@ export default function CommunitiesMap({ communities }: CommunitiesMapProps) {
         }
       }
 
-      const geojsonData = {
-        type: 'FeatureCollection' as const,
-        features: mapCommunities.map((community, index) => ({
-          type: 'Feature' as const,
-          id: index,
-          properties: {
-            id: index,
-            // Distinct name on purpose — `id` above is the feature index
-            // that the hover/tap state machine keys on; `recordId` is the
-            // Airtable record id that analytics reports.
-            recordId: community.id,
-            name: community.name,
-            description: community.description,
-            type: community.type,
-            link: community.link,
-            location: community.location,
-            logo: community.logo,
-            hover: false,
-          },
-          geometry: {
-            type: 'Point' as const,
-            coordinates: community.coordinates,
-          },
-        })),
-      }
+      // Read from the ref, not the render that started the map: a refresh
+      // may have brought a newer list while the style was loading.
+      let pins = toMapPins(communitiesRef.current)
+      // What the pins show, to tell a refresh with real changes from one
+      // with the same data (preview mode also refreshes on window focus).
+      let pinsKey = JSON.stringify(pins)
+      // `let`: replaced whole when the list changes. The handlers below
+      // read it by name, so they always see the current one.
+      let geojsonData = toFeatureCollection(pins)
 
       // Pins close together merge into one numbered bubble that splits up
       // as the visitor zooms in (Melissa's feature matrix, 22 Nov 2026):
@@ -457,31 +479,38 @@ export default function CommunitiesMap({ communities }: CommunitiesMapProps) {
         },
       })
 
-      // `idle` fires after tiles + pins have actually painted — much more
-      // accurate than hiding the loader when the layer is merely registered.
-      map.once('idle', () => {
-        setPinsLoaded(true)
-        // Warm the browser cache for every tooltip logo so the first hover
-        // doesn't show an empty image slot. Runs during idle time so it
-        // doesn't compete with the initial page render. We also call
-        // `.decode()` on each image and hold the reference — that forces
-        // the browser to decode the bitmap during preload (instead of on
-        // first hover) and prevents GC from evicting it.
-        const preloadLogos = () => {
-          mapCommunities.forEach(c => {
-            if (!c.logo) return
+      // Warm the browser cache for every tooltip logo so the first hover
+      // doesn't show an empty image slot. Runs during idle time so it
+      // doesn't compete with the page render. We also call `.decode()` on
+      // each image and hold the reference — that forces the browser to
+      // decode the bitmap during preload (instead of on first hover) and
+      // prevents GC from evicting it. Logos already warmed are skipped, so
+      // a refreshed list only fetches the new ones.
+      const preloadedLogoUrls = new Set<string>()
+      function preloadLogos() {
+        const run = () => {
+          pins.forEach(pin => {
+            if (!pin.logo || preloadedLogoUrls.has(pin.logo)) return
+            preloadedLogoUrls.add(pin.logo)
             const img = new window.Image()
             img.decoding = 'async'
-            img.src = c.logo
+            img.src = pin.logo
             img.decode().catch(() => {})
             preloadedLogosRef.current.push(img)
           })
         }
         if ('requestIdleCallback' in window) {
-          ;(window as any).requestIdleCallback(preloadLogos, { timeout: 2000 })
+          ;(window as any).requestIdleCallback(run, { timeout: 2000 })
         } else {
-          setTimeout(preloadLogos, 200)
+          setTimeout(run, 200)
         }
+      }
+
+      // `idle` fires after tiles + pins have actually painted — much more
+      // accurate than hiding the loader when the layer is merely registered.
+      map.once('idle', () => {
+        setPinsLoaded(true)
+        preloadLogos()
       })
 
       // Escapes text for both attribute values and element content.
@@ -771,8 +800,29 @@ export default function CommunitiesMap({ communities }: CommunitiesMapProps) {
       document.addEventListener('click', handleDocumentClick)
       document.addEventListener('keydown', handleEscKey)
 
+      // A newer list from the server (preview mode's auto-refresh after an
+      // Airtable edit): swap the pins in place, keeping the zoom and position.
+      updatePinsRef.current = (next: Community[]) => {
+        const nextPins = toMapPins(next)
+        const nextKey = JSON.stringify(nextPins)
+        if (nextKey === pinsKey) return
+        pins = nextPins
+        pinsKey = nextKey
+        geojsonData = toFeatureCollection(pins)
+        // Pin numbers follow the list order, so an open tooltip may now
+        // belong to a different pin, or to one that's gone. Close it.
+        cancelHoverTimer()
+        hoveredPinId = null
+        tappedPinId = null
+        tooltip.style.display = 'none'
+        map.getCanvas().style.cursor = ''
+        setData(geojsonData)
+        preloadLogos()
+      }
+
       // Store cleanup function for useEffect teardown
       cleanupRef.current = () => {
+        updatePinsRef.current = null
         // A pending hover dwell must not fire after unmount.
         cancelHoverTimer()
         tooltip.removeEventListener('click', handleTooltipClick)
@@ -782,6 +832,12 @@ export default function CommunitiesMap({ communities }: CommunitiesMapProps) {
       }
     })
   }
+
+  // A refreshed page passes a new list; hand it to the map if it's up.
+  useEffect(() => {
+    communitiesRef.current = communities
+    updatePinsRef.current?.(communities)
+  }, [communities])
 
   useEffect(() => {
     // If the script was already loaded (e.g. cached from a previous visit),
