@@ -1324,8 +1324,7 @@ export default function NewsletterAdmin({
           {NEWSLETTER_WARMUP
             ? '; an issue that goes out in waves gets all its remaining waves scheduled at once, a day apart'
             : ''}
-          . Until a send starts you can cancel it; while it’s sending you can
-          pause or stop it under Recent sends.
+          .
         </div>
       )}
       {!canSend && (
