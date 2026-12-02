@@ -269,4 +269,21 @@ describe('closingKeys', () => {
       ])
     ).toEqual(['recA', 'recB', 'recC'])
   })
+
+  it('finds a closing section by its heading as built, whatever it says now', () => {
+    expect(
+      closingKeys([
+        {
+          label: 'Ending soon',
+          builtLabel: 'Closing in the next two weeks',
+          cards: [{ key: 'recA' }],
+        },
+        {
+          label: 'Closing soon, sort of',
+          builtLabel: 'Newly announced',
+          cards: [{ key: 'recNew' }],
+        },
+      ])
+    ).toEqual(['recA'])
+  })
 })

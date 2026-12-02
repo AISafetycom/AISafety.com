@@ -2731,6 +2731,14 @@ export interface CardGroup {
   id: string
   /** The section heading ("New events", "Closing in the next two weeks"…). */
   label: string
+  /** The heading as the pipeline built it: the same as `label` unless it
+   *  was edited on this page. What tells the sections apart (the
+   *  closing-soon count, a rebuild keeping the card order). */
+  builtLabel: string
+  /** The heading the email draws, which this page can rewrite (2 Dec
+   *  2026); null when the email draws none there (a split issue's single
+   *  section) or was built before headings could be edited. */
+  heading: { value: string; original: string | null } | null
   /** In document order. */
   cards: CardInfo[]
 }
@@ -2750,7 +2758,13 @@ interface ManifestCard {
 
 interface Manifest {
   v: number
-  groups: Array<{ id: string; label: string; cards: ManifestCard[] }>
+  /** `lo`: the heading as built, recorded on its first edit (setHeadingRaw). */
+  groups: Array<{
+    id: string
+    label: string
+    lo?: string
+    cards: ManifestCard[]
+  }>
   /** The plain-text email as segments; card segments carry `c` = `gN:KEY`. */
   text: Array<{ t: string; c?: string }>
   /** Cards taken out on this page, oldest first; a rebuild leaves them out
@@ -2836,8 +2850,29 @@ export function cardGroups(html: string): CardGroup[] | null {
         site: c.site === true,
         o: c.o && typeof c.o === 'object' ? c.o : {},
       })
+  const headings = new Map<string, string>()
+  for (const m of html.matchAll(HEADING_RE)) headings.set(m[1], m[2])
   const groups = new Map<string, CardGroup>(
-    manifest.groups.map(g => [g.id, { id: g.id, label: g.label, cards: [] }])
+    manifest.groups.map(g => {
+      const builtLabel = typeof g.lo === 'string' ? g.lo : g.label
+      const heading = headings.get(g.id)
+      return [
+        g.id,
+        {
+          id: g.id,
+          label: g.label,
+          builtLabel,
+          heading:
+            heading === undefined
+              ? null
+              : {
+                  value: stripHtml(heading),
+                  original: g.label !== builtLabel ? builtLabel : null,
+                },
+          cards: [],
+        },
+      ]
+    })
   )
   for (const b of cardBlocks(html)) {
     const g = groups.get(b.gid)
@@ -3239,6 +3274,101 @@ function rebuildText(
     .join('')
 }
 
+/* ─── Section headings ──────────────────────────────────────────────── */
+
+// render.py draws each section heading as `<!--h:gN-->…<!--/h-->` (since 2
+// December 2026; a split issue's single section draws none). Bryce asked to
+// rewrite them here after issue #28 put a funder that was only new to
+// /funding under "Newly announced": "we need to be able to edit the header
+// to newly announced / newly added". `setHeadingRaw()` is the same algorithm
+// as render.py `set_heading()` — keep them in step (fixture
+// __fixtures__/newsletter-heading-edit.json, ~/Newsletter
+// tests/make_heading_fixture.py).
+const HEADING_RE = /<!--h:(g\d+)-->([\s\S]*?)<!--\/h-->/g
+
+/** A section heading in the plain-text version. Mirrors render.py
+ *  `heading_line()`. */
+function headingLine(label: string): string {
+  return `== ${label.toUpperCase()} ==`
+}
+
+/** The plain text's `== OLD ==` line of group `gid` becomes `== NEXT ==`:
+ *  the nth such line outside the cards, n = the groups before it with the
+ *  same label. Unchanged when it isn't there. */
+function setHeadingLine(
+  manifest: Manifest,
+  gid: string,
+  old: string,
+  next: string
+): void {
+  const at = manifest.groups.findIndex(g => g.id === gid)
+  let nth = manifest.groups.slice(0, at).filter(g => g.label === old).length
+  const want = headingLine(old)
+  for (const seg of manifest.text) {
+    if (seg.c) continue
+    const lines = seg.t.split('\n')
+    for (let i = 0; i < lines.length; i++) {
+      if (lines[i] !== want) continue
+      if (nth === 0) {
+        lines[i] = headingLine(next)
+        seg.t = lines.join('\n')
+        return
+      }
+      nth--
+    }
+  }
+}
+
+/** Pure: the email with one section's heading replaced by `headingHtml`
+ *  (an HTML fragment), the manifest's label following it (the heading as
+ *  built kept under `lo` on its first edit) and the plain-text email rebuilt
+ *  in the cards' current order. Mirrors render.py `set_heading()`. */
+export function setHeadingRaw(
+  html: string,
+  gid: string,
+  headingHtml: string
+): { html: string; text: string } {
+  const manifest = readManifest(html)
+  if (!manifest) throw new FieldError('no card manifest in this email')
+  const m = [...html.matchAll(HEADING_RE)].find(h => h[1] === gid)
+  if (!m || m.index === undefined)
+    throw new FieldError(`section ${gid} has no heading to edit`)
+  const group = manifest.groups.find(g => g.id === gid)
+  if (!group)
+    throw new FieldError(`section ${gid} is missing from the manifest`)
+  if (headingHtml !== m[2]) {
+    const next = stripHtml(headingHtml)
+    if (!Object.prototype.hasOwnProperty.call(group, 'lo'))
+      group.lo = group.label
+    setHeadingLine(manifest, gid, group.label, next)
+    group.label = next
+  }
+  const encoded = Buffer.from(JSON.stringify(manifest), 'utf8').toString(
+    'base64'
+  )
+  const start = m.index + `<!--h:${gid}-->`.length
+  const out = (
+    html.slice(0, start) +
+    headingHtml +
+    html.slice(start + m[2].length)
+  ).replace(MANIFEST_RE, () => `<!--aisafety-cards:${encoded}-->`)
+  const order: Record<string, string[]> = {}
+  for (const b of cardBlocks(out)) (order[b.gid] ??= []).push(b.key)
+  return { html: out, text: rebuildText(manifest, order) }
+}
+
+/** `setHeadingRaw()` for plain text from the page: whitespace collapsed,
+ *  escaped. A heading can't be emptied. */
+export function setHeadingHtml(
+  html: string,
+  gid: string,
+  heading: string
+): { html: string; text: string } {
+  const clean = heading.replace(/\s+/g, ' ').trim()
+  if (!clean) throw new FieldError('a heading can’t be empty')
+  return setHeadingRaw(html, gid, escapeHtml(clean))
+}
+
 /* ─── "Consider applying if" on funding cards ────────────────────────── */
 
 // Exactly what render.py writes under the description (fit_div(), on the
@@ -3634,6 +3764,23 @@ export async function editDraftCard(
       ...Object.keys(values),
       ...(fit !== undefined ? ['fit'] : []),
     ].join(', ')})`,
+    knownMessageId
+  )
+}
+
+/** Rewrite one section heading inside a draft (2 Dec 2026), the same way as
+ *  a card edit: verify, rewrite HTML + text, re-stamp, write back,
+ *  re-check. Returns the cards. */
+export async function editDraftHeading(
+  draftId: string,
+  gid: string,
+  heading: string,
+  knownMessageId?: string
+): Promise<{ cards: CardGroup[] }> {
+  return rewriteDraft(
+    draftId,
+    body => setHeadingHtml(body, gid, heading),
+    `section ${gid} heading edited`,
     knownMessageId
   )
 }

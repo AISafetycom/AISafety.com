@@ -23,6 +23,7 @@ import {
   sendTestCopy,
   setFieldsHtml,
   setFitHtml,
+  setHeadingHtml,
   TestSendError,
   baseIssueName,
   editLockFor,
@@ -48,6 +49,7 @@ import cardEdit from './__fixtures__/newsletter-card-edit.json'
 import cardRemove from './__fixtures__/newsletter-card-remove.json'
 import cardPutBack from './__fixtures__/newsletter-card-put-back.json'
 import siteCardEdit from './__fixtures__/newsletter-site-card-edit.json'
+import headingEdit from './__fixtures__/newsletter-heading-edit.json'
 
 // Fixtures generated with the pipeline's own function
 // (~/Newsletter/ac.py content_digest) on 3 September 2026. The two sides
@@ -128,6 +130,8 @@ describe('cardGroups', () => {
       {
         id: 'g0',
         label: 'New events',
+        builtLabel: 'New events',
+        heading: null,
         cards: [
           {
             key: 'a',
@@ -806,6 +810,79 @@ describe('card text fields', () => {
 })
 
 /* ─── Card text edits on site cards (sitecards.py layout, 3 Oct 2026) ─── */
+
+describe('section headings (mirrors ~/Newsletter/render.py set_heading)', () => {
+  const sha = (html: string) =>
+    createHash('sha256').update(html, 'utf8').digest('hex')
+
+  it('gives byte-identical output to the pipeline, edit after edit', () => {
+    let html = headingEdit.input
+    for (const c of headingEdit.cases) {
+      const out = setHeadingHtml(html, c.group, c.heading)
+      expect(sha(out.html)).toBe(c.expectedHtmlSha256)
+      expect(out.text).toBe(c.expectedText)
+      html = out.html
+    }
+  })
+
+  it('shows each heading, and the heading as built once it was edited', () => {
+    const before = cardGroups(headingEdit.input)!
+    expect(before.map(g => [g.id, g.label, g.builtLabel, g.heading])).toEqual([
+      [
+        'g0',
+        'Closing in the next two weeks',
+        'Closing in the next two weeks',
+        { value: 'Closing in the next two weeks', original: null },
+      ],
+      [
+        'g1',
+        'Always open',
+        'Always open',
+        { value: 'Always open', original: null },
+      ],
+    ])
+    const [first] = headingEdit.cases
+    const after = cardGroups(
+      setHeadingHtml(headingEdit.input, first.group, first.heading).html
+    )!
+    expect(after[0].label).toBe('Closing soon & in the next two weeks')
+    expect(after[0].builtLabel).toBe('Closing in the next two weeks')
+    expect(after[0].heading).toEqual({
+      value: 'Closing soon & in the next two weeks',
+      original: 'Closing in the next two weeks',
+    })
+    // The card text edit made before the fixture's cases stays.
+    expect(after[0].cards[0].fields.find(f => f.name === 'desc')?.value).toBe(
+      'Grants & prizes for corrigibility research.'
+    )
+  })
+
+  it('puts a heading back as built as not edited', () => {
+    let html = headingEdit.input
+    for (const c of headingEdit.cases)
+      html = setHeadingHtml(html, c.group, c.heading).html
+    const groups = cardGroups(html)!
+    expect(groups[0].heading).toEqual({
+      value: 'Closing in the next two weeks',
+      original: null,
+    })
+    expect(groups[1].heading?.original).toBe('Always open')
+  })
+
+  it('refuses an empty heading and a section without one', () => {
+    expect(() => setHeadingHtml(headingEdit.input, 'g0', '   ')).toThrow(
+      FieldError
+    )
+    expect(() => setHeadingHtml(headingEdit.input, 'g5', 'x')).toThrow(
+      FieldError
+    )
+  })
+
+  it('has no heading to edit in an email built without the markers', () => {
+    const groups = cardGroups(siteCardEdit.funding.input)!
+    expect(groups.every(g => g.heading === null)).toBe(true)
+  })
+})
 
 describe('card text fields on site cards', () => {
   const { group, training, events } = siteCardEdit
