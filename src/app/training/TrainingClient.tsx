@@ -20,7 +20,7 @@ import {
   APPLICATION_FILTER_OPTIONS,
   applicationFilterValue,
 } from '@/lib/application-filter'
-import ModeToggle from '@/components/ModeToggle'
+import Tabs from '@/components/Tabs'
 import StickyBar, { scrollToAnchor } from '@/components/StickyBar'
 import {
   ENTRY_BARS,
@@ -353,8 +353,8 @@ export default function TrainingClient({
       {/* Sticky so it's always clear which of the two program sets is shown */}
       <div ref={toggleAnchorRef} aria-hidden="true" />
       <StickyBar className="margin-bottom-32px">
-        <ModeToggle
-          mode={mode}
+        <Tabs
+          value={mode}
           onChange={switchMode}
           ariaLabel="Program set"
           tabs={[

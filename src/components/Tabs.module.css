@@ -1,0 +1,103 @@
+/* <Tabs> — shape and color only. Text type comes from the global
+   .paragraph-* classes in Tabs.tsx, and the focus ring from the global
+   *:focus-visible rule. */
+
+.tabs {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px; /* style-check: allow spacing (Figma: 2px between tabs) */
+  max-width: 100%;
+  border-radius: 40px;
+}
+
+/* Segmented: the tabs sit in a track, 2px in from its edge. */
+.segmented {
+  padding: 2px; /* style-check: allow spacing (Figma: tabs sit 2px in from the track) */
+  background-color: var(--teal-850);
+}
+
+/* An unselected tab is the clear <Button>: on hover its 8% white fill grows
+   out from the center (Button.module.css, .clear). */
+.tab {
+  composes: clear from './Button.module.css';
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 48px;
+  padding: 0 17px; /* style-check: allow spacing (17px + the 1px border = Figma's 18px, as in Button) */
+  /* Transparent until selected, so selecting a tab doesn't shift the row. */
+  border: 1px solid transparent;
+  border-radius: 24px;
+  /* Resets for <button> — iOS Safari otherwise paints the text blue. */
+  background-color: transparent;
+  color: var(--teal-grey-300);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color var(--hover-transition);
+}
+.segmented .tab {
+  height: 44px;
+}
+
+.small .tab {
+  gap: 4px;
+  height: 40px;
+  padding: 0 15px; /* style-check: allow spacing (15px + the 1px border = Figma's 16px, as in Button) */
+}
+.small.segmented .tab {
+  height: 36px;
+}
+
+/* Icon-only tabs are round, the icon-only <Button> shape. Borrowing its
+   class also gives them its slower hover (Button.module.css). */
+.iconOnly {
+  composes: iconOnly from './Button.module.css';
+}
+/* …but the tab's own side padding (.tab, .small .tab) outranks Button's. */
+.tab.iconOnly {
+  padding: 0;
+}
+
+.tab[aria-pressed='true'] {
+  background-color: var(--teal-800);
+  border-color: var(--teal-750);
+  color: var(--white);
+  box-shadow: var(--shadow-dark);
+  cursor: default;
+}
+/* The selected tab has its own fill, so no hover fill on top. */
+.tab[aria-pressed='true']::before {
+  display: none;
+}
+
+/* Two tabs: the selected look is the indicator, sliding behind the tabs
+   (Tabs.tsx), so the selected tab itself goes clear. The tabs come after it
+   in the markup and are position: relative, so they paint on top. */
+.indicator {
+  position: absolute;
+  top: 0;
+  left: 0;
+  background-color: var(--teal-800);
+  border: 1px solid var(--teal-750);
+  border-radius: 24px;
+  box-shadow: var(--shadow-dark);
+  pointer-events: none;
+}
+.animate {
+  transition:
+    transform 0.25s ease-in-out,
+    width 0.25s ease-in-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .animate {
+    transition: none;
+  }
+}
+.sliding .tab[aria-pressed='true'] {
+  background-color: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
