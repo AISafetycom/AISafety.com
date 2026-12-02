@@ -147,6 +147,7 @@ import { minReadersOnList } from '@/lib/newsletter-archive'
 import {
   keepRemovalCopy,
   readRemovalCopy,
+  readSectionCopy,
 } from '@/lib/admin/newsletter-removed'
 import {
   CardsStoreError,
@@ -691,6 +692,8 @@ export interface DraftSummary {
   cards: CardGroup[] | null
   /** Cards taken out of it on this page, oldest first (Put back). */
   removed: RemovedCard[]
+  /** Whole sections taken out of it on this page, oldest first. */
+  removedSections: RemovedSection[]
 }
 
 export interface SentSummary {
@@ -2405,6 +2408,7 @@ export async function listDrafts(): Promise<DraftSummary[]> {
       designChangedSince: designSince,
       cards: shown == null ? null : cardGroups(shown),
       removed: shown == null ? [] : removedCards(shown),
+      removedSections: shown == null ? [] : removedSections(shown),
     }
     return row
   })
@@ -2765,11 +2769,32 @@ interface Manifest {
     lo?: string
     cards: ManifestCard[]
   }>
-  /** The plain-text email as segments; card segments carry `c` = `gN:KEY`. */
-  text: Array<{ t: string; c?: string }>
+  /** The plain-text email as segments; card segments carry `c` = `gN:KEY`,
+   *  and an empty one `x` = `gN` where a removed section was. */
+  text: TextSegment[]
   /** Cards taken out on this page, oldest first; a rebuild leaves them out
    *  too (render.py `merge_removals()`). */
   removed?: RemovedEntry[]
+  /** Whole sections taken out on this page (2 Dec 2026), oldest first; a
+   *  rebuild leaves them out too (render.py `merge_section_removals()`). */
+  removedSections?: RemovedSectionEntry[]
+}
+
+interface TextSegment {
+  t: string
+  c?: string
+  x?: string
+}
+
+/** A section on the manifest's `removedSections` list: `label` its heading
+ *  then, `built` its heading as built (what a rebuild finds it by), `b` the
+ *  name of its removal copy, `titles` its cards then. */
+interface RemovedSectionEntry {
+  g: string
+  label: string
+  built: string
+  b: string
+  titles: string[]
 }
 
 /** A card on the manifest's `removed` list. `p` (its place in Pen's order,
@@ -3369,6 +3394,286 @@ export function setHeadingHtml(
   return setHeadingRaw(html, gid, escapeHtml(clean))
 }
 
+/* ─── Removed sections ──────────────────────────────────────────────── */
+
+// Bryce, 2 Dec 2026: "I need to be able to delete an entire section", when
+// issue #28's "Recently closed" was down to its last card, which can't be
+// removed on its own. The section's heading, Pen's notes under it and its
+// cards leave the email, which keeps `<!--x:gN-->` where they were; the
+// plain text loses the heading's lines and the cards' segments (an empty
+// `{ t: '', x: gN }` segment holds the place); the manifest's group moves to
+// `removedSections`. What went is kept on the Blob store like a removed
+// card's copy, so Put back brings it back. `removeSectionHtml()` and
+// `sectionRemovalCopy()` are render.py `remove_section()` and
+// `section_copy()` byte for byte (fixture
+// __fixtures__/newsletter-section-remove.json, ~/Newsletter
+// tests/make_section_remove_fixture.py); `restoreSectionHtml()` is this
+// page's alone (a rebuild keeps a section out, never puts one back). Only a
+// section whose heading the email marks (builds since 2 Dec 2026) can go,
+// and never the last section with cards.
+const SECTION_OUT_RE = /<!--x:(g\d+)-->/
+const OPEN_TAG_RE = /^<[A-Za-z][A-Za-z0-9]*(?:\s[^<>]*)?>$/
+
+/** The JSON a section's removal copy holds. */
+export interface RemovedSectionCopy {
+  v: number
+  g: string
+  /** Its heading's element through its last card. */
+  html: string
+  /** Its manifest group as it was. */
+  group: Manifest['groups'][number]
+  /** Its heading's lines in the plain text, with Pen's notes under it. */
+  head: string
+  /** Its cards' plain-text segments. */
+  segs: TextSegment[]
+}
+
+/** Section `gid` of the email: `html.slice(start, end)` is its heading's
+ *  element through its last card, and its heading's line starts at `offset`
+ *  in text segment `si`. Throws RemoveCardError for a section that can't be
+ *  taken out. Mirrors render.py `_section_parts()`. */
+function sectionParts(
+  html: string,
+  gid: string
+): {
+  manifest: Manifest
+  gi: number
+  start: number
+  end: number
+  si: number
+  offset: number
+} {
+  const manifest = readManifest(html)
+  if (!manifest) throw new RemoveCardError('no card manifest in this email')
+  const gi = manifest.groups.findIndex(g => g.id === gid)
+  if (gi < 0) throw new RemoveCardError(`unknown section ${gid}`)
+  const cards = cardBlocks(html)
+  const mine = cards.filter(b => b.gid === gid)
+  if (mine.length === 0)
+    throw new RemoveCardError(`section ${gid} has no cards in this email`)
+  if (cards.every(b => b.gid === gid))
+    throw new RemoveCardError(
+      'it’s the only section with cards, so it can’t be removed'
+    )
+  const h = [...html.matchAll(HEADING_RE)].find(m => m[1] === gid)
+  if (!h || h.index === undefined)
+    throw new RemoveCardError(
+      'this email was built before a section could be removed here: rebuild it first'
+    )
+  const start = h.index > 0 ? html.lastIndexOf('<', h.index - 1) : -1
+  if (
+    start < 0 ||
+    h.index > mine[0].start ||
+    !OPEN_TAG_RE.test(html.slice(start, h.index))
+  )
+    throw new RemoveCardError(
+      `section ${gid}’s heading isn’t where it should be`
+    )
+  const end = mine[mine.length - 1].end
+  const span = html.slice(start, end)
+  if (
+    [...span.matchAll(HEADING_RE)].length !== 1 ||
+    SECTION_OUT_RE.test(span) ||
+    cardBlocks(span).some(b => b.gid !== gid)
+  )
+    throw new RemoveCardError(`section ${gid} isn’t in one piece in this email`)
+  // Its heading's line: the nth `== LABEL ==` outside the cards, n = the
+  // sections before it with the same label.
+  const label = manifest.groups[gi].label
+  let nth = manifest.groups.slice(0, gi).filter(g => g.label === label).length
+  const want = headingLine(label)
+  for (let si = 0; si < manifest.text.length; si++) {
+    const seg = manifest.text[si]
+    if (seg.c) continue
+    let offset = 0
+    for (const line of seg.t.split('\n')) {
+      if (line === want) {
+        if (nth === 0) return { manifest, gi, start, end, si, offset }
+        nth--
+      }
+      offset += line.length + 1
+    }
+  }
+  throw new RemoveCardError(
+    `the text version has no heading for section ${gid}`
+  )
+}
+
+function inSection(seg: TextSegment, gid: string): boolean {
+  return (seg.c ?? '').split(':', 1)[0] === gid
+}
+
+/** Pure: the copy Put back needs to bring section `gid` back, from the
+ *  email before it goes. Mirrors render.py `section_copy()` byte for byte. */
+export function sectionRemovalCopy(html: string, gid: string): RemovalCopy {
+  const { manifest, gi, start, end, si, offset } = sectionParts(html, gid)
+  const copy: RemovedSectionCopy = {
+    v: 1,
+    g: gid,
+    html: html.slice(start, end),
+    group: manifest.groups[gi],
+    head: manifest.text[si].t.slice(offset),
+    segs: manifest.text.filter(s => inSection(s, gid)),
+  }
+  const body = JSON.stringify(copy)
+  const b = createHash('sha256').update(body, 'utf8').digest('hex').slice(0, 16)
+  return { path: `newsletter/removed/${b}.json`, body, b }
+}
+
+/** Pure: the email without section `gid` (heading, notes, cards), with the
+ *  plain text rebuilt in the cards' current order. Its copy
+ *  (`sectionRemovalCopy()` on the same email) must be stored before this
+ *  email goes anywhere. Mirrors render.py `remove_section()` byte for byte. */
+export function removeSectionHtml(
+  html: string,
+  gid: string
+): { html: string; text: string } {
+  const { manifest, gi, start, end, si, offset } = sectionParts(html, gid)
+  const { b } = sectionRemovalCopy(html, gid)
+  const [group] = manifest.groups.splice(gi, 1)
+  const keep = manifest.text[si].t.slice(0, offset)
+  const segs: TextSegment[] = []
+  manifest.text.forEach((seg, n) => {
+    if (n === si) {
+      if (keep) segs.push({ t: keep })
+      segs.push({ t: '', x: gid })
+    } else if (!inSection(seg, gid)) segs.push(seg)
+  })
+  manifest.text = segs
+  manifest.removedSections = [
+    ...(manifest.removedSections ?? []),
+    {
+      g: gid,
+      label: group.label,
+      built: Object.prototype.hasOwnProperty.call(group, 'lo')
+        ? (group.lo as string)
+        : group.label,
+      b,
+      titles: group.cards.map(c => c.title || c.key),
+    },
+  ]
+  const encoded = Buffer.from(JSON.stringify(manifest), 'utf8').toString(
+    'base64'
+  )
+  const out = (
+    html.slice(0, start) +
+    `<!--x:${gid}-->` +
+    html.slice(end)
+  ).replace(MANIFEST_RE, () => `<!--aisafety-cards:${encoded}-->`)
+  const order: Record<string, string[]> = {}
+  for (const c of cardBlocks(out)) (order[c.gid] ??= []).push(c.key)
+  return { html: out, text: rebuildText(manifest, order) }
+}
+
+/** Pure: the email with a removed section back where it was — its heading
+ *  through its last card in place of `<!--x:gN-->`, its group back in the
+ *  manifest, its text back in place of its empty segment — off the
+ *  `removedSections` list, and the plain text rebuilt in the cards' current
+ *  order. `copy` is its removal copy as read back (the caller checks it
+ *  against the entry's `b`). Cards removed from it one by one before stay
+ *  on the `removed` list. Putting back what went last gives the email as it
+ *  was before, byte for byte. */
+export function restoreSectionHtml(
+  html: string,
+  copy: RemovedSectionCopy
+): { html: string; text: string } {
+  const manifest = readManifest(html)
+  if (!manifest) throw new PutBackError('no card manifest in this email')
+  const gid = copy.g
+  const entries = manifest.removedSections ?? []
+  if (!entries.some(r => r.g === gid))
+    throw new PutBackError(
+      `section ${gid} isn’t on this email’s list of removed sections`
+    )
+  if (manifest.groups.some(g => g.id === gid))
+    throw new PutBackError('that section is in the email already')
+  const mark = `<!--x:${gid}-->`
+  const at = html.indexOf(mark)
+  if (at < 0 || html.indexOf(mark, at + 1) >= 0)
+    throw new PutBackError('the email doesn’t say where that section was')
+  const blocks = cardBlocks(copy.html)
+  const heads = [...copy.html.matchAll(HEADING_RE)]
+  if (
+    blocks.length === 0 ||
+    blocks.some(b => b.gid !== gid) ||
+    heads.length !== 1 ||
+    heads[0][1] !== gid ||
+    copy.group?.id !== gid
+  )
+    throw new PutBackError(`the saved copy isn’t the section ${gid}`)
+  const here = new Set(cardBlocks(html).map(b => b.key))
+  const twice = blocks.find(b => here.has(b.key))
+  if (twice)
+    throw new PutBackError(
+      `one of its cards (${twice.key}) is in the email already, in another section`
+    )
+  const si = manifest.text.findIndex(s => !s.c && s.x === gid)
+  if (si < 0)
+    throw new PutBackError(
+      'the text version doesn’t say where that section was'
+    )
+  // Its heading's lines rejoin the text in front of them when that text was
+  // cut from the same segment (render.py writes a section's heading into
+  // the segment before its first card).
+  const prev = si > 0 ? manifest.text[si - 1] : null
+  const back: TextSegment[] = [...copy.segs]
+  if (prev && !prev.c && prev.x === undefined)
+    manifest.text[si - 1] = { ...prev, t: prev.t + copy.head }
+  else back.unshift({ t: copy.head })
+  manifest.text.splice(si, 1, ...back)
+  // Sections are numbered in the order the email draws them.
+  const n = Number(gid.slice(1))
+  const i = manifest.groups.findIndex(g => Number(g.id.slice(1)) > n)
+  manifest.groups.splice(i < 0 ? manifest.groups.length : i, 0, copy.group)
+  const rest = entries.filter(r => r.g !== gid)
+  if (rest.length > 0) manifest.removedSections = rest
+  else delete manifest.removedSections
+  const encoded = Buffer.from(JSON.stringify(manifest), 'utf8').toString(
+    'base64'
+  )
+  const out = (
+    html.slice(0, at) +
+    copy.html +
+    html.slice(at + mark.length)
+  ).replace(MANIFEST_RE, () => `<!--aisafety-cards:${encoded}-->`)
+  const order: Record<string, string[]> = {}
+  for (const c of cardBlocks(out)) (order[c.gid] ??= []).push(c.key)
+  return { html: out, text: rebuildText(manifest, order) }
+}
+
+/** A section taken out of the email on this page, for the Removed list
+ *  under the Reorder panel. */
+export interface RemovedSection {
+  group: string
+  label: string
+  /** Its cards' titles when it went. */
+  titles: string[]
+}
+
+/** The sections on the manifest's `removedSections` list, oldest first. */
+export function removedSections(html: string): RemovedSection[] {
+  const manifest = readManifest(html)
+  const list = manifest?.removedSections as unknown
+  if (!Array.isArray(list)) return []
+  return list
+    .filter(
+      (r): r is RemovedSectionEntry =>
+        !!r && typeof r === 'object' && typeof r.g === 'string'
+    )
+    .map(r => ({
+      group: r.g,
+      label: r.label || r.g,
+      titles: Array.isArray(r.titles) ? r.titles.map(String) : [],
+    }))
+}
+
+/** The `b` of a section's entry on the `removedSections` list, or null. */
+function sectionRemovalName(html: string, gid: string): string | null {
+  const manifest = readManifest(html)
+  const r = (manifest?.removedSections ?? []).find(e => e?.g === gid)
+  return r && typeof r.b === 'string' && /^[0-9a-f]{16}$/.test(r.b) ? r.b : null
+}
+
 /* ─── "Consider applying if" on funding cards ────────────────────────── */
 
 // Exactly what render.py writes under the description (fit_div(), on the
@@ -3804,10 +4109,12 @@ export async function reorderDraft(
   )
 }
 
-/** A draft's cards after an edit, and the cards taken out of it. */
+/** A draft's cards after an edit, and the cards and sections taken out
+ *  of it. */
 export interface DraftCards {
   cards: CardGroup[]
   removed: RemovedCard[]
+  removedSections: RemovedSection[]
 }
 
 /** Take one card out of a draft, the same way as a reorder: verify, rewrite
@@ -3860,6 +4167,60 @@ export async function putBackDraftCard(
     `card ${gid}:${key} put back`,
     knownMessageId
   )
+}
+
+/** Take a whole section out of a draft (2 Dec 2026), the same way as a
+ *  card: verify, store the copy Put back needs (when it can't be stored,
+ *  the section stays in), rewrite HTML + text, re-stamp, write back,
+ *  re-check. Returns the cards left and the record ids of the section's
+ *  cards, whose Newsletter ticks are the route's job. */
+export async function removeDraftSection(
+  draftId: string,
+  gid: string,
+  knownMessageId?: string
+): Promise<DraftCards & { keys: string[] }> {
+  let keys: string[] = []
+  const out = await rewriteDraft(
+    draftId,
+    async body => {
+      const out = removeSectionHtml(body, gid)
+      await keepRemovalCopy(sectionRemovalCopy(body, gid))
+      keys = cardBlocks(body)
+        .filter(b => b.gid === gid)
+        .map(b => b.key)
+      return out
+    },
+    `section ${gid} removed`,
+    knownMessageId
+  )
+  return { ...out, keys }
+}
+
+/** Bring a removed section back into a draft where it was, the same way as
+ *  a card. Returns the cards and the record ids of the section's cards,
+ *  whose Newsletter ticks are the route's job. */
+export async function putBackDraftSection(
+  draftId: string,
+  gid: string,
+  knownMessageId?: string
+): Promise<DraftCards & { keys: string[] }> {
+  let keys: string[] = []
+  const out = await rewriteDraft(
+    draftId,
+    async body => {
+      const b = sectionRemovalName(body, gid)
+      if (!b)
+        throw new PutBackError(
+          'it isn’t on this email’s list of removed sections (put back already?)'
+        )
+      const copy = await readSectionCopy(b, gid)
+      keys = cardBlocks(copy.html).map(c => c.key)
+      return restoreSectionHtml(body, copy)
+    },
+    `section ${gid} put back`,
+    knownMessageId
+  )
+  return { ...out, keys }
 }
 
 /** Set one funding card's "Consider applying if" line inside a draft
@@ -3947,7 +4308,11 @@ async function rewriteDraft(
   const cards = cardGroups(shown)
   if (!cards) throw new Error('card markers missing after the edit')
   console.info(`[newsletter] draft ${draftId} ${logLine}`)
-  return { cards, removed: removedCards(shown) }
+  return {
+    cards,
+    removed: removedCards(shown),
+    removedSections: removedSections(shown),
+  }
 }
 
 /* ─── Analytics: sends in a date range ────────────────────────────────── */

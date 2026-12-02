@@ -13,6 +13,10 @@
   `removal_copy()`). The JSON itself is made in newsletter.ts
   (`removalCopy()`), the same bytes as render.py.
 
+  A whole section taken out (2 Dec 2026) is kept the same way, one file
+  for the section: its heading through its last card, its manifest group and
+  its plain text (`sectionRemovalCopy()`, render.py `section_copy()`).
+
   Card HTML is no secret — it is what the email would have shown — and the
   manifest every reader gets already names the removed cards. Never delete
   anything under newsletter/ in the Blob store.
@@ -20,7 +24,11 @@
 
 import { createHash } from 'node:crypto'
 import { put } from '@vercel/blob'
-import type { RemovalCopy, RemovedCopy } from '@/lib/admin/newsletter'
+import type {
+  RemovalCopy,
+  RemovedCopy,
+  RemovedSectionCopy,
+} from '@/lib/admin/newsletter'
 
 export const REMOVED_BASE =
   'https://vfnmdozpctvdobh7.public.blob.vercel-storage.com/newsletter/removed/'
@@ -130,6 +138,77 @@ export async function readRemovalCopy(
       `[newsletter] removal copy ${b} doesn't match its name or card ${gid}:${key}`
     )
     throw new RemovalCopyError('its saved copy doesn’t match this card')
+  }
+  return copy
+}
+
+/** Fetch a removal copy and check it against its name. */
+async function readCopy(b: string): Promise<string> {
+  let res: Response
+  try {
+    res = await fetch(`${REMOVED_BASE}${b}.json`, {
+      cache: 'no-store',
+      signal: AbortSignal.timeout(READ_TIMEOUT_MS),
+    })
+  } catch (err) {
+    console.error(
+      `[newsletter] reading removal copy ${b} failed: ${
+        err instanceof Error ? err.message : String(err)
+      }`
+    )
+    throw new RemovalCopyError(
+      'its saved copy couldn’t be read just now; try again in a minute'
+    )
+  }
+  if (res.status === 404)
+    throw new RemovalCopyError(
+      'its saved copy isn’t there, so this page can’t bring it back'
+    )
+  if (!res.ok) {
+    console.error(`[newsletter] reading removal copy ${b}: HTTP ${res.status}`)
+    throw new RemovalCopyError(
+      'its saved copy couldn’t be read just now; try again in a minute'
+    )
+  }
+  const body = await res.text()
+  const digest = createHash('sha256')
+    .update(body, 'utf8')
+    .digest('hex')
+    .slice(0, 16)
+  if (digest !== b) {
+    console.error(`[newsletter] removal copy ${b} doesn't match its name`)
+    throw new RemovalCopyError('its saved copy doesn’t match its name')
+  }
+  return body
+}
+
+/** Read the removal copy `b` of section `gid` back, checked against its name
+ *  and its shape. Throws RemovalCopyError when it is missing, unreadable or
+ *  not that section's. */
+export async function readSectionCopy(
+  b: string,
+  gid: string
+): Promise<RemovedSectionCopy> {
+  const body = await readCopy(b)
+  let copy: RemovedSectionCopy | null = null
+  try {
+    copy = JSON.parse(body) as RemovedSectionCopy
+  } catch {
+    copy = null
+  }
+  if (
+    !copy ||
+    copy.v !== 1 ||
+    copy.g !== gid ||
+    typeof copy.html !== 'string' ||
+    typeof copy.head !== 'string' ||
+    !Array.isArray(copy.segs) ||
+    !copy.group ||
+    typeof copy.group !== 'object' ||
+    !Array.isArray(copy.group.cards)
+  ) {
+    console.error(`[newsletter] removal copy ${b} isn't section ${gid}`)
+    throw new RemovalCopyError('its saved copy doesn’t match this section')
   }
   return copy
 }
