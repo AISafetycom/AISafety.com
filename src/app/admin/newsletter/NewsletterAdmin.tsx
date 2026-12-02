@@ -123,6 +123,21 @@ interface RemovedCard {
   canPutBack: boolean
 }
 
+/** A whole section taken out of the draft on this page (2 Dec 2026). */
+interface RemovedSection {
+  group: string
+  label: string
+  /** Its cards' titles when it went. */
+  titles: string[]
+}
+
+/** What a section removal or put back did to the cards' Newsletter ticks
+ *  in Airtable (Events and Training; Funding listings have none). */
+interface SectionTicks {
+  changed: number
+  failed: string[]
+}
+
 interface Draft {
   id: string
   /** The draft's message: sent with every save and the preview so the server
@@ -176,6 +191,8 @@ interface Draft {
   cards: CardGroup[] | null
   /** Cards taken out of it on this page, oldest first. */
   removed: RemovedCard[]
+  /** Whole sections taken out of it on this page, oldest first. */
+  removedSections: RemovedSection[]
 }
 
 /** Something to look at before sending: leftover words (TEST, TODO…) or a
@@ -1102,7 +1119,8 @@ export default function NewsletterAdmin({
     draftId: string,
     cards: CardGroup[],
     text: string,
-    removed?: RemovedCard[]
+    removed?: RemovedCard[],
+    removedSections?: RemovedSection[]
   ) {
     setData(d =>
       d
@@ -1110,7 +1128,12 @@ export default function NewsletterAdmin({
             ...d,
             drafts: d.drafts.map(x =>
               x.id === draftId
-                ? { ...x, cards, ...(removed ? { removed } : {}) }
+                ? {
+                    ...x,
+                    cards,
+                    ...(removed ? { removed } : {}),
+                    ...(removedSections ? { removedSections } : {}),
+                  }
                 : x
             ),
           }
@@ -1666,8 +1689,8 @@ export default function NewsletterAdmin({
                       <ReorderPanel
                         key={draft.id}
                         draft={draft}
-                        onSaved={(cards, text, removed) =>
-                          draftChanged(draft.id, cards, text, removed)
+                        onSaved={(cards, text, removed, sections) =>
+                          draftChanged(draft.id, cards, text, removed, sections)
                         }
                         onUnsavedChange={pending =>
                           setUnsavedId(id =>
@@ -1850,7 +1873,12 @@ function ReorderPanel({
   onUnsavedChange,
 }: {
   draft: Draft
-  onSaved: (cards: CardGroup[], notice: string, removed?: RemovedCard[]) => void
+  onSaved: (
+    cards: CardGroup[],
+    notice: string,
+    removed?: RemovedCard[],
+    removedSections?: RemovedSection[]
+  ) => void
   /** True while something here isn't in the draft yet; the page holds Send
    *  test and Approve & send back until it is. */
   onUnsavedChange: (unsaved: boolean) => void
@@ -1890,19 +1918,28 @@ function ReorderPanel({
     card: CardInfo
   } | null>(null)
   const [removeShown, removeClosing] = useClosing(removing)
+  /** The section waiting on its Remove dialog (2 Dec 2026). */
+  const [removingSection, setRemovingSection] = useState<CardGroup | null>(null)
+  const [sectionShown, sectionClosing] = useClosing(removingSection)
   /** A removal or a put back in flight, or how the last one went (said in
-   *  the panel); `undo` = the card just removed, which the line offers to
-   *  put back. */
+   *  the panel); `undo` = the card just removed, `undoSection` the section
+   *  just removed, which the line offers to put back. */
   const [removeNote, setRemoveNote] = useState<{
     kind: 'busy' | 'ok' | 'error'
     text: string
     undo?: { gid: string; key: string; title: string }
+    undoSection?: { gid: string; label: string }
   } | null>(null)
   const removeBusy = removeNote?.kind === 'busy'
   /** The cards taken out of this draft, oldest first (Put back, 29 Oct
    *  2026: Bryce may change his mind well after removing one). */
   const [removed, setRemoved] = useState<RemovedCard[]>(
     () => draft.removed ?? []
+  )
+  /** The sections taken out of this draft, oldest first (2 Dec 2026, Bryce:
+   *  "I need to be able to delete an entire section"). */
+  const [removedSecs, setRemovedSecs] = useState<RemovedSection[]>(
+    () => draft.removedSections ?? []
   )
   /** The section whose heading is open in its editor, and the text in its
    *  box (Bryce, 2 Dec 2026: "we need to be able to edit the header to newly
@@ -2442,6 +2479,104 @@ function ReorderPanel({
     inFlight.current = null
   }
 
+  /** Take a whole section out of the draft, or put one back (2 Dec 2026,
+   *  Bryce: "I need to be able to delete an entire section"). The draft's
+   *  answer replaces the cards on screen; the panel says what happened to
+   *  the cards' Newsletter ticks. Waits for a save in flight, like Remove. */
+  async function sectionChange(
+    section: { gid: string; label: string },
+    how: 'remove' | 'undo' | 'list'
+  ) {
+    const removing = how === 'remove'
+    setRemovingSection(null)
+    if (removing) {
+      // Its open editors go with it, unsaved text and all.
+      if (editing?.gid === section.gid) setEditing(null)
+      if (headingOpen === section.gid) setHeadingOpen(null)
+    }
+    if (inFlight.current) await inFlight.current
+    const run = (async () => {
+      setRemoveNote({
+        kind: 'busy',
+        text: `${removing ? 'Removing' : 'Putting back'} the section “${section.label}”…`,
+      })
+      try {
+        const res = await fetch(
+          `/api/admin/newsletter/${removing ? 'remove-section' : 'put-back-section'}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              campaign: draft.id,
+              message: draft.messageId ?? undefined,
+              group: section.gid,
+              ...(removing ? {} : { from: how }),
+            }),
+          }
+        )
+        const body = (await res.json()) as {
+          error?: string
+          problems?: string[]
+          cards?: CardGroup[]
+          removed?: RemovedCard[]
+          removedSections?: RemovedSection[]
+          ticks?: SectionTicks
+        }
+        if (!res.ok || !body.cards) {
+          throw new Error(
+            body.problems?.length
+              ? body.problems.join('; ')
+              : (body.error ?? `HTTP ${res.status}`)
+          )
+        }
+        setGroups(body.cards.map(g => ({ ...g, cards: [...g.cards] })))
+        setRemoved(body.removed ?? [])
+        setRemovedSecs(body.removedSections ?? [])
+        onSaved(body.cards, '', body.removed ?? [], body.removedSections ?? [])
+        const ticks = body.ticks ?? { changed: 0, failed: [] }
+        const n = ticks.changed
+        const boxes =
+          n === 1 ? 'Its card’s Newsletter box' : `${n} Newsletter boxes`
+        const failed = ticks.failed.length
+        setRemoveNote({
+          kind: 'ok',
+          text: removing
+            ? `Removed the section “${section.label}”.${
+                n > 0
+                  ? ` ${boxes} in Airtable ${n === 1 ? 'is' : 'are'} unticked, so Pen can use ${n === 1 ? 'it' : 'them'} in a later issue.`
+                  : ''
+              }${
+                failed > 0
+                  ? ` ${failed === 1 ? 'One Newsletter box' : `${failed} Newsletter boxes`} in Airtable couldn’t be unticked (${ticks.failed[0]}): untick ${failed === 1 ? 'it' : 'them'} there if ${failed === 1 ? 'it' : 'they'} should go in a later issue.`
+                  : ''
+              }`
+            : `Put back the section “${section.label}” where it was.${
+                n > 0
+                  ? ` ${boxes} in Airtable ${n === 1 ? 'is' : 'are'} ticked again.`
+                  : ''
+              }${
+                failed > 0
+                  ? ` ${failed === 1 ? 'One Newsletter box' : `${failed} Newsletter boxes`} in Airtable couldn’t be ticked again (${ticks.failed[0]}): tick ${failed === 1 ? 'it' : 'them'} there, or Pen may pick ${failed === 1 ? 'it' : 'them'} for a later issue too.`
+                  : ''
+              }`,
+          undoSection: removing ? section : undefined,
+        })
+        return true
+      } catch (err) {
+        setRemoveNote({
+          kind: 'error',
+          text: `The section “${section.label}” not ${
+            removing ? 'removed' : 'put back'
+          }: ${err instanceof Error ? err.message : String(err)}`,
+        })
+        return false
+      }
+    })()
+    inFlight.current = run
+    await run
+    inFlight.current = null
+  }
+
   // ActiveCampaign sometimes takes 10+ seconds a request; say so rather than
   // leave "Saving…" looking stuck.
   const busy = saving || savingCard || savingHeading || removeBusy
@@ -2520,6 +2655,18 @@ function ReorderPanel({
                   }
                 >
                   {headingOpen === g.id ? 'Close' : 'Edit'}
+                </button>
+              )}
+              {g.heading && (
+                <button
+                  type="button"
+                  className={`${styles.rowButton} ${styles.rowIconButton}`}
+                  disabled={busy || dirty}
+                  aria-label={`Remove the section “${g.label}” from this issue`}
+                  title="Remove the whole section from this issue"
+                  onClick={() => setRemovingSection(g)}
+                >
+                  <Icon src="/images/icons/trash.svg" size={16} />
                 </button>
               )}
             </div>
@@ -2810,51 +2957,90 @@ function ReorderPanel({
           </ol>
         </div>
       ))}
-      {removed.length > 0 && (
+      {(removed.length > 0 || removedSecs.length > 0) && (
         <div className={styles.reorderGroup}>
           <div className={styles.reorderGroupLabel}>
             Removed from this issue
           </div>
           <ul className={styles.reorderList}>
-            {[...removed].reverse().map(r => (
+            {[...removedSecs].reverse().map(r => (
               <li
-                key={`${r.group}:${r.key}`}
+                key={`section:${r.group}`}
                 className={`${styles.reorderRow} ${styles.removedRow}`}
               >
                 <span className={styles.reorderTitle}>
-                  {r.title}
-                  {groups.length > 1 && (
-                    <span className={styles.removedSection}>
-                      {' '}
-                      · {groups.find(g => g.id === r.group)?.label ?? r.group}
-                    </span>
-                  )}
-                </span>
-                {r.canPutBack ? (
-                  <button
-                    type="button"
-                    className={styles.rowButton}
-                    disabled={busy || dirty}
-                    aria-label={`Put “${r.title}” back into this issue`}
-                    onClick={() =>
-                      void putBack(
-                        { gid: r.group, key: r.key, title: r.title },
-                        'list'
-                      )
-                    }
-                  >
-                    Put back
-                  </button>
-                ) : (
-                  <span
-                    className={styles.removedSection}
-                    title="Removed before Put back existed (29 October 2026), so its copy wasn’t kept. A rebuild of the issue with --put-back brings it back."
-                  >
-                    Needs a rebuild to put back
+                  {r.label}
+                  <span className={styles.removedSection}>
+                    {' '}
+                    · whole section
+                    {r.titles.length > 0 &&
+                      `, ${r.titles.length} card${r.titles.length === 1 ? '' : 's'}`}
                   </span>
-                )}
+                </span>
+                <button
+                  type="button"
+                  className={styles.rowButton}
+                  disabled={busy || dirty}
+                  title={r.titles.join(' · ')}
+                  aria-label={`Put the section “${r.label}” back into this issue`}
+                  onClick={() =>
+                    void sectionChange({ gid: r.group, label: r.label }, 'list')
+                  }
+                >
+                  Put back
+                </button>
               </li>
             ))}
+            {[...removed].reverse().map(r => {
+              const sectionOut = removedSecs.find(s => s.group === r.group)
+              return (
+                <li
+                  key={`${r.group}:${r.key}`}
+                  className={`${styles.reorderRow} ${styles.removedRow}`}
+                >
+                  <span className={styles.reorderTitle}>
+                    {r.title}
+                    {groups.length + removedSecs.length > 1 && (
+                      <span className={styles.removedSection}>
+                        {' '}
+                        ·{' '}
+                        {groups.find(g => g.id === r.group)?.label ??
+                          sectionOut?.label ??
+                          r.group}
+                      </span>
+                    )}
+                  </span>
+                  {r.canPutBack ? (
+                    <button
+                      type="button"
+                      className={styles.rowButton}
+                      disabled={busy || dirty || Boolean(sectionOut)}
+                      title={
+                        sectionOut
+                          ? 'Its section is out of this issue: put the section back first'
+                          : undefined
+                      }
+                      aria-label={`Put “${r.title}” back into this issue`}
+                      onClick={() =>
+                        void putBack(
+                          { gid: r.group, key: r.key, title: r.title },
+                          'list'
+                        )
+                      }
+                    >
+                      Put back
+                    </button>
+                  ) : (
+                    <span
+                      className={styles.removedSection}
+                      title="Removed before Put back existed (29 October 2026), so its copy wasn’t kept. A rebuild of the issue with --put-back brings it back."
+                    >
+                      Needs a rebuild to put back
+                    </span>
+                  )}
+                </li>
+              )
+            })}
           </ul>
         </div>
       )}
@@ -2899,30 +3085,54 @@ function ReorderPanel({
         >
           {removeNote.text}
           {removeNote.kind === 'busy' && slowNote}
-          {removeNote.kind === 'ok' && removeNote.undo && (
-            <>
-              {' '}
-              <button
-                type="button"
-                className={styles.rowButton}
-                disabled={busy || dirty}
-                onClick={() => {
-                  const undo = removeNote.undo
-                  if (undo) void putBack(undo, 'undo')
-                }}
-              >
-                Undo
-              </button>
-            </>
-          )}
+          {removeNote.kind === 'ok' &&
+            (removeNote.undo || removeNote.undoSection) && (
+              <>
+                {' '}
+                <button
+                  type="button"
+                  className={styles.rowButton}
+                  disabled={busy || dirty}
+                  onClick={() => {
+                    const { undo, undoSection } = removeNote
+                    if (undo) void putBack(undo, 'undo')
+                    else if (undoSection)
+                      void sectionChange(undoSection, 'undo')
+                  }}
+                >
+                  Undo
+                </button>
+              </>
+            )}
         </p>
       )}
       {removeShown && (
-        <ConfirmRemoveCard
-          title={removeShown.card.title}
+        <ConfirmRemove
+          question={`Remove “${removeShown.card.title}” from this issue?`}
+          note="It comes out of this email now, and a rebuild of the issue leaves it out too. Its Newsletter box in Airtable is unticked, so Pen can put it in a later issue."
+          confirmLabel="Remove card"
           closing={removeClosing}
           onCancel={() => setRemoving(null)}
           onConfirm={() => void removeCard(removeShown.gid, removeShown.card)}
+        />
+      )}
+      {sectionShown && (
+        <ConfirmRemove
+          question={`Remove the whole “${sectionShown.label}” section from this issue?`}
+          note={`Its heading and ${
+            sectionShown.cards.length === 1
+              ? `its card (${sectionShown.cards[0].title})`
+              : `all ${sectionShown.cards.length} of its cards`
+          } come out of this email now, and a rebuild of the issue leaves the section out too. Events and Training cards get their Newsletter box in Airtable unticked, so Pen can put them in a later issue. Put back brings the section back.`}
+          confirmLabel="Remove section"
+          closing={sectionClosing}
+          onCancel={() => setRemovingSection(null)}
+          onConfirm={() =>
+            void sectionChange(
+              { gid: sectionShown.id, label: sectionShown.label },
+              'remove'
+            )
+          }
         />
       )}
     </div>
@@ -3895,17 +4105,21 @@ function ConfirmDelete({
   )
 }
 
-/** Confirmation for Remove on a card row: what removing does, in plain
- *  words. Focus starts on "Go back". */
-function ConfirmRemoveCard({
-  title,
+/** Confirmation for Remove on a card row or a section: what removing does,
+ *  in plain words. Focus starts on "Go back". */
+function ConfirmRemove({
+  question,
+  note,
+  confirmLabel,
   closing = false,
   onCancel,
   onConfirm,
 }: {
+  question: string
+  note: string
+  confirmLabel: string
   /** Playing its closing animation: shown, but no longer usable. */
   closing?: boolean
-  title: string
   onCancel: () => void
   onConfirm: () => void
 }) {
@@ -3932,13 +4146,9 @@ function ConfirmRemoveCard({
         onClick={e => e.stopPropagation()}
       >
         <h2 id="confirm-remove-card-title" className={styles.dialogTitle}>
-          Remove “{title}” from this issue?
+          {question}
         </h2>
-        <p className={styles.dialogNote}>
-          It comes out of this email now, and a rebuild of the issue leaves it
-          out too. Its Newsletter box in Airtable is unticked, so Pen can put it
-          in a later issue.
-        </p>
+        <p className={styles.dialogNote}>{note}</p>
         <div className={styles.dialogActions}>
           <button
             ref={backRef}
@@ -3953,7 +4163,7 @@ function ConfirmRemoveCard({
             className={styles.buttonPrimary}
             onClick={onConfirm}
           >
-            Remove card
+            {confirmLabel}
           </button>
         </div>
       </div>
