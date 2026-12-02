@@ -515,7 +515,16 @@
   gap: 6px;
 }
 
+/* A section's heading, with its Edit button (2 Dec 2026). */
+.reorderGroupHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .reorderGroupLabel {
+  flex: 1;
+  min-width: 0;
   font-size: 12px;
   font-weight: 600;
   color: var(--teal-grey-300);

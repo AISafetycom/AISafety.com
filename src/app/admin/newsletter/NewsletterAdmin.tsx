@@ -106,6 +106,10 @@ const ORDER_SAVE_DELAY_MS = 500
 interface CardGroup {
   id: string
   label: string
+  /** The heading the email draws, which the panel can rewrite (2 Dec 2026);
+   *  `original` = the heading as built when it was edited since. Null when
+   *  the email draws none there (a split issue's single section). */
+  heading: { value: string; original: string | null } | null
   cards: CardInfo[]
 }
 
@@ -1900,6 +1904,13 @@ function ReorderPanel({
   const [removed, setRemoved] = useState<RemovedCard[]>(
     () => draft.removed ?? []
   )
+  /** The section whose heading is open in its editor, and the text in its
+   *  box (Bryce, 2 Dec 2026: "we need to be able to edit the header to newly
+   *  announced / newly added"). Saves itself like card text. */
+  const [headingOpen, setHeadingOpen] = useState<string | null>(null)
+  const [headingText, setHeadingText] = useState('')
+  const [savingHeading, setSavingHeading] = useState(false)
+  const [headingError, setHeadingError] = useState<string | null>(null)
 
   // Chrome doesn't always fire dragend on a row React moved in the DOM while
   // it was being dragged, which left that row dimmed after the drop (Bryce,
@@ -2109,6 +2120,96 @@ function ReorderPanel({
         status: { error: err instanceof Error ? err.message : String(err) },
       })
     }
+  }
+
+  const headingGroup =
+    (headingOpen && groups.find(g => g.id === headingOpen)) || null
+  const headingClean = headingText.replace(/\s+/g, ' ').trim()
+  const pendingHeading =
+    headingGroup?.heading && headingClean !== headingGroup.heading.value
+      ? headingClean
+      : null
+
+  /** Write the open section heading into the draft. Resolves true when
+   *  there was nothing to save or the save went through. */
+  async function saveHeading(): Promise<boolean> {
+    if (inFlight.current) await inFlight.current
+    if (!headingGroup || pendingHeading === null) return true
+    if (!pendingHeading) return false
+    const gid = headingGroup.id
+    const heading = pendingHeading
+    const run = (async () => {
+      setSavingHeading(true)
+      setHeadingError(null)
+      try {
+        const res = await fetch('/api/admin/newsletter/heading', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            campaign: draft.id,
+            message: draft.messageId ?? undefined,
+            group: gid,
+            heading,
+          }),
+        })
+        const body = (await res.json()) as {
+          error?: string
+          problems?: string[]
+          cards?: CardGroup[]
+        }
+        if (!res.ok || !body.cards) {
+          throw new Error(
+            body.problems?.length
+              ? body.problems.join('; ')
+              : (body.error ?? `HTTP ${res.status}`)
+          )
+        }
+        // The saved headings become the baseline; the box keeps what's in it
+        // and any unsaved card order stays on screen.
+        const saved = new Map(body.cards.map(g => [g.id, g]))
+        setGroups(gs =>
+          gs.map(g => {
+            const s = saved.get(g.id)
+            return s ? { ...g, label: s.label, heading: s.heading } : g
+          })
+        )
+        onSaved(body.cards, '')
+        return true
+      } catch (err) {
+        setHeadingError(err instanceof Error ? err.message : String(err))
+        return false
+      } finally {
+        setSavingHeading(false)
+      }
+    })()
+    inFlight.current = run
+    const ok = await run
+    inFlight.current = null
+    return ok
+  }
+
+  const saveHeadingRef = useRef(saveHeading)
+  useEffect(() => {
+    saveHeadingRef.current = saveHeading
+  })
+  useEffect(() => {
+    if (!pendingHeading || savingHeading) return
+    const timer = window.setTimeout(
+      () => void saveHeadingRef.current(),
+      AUTOSAVE_DELAY_MS
+    )
+    return () => window.clearTimeout(timer)
+  }, [pendingHeading, savingHeading])
+
+  async function openHeading(g: CardGroup) {
+    if (!(await saveHeading())) return
+    setHeadingOpen(g.id)
+    setHeadingText(g.heading?.value ?? g.label)
+    setHeadingError(null)
+  }
+
+  async function closeHeading() {
+    if (await saveHeading()) setHeadingOpen(null)
   }
 
   function move(gid: string, from: number, to: number) {
@@ -2339,7 +2440,7 @@ function ReorderPanel({
 
   // ActiveCampaign sometimes takes 10+ seconds a request; say so rather than
   // leave "Saving…" looking stuck.
-  const busy = saving || savingCard || removeBusy
+  const busy = saving || savingCard || savingHeading || removeBusy
   const [slow, setSlow] = useState(false)
   useEffect(() => {
     if (!busy) {
@@ -2355,7 +2456,13 @@ function ReorderPanel({
   // a test copy or an approval sent now would go out without it, so the page
   // waits. Cleared when the panel closes.
   const unsaved =
-    Boolean(pendingKey) || dirty || saving || savingCard || removeBusy
+    Boolean(pendingKey) ||
+    pendingHeading !== null ||
+    dirty ||
+    saving ||
+    savingCard ||
+    savingHeading ||
+    removeBusy
   const unsavedRef = useRef(onUnsavedChange)
   useEffect(() => {
     unsavedRef.current = onUnsavedChange
@@ -2386,7 +2493,77 @@ function ReorderPanel({
       {groups.map(g => (
         <div key={g.id} className={styles.reorderGroup}>
           {groups.length > 1 && (
-            <div className={styles.reorderGroupLabel}>{g.label}</div>
+            <div className={styles.reorderGroupHead}>
+              <span className={styles.reorderGroupLabel}>
+                {g.label}
+                {g.heading?.original != null && headingOpen !== g.id && (
+                  <span className={styles.rowEdited}> · edited</span>
+                )}
+              </span>
+              {g.heading && (
+                <button
+                  type="button"
+                  className={styles.rowButton}
+                  disabled={saving}
+                  aria-expanded={headingOpen === g.id}
+                  aria-label={`${
+                    headingOpen === g.id ? 'Close' : 'Edit'
+                  } the heading “${g.label}”`}
+                  onClick={() =>
+                    void (headingOpen === g.id
+                      ? closeHeading()
+                      : openHeading(g))
+                  }
+                >
+                  {headingOpen === g.id ? 'Close' : 'Edit'}
+                </button>
+              )}
+            </div>
+          )}
+          {g.heading && (
+            <Collapse open={headingOpen === g.id}>
+              <div className={styles.fitEditor}>
+                <div className={styles.fieldBlock}>
+                  <label className={styles.fitLabel}>
+                    Section heading
+                    <GrowingTextarea
+                      value={headingOpen === g.id ? headingText : g.label}
+                      autoFocus
+                      onChange={e => setHeadingText(e.target.value)}
+                      onBlur={() => void saveHeading()}
+                    />
+                  </label>
+                  {g.heading.original !== null &&
+                    headingClean !== g.heading.original && (
+                      <div className={styles.fieldActions}>
+                        <button
+                          type="button"
+                          className={styles.rowButton}
+                          title={g.heading.original}
+                          onClick={() =>
+                            setHeadingText(g.heading?.original ?? '')
+                          }
+                        >
+                          As built
+                        </button>
+                      </div>
+                    )}
+                </div>
+                {headingOpen === g.id && !headingClean && (
+                  <p className={styles.noticeError}>
+                    A heading can’t be empty.
+                  </p>
+                )}
+                {headingOpen === g.id && headingError && (
+                  <p className={styles.noticeError}>
+                    Not saved: {headingError}
+                  </p>
+                )}
+                {headingOpen === g.id && savingHeading && (
+                  <p className={styles.notice}>Saving…{slowNote}</p>
+                )}
+              </div>
+            </Collapse>
           )}
           <ol className={styles.reorderList}>
             {g.cards.map((c, i) => {

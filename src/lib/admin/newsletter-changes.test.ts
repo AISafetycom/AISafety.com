@@ -366,6 +366,8 @@ describe('listingAlerts', () => {
     {
       id: 'g0',
       label: 'New events',
+      builtLabel: 'New events',
+      heading: null,
       cards: [
         card,
         {
@@ -530,7 +532,15 @@ describe('listingAlerts', () => {
           },
         ],
       }
-      const groups = [{ id: 'g0', label: 'Closing soon', cards: [card] }]
+      const groups = [
+        {
+          id: 'g0',
+          label: 'Closing soon',
+          builtLabel: 'Closing soon',
+          heading: null,
+          cards: [card],
+        },
+      ]
       expect(listingAlerts(groups, [], preview())).toEqual([])
       const fix = broomRow({
         targetTable: FUNDING,
