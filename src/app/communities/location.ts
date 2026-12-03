@@ -1,4 +1,4 @@
-// The Country filter reads a community's "Location (if in-person)" text.
+// The Country filter reads a community's Location text.
 // Values are "City, Country", "Country", a region ("Europe"), or several of
 // those joined with " & ". Each part contributes the text after its last
 // comma; a part with no comma is used whole.

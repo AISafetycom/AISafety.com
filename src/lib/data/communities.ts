@@ -23,11 +23,10 @@ const FIELD = {
   logo: 'fldAOv9unizM1MOoh', // Logo
   platform: 'fldtB4DH4pavlH2HF', // Platform
   platformWrangled: 'fld4dZD0bxWJn09Uw', // Platform wrangled
-  type: 'fldxye7cJo7hUZUvQ', // Type
   activityLevel: 'fldhmpd6FsN0wAED2', // Activity level
   focus: 'fldmV7OYSEPNKlRAk', // Focus
   link: 'flddg6m5nLsQS48Kw', // Link
-  locationIfInPerson: 'fldxoaSbAsaLQRKGa', // Location (if in-person)
+  location: 'fldxoaSbAsaLQRKGa', // Location (was "Location (if in-person)")
   size: 'fldwpS0uMsn7KjLw0', // Size
   sort: 'fldKaLNPjKAt10KGo', // Sort
   latitude: 'fldfVGghvBxhEPuH1', // Latitude
@@ -48,6 +47,10 @@ export interface Community {
   logo: string | null
   platform: string[]
   platformText: string
+  /** What the page shows as Type. */
+  scope: CommunityScope
+  /** Deprecated in Data API v1: "Online" and/or "In person", worked out from
+   *  platform since the Airtable field it came from was retired. */
   type: string[]
   activityLevel: string
   focus: string
@@ -58,6 +61,45 @@ export interface Community {
   longitude: number | null
   featured: '1' | '2' | null
   featuredTagline: string | null
+}
+
+/** Local: tied to a place (a city, a country, or a region), which the
+ *  location names. Global: open to anyone, anywhere. The page's Type. */
+export type CommunityScope = 'Local' | 'Global'
+
+/** The Platform option for groups that meet in person. */
+export const IN_PERSON = 'In person'
+
+// Until December 2026 the In person option was called "Local", so a record
+// read before Airtable's rename still says Local. Both read as In person.
+const platformLabel = (p: string) => (p === 'Local' ? IN_PERSON : p)
+
+/** A location means the group is tied to that place (the Airtable Type
+ *  formula follows the same rule). */
+export const scopeOf = (location: string | null): CommunityScope =>
+  location ? 'Local' : 'Global'
+
+/** Data API v1's `type`, as the old Type field had it: In person for a group
+ *  that meets in person, Online for one with an online platform. */
+function legacyType(platform: string[]): string[] {
+  const type: string[] = []
+  if (platform.some(p => p !== IN_PERSON)) type.push('Online')
+  if (platform.includes(IN_PERSON)) type.push(IN_PERSON)
+  return type
+}
+
+/** Platform and Type as the page shows them, on a listing that may have
+ *  been read before the Airtable changes (contributor mode reads the live
+ *  Data API, which can be older than this code). */
+function withCurrentLabels(c: Community): Community {
+  const platform = c.platform.map(platformLabel)
+  return {
+    ...c,
+    platform,
+    platformText: c.platformText.split(', ').map(platformLabel).join(', '),
+    scope: scopeOf(c.location),
+    type: legacyType(platform),
+  }
 }
 
 /**
@@ -73,7 +115,8 @@ export function communityFromRecord(
   const name = fieldString(f[FIELD.name])
   if (!name) return null
 
-  return {
+  const location = fieldString(f[FIELD.location])
+  return withCurrentLabels({
     id: record.id,
     dateAdded: record.createdTime?.slice(0, 10) ?? null,
     lastModified: fieldDateOnly(f[FIELD.lastModified]),
@@ -82,22 +125,25 @@ export function communityFromRecord(
     logo: fieldAttachmentUrl(f[FIELD.logo]),
     platform: fieldStringArray(f[FIELD.platform]),
     platformText: fieldString(f[FIELD.platformWrangled]) || '',
-    type: fieldStringArray(f[FIELD.type]),
+    scope: scopeOf(location),
+    type: [],
     activityLevel: fieldString(f[FIELD.activityLevel]) || '',
     focus: fieldString(f[FIELD.focus]) || '',
     joinLink: fieldString(f[FIELD.link]) || '#',
-    location: fieldString(f[FIELD.locationIfInPerson]),
+    location,
     size: fieldString(f[FIELD.size]),
     latitude: fieldNumber(f[FIELD.latitude]),
     longitude: fieldNumber(f[FIELD.longitude]),
     featured: fieldFeatured(f[FIELD.featured]),
     featuredTagline: fieldString(f[FIELD.featuredTagline]),
-  }
+  })
 }
 
 export async function getCommunities(): Promise<Community[]> {
   if (!hasAirtableCredentials())
-    return fetchPublicData<Community>('communities')
+    return (await fetchPublicData<Community>('communities')).map(
+      withCurrentLabels
+    )
   const raw = await fetchAirtableRecords({
     tableId: TABLE_ID,
     viewId: VIEW_ID,

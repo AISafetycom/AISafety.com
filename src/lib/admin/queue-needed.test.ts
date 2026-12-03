@@ -187,23 +187,43 @@ describe('missingFields', () => {
       Description: 'y',
       Logo: ['https://example.com/logo.png'],
       Platform: ['Discord'],
-      Type: ['Discussion'],
       'Activity level': 'High',
       Focus: 'General',
     }
     expect(missingFields('/communities', community)).toEqual([])
     expect(
+      missingFields('/communities', { ...community, Platform: ['In person'] })
+    ).toEqual(['Location', 'Latitude', 'Longitude'])
+    // Still read under the option's old name.
+    expect(
       missingFields('/communities', { ...community, Platform: ['Local'] })
-    ).toEqual(['Location (if in-person)', 'Latitude', 'Longitude'])
+    ).toEqual(['Location', 'Latitude', 'Longitude'])
     expect(
       missingFields('/communities', {
         ...community,
-        Platform: ['Local'],
-        'Location (if in-person)': 'Seoul, South Korea',
+        Platform: ['In person'],
+        Location: 'Seoul, South Korea',
         Latitude: 37.5665,
         Longitude: 126.978,
       })
     ).toEqual([])
+  })
+
+  it('wants coordinates for an online group tied to a place', () => {
+    const community = {
+      Name: 'x',
+      Link: 'https://chat.whatsapp.com/x',
+      Description: 'y',
+      Logo: ['https://example.com/logo.png'],
+      Platform: ['WhatsApp'],
+      'Activity level': 'Active',
+      Focus: 'Main focus is AI safety',
+      Location: 'Peru',
+    }
+    expect(missingFields('/communities', community)).toEqual([
+      'Latitude',
+      'Longitude',
+    ])
   })
 
   it('wants a tagline only once the record is featured', () => {

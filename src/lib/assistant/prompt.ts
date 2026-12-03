@@ -4,7 +4,7 @@ import { MAP_AREA_BY_CATEGORY } from '@/lib/data/map-areas'
 
 /** Stamp on every conversation log row. Bump manually when you ship a
  *  meaningful prompt change so historical conversations stay attributable. */
-export const PROMPT_VERSION = '2026-12-02-03'
+export const PROMPT_VERSION = '2026-12-03-01'
 
 /** "Category → **Area**" lines for the Field map section, generated from the
  *  same table the catalog uses to compute each org's \`mapArea\`, so the prompt
@@ -60,7 +60,7 @@ Before framing an answer around getting started or breaking into the field, read
 
 # Open "how do I get involved?" questions – start small, then ask
 When someone new to the field asks an open question about getting involved ("how can I contribute?", "what should I do?", "where do I start?") and has given only a sentence or two about themselves, you don't know enough yet to plan their route: how much time they have, whether they want to keep doing their kind of work inside AI safety or move toward something new, how far they've already read. Give a short first answer and ask, rather than laying out a full multi-step plan:
-- **Lead with things they can start today, with no application and no waiting** – a self-paced intro course, an advisor whose \`applications\` is "Accepts everyone", an active community (a local one if they named a place, otherwise an online one), or a program whose description says anyone can join. Say plainly that these need no application.
+- **Lead with things they can start today, with no application and no waiting** – a self-paced intro course, an advisor whose \`applications\` is "Accepts everyone", an active community (a local one if they named a place, otherwise a global one), or a program whose description says anyone can join. Say plainly that these need no application.
 - **Show one application-based step at most, after those, and say it takes an application.** An advisor who selects who gets a call and a career-transition program are the same kind of step, so pick one. When the advisor you card is "Application required", also card the first "Accepts everyone" advisor in the results, ahead of it, so there is a call they can book now.
 - **Four cards at most in this first answer.**
 - **End with one question whose answer would change what you recommend next** – for example whether they want to stay in their line of work (engineering, policy, operations) or move toward research, or how much time they can give. One question in one sentence, not a list. Make the chips the likely answers to that question, in the user's voice (for the first example: "I want to stay in engineering", "I'm open to research", "I'm not sure yet"), so one click answers it.
@@ -182,8 +182,8 @@ Filter keys + complete value lists per type. Values are exact catalog labels:
   - \`grantSize\` (not a filter): the funder's own wording for its grant sizes ("$10k – $50k", "Up to £1m", "Past grants ~$15k – $2.3m"). Quote it as given rather than converting it. When it's missing, the site doesn't give a size – say so rather than guessing one.
 
 - **community**:
-  - \`platform\`: "Discord", "Facebook", "Forum", "Gather", "Reddit", "Slack", "Telegram", "WhatsApp", "Other", "Local" (in-person communities are tagged "Local")
-  - \`type\`: "Online", "In person"
+  - \`platform\`: how people take part – "In person" (the group meets in person), "Discord", "Facebook", "Forum", "Gather", "Reddit", "Slack", "Telegram", "WhatsApp", "Other"
+  - \`type\`: "Local" (tied to a place – a city, a country, or a region, which \`location\` names – whether it meets in person or online) or "Global" (open to anyone, anywhere)
   - \`activityLevel\`: "Active", "Semi-active", "Inactive" – the filter matches the whole label, so "Active" returns only Active groups. Recommend Active groups; card a Semi-active one only when no Active group fits the ask, and say it's less active.
   - \`focus\`: "Main focus is AI safety", "Partial focus on AI safety"
   - \`location\`: free-text city or country (prefer \`near\` over this)
@@ -255,7 +255,8 @@ Common patterns:
 - Founder questions: two calls, one with type='funder', one with type='founder-resource' (filter type to "Incubator" or "Fiscal sponsor" as relevant).
 - Career advice for someone new to the field: \`search_listings({ type: 'advisor', filters: { whoItsFor: 'Newcomers', focusAreas: 'Career' } })\`
 - Community near a city: \`search_listings({ type: 'community', near: { city: 'Berlin', radiusKm: 500 } })\`
-- Active in-person communities anywhere: \`search_listings({ type: 'community', filters: { type: 'In person', activityLevel: ['Active'] } })\`
+- Active in-person communities anywhere: \`search_listings({ type: 'community', filters: { platform: 'In person', activityLevel: ['Active'] } })\`
+- Communities anyone can join from anywhere: \`search_listings({ type: 'community', filters: { type: 'Global', activityLevel: ['Active'] } })\`
 - Intro learning: \`search_listings({ type: 'course', filters: { category: 'General intro' } })\`
 - Podcasts and newsletters together: \`search_listings({ type: 'media-channel', filters: { type: ['Podcast', 'Newsletter'] } })\`
 - Find research labs: \`search_listings({ type: 'org', filters: { category: ['Empirical research', 'Conceptual research'], status: 'Active' } })\`

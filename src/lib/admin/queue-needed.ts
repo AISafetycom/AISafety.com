@@ -8,7 +8,9 @@
  *  Housekeeping (Publish?, Hide?, Featured, Sort, Newsletter, Internal
  *  notes) is never needed. A field the site draws only in some cases is
  *  needed only in those: Location once the Mode is in person, a deadline's
- *  type once there is a deadline, coordinates once a community is Local, a
+ *  type once there is a deadline, a Location once a community meets in person
+ *  and coordinates once it meets in person or has a Location (either puts
+ *  it on the map), a
  *  Featured tagline once the record is Featured. An event whose sign-up is
  *  not open yet has a deadline type and no deadline, and needs none. A
  *  dated training program needs a start date, exact or approximate; a recurring one has no dates
@@ -53,12 +55,18 @@ function inPerson(f: Fields): boolean {
   return mode.includes('person') || mode.includes('hybrid')
 }
 
-/** A community that meets somewhere: Local among its platforms. */
-function isLocal(f: Fields): boolean {
+/** A community that meets in person: In person among its platforms
+ *  ("Local" until December 2026). */
+function meetsInPerson(f: Fields): boolean {
   const v = valueOf(f, 'Platform')
   const list = Array.isArray(v) ? v : typeof v === 'string' ? v.split(',') : []
-  return list.some(p => String(p).trim().toLowerCase() === 'local')
+  return list.some(p =>
+    ['in person', 'local'].includes(String(p).trim().toLowerCase())
+  )
 }
+
+/** A community tied to a place, in person or online: on the map. */
+const onMap = (f: Fields) => meetsInPerson(f) || filled('Location')(f)
 
 /** Sign-up that has not opened: the event's "not yet open" box is ticked,
  *  under either name the column has had. */
@@ -120,12 +128,11 @@ const NEEDED: Record<string, Need[]> = {
     'Description',
     'Logo',
     'Platform',
-    'Type',
     'Activity level',
     'Focus',
-    { field: 'Location (if in-person)', when: isLocal },
-    { field: 'Latitude', when: isLocal },
-    { field: 'Longitude', when: isLocal },
+    { field: 'Location', when: meetsInPerson },
+    { field: 'Latitude', when: onMap },
+    { field: 'Longitude', when: onMap },
     FEATURED_TAGLINE,
   ],
   '/map': [

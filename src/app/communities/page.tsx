@@ -6,7 +6,7 @@ import CommunitiesMap from './CommunitiesMap'
 import CardsViewTracker from '@/components/CardsViewTracker'
 import styles from './page.module.css'
 import { getCommunities } from '@/lib/data/communities'
-import { activityIcon } from './activity-icon'
+import { communityMeta } from './card'
 import { pageMetadata } from '@/lib/page-metadata'
 import { SITE_PAGES } from '@/lib/site-pages'
 
@@ -28,7 +28,7 @@ export default async function CommunitiesPage() {
       <div className={styles.mapWrapper}>
         <CommunitiesMap communities={communities} />
         <h2 className={`${styles.mapTitleOverlay} shadow-text`}>
-          In-person AI safety communities
+          Local AI safety communities
         </h2>
       </div>
       <div className="container-default">
@@ -61,32 +61,7 @@ export default async function CommunitiesPage() {
               name={community.name}
               description={community.description}
               logo={community.logo ?? undefined}
-              meta={[
-                {
-                  icon: '/images/icons/computer.svg',
-                  label: 'Platform',
-                  value:
-                    community.platformText || community.platform.join(', '),
-                },
-                ...(community.activityLevel
-                  ? [
-                      {
-                        icon: activityIcon(community.activityLevel),
-                        label: 'Activity level',
-                        value: community.activityLevel,
-                      },
-                    ]
-                  : []),
-                ...(community.focus
-                  ? [
-                      {
-                        icon: '/images/icons/target.svg',
-                        label: 'Focus',
-                        value: community.focus,
-                      },
-                    ]
-                  : []),
-              ]}
+              meta={communityMeta(community)}
               trackingPage="Communities"
               trackingId={community.id}
               trackingPosition={`F${community.featured}`}

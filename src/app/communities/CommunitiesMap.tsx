@@ -137,14 +137,15 @@ function applySiteLook(map: any) {
   })
 }
 
-// The communities that get a pin: in-person ones with a location.
+// The communities that get a pin: local ones (tied to a place, whether they
+// meet in person or online) with coordinates.
 function toMapPins(communities: Community[]) {
   return communities
     .filter(
       c =>
         c.latitude !== null &&
         c.longitude !== null &&
-        !c.type.every(t => t.toLowerCase() === 'online') &&
+        c.scope === 'Local' &&
         // Inactive communities are left off the map on purpose; they stay
         // in the cards below, where the Activity level filter shows them.
         c.activityLevel !== 'Inactive'

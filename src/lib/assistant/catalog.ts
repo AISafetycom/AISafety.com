@@ -224,7 +224,7 @@ export async function buildCatalog(): Promise<Catalog> {
       longitude: c.longitude ?? undefined,
       meta: compact({
         platform: c.platformText,
-        type: c.type.join(', '),
+        type: c.scope,
         activityLevel: c.activityLevel,
         focus: c.focus,
         location: c.location,

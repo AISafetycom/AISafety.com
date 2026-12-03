@@ -24,8 +24,9 @@ interface CommunitiesClientProps {
 }
 
 // Filter options based on Airtable data
+const typeOptions = ['Local', 'Global']
 const platformOptions = [
-  'Local',
+  'In person',
   'Discord',
   'Facebook',
   'Forum',
@@ -45,6 +46,7 @@ const allPass = () => true
 export default function CommunitiesClient({
   communities,
 }: CommunitiesClientProps) {
+  const [typeFilters, setTypeFilters] = useState<string[]>([])
   const [platformFilters, setPlatformFilters] = useState<string[]>([])
   const [activityFilters, setActivityFilters] = useState<string[]>([])
   const [focusFilters, setFocusFilters] = useState<string[]>([])
@@ -76,6 +78,11 @@ export default function CommunitiesClient({
   // answers "what would I get if I also ticked this?".
   const groups = useMemo(
     () => ({
+      type: {
+        selected: typeFilters,
+        matches: (community: Community, value: string) =>
+          community.scope === value,
+      },
       platform: {
         selected: platformFilters,
         matches: (community: Community, value: string) =>
@@ -98,6 +105,7 @@ export default function CommunitiesClient({
       },
     }),
     [
+      typeFilters,
       platformFilters,
       activityFilters,
       focusFilters,
@@ -113,6 +121,11 @@ export default function CommunitiesClient({
 
   const filterCounts = useMemo(
     () => ({
+      type: optionCounts(
+        filterItems(communities, allPass, groups, 'type'),
+        typeOptions,
+        groups.type.matches
+      ),
       platform: optionCounts(
         filterItems(communities, allPass, groups, 'platform'),
         platformOptions,
@@ -163,6 +176,7 @@ export default function CommunitiesClient({
   // Featured communities show in the grid only once a filter is on;
   // unfiltered, the featured row above already has them.
   const filtering =
+    typeFilters.length > 0 ||
     platformFilters.length > 0 ||
     activityFilters.length > 0 ||
     focusFilters.length > 0 ||
@@ -192,6 +206,15 @@ export default function CommunitiesClient({
           // 386 + the search box and padding keeps the whole popover
           // about 500px tall, the height agreed for this list.
           maxListHeight={386}
+        />
+        <FilterDropdown
+          trackingPage="Communities"
+          title="Type"
+          icon="/images/icons/globe-2.svg"
+          options={typeOptions}
+          selected={typeFilters}
+          counts={filterCounts.type}
+          onToggle={v => toggleFilter(v, setTypeFilters)}
         />
         <FilterDropdown
           trackingPage="Communities"
