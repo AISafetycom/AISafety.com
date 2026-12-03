@@ -22,6 +22,8 @@ interface CommunitiesMapProps {
 
 const INITIAL_CENTER: [number, number] = [0, 30]
 const INITIAL_ZOOM = 1.5
+// The invisible layer that picks up hover and taps on pins (see pinHitArea).
+const PIN_HIT_LAYER = 'community-pin-hits'
 
 // Basemap layers left off the map: the ocean and sea names ("North Atlantic
 // Ocean"), the seafloor shading, so the sea is one flat color, and the pale
@@ -352,6 +354,28 @@ export default function CommunitiesMap({ communities }: CommunitiesMapProps) {
         }
       }
 
+      // Mapbox treats a pin's whole raster as the pin, so the transparent
+      // padding under the tip (as tall as the pin itself) used to pick up
+      // the cursor before it reached the pin. Hover and taps therefore
+      // listen on an invisible copy of each pin that ends at the tip: the
+      // pin's full width, from the top of its raster down to the tip.
+      function pinHitArea(cssWidth: number) {
+        const width = Math.round(cssWidth * dpr)
+        const height = Math.round(cssWidth * PIN_TIP_Y * dpr)
+        return { width, height, data: new Uint8Array(width * height * 4) }
+      }
+
+      for (const [type, width] of Object.entries(pinWidths)) {
+        if (!map.hasImage(`pin-hit-${type}`)) {
+          map.addImage(`pin-hit-${type}`, pinHitArea(width), {
+            pixelRatio: dpr,
+          })
+          map.addImage(`pin-hit-${type}-hover`, pinHitArea(width * 1.2), {
+            pixelRatio: dpr,
+          })
+        }
+      }
+
       let hoveredPinId: number | null = null
       let tappedPinId: number | null = null
 
@@ -479,6 +503,27 @@ export default function CommunitiesMap({ communities }: CommunitiesMapProps) {
         },
       })
 
+      // The invisible hover and tap areas (see pinHitArea), sized to follow
+      // each pin, hovered or not. Its bottom edge is the tip, so it anchors
+      // at the bottom. It never hides the basemap's place names.
+      map.addLayer({
+        id: PIN_HIT_LAYER,
+        type: 'symbol',
+        source: 'communities',
+        filter: ['!', ['has', 'point_count']],
+        layout: {
+          'icon-image': [
+            'concat',
+            'pin-hit-',
+            ['get', 'type'],
+            ['case', ['boolean', ['get', 'hover'], false], '-hover', ''],
+          ],
+          'icon-anchor': 'bottom',
+          'icon-allow-overlap': true,
+          'icon-ignore-placement': true,
+        },
+      })
+
       // Warm the browser cache for every tooltip logo so the first hover
       // doesn't show an empty image slot. Runs during idle time so it
       // doesn't compete with the page render. We also call `.decode()` on
@@ -560,7 +605,7 @@ export default function CommunitiesMap({ communities }: CommunitiesMapProps) {
       }
 
       // Desktop hover
-      map.on('mousemove', 'community-pins', (e: any) => {
+      map.on('mousemove', PIN_HIT_LAYER, (e: any) => {
         if (isMobile() || !e.features || e.features.length === 0) {
           if (!isMobile() && hoveredPinId !== null) {
             map.getCanvas().style.cursor = ''
@@ -600,7 +645,7 @@ export default function CommunitiesMap({ communities }: CommunitiesMapProps) {
         updateTooltipPosition(e, tooltip, mapContainer)
       })
 
-      map.on('mouseleave', 'community-pins', () => {
+      map.on('mouseleave', PIN_HIT_LAYER, () => {
         // Leaving before the dwell elapses means it wasn't a real hover.
         cancelHoverTimer()
         if (isMobile()) return
@@ -633,7 +678,7 @@ export default function CommunitiesMap({ communities }: CommunitiesMapProps) {
       // Click handler — desktop opens the listing directly. Mobile shows
       // the tooltip first so users can preview the info; tapping the
       // tooltip then opens the listing (handled below).
-      map.on('click', 'community-pins', (e: any) => {
+      map.on('click', PIN_HIT_LAYER, (e: any) => {
         if (!e.features || e.features.length === 0) return
         const feature = e.features[0]
 
@@ -763,7 +808,7 @@ export default function CommunitiesMap({ communities }: CommunitiesMapProps) {
             const canvasRect = clickedOnMapCanvas.getBoundingClientRect()
             const features = map.queryRenderedFeatures(
               [e.clientX - canvasRect.left, e.clientY - canvasRect.top],
-              { layers: ['community-pins'] }
+              { layers: [PIN_HIT_LAYER] }
             )
             clickedOnPin = features.length > 0
           } catch {
