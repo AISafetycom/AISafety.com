@@ -3372,7 +3372,6 @@ function ConfirmSend({
     count == null
       ? `everyone on ${listLabel}`
       : `${count} contact${count === 1 ? '' : 's'}`
-  const delay = draft.sendDelayMinutes
   const spacing = draft.waves?.spacingMinutes ?? 0
 
   useEffect(() => {
@@ -3529,7 +3528,7 @@ function ConfirmSend({
             ))}
           </div>
         )}
-        {first ? (
+        {first && (
           <p className={styles.dialogNote}>
             {waves.length > 1 &&
               `Each wave starts at the time shown, ${durationLabel(spacing)} after the one before. `}
@@ -3538,12 +3537,6 @@ function ConfirmSend({
             sends. If a wave’s 18-hour check comes back red, the send watcher
             cancels the waves after it. Emails already delivered can’t be
             recalled.
-          </p>
-        ) : (
-          <p className={styles.dialogNote}>
-            It goes out {durationLabel(delay)} after you confirm. Until then you
-            can cancel it under Recent sends; while it’s sending you can pause
-            or stop it there. Emails already delivered can’t be recalled.
           </p>
         )}
         <div className={styles.dialogActions}>
