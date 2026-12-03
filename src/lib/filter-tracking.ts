@@ -25,6 +25,15 @@ interface PageRelabels {
 }
 
 const RELABELLED_FILTERS: Record<string, PageRelabels> = {
+  Communities: {
+    options: {
+      // Was "Local" until December 2026, when the new Type filter took over
+      // local vs global and this option came to mean meeting in person.
+      Platform: {
+        'In person': 'Local',
+      },
+    },
+  },
   Funding: {
     options: {
       // Was "Yes" / "No" until 6 September 2026, then "Open" / "Closed" until

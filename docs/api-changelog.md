@@ -50,3 +50,12 @@ Initial release.
   and `?focus=` work as before. Deprecated: new code should use
   `applicationStatus` and `deadline` instead of `acceptingApplications`, and
   `focusAreas` instead of `focus` (28 October 2026).
+- `communities` gains `scope`: `Local` for a group tied to a place (a city, a
+  country, or a region, which `location` names), whether it meets in person or
+  online, and `Global` for one open to anyone, anywhere. It can be filtered
+  with `?scope=`. The `platform` value for groups that meet in person is now
+  `In person` (it was `Local`). Deprecated: `type` is now worked out from
+  `platform` (`In person` when the group meets in person, `Online` when it has
+  an online platform), because the Airtable field it came from is being
+  retired. It stays in v1 responses and filters until v2 drops it; new code
+  should use `scope` and `platform` instead (3 December 2026).

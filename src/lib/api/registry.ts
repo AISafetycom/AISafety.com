@@ -24,6 +24,7 @@ export const ENDPOINTS: EndpointDef[] = [
     description: 'AI safety communities, groups, and meetups.',
     filterFields: [
       'platform',
+      'scope',
       'type',
       'activityLevel',
       'focus',
@@ -37,6 +38,7 @@ export const ENDPOINTS: EndpointDef[] = [
       'logo',
       'platform',
       'platformText',
+      'scope',
       'type',
       'activityLevel',
       'focus',
