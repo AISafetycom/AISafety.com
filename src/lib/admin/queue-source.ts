@@ -77,6 +77,70 @@ export function formSearchHref(mailbox: string, words: string): string {
   return `https://mail.google.com/mail/?authuser=${encodeURIComponent(mailbox)}#search/${encodeURIComponent(query)}`
 }
 
+/*
+ * "Open in Gmail" on a question, an answer or a reply to a decline (Rob,
+ * 4 Dec 2026: "Clicking 'open in Gmail' opened Gmail but not the specific
+ * email, just my inbox"). The Mac writes those links into the owner's
+ * Gmail: his address as `authuser` and his own message id. A teammate isn't
+ * signed in to that account, so Gmail opens theirs, where the id finds
+ * nothing, and shows their inbox. The team is on Cc of each other's
+ * questions, so the same email is in the teammate's own mailbox too: the
+ * link searches for it there, by the other person's address and the days
+ * around it.
+ */
+
+const DAY_MS = 24 * 60 * 60 * 1000
+
+/** A day as Gmail's after: and before: take it (YYYY/MM/DD). */
+function gmailDay(ms: number): string {
+  const d = new Date(ms)
+  const two = (n: number) => String(n).padStart(2, '0')
+  return `${d.getUTCFullYear()}/${two(d.getUTCMonth() + 1)}/${two(d.getUTCDate())}`
+}
+
+/** The mailbox a Gmail link opens (`authuser`), lowercased, or null. */
+function authuserOf(link: string): string | null {
+  try {
+    return new URL(link).searchParams.get('authuser')?.toLowerCase() ?? null
+  } catch {
+    return null
+  }
+}
+
+/** The "Open in Gmail" link for this viewer: the Mac's link for the owner,
+ *  or for a teammate whose own mailbox it already opens (a question Rob
+ *  sent from his); otherwise a search in the teammate's own work mailbox.
+ *  Null when the teammate has no work mailbox or the email has no address
+ *  to search by: the owner's link would only open their inbox. */
+export function mailHref(args: {
+  /** The Mac's link, into the owner's Gmail. */
+  link: string | null
+  owner: boolean
+  /** The viewer's own work mailbox (workMailbox); null for the owner. */
+  mailbox: string | null
+  /** The other person: who wrote the email, or who it went to. */
+  person: { from: string | null } | { to: string | null }
+  /** When it was sent (ISO), or null. */
+  at: string | null
+}): string | null {
+  const { link, owner, mailbox, person, at } = args
+  if (!link) return null
+  if (owner) return link
+  if (!mailbox) return null
+  if (authuserOf(link) === mailbox) return link
+  const [field, line] =
+    'from' in person ? ['from', person.from] : ['to', person.to]
+  const address = addressIn(line)
+  if (!address) return null
+  // A day either side, so the viewer's time zone and Gmail's agree on it.
+  const sent = at ? Date.parse(at) : NaN
+  const days = Number.isFinite(sent)
+    ? ` after:${gmailDay(sent - DAY_MS)} before:${gmailDay(sent + 2 * DAY_MS)}`
+    : ''
+  const query = `${field}:${address}${days}`
+  return `https://mail.google.com/mail/?authuser=${encodeURIComponent(mailbox)}#search/${encodeURIComponent(query)}`
+}
+
 /** The address in a reply line such as "Sam Demo <sam@example.org>". */
 export function addressIn(line: string | null | undefined): string | null {
   const m = /[^\s<>]+@[^\s<>]+\.[^\s<>]+/.exec(line ?? '')

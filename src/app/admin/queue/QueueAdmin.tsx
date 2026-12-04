@@ -228,6 +228,7 @@ import {
 } from '@/lib/admin/queue-picture'
 import {
   addressIn,
+  mailHref,
   sourceView,
   savedWords,
   type SourceView,
@@ -7174,6 +7175,8 @@ function QueueInbox({
                 chatTeammates={chatKindNow === 'mac' && teamOnline}
                 chatDictate={agentDictate}
                 source={viewOf(selected, chatKindNow === 'mac', mailbox)}
+                owner={chatKindNow === 'mac'}
+                mailbox={mailbox}
                 sourceShown={sourceOpen === selected.id}
                 onSourceShown={on => setSourceOpen(on ? selected.id : null)}
                 chatFocus={chatFocus}
@@ -8619,6 +8622,8 @@ function Detail({
   chatTeammates = false,
   chatDictate,
   source,
+  owner,
+  mailbox,
   sourceShown,
   onSourceShown,
   chatFocus,
@@ -8712,6 +8717,11 @@ function Detail({
   /** What Q does here for this person (queue-source.ts); a saved copy
    *  shows on the item while `sourceShown`. */
   source: SourceView | null
+  /** This person is the owner: the Mac's Gmail links are into his Gmail. */
+  owner: boolean
+  /** A teammate's own work mailbox, where "Open in Gmail" searches for the
+   *  email instead (queue-source.ts, mailHref); null for the owner. */
+  mailbox: string | null
   sourceShown: boolean
   onSourceShown: (on: boolean) => void
   chatFocus: number
@@ -9492,6 +9502,19 @@ function Detail({
   const answeredWhere = chatShown
     ? 'at the bottom of the chat'
     : 'under the first one'
+  // "Open in Gmail" for this person: the Mac's links are into the owner's
+  // Gmail, so a teammate's searches their own (queue-source.ts, mailHref).
+  const gmail = (
+    link: string | null,
+    person: { from: string | null } | { to: string | null },
+    at: string | null
+  ) => mailHref({ link, owner, mailbox, person, at })
+  const answerLink = asked?.answer
+    ? gmail(asked.answer.link, { from: asked.answer.from }, asked.answer.at)
+    : null
+  const sentLink = asked
+    ? gmail(asked.sentLink, { to: asked.to }, asked.sentAt)
+    : null
   const askedBlock =
     !question || !asked ? null : question === 'answered' && asked.answer ? (
       <section className={`${styles.block} ${styles.pushback}`}>
@@ -9501,10 +9524,10 @@ function Detail({
           {asked.answer.at && (
             <span className={styles.when}>{ago(asked.answer.at)}</span>
           )}
-          {asked.answer.link && (
+          {answerLink && (
             <a
               className={styles.pushbackLink}
-              href={asked.answer.link}
+              href={answerLink}
               target="_blank"
               rel="noreferrer"
             >
@@ -9553,10 +9576,10 @@ function Detail({
             : question === 'waiting'
               ? `Waiting on them · you asked on ${dayMonth(asked.sentAt as string)} · it comes back when ${asked.elsewhere ? 'you paste their answer into the chat' : 'they answer'}, or on ${dayMonth(waitEnds(asked, addedDates(item)) as string)} if they don't`
               : `No answer · you asked on ${dayMonth(asked.sentAt as string)} and they haven't replied`}
-          {asked.sentLink && (
+          {sentLink && (
             <a
               className={styles.pushbackLink}
-              href={asked.sentLink}
+              href={sentLink}
               target="_blank"
               rel="noreferrer"
             >
@@ -9576,9 +9599,12 @@ function Detail({
   // waitedBefore).
   const waited = isOpen(item) ? null : waitedBefore(item)
   // Their answer once they gave one, else the question he sent.
+  const waitedAnswer = waited?.answered ? waited.asked.answer : null
   const waitedLink = waited
-    ? ((waited.answered ? waited.asked.answer?.link : null) ??
-      waited.asked.sentLink)
+    ? ((waitedAnswer
+        ? gmail(waitedAnswer.link, { from: waitedAnswer.from }, waitedAnswer.at)
+        : null) ??
+      gmail(waited.asked.sentLink, { to: waited.asked.to }, waited.sentAt))
     : null
   const waitedBlock = waited ? (
     <section className={`${styles.block} ${styles.pushback}`}>
@@ -9629,16 +9655,19 @@ function Detail({
       )}
     </section>
   ) : null
+  const pushbackLink = pushback
+    ? gmail(pushback.link, { from: pushback.from }, pushback.at)
+    : null
   const returnBlock = pushback ? (
     <section className={`${styles.block} ${styles.pushback}`}>
       <h3 className={`${styles.h3} ${styles.withIcon}`}>
         <Icon src={ICON.requests} size={12} />
         {pushback.name || pushback.from || 'They'} replied to your decline
         {pushback.at && <span className={styles.when}>{ago(pushback.at)}</span>}
-        {pushback.link && (
+        {pushbackLink && (
           <a
             className={styles.pushbackLink}
-            href={pushback.link}
+            href={pushbackLink}
             target="_blank"
             rel="noreferrer"
           >

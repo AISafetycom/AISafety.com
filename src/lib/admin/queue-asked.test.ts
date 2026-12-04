@@ -65,6 +65,7 @@ describe('askedOf', () => {
     expect(got?.answer).toEqual({
       at: '2026-11-17T08:00:00Z',
       who: 'Yarne',
+      from: 'group@example.org',
       text: 'One of three themes.',
       link: 'https://mail.google.com/mail/#all/a1',
       reviewed: true,
@@ -173,6 +174,7 @@ describe('askedState', () => {
       answer: {
         at: null,
         who: 'Yarne',
+        from: null,
         text: 'Yes',
         link: null,
         reviewed: false,
@@ -189,6 +191,7 @@ describe('askedState', () => {
       answer: {
         at: null,
         who: 'Yarne',
+        from: null,
         text: 'Yes',
         link: null,
         reviewed: false,
@@ -242,6 +245,7 @@ describe('reviewStage', () => {
       answer: {
         at: '2026-11-17T08:00:00Z',
         who: 'Yarne',
+        from: null,
         text: 'Yes',
         link: null,
         reviewed,
@@ -283,6 +287,7 @@ describe('answeredReview', () => {
       answer: {
         at: '2026-11-17T08:00:00Z',
         who: 'Yarne',
+        from: null,
         text: 'Yes',
         link: null,
         reviewed: true,
@@ -341,6 +346,7 @@ describe('elsewhereOf', () => {
     expect(got?.answer).toEqual({
       at: '2026-11-28T08:00:00Z',
       who: null,
+      from: null,
       text: 'Yes, loss of control.',
       link: null,
       reviewed: false,
@@ -456,6 +462,7 @@ describe('waitedBefore', () => {
     const answer = {
       at: '2026-11-18T12:00:00Z',
       who: 'Leonard',
+      from: null,
       text: 'Yes',
       link: null,
       reviewed: false,
@@ -474,6 +481,7 @@ describe('waitedBefore', () => {
     const answer = {
       at: '2026-12-01T12:00:00Z',
       who: null,
+      from: null,
       text: 'Late',
       link: null,
       reviewed: false,
