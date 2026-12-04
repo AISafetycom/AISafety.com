@@ -100,6 +100,11 @@
   for work in the last minute. An owner gets it too while the team chat is
   set up, for the teammates' chats his panel shows (queue-chat-shared.ts).
 
+  The owner's Discord items are his alone (queue-owner-only.ts, 4 December
+  2026): for anyone else every read above leaves them out (the list,
+  decided, ids, history), and id or any POST on one answers 404, as for a
+  row that no longer exists.
+
   Every action that decides, edits or undoes something (all but edit, flag
   and public) is written onto the row's History with the signed-in admin's
   name, in the same write – queue-history.ts.
@@ -180,14 +185,19 @@ import { notOwnPageRequest } from '@/lib/admin/own-page'
 import { actingAs } from '@/lib/admin/queue-actor'
 import { parseFlag } from '@/lib/admin/queue-flag'
 import { publicChoiceOf } from '@/lib/admin/queue-rule-instant'
-import { chatKind, chatOwners } from '@/lib/admin/queue-team-chat'
+import {
+  isQueueOwner,
+  ownerOnly,
+  queueOwners,
+  seenBy,
+} from '@/lib/admin/queue-owner-only'
+import { chatKind } from '@/lib/admin/queue-team-chat'
 import { workMailbox } from '@/lib/admin/queue-source'
 import {
   relayErrorText,
   teamAgentSecret,
   teamRelay,
 } from '@/lib/admin/queue-team-relay'
-import { ROOT_ADMINS } from '@/lib/admin/users'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -240,17 +250,25 @@ export async function GET(req: NextRequest) {
   const auth = await ensureAuth(false)
   if (auth) return auth
   try {
+    const me = await currentAdmin()
+    // Discord items are the owner's alone (queue-owner-only.ts): every read
+    // of Queue rows below leaves them out for anyone else.
+    const owner = isQueueOwner(me?.email)
     if (req.nextUrl.searchParams.get('decided') === '1') {
-      return json({ items: await listDecided() })
+      return json({ items: seenBy(await listDecided(), owner) })
     }
     const several = req.nextUrl.searchParams.get('ids')
     if (several !== null) {
-      return json({ items: await getQueueItems(several.split(',')) })
+      return json({
+        items: seenBy(await getQueueItems(several.split(',')), owner),
+      })
     }
     const one = req.nextUrl.searchParams.get('id')
     if (one) {
       const item = await getQueueItem(one)
-      if (!item) return json({ error: 'That item no longer exists.' }, 404)
+      if (!item || (!owner && ownerOnly(item))) {
+        return json({ error: 'That item no longer exists.' }, 404)
+      }
       return json({ item })
     }
     // The Field map as it stands, for the map strip on a /map addition:
@@ -261,7 +279,9 @@ export async function GET(req: NextRequest) {
     const listing = req.nextUrl.searchParams.get('listing')
     if (listing) return json({ listing: await findListing(listing) })
     const history = req.nextUrl.searchParams.get('history')
-    if (history) return json({ items: await listForListing(history) })
+    if (history) {
+      return json({ items: seenBy(await listForListing(history), owner) })
+    }
     const orderOf = req.nextUrl.searchParams.get('order')
     if (orderOf) return json({ order: await getPageOrder(orderOf) })
     const target = req.nextUrl.searchParams.get('target')
@@ -281,21 +301,23 @@ export async function GET(req: NextRequest) {
         shown: read.shown,
       })
     }
-    const me = await currentAdmin()
     let items = await listQueue()
     if (
       req.nextUrl.searchParams.get('sync') === '1' &&
       (await canWorkQueue())
     ) {
+      // Every row, the owner's Discord items included: closing the handled
+      // ones is the same whoever's page asks.
       const closed = new Set(await closeHandledRows(items))
       if (closed.size) items = items.filter(i => !closed.has(i.id))
     }
+    items = seenBy(items, owner)
     // Which Fable chat this person's page mounts. Only an owner's page is
     // handed the Mac agent: anyone else's would call their own computer.
     const email = me?.email ?? ''
     const chat = chatKind({
       email,
-      owners: owners(),
+      owners: queueOwners(),
       canWork: await canWorkQueue(),
       teamOn: Boolean(teamAgentSecret()),
     })
@@ -342,14 +364,6 @@ const DECISIONS = new Set(['accept', 'reject', 'delete', 'later'])
 const strings = (v: unknown): string[] =>
   Array.isArray(v) ? v.filter((k): k is string => typeof k === 'string') : []
 
-/** The people whose Fable chat is the one on the owner's Mac. */
-function owners(): Set<string> {
-  return chatOwners(
-    process.env.QUEUE_CHAT_OWNERS,
-    ROOT_ADMINS.map(u => u.email)
-  )
-}
-
 export async function POST(req: NextRequest) {
   // The session rides on a cookie, which a browser also sends with a form
   // on another site: only the Queue page's own JSON writes are taken.
@@ -388,7 +402,11 @@ async function decide(
 ): Promise<Response> {
   try {
     const item = await getQueueItem(id)
-    if (!item) return json({ error: 'That item no longer exists.' }, 404)
+    // Another person's page never lists the owner's Discord items, so to
+    // them it is not there (queue-owner-only.ts).
+    if (!item || (!isQueueOwner(me?.email) && ownerOnly(item))) {
+      return json({ error: 'That item no longer exists.' }, 404)
+    }
     // The name the row's history keeps for this action.
     const by = me?.name || me?.email || null
     const checkFirst = (await queueMode()) === 'suggest'
@@ -532,9 +550,7 @@ async function decide(
     } else if (action === 'flag') {
       // From a teammate's chat it is on the item's History with their
       // name; from an owner's own chat it leaves no line, as before.
-      const named = owners().has((me?.email ?? '').toLowerCase())
-        ? undefined
-        : by
+      const named = isQueueOwner(me?.email) ? undefined : by
       if (body.undo === true) {
         await unflagItem(item, named)
       } else {
