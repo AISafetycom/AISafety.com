@@ -8,13 +8,23 @@ import { NextRequest } from 'next/server'
 const h = vi.hoisted(() => ({
   me: null as { email: string; name: string } | null,
   mode: null as 'edit' | 'suggest' | 'view' | null,
+  // The Queue row a thread is asked for, as getQueueItem reads it.
+  item: null as { source: string } | null,
+  itemReads: 0,
 }))
 vi.mock('@/lib/admin/auth', () => ({
   currentAdmin: async () => h.me,
   queueMode: async () => (h.me ? h.mode : null),
 }))
+vi.mock('@/lib/admin/queue', () => ({
+  getQueueItem: async () => {
+    h.itemReads++
+    return h.item
+  },
+}))
 
 import { COPY_FIELD } from '@/lib/admin/queue-chat-shared'
+import { ROOT_ADMINS } from '@/lib/admin/users'
 
 const ROUTE = 'http://localhost/api/admin/queue/chat/shared'
 const ROB = { email: 'rob@example.org', name: 'Rob Demo' }
@@ -40,6 +50,8 @@ beforeEach(() => {
   vi.stubEnv('AIRTABLE_BASE_ID', 'appTEST')
   h.me = ROB
   h.mode = 'suggest'
+  h.item = { source: 'Email' }
+  h.itemReads = 0
   asked = []
   fail = false
   pages = [
@@ -116,5 +128,34 @@ describe('the owner’s chats as list rows', () => {
     expect((await status()).status).toBe(403)
     h.me = null
     expect((await status()).status).toBe(401)
+  })
+})
+
+describe('the owner’s chat on one of his Discord items', () => {
+  async function thread(row: string) {
+    const { GET } = await import('./route')
+    const res = await GET(new NextRequest(`${ROUTE}?id=${row}`))
+    return (await res.json()) as { threads?: unknown[] }
+  }
+
+  it('is not read for anyone else', async () => {
+    h.item = { source: 'Discord' }
+    expect((await thread('recAAAAAAAAAAAAAA')).threads).toEqual([])
+    expect(asked).toHaveLength(0)
+  })
+
+  it('leaves every other item’s threads to be read as before', async () => {
+    await thread('recAAAAAAAAAAAAAA')
+    expect(h.itemReads).toBe(1)
+    expect(asked).toHaveLength(1)
+  })
+
+  it('costs the owner no extra read', async () => {
+    h.me = { email: ROOT_ADMINS[0].email, name: 'Bryce' }
+    h.mode = 'edit'
+    h.item = { source: 'Discord' }
+    await thread('recAAAAAAAAAAAAAA')
+    expect(h.itemReads).toBe(0)
+    expect(asked).toHaveLength(1)
   })
 })
