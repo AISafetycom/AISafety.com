@@ -34,6 +34,7 @@ import {
   uploadImage,
   applyPreparedLogo,
 } from '@/lib/admin/queue'
+import { isQueueOwner, ownerOnly } from '@/lib/admin/queue-owner-only'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -72,7 +73,11 @@ export async function POST(req: NextRequest) {
   }
   try {
     const item = await getQueueItem(id)
-    if (!item) return json({ error: 'That item no longer exists.' }, 404)
+    const me = await currentAdmin()
+    // The owner's Discord items are his alone (queue-owner-only.ts).
+    if (!item || (!isQueueOwner(me?.email) && ownerOnly(item))) {
+      return json({ error: 'That item no longer exists.' }, 404)
+    }
     if (!item.targetTable || !item.targetRecord) {
       return json({ error: 'This item has no record to attach to.' }, 400)
     }
@@ -86,7 +91,6 @@ export async function POST(req: NextRequest) {
             base64: data,
           })
     if (isFixable(item)) await forgetRowEdit(item, field)
-    const me = await currentAdmin()
     console.log(
       `[admin-queue] image ${field} ${prepared ? "replaced with Fable's prepared logo" : clear ? 'cleared' : 'replaced'} on ${item.targetRecord} (${item.title}) by ${me?.name ?? '?'}`
     )

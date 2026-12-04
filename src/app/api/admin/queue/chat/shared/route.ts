@@ -16,6 +16,9 @@
     every 30 seconds); a failed read answers 502 and the page keeps what it
     had.
 
+  On one of the owner's Discord items, which only he sees
+  (queue-owner-only.ts), anyone else gets no threads.
+
   For anyone who works the Queue ('edit' or 'suggest'); signed out answers
   401, a viewer 403. A person's own copy is left out (their page has the
   thread itself). From the admin's own page only (own-page.ts). One
@@ -26,6 +29,8 @@
 import { NextRequest } from 'next/server'
 import { currentAdmin, queueMode } from '@/lib/admin/auth'
 import { notOwnPageRequest } from '@/lib/admin/own-page'
+import { getQueueItem } from '@/lib/admin/queue'
+import { isQueueOwner, ownerOnly } from '@/lib/admin/queue-owner-only'
 import {
   copyEmail,
   copyThread,
@@ -142,6 +147,12 @@ export async function GET(req: NextRequest) {
   const row = req.nextUrl.searchParams.get('id') ?? ''
   if (!ROW_RE.test(row)) return json({ error: 'unknown item' }, 400)
   if (!token || !base) return json({ threads: [] })
+  // The owner's chat on one of his Discord items is his alone, as the item
+  // is (queue-owner-only.ts).
+  if (!isQueueOwner(me.email)) {
+    const item = await getQueueItem(row)
+    if (item && ownerOnly(item)) return json({ threads: [] })
+  }
   const params = new URLSearchParams({
     filterByFormula: `{${COPY_FIELD.row}}='${row}'`,
     returnFieldsByFieldId: 'true',
