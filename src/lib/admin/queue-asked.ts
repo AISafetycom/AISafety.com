@@ -64,6 +64,9 @@ export interface Answer {
   at: string | null
   /** Who answered: their name when the email gave one, else the address. */
   who: string | null
+  /** Their address, which finds the email in a teammate's own Gmail
+   *  (queue-source.ts, mailHref). */
+  from: string | null
   text: string
   /** Their email in Gmail (only a Gmail link is kept). */
   link: string | null
@@ -158,6 +161,7 @@ export function askedOf(v: unknown): Asked | null {
       ? {
           at: instant(a.at),
           who: text(a.name) ?? text(a.from),
+          from: text(a.from),
           text: text(a.text) ?? '',
           link: gmailLink(a.link),
           reviewed: Boolean(text(a.reviewed)),
@@ -192,6 +196,7 @@ export function elsewhereOf(v: unknown): Asked | null {
         ? {
             at: answerAt,
             who: null,
+            from: null,
             text: text(a.text) ?? '',
             link: null,
             reviewed: false,

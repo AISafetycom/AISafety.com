@@ -4,6 +4,7 @@ import {
   addressIn,
   discordServer,
   formSearchHref,
+  mailHref,
   savedWords,
   sourceView,
   workMailbox,
@@ -216,5 +217,55 @@ describe('a form, for a teammate with a work mailbox', () => {
     expect(workMailbox(null)).toBeNull()
     expect(addressIn('Sam Demo <sam@example.org>')).toBe('sam@example.org')
     expect(addressIn('nobody')).toBeNull()
+  })
+})
+
+describe('mailHref: "Open in Gmail" on a question or answer', () => {
+  const OWNERS =
+    'https://mail.google.com/mail/?authuser=owner@example.com#all/1a2b'
+  const ROBS =
+    'https://mail.google.com/mail/?authuser=rob@aisafety.com#all/19c3'
+  const answer = {
+    link: OWNERS,
+    owner: false,
+    mailbox: 'rob@aisafety.com',
+    person: { from: 'lachlan@mercial.uk' },
+    at: '2026-12-02T09:30:00Z',
+  }
+  const query = (href: string | null) =>
+    decodeURIComponent((href ?? '').split('#search/')[1] ?? '')
+
+  it('gives the owner the Mac’s link as it is', () => {
+    expect(mailHref({ ...answer, owner: true, mailbox: null })).toBe(OWNERS)
+  })
+
+  it('searches a teammate’s own mailbox for the email, a day either side', () => {
+    const href = mailHref(answer)
+    expect(href).toContain('authuser=rob%40aisafety.com')
+    expect(query(href)).toBe(
+      'from:lachlan@mercial.uk after:2026/12/01 before:2026/12/04'
+    )
+  })
+
+  it('searches by who a question went to, and without days when undated', () => {
+    expect(
+      query(
+        mailHref({
+          ...answer,
+          person: { to: 'Lachlan <lachlan@mercial.uk>' },
+          at: null,
+        })
+      )
+    ).toBe('to:lachlan@mercial.uk')
+  })
+
+  it('keeps a link that already opens the teammate’s own mailbox', () => {
+    expect(mailHref({ ...answer, link: ROBS })).toBe(ROBS)
+  })
+
+  it('has no link for a teammate with no work mailbox, or no address', () => {
+    expect(mailHref({ ...answer, mailbox: null })).toBeNull()
+    expect(mailHref({ ...answer, person: { from: null } })).toBeNull()
+    expect(mailHref({ ...answer, link: null })).toBeNull()
   })
 })
