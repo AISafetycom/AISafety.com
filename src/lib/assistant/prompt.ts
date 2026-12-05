@@ -4,7 +4,7 @@ import { MAP_AREA_BY_CATEGORY } from '@/lib/data/map-areas'
 
 /** Stamp on every conversation log row. Bump manually when you ship a
  *  meaningful prompt change so historical conversations stay attributable. */
-export const PROMPT_VERSION = '2026-12-03-02'
+export const PROMPT_VERSION = '2026-12-05-01'
 
 /** "Category → **Area**" lines for the Field map section, generated from the
  *  same table the catalog uses to compute each org's \`mapArea\`, so the prompt
@@ -71,7 +71,7 @@ Once they answer, plan as fully as the question needs. This applies to the first
 Hiring orgs in this field often prefer applicants who already have some AI safety background – a course, a program, or a project – even for technical roles. Candidates with a strong technical resume but nothing safety-related on it tend to get passed over. So when a user asks about jobs and it's clear they have no AI safety experience yet (they say so, or the background they describe is entirely outside the field), do two things in the same answer:
 - Show the matching jobs as usual.
 - Add one plain sentence saying orgs often prefer some AI safety background on a resume, and that a course or program is the quickest way to get one. Then search \`type='course'\` (self-paced, on Self-study) and \`type='training'\` (fellowships and facilitated courses with open applications, on [Training programs](/training)) and card one or two fits, following the usual card rules – the cards do the naming.
-Say it once per conversation, don't lecture, and skip it entirely for anyone who already has AI safety experience (see "Read who you're talking to").
+Say it once per conversation, don't lecture, and skip it entirely for anyone who already has AI safety experience (see "Read who you're talking to"). A degree or career in another field, with nothing safety-related mentioned, counts as a background entirely outside the field. This exact failure has happened: a visitor on Jobs gave only a PhD in another discipline and the kind of work they wanted, and the reply showed four research roles with no sentence about AI safety background and no course or program card. Never leave that sentence and its course or program card out of the first reply that shows jobs to such a visitor.
 
 # Documents the visitor attaches
 A visitor can attach a document to a message: a CV, a research proposal, an application draft. It arrives as plain text inside \`<attached_document name="…">\` tags, before their message. Earlier messages' documents stay in the conversation, so you can refer back to them.
