@@ -1922,8 +1922,9 @@ type ActOpts = {
 
 interface Draft {
   /** reject: picking a reason. delete: asked to confirm, since a delete
-   *  has no Undo. */
-  mode: 'idle' | 'reject' | 'delete'
+   *  has no Undo. why: "Bryce checks first", a short note on why before a
+   *  suggested Publish or Apply goes (Bryce, 5 Dec 2026). */
+  mode: 'idle' | 'reject' | 'delete' | 'why'
   edits: Record<string, string>
   /** A change's proposed fields left out with the cross: Accept does not
    *  write them, so the listing keeps what it holds there. */
@@ -6172,6 +6173,14 @@ function QueueInbox({
               setBlockedFlash(n => n + 1)
               break
             }
+            // Bryce checks first: A asks for a short note on why, as R asks
+            // for a reason, and Enter in its box then suggests it (Bryce,
+            // 5 Dec 2026: "so he adds a note saying briefly why … for when I
+            // check his additions").
+            if (mode === 'suggest') {
+              setDraft(item.id, { mode: 'why' })
+              break
+            }
             void act(item, 'accept', {
               keep: fableFieldsRef.current[item.id] ?? [],
               edits: withLeftOut(
@@ -6540,6 +6549,7 @@ function QueueInbox({
     popUp,
     popRejecting,
     itemView,
+    mode,
   ])
 
   // Enter or the down arrow in the search box goes to the first match, so
@@ -7463,7 +7473,16 @@ function QueueInbox({
               <dt>
                 <kbd>A</kbd>
               </dt>
-              <dd>accept</dd>
+              <dd>
+                {mode === 'suggest' ? (
+                  <>
+                    suggest accept, then type a short note on why for{' '}
+                    {CHECKER_NAME} and press <kbd>Enter</kbd>
+                  </>
+                ) : (
+                  'accept'
+                )}
+              </dd>
               <dt>
                 <kbd>R</kbd>
               </dt>
@@ -9088,6 +9107,14 @@ function Detail({
     ? withSpot(activeEdits(d), live?.fields ?? item.fields ?? {}, spot)
     : activeEdits(d)
   const unfilled = unfilledAdd(item, live, going)
+  // Accept as the page shows it. A suggested one carries the "why" note
+  // as its reason (queue-suggest.ts), so Bryce reads it on his card.
+  const acceptNow = () =>
+    act('accept', {
+      edits: withLeftOut(coerceEdits(going, original, types), d.leftOut),
+      keep: fableKept,
+      ...(mode === 'suggest' ? { reason: d.note.trim() } : {}),
+    })
   // A pressed while one of those is missing: the note saying so flashes
   // red for a moment (Bryce, 5 Nov 2026). A new key restarts the flash on
   // each press; it clears when the animation ends, so the note never
@@ -10686,6 +10713,61 @@ function Detail({
               {replyHolds && !d.busy && blockedNote('reply', REPLY_HOLDS)}
             </div>
           </div>
+        ) : d.mode === 'why' ? (
+          // Bryce checks first: why it should go, before a suggested Publish
+          // or Apply (Bryce, 5 Dec 2026), as a reject carries its reason.
+          // The note shows on his card in From Rob. Needed: Enter and the
+          // button wait for one. Its own key: React would otherwise reuse
+          // the idle bar's note box in this place, and the box would open
+          // without the cursor in it.
+          <div key="why" className={`${styles.panel} ${motion.fade}`}>
+            <input
+              autoFocus
+              className={`${styles.input} ${styles.whyNote}`}
+              value={d.note}
+              disabled={d.busy}
+              placeholder={`Why? A short note for ${CHECKER_NAME}`}
+              aria-label={`Why, a short note for ${CHECKER_NAME}`}
+              onChange={e => setD({ note: e.target.value })}
+              onKeyDown={e => {
+                if (e.key === 'Enter') {
+                  e.preventDefault()
+                  if (d.note.trim() && !d.busy) acceptNow()
+                } else if (e.key === 'Escape' && !d.busy) {
+                  e.stopPropagation()
+                  setD({ mode: 'idle' })
+                }
+              }}
+            />
+            <div className={styles.buttons}>
+              <button
+                className={`${styles.button} ${styles.primary}`}
+                disabled={d.busy || !d.note.trim()}
+                title={d.note.trim() ? undefined : 'Add a short note first'}
+                onClick={acceptNow}
+              >
+                <Icon
+                  src={item.type === 'Add' ? ICON.plus : ICON.check}
+                  size={12}
+                />
+                {d.busy
+                  ? 'Suggesting…'
+                  : suggestLabel(
+                      mode,
+                      acceptLabel(item, activeEdits(d), d.leftOut)
+                    )}{' '}
+                <kbd>↵</kbd>
+              </button>
+              <button
+                className={styles.ghost}
+                disabled={d.busy}
+                onClick={() => setD({ mode: 'idle' })}
+              >
+                Cancel <kbd>Esc</kbd>
+              </button>
+              {replyHolds && !d.busy && blockedNote('reply', REPLY_HOLDS)}
+            </div>
+          </div>
         ) : d.mode === 'reject' ? (
           <div className={`${styles.panel} ${motion.fade}`}>
             <div className={styles.chips}>
@@ -10789,14 +10871,9 @@ function Detail({
                       ? fillFirst(unfilled)
                       : undefined
               }
+              // Bryce checks first: it asks why first (the panel above).
               onClick={() =>
-                act('accept', {
-                  edits: withLeftOut(
-                    coerceEdits(going, original, types),
-                    d.leftOut
-                  ),
-                  keep: fableKept,
-                })
+                mode === 'suggest' ? setD({ mode: 'why' }) : acceptNow()
               }
             >
               <Icon

@@ -3686,6 +3686,14 @@ button.chatFileChip:hover {
   resize: none;
 }
 
+/* Why a suggested Publish or Apply should go, in its own panel as a
+   reject's reason is. */
+.whyNote {
+  width: 100%;
+  max-width: 560px;
+  height: 36px;
+}
+
 /* The saved copy of a source a teammate can't open (queue-source.ts): a
    long thread or newsletter scrolls inside its box instead of pushing the
    item down the page. */
