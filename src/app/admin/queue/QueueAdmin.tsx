@@ -223,6 +223,7 @@ import {
   hasExpiredPicture,
   isImageLink,
   pictureOf,
+  showsOnWhite,
   touchesPicture,
   type PictureSide,
 } from '@/lib/admin/queue-picture'
@@ -969,7 +970,15 @@ function fileSize(bytes: number): string {
  *  (the bytes only when the host lets the page read the file). A link that
  *  does not load gives way to the fallback (the record's own picture),
  *  then to the plain box with the name: never a broken picture. */
-function Picture({ url, fallback, name }: PictureSide) {
+function Picture({
+  url,
+  fallback,
+  name,
+  onWhite = false,
+}: PictureSide & {
+  /** On white, as the picture shows on the site (showsOnWhite). */
+  onWhite?: boolean
+}) {
   const [dims, setDims] = useState<{ w: number; h: number } | null>(null)
   const [bytes, setBytes] = useState<number | null>(null)
   // Keyed by URL where it is used, so a new picture is a fresh component.
@@ -1001,7 +1010,7 @@ function Picture({ url, fallback, name }: PictureSide) {
           // eslint-disable-next-line @next/next/no-img-element
           <img
             key={src}
-            className={styles.pictureImg}
+            className={`${styles.pictureImg} ${onWhite ? styles.pictureOnWhite : ''}`}
             src={src}
             alt=""
             onLoad={e => {
@@ -10221,7 +10230,11 @@ function Detail({
                           open: draftable,
                         })
                         return pic ? (
-                          <Picture key={pic.url ?? ''} {...pic} />
+                          <Picture
+                            key={pic.url ?? ''}
+                            {...pic}
+                            onWhite={showsOnWhite(c.field)}
+                          />
                         ) : (
                           friendly(show(c.from))
                         )
@@ -10241,7 +10254,11 @@ function Detail({
                           pictureField: touchesPicture(c),
                         })
                         return pic ? (
-                          <Picture key={pic.url ?? ''} {...pic} />
+                          <Picture
+                            key={pic.url ?? ''}
+                            {...pic}
+                            onWhite={showsOnWhite(c.field)}
+                          />
                         ) : null
                       })() ??
                         (d.editing === c.field ? (
@@ -11233,7 +11250,15 @@ function FableChangeRow({
   const pictureField = touchesPicture(change)
   const side = (v: unknown, open: boolean) => {
     const pic = pictureOf(v, live, { pictureField, open })
-    return pic ? <Picture key={pic.url ?? ''} {...pic} /> : friendly(show(v))
+    return pic ? (
+      <Picture
+        key={pic.url ?? ''}
+        {...pic}
+        onWhite={showsOnWhite(change.field)}
+      />
+    ) : (
+      friendly(show(v))
+    )
   }
   return (
     <div className={styles.diffRow}>
@@ -11309,7 +11334,11 @@ function LeftOutRow({
       </span>
       <span className={styles.from}>
         {from ? (
-          <Picture key={from.url ?? ''} {...from} />
+          <Picture
+            key={from.url ?? ''}
+            {...from}
+            onWhite={showsOnWhite(change.field)}
+          />
         ) : (
           friendly(show(change.from))
         )}
@@ -11319,7 +11348,15 @@ function LeftOutRow({
       </span>
       <span className={styles.to}>
         <span className={styles.leftOutValue}>
-          {to ? <Picture key={to.url ?? ''} {...to} /> : friendly(show(value))}
+          {to ? (
+            <Picture
+              key={to.url ?? ''}
+              {...to}
+              onWhite={showsOnWhite(change.field)}
+            />
+          ) : (
+            friendly(show(value))
+          )}
         </span>
         <em className={styles.leftOutMark}>{mark}</em>
         {onPutBack && (
@@ -11908,7 +11945,7 @@ function ImageSlot({
                   width={56}
                   height={56}
                   unoptimized
-                  className={styles.thumb}
+                  className={`${styles.thumb} ${showsOnWhite(field) ? styles.thumbOnWhite : ''}`}
                   // An expired link shows the plain box, not a broken
                   // picture; the next live read brings a fresh one.
                   onError={() => setDeadThumbs(prev => [...prev, src])}
