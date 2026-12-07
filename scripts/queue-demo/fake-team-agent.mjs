@@ -458,6 +458,12 @@ function chatFor(side) {
   /** One request: {path, body, who}, answered through `out`. */
   async function answer(r, out) {
     const body = r.body ?? {}
+    // Which items have a reply or one being written, for the list's
+    // "Fable chats", as the team's server answers it (its one teammate
+    // here, so every thread is theirs).
+    if (r.path === '/chat/status') {
+      return out.json(200, { ok: true, rows: status() })
+    }
     const row = String(body.id ?? '')
     if (!/^rec[A-Za-z0-9]{14}$/.test(row)) {
       return out.json(400, { ok: false, error: 'unknown item' })
