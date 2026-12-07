@@ -38,6 +38,7 @@ import {
   type PictureFlag,
   type PictureNow,
 } from '@/lib/admin/queue-field-flags'
+import { showsOnWhite } from '@/lib/admin/queue-picture'
 import type { PreparedFile } from '@/lib/admin/queue-prepared'
 import own from './FieldFlags.module.css'
 
@@ -149,7 +150,7 @@ export default function FieldFlags({
           // /map's pin file sits on the map's white disc: shown on white.
           const pic = (url: string | null, name: string | null) => (
             <span
-              className={`${own.side} ${/map/i.test(flag.field) ? own.onLight : ''}`}
+              className={`${own.side} ${showsOnWhite(flag.field) ? own.onLight : ''}`}
             >
               {renderPicture(url, name)}
             </span>

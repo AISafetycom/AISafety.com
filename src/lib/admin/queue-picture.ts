@@ -37,6 +37,14 @@ export function isPictureField(name: string): boolean {
   return PICTURE_FIELD.test(name)
 }
 
+/** True for a picture field shown on white: /map's pin file ("Logo (for
+ *  map)") sits on the map's white disc, so the Queue shows it on white too
+ *  (Bryce, 7 Dec 2026: "let's make the background white since that's how
+ *  it will look on the map"). */
+export function showsOnWhite(field: string): boolean {
+  return isPictureField(field) && /\bmap\b/i.test(field)
+}
+
 /** True for a loadable link to a picture; false for a bare file name. */
 export function isImageLink(s: string): boolean {
   return LOADABLE.test(s) && IMAGE_URL.test(s)

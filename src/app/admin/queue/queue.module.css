@@ -1357,6 +1357,11 @@ a.pageNav:hover {
   box-sizing: border-box;
 }
 
+/* /map's pin file sits on the map's white disc, so it shows on white. */
+.pictureOnWhite {
+  background: var(--white);
+}
+
 .pictureEmpty {
   background: none;
   border: 1px dashed var(--q-border-strong);
@@ -1820,6 +1825,10 @@ a.pageNav:hover {
   border-radius: 8px;
   background: var(--q-panel);
   border: 1px solid var(--q-border);
+}
+
+.thumbOnWhite {
+  background: var(--white);
 }
 
 .thumbEmpty {

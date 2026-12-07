@@ -177,7 +177,9 @@ with the "Mac" dot at the top right.
     and the toast says "Suggests publish once Fable's reply is done", with
     Undo. Open the item again and it says the same, with Cancel. When the
     reply ends, the page reads the item and its record again and the
-    suggestion goes. On another addition, say `verdict` instead, press A
+    suggestion goes. Until you read that reply the item sits under **Fable
+    chats** (a reload keeps it there); once you have opened it and moved
+    on, it goes to the folded **With Bryce**. On another addition, say `verdict` instead, press A
     at once and open the item again while it waits: the reply changes the
     verdict, so nothing is suggested, and the item is back in the list with
     "Not suggested: Fable's reply changed this item after you decided".

@@ -171,6 +171,8 @@ import {
   askedMark,
   pastChatJoins,
   pastChatsToRead,
+  heldKept,
+  type HeldMarks,
 } from '@/lib/admin/queue-past-chats'
 import type { QueueMode } from '@/lib/admin/access'
 import { STATUS_ICONS as FUNDER_STATUS_ICONS } from '@/app/funding/card'
@@ -223,6 +225,7 @@ import {
   hasExpiredPicture,
   isImageLink,
   pictureOf,
+  showsOnWhite,
   touchesPicture,
   type PictureSide,
 } from '@/lib/admin/queue-picture'
@@ -601,6 +604,10 @@ const POP_CLOSED_KEY = 'aisafety-admin-queue:rule-popups-closed'
 const TAKEN_OUT_SEEN_KEY = 'aisafety-admin-queue:taken-out-seen'
 // Per chat thread, the time of Fable's newest reply already seen here.
 const CHAT_SEEN_KEY = 'aisafety-admin-queue:chat-seen'
+// Per item, how long a decision held for Fable's reply waited here
+// (queue-past-chats.ts): it went through after the reply, which still
+// counts as after it.
+const CHAT_HELD_KEY = 'aisafety-admin-queue:chat-held-decisions'
 const CHAT_STATUS_MS = 3000
 // The teammates' chats, asked of the team's server through the relay.
 const TEAM_STATUS_MS = 20 * 1000
@@ -969,7 +976,15 @@ function fileSize(bytes: number): string {
  *  (the bytes only when the host lets the page read the file). A link that
  *  does not load gives way to the fallback (the record's own picture),
  *  then to the plain box with the name: never a broken picture. */
-function Picture({ url, fallback, name }: PictureSide) {
+function Picture({
+  url,
+  fallback,
+  name,
+  onWhite = false,
+}: PictureSide & {
+  /** On white, as the picture shows on the site (showsOnWhite). */
+  onWhite?: boolean
+}) {
   const [dims, setDims] = useState<{ w: number; h: number } | null>(null)
   const [bytes, setBytes] = useState<number | null>(null)
   // Keyed by URL where it is used, so a new picture is a fresh component.
@@ -1001,7 +1016,7 @@ function Picture({ url, fallback, name }: PictureSide) {
           // eslint-disable-next-line @next/next/no-img-element
           <img
             key={src}
-            className={styles.pictureImg}
+            className={`${styles.pictureImg} ${onWhite ? styles.pictureOnWhite : ''}`}
             src={src}
             alt=""
             onLoad={e => {
@@ -1899,6 +1914,8 @@ function seenOf(item: QueueItem, shown: string | null): Seen {
 interface ReplyWait {
   /** The item as he decided it. */
   item: QueueItem
+  /** When it was pressed, by this browser's clock (epoch ms). */
+  at: number
   action: Decision
   extra: Record<string, unknown>
   inPlace: boolean
@@ -2474,6 +2491,33 @@ function QueueInbox({
   const [macChatRows, setChatRows] = useState<ChatRows>({})
   const [teamChatRows, setTeamChatRows] = useState<ChatRows>({})
   const [chatSeen, setChatSeen] = useState<Record<string, string> | null>(null)
+  // How long each decision held for a reply waited (queue-past-chats.ts).
+  const [heldFor, setHeldFor] = useState<HeldMarks>({})
+  useEffect(() => {
+    let saved: unknown = null
+    try {
+      saved = JSON.parse(localStorage.getItem(CHAT_HELD_KEY) ?? 'null')
+    } catch {
+      // storage refused: none kept from before
+    }
+    const kept = heldKept(saved, Date.now())
+    if (Object.keys(kept).length) setHeldFor(prev => ({ ...kept, ...prev }))
+  }, [])
+  const noteHeld = useCallback((id: string, pressedAt: number) => {
+    const now = Date.now()
+    setHeldFor(prev => {
+      const next = {
+        ...prev,
+        [id]: { ms: Math.max(0, now - pressedAt), at: now },
+      }
+      try {
+        localStorage.setItem(CHAT_HELD_KEY, JSON.stringify(next))
+      } catch {
+        // storage refused: kept for this page only
+      }
+      return next
+    })
+  }, [])
   // Bumped by the F key so the chat box takes focus.
   const [chatFocus, setChatFocus] = useState(0)
   // Bumped by Z: the answer box of a question in From Rob takes the focus
@@ -3257,7 +3301,13 @@ function QueueInbox({
         }
         const joining = data.items.filter(
           i =>
-            !isOpen(i) && pastChatJoins(decidedAtOf(i), rows[i.id], seen[i.id])
+            !isOpen(i) &&
+            pastChatJoins(
+              decidedAtOf(i),
+              rows[i.id],
+              seen[i.id],
+              heldFor[i.id]?.ms
+            )
         )
         if (!joining.length) return
         for (const i of joining) keptRef.current.add(i.id)
@@ -3276,7 +3326,7 @@ function QueueInbox({
         for (const id of ids) delete pastAskedRef.current[id]
         console.warn('[queue] past decisions with a Fable chat not read', e)
       })
-  }, [items, chatOn, chatRows, chatSeen])
+  }, [items, chatOn, chatRows, chatSeen, heldFor])
 
   // The past decision opened from the section: it stays there while it is
   // open, though opening it reads its reply, so its row does not vanish
@@ -3394,6 +3444,21 @@ function QueueInbox({
     let open = 0
     // During a search: what each matching item matched, for its row.
     const hits = new Map<string, SearchHit>()
+    // Under "Fable chats" though nothing on it is to do here: a past
+    // decision, or a suggestion waiting with Bryce, chatted on since with
+    // its reply unread (queue-past-chats.ts), and the one of them opened
+    // from the section while it is open. Not in the walk: Tab and
+    // auto-advance only go through what is to do.
+    const pastFable = new Set<string>()
+    const joinsPast = (item: QueueItem, since: string | null) =>
+      fableTop.includes(item.id) &&
+      (pastChatJoins(
+        since,
+        listChatRows[item.id],
+        chatSeen?.[item.id],
+        heldFor[item.id]?.ms
+      ) ||
+        (item.id === pastHold && item.id === openId))
     for (const item of items ?? []) {
       const doc = search ? searchDocs.get(item.id) : undefined
       const hit = search && doc ? matchDoc(doc, search) : null
@@ -3414,6 +3479,20 @@ function QueueInbox({
             ? 'answered'
             : null
       if (placed) {
+        // Their suggestion or question, chatted on since with Fable: under
+        // "Fable chats" until the reply is read, then back with Bryce
+        // (Bryce, 7 Dec 2026, of Rob: "a listing isn't coming under Fable
+        // Chat for Rob when he accepts/declines it while Fable is still
+        // responding").
+        if (
+          placed === 'withBryce' &&
+          kindOf(item) === kind &&
+          joinsPast(item, fb?.at ?? null)
+        ) {
+          groups.fable.push(item)
+          pastFable.add(item.id)
+          continue
+        }
         groups[placed].push(item)
         if (placed === 'withBryce' || !isOpen(item)) continue
         // Theirs to do: in the counts, and urgent first in its section.
@@ -3438,20 +3517,15 @@ function QueueInbox({
         // old: that link promised to show it.
         if (decidedToday || item.id === selectedId) done.push(item)
         // Chatted on with Fable since it was decided, reply unread: under
-        // "Fable chats" as well, to go back to (queue-past-chats.ts). Not
-        // in the walk: Tab and auto-advance only go through open items.
+        // "Fable chats" as well, to go back to (queue-past-chats.ts).
         if (
           !search &&
           kindOf(item) === kind &&
-          fableTop.includes(item.id) &&
-          (pastChatJoins(
-            decidedAtOf(item),
-            listChatRows[item.id],
-            chatSeen?.[item.id]
-          ) ||
-            (item.id === pastHold && item.id === openId))
-        )
+          joinsPast(item, decidedAtOf(item))
+        ) {
           groups.fable.push(item)
+          pastFable.add(item.id)
+        }
         continue
       }
       const k = kindOf(item)
@@ -3622,7 +3696,7 @@ function QueueInbox({
     for (const s of SECTIONS) {
       if (search || collapsed[s]) continue
       if (!pages[s].length) {
-        walk.push(...groups[s].filter(isOpen))
+        walk.push(...groups[s].filter(i => isOpen(i) && !pastFable.has(i.id)))
         continue
       }
       for (const p of pages[s]) {
@@ -3639,6 +3713,7 @@ function QueueInbox({
     return {
       groups,
       pages,
+      pastFable,
       done,
       doneHits,
       hits,
@@ -3670,6 +3745,7 @@ function QueueInbox({
     chatOn,
     chatRows,
     chatSeen,
+    heldFor,
     pastHold,
     openId,
     visitorsOf,
@@ -3677,15 +3753,13 @@ function QueueInbox({
     me,
   ])
 
-  // Hold the past decision opened while it was in the section; let go
-  // once another item is open.
+  // Hold the past decision (or suggestion) opened while it was in the
+  // section; let go once another item is open.
   useEffect(() => {
     if (pastHold === openId) return
-    const shown =
-      openId !== null &&
-      ordered.groups.fable.some(i => i.id === openId && !isOpen(i))
+    const shown = openId !== null && ordered.pastFable.has(openId)
     setPastHold(shown ? openId : null)
-  }, [openId, pastHold, ordered.groups.fable])
+  }, [openId, pastHold, ordered.pastFable])
 
   selectedIdRef.current = selectedId
   // The line about a Publish pressed too soon belongs to the item it was
@@ -5027,6 +5101,7 @@ function QueueInbox({
       delete replyAnswers.current[item.id]
       putReplyWait(item.id, {
         item,
+        at: Date.now(),
         action,
         extra:
           action === 'accept' && reply !== null && mode !== 'suggest'
@@ -5193,6 +5268,11 @@ function QueueInbox({
         // Made now as if pressed now: act marks it as on its way again (a
         // suggestion's own path does not), and if act stops short (a rule's
         // public wording still unsaved) the item is not left marked.
+        // The reply it waited for still counts as after it, so the item
+        // goes under "Fable chats" until that reply is read: how long it
+        // waited is noted now, and again once the save is done, so the
+        // time the save took counts too.
+        noteHeld(id, wait.at)
         putReplyWait(id, null)
         const rest = { ...pendingRef.current }
         delete rest[id]
@@ -5205,11 +5285,12 @@ function QueueInbox({
           shown: wait.shown,
           draft: wait.draft,
         })
+        noteHeld(id, wait.at)
       } finally {
         replyChecks.current.delete(id)
       }
     },
-    [dropReplyWait, putReplyWait, load, setDraft]
+    [dropReplyWait, putReplyWait, load, setDraft, noteHeld]
   )
 
   // While decisions wait: ask the chat about each item every few seconds
@@ -7476,8 +7557,8 @@ function QueueInbox({
               <dd>
                 {mode === 'suggest' ? (
                   <>
-                    suggest accept, then type a short note on why for{' '}
-                    {CHECKER_NAME} and press <kbd>Enter</kbd>
+                    suggest accept, then add a short note on why for{' '}
+                    {CHECKER_NAME} if you like, and press <kbd>Enter</kbd>
                   </>
                 ) : (
                   'accept'
@@ -9107,14 +9188,17 @@ function Detail({
     ? withSpot(activeEdits(d), live?.fields ?? item.fields ?? {}, spot)
     : activeEdits(d)
   const unfilled = unfilledAdd(item, live, going)
-  // Accept as the page shows it. A suggested one carries the "why" note
-  // as its reason (queue-suggest.ts), so Bryce reads it on his card.
-  const acceptNow = () =>
-    act('accept', {
+  // Accept as the page shows it. A suggested one carries the "why" note,
+  // when there is one, as its reason (queue-suggest.ts), so Bryce reads it
+  // on his card.
+  const acceptNow = () => {
+    const why = d.note.trim()
+    return act('accept', {
       edits: withLeftOut(coerceEdits(going, original, types), d.leftOut),
       keep: fableKept,
-      ...(mode === 'suggest' ? { reason: d.note.trim() } : {}),
+      ...(mode === 'suggest' && why ? { reason: why } : {}),
     })
+  }
   // A pressed while one of those is missing: the note saying so flashes
   // red for a moment (Bryce, 5 Nov 2026). A new key restarts the flash on
   // each press; it clears when the animation ends, so the note never
@@ -10218,7 +10302,11 @@ function Detail({
                           open: draftable,
                         })
                         return pic ? (
-                          <Picture key={pic.url ?? ''} {...pic} />
+                          <Picture
+                            key={pic.url ?? ''}
+                            {...pic}
+                            onWhite={showsOnWhite(c.field)}
+                          />
                         ) : (
                           friendly(show(c.from))
                         )
@@ -10238,7 +10326,11 @@ function Detail({
                           pictureField: touchesPicture(c),
                         })
                         return pic ? (
-                          <Picture key={pic.url ?? ''} {...pic} />
+                          <Picture
+                            key={pic.url ?? ''}
+                            {...pic}
+                            onWhite={showsOnWhite(c.field)}
+                          />
                         ) : null
                       })() ??
                         (d.editing === c.field ? (
@@ -10716,8 +10808,10 @@ function Detail({
         ) : d.mode === 'why' ? (
           // Bryce checks first: why it should go, before a suggested Publish
           // or Apply (Bryce, 5 Dec 2026), as a reject carries its reason.
-          // The note shows on his card in From Rob. Needed: Enter and the
-          // button wait for one. Its own key: React would otherwise reuse
+          // The note shows on his card in From Rob. Optional (Bryce, 7 Dec
+          // 2026: "make the Accept text box … optional, not necessary"):
+          // Enter and the button suggest with or without one, and an empty
+          // note sends no reason. Its own key: React would otherwise reuse
           // the idle bar's note box in this place, and the box would open
           // without the cursor in it.
           <div key="why" className={`${styles.panel} ${motion.fade}`}>
@@ -10726,13 +10820,13 @@ function Detail({
               className={`${styles.input} ${styles.whyNote}`}
               value={d.note}
               disabled={d.busy}
-              placeholder={`Why? A short note for ${CHECKER_NAME}`}
-              aria-label={`Why, a short note for ${CHECKER_NAME}`}
+              placeholder={`Why? A short note for ${CHECKER_NAME} (optional)`}
+              aria-label={`Why, a short note for ${CHECKER_NAME} (optional)`}
               onChange={e => setD({ note: e.target.value })}
               onKeyDown={e => {
                 if (e.key === 'Enter') {
                   e.preventDefault()
-                  if (d.note.trim() && !d.busy) acceptNow()
+                  if (!d.busy) acceptNow()
                 } else if (e.key === 'Escape' && !d.busy) {
                   e.stopPropagation()
                   setD({ mode: 'idle' })
@@ -10742,8 +10836,7 @@ function Detail({
             <div className={styles.buttons}>
               <button
                 className={`${styles.button} ${styles.primary}`}
-                disabled={d.busy || !d.note.trim()}
-                title={d.note.trim() ? undefined : 'Add a short note first'}
+                disabled={d.busy}
                 onClick={acceptNow}
               >
                 <Icon
@@ -11229,7 +11322,15 @@ function FableChangeRow({
   const pictureField = touchesPicture(change)
   const side = (v: unknown, open: boolean) => {
     const pic = pictureOf(v, live, { pictureField, open })
-    return pic ? <Picture key={pic.url ?? ''} {...pic} /> : friendly(show(v))
+    return pic ? (
+      <Picture
+        key={pic.url ?? ''}
+        {...pic}
+        onWhite={showsOnWhite(change.field)}
+      />
+    ) : (
+      friendly(show(v))
+    )
   }
   return (
     <div className={styles.diffRow}>
@@ -11305,7 +11406,11 @@ function LeftOutRow({
       </span>
       <span className={styles.from}>
         {from ? (
-          <Picture key={from.url ?? ''} {...from} />
+          <Picture
+            key={from.url ?? ''}
+            {...from}
+            onWhite={showsOnWhite(change.field)}
+          />
         ) : (
           friendly(show(change.from))
         )}
@@ -11315,7 +11420,15 @@ function LeftOutRow({
       </span>
       <span className={styles.to}>
         <span className={styles.leftOutValue}>
-          {to ? <Picture key={to.url ?? ''} {...to} /> : friendly(show(value))}
+          {to ? (
+            <Picture
+              key={to.url ?? ''}
+              {...to}
+              onWhite={showsOnWhite(change.field)}
+            />
+          ) : (
+            friendly(show(value))
+          )}
         </span>
         <em className={styles.leftOutMark}>{mark}</em>
         {onPutBack && (
@@ -11904,7 +12017,7 @@ function ImageSlot({
                   width={56}
                   height={56}
                   unoptimized
-                  className={styles.thumb}
+                  className={`${styles.thumb} ${showsOnWhite(field) ? styles.thumbOnWhite : ''}`}
                   // An expired link shows the plain box, not a broken
                   // picture; the next live read brings a fresh one.
                   onError={() => setDeadThumbs(prev => [...prev, src])}

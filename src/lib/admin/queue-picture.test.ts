@@ -6,6 +6,7 @@ import {
   namedFile,
   pictureOf,
   pictureUrl,
+  showsOnWhite,
   touchesPicture,
 } from './queue-picture'
 
@@ -173,5 +174,16 @@ describe('hasExpiredPicture', () => {
     expect(hasExpiredPicture({ Logo: [DEAD] })).toBe(true)
     expect(hasExpiredPicture({ Logo: [{ url: DEAD }] })).toBe(true)
     expect(hasExpiredPicture({ Logo: [FRESH], Name: 'x' })).toBe(false)
+  })
+})
+
+describe('showsOnWhite', () => {
+  it("is /map's pin file, which sits on the map's white disc", () => {
+    expect(showsOnWhite('Logo (for map)')).toBe(true)
+  })
+  it('is no other picture, nor a field that is not a picture', () => {
+    expect(showsOnWhite('Logo (for cards)')).toBe(false)
+    expect(showsOnWhite('Logo')).toBe(false)
+    expect(showsOnWhite('Map area')).toBe(false)
   })
 })
