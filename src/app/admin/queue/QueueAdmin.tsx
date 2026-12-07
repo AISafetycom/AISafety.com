@@ -7476,8 +7476,8 @@ function QueueInbox({
               <dd>
                 {mode === 'suggest' ? (
                   <>
-                    suggest accept, then type a short note on why for{' '}
-                    {CHECKER_NAME} and press <kbd>Enter</kbd>
+                    suggest accept, then add a short note on why for{' '}
+                    {CHECKER_NAME} if you like, and press <kbd>Enter</kbd>
                   </>
                 ) : (
                   'accept'
@@ -9107,14 +9107,17 @@ function Detail({
     ? withSpot(activeEdits(d), live?.fields ?? item.fields ?? {}, spot)
     : activeEdits(d)
   const unfilled = unfilledAdd(item, live, going)
-  // Accept as the page shows it. A suggested one carries the "why" note
-  // as its reason (queue-suggest.ts), so Bryce reads it on his card.
-  const acceptNow = () =>
-    act('accept', {
+  // Accept as the page shows it. A suggested one carries the "why" note,
+  // when there is one, as its reason (queue-suggest.ts), so Bryce reads it
+  // on his card.
+  const acceptNow = () => {
+    const why = d.note.trim()
+    return act('accept', {
       edits: withLeftOut(coerceEdits(going, original, types), d.leftOut),
       keep: fableKept,
-      ...(mode === 'suggest' ? { reason: d.note.trim() } : {}),
+      ...(mode === 'suggest' && why ? { reason: why } : {}),
     })
+  }
   // A pressed while one of those is missing: the note saying so flashes
   // red for a moment (Bryce, 5 Nov 2026). A new key restarts the flash on
   // each press; it clears when the animation ends, so the note never
@@ -10716,8 +10719,10 @@ function Detail({
         ) : d.mode === 'why' ? (
           // Bryce checks first: why it should go, before a suggested Publish
           // or Apply (Bryce, 5 Dec 2026), as a reject carries its reason.
-          // The note shows on his card in From Rob. Needed: Enter and the
-          // button wait for one. Its own key: React would otherwise reuse
+          // The note shows on his card in From Rob. Optional (Bryce, 7 Dec
+          // 2026: "make the Accept text box … optional, not necessary"):
+          // Enter and the button suggest with or without one, and an empty
+          // note sends no reason. Its own key: React would otherwise reuse
           // the idle bar's note box in this place, and the box would open
           // without the cursor in it.
           <div key="why" className={`${styles.panel} ${motion.fade}`}>
@@ -10726,13 +10731,13 @@ function Detail({
               className={`${styles.input} ${styles.whyNote}`}
               value={d.note}
               disabled={d.busy}
-              placeholder={`Why? A short note for ${CHECKER_NAME}`}
-              aria-label={`Why, a short note for ${CHECKER_NAME}`}
+              placeholder={`Why? A short note for ${CHECKER_NAME} (optional)`}
+              aria-label={`Why, a short note for ${CHECKER_NAME} (optional)`}
               onChange={e => setD({ note: e.target.value })}
               onKeyDown={e => {
                 if (e.key === 'Enter') {
                   e.preventDefault()
-                  if (d.note.trim() && !d.busy) acceptNow()
+                  if (!d.busy) acceptNow()
                 } else if (e.key === 'Escape' && !d.busy) {
                   e.stopPropagation()
                   setD({ mode: 'idle' })
@@ -10742,8 +10747,7 @@ function Detail({
             <div className={styles.buttons}>
               <button
                 className={`${styles.button} ${styles.primary}`}
-                disabled={d.busy || !d.note.trim()}
-                title={d.note.trim() ? undefined : 'Add a short note first'}
+                disabled={d.busy}
                 onClick={acceptNow}
               >
                 <Icon
