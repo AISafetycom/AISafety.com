@@ -51,6 +51,8 @@ import { sealToken } from './session'
 import { actorEmail } from './queue-actor'
 import { CHAT_SOURCE, chatProposed } from './queue-chat-source'
 import {
+  RULE_CHAT_BY,
+  ruleChatByOf,
   ruleEditsOf,
   ruleMarkOf,
   type RuleEdit,
@@ -311,6 +313,9 @@ export interface QueueItem {
    *  decision a teammate made). Its card is drawn from its edits, below,
    *  never from the words written about them (queue-rule-edits.ts). */
   ruleMark?: RuleMark | null
+  /** A rule from a teammate's chat: their address, for the server alone
+   *  (a symbol key, so never in the JSON a page gets): ownChatRule. */
+  [RULE_CHAT_BY]?: string | null
   /** A marked rule: the edits the worker writes on Apply, to the rulebook
    *  and to the public listing policy. Null when they cannot be read. */
   ruleEdits?: RuleEdit[] | null
@@ -1000,6 +1005,9 @@ function rowToItem(
     rulePublicChoice,
     ...(ruleMark
       ? {
+          [RULE_CHAT_BY]: isRecord(proposal)
+            ? ruleChatByOf(proposal.bryce_applies)
+            : null,
           ruleMark,
           ruleEdits: isRecord(proposal) ? ruleEditsOf(proposal.edits) : null,
           rulePublicEdits:

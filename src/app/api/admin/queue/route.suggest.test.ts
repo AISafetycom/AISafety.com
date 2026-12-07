@@ -86,6 +86,7 @@ vi.mock('@/lib/admin/queue', async importOriginal => {
 import { GET, POST } from './route'
 import { ROOT_ADMINS } from '@/lib/admin/users'
 import { makePrint } from '@/lib/admin/queue-suggest'
+import { RULE_CHAT_BY } from '@/lib/admin/queue-rule-edits'
 
 const PRINT = makePrint({
   verdict: 'Publish',
@@ -516,5 +517,84 @@ describe('whose address a History entry carries', () => {
       'mel@example.org',
       'mel@example.org',
     ])
+  })
+})
+
+describe('a rule the person’s own Fable chat drafted', () => {
+  const SHOWN = 'ab'.repeat(32)
+  const ruleItem = (by: string | null) => ({
+    id: 'recQUEUEROW000001',
+    title: 'Comb: keep the event’s own title',
+    type: 'Rule',
+    status: 'Pending',
+    forBryce: null,
+    print: PRINT,
+    shown: SHOWN,
+    ruleMark: { chat: true, name: 'Rob Grayson' },
+    // The address the wall stamped on the rule's mark, as the site read it.
+    [RULE_CHAT_BY]: by,
+  })
+  const read = async () => {
+    const res = await GET(
+      new NextRequest('http://localhost/api/admin/queue?id=recQUEUEROW000001')
+    )
+    return ((await res.json()) as { item: Record<string, unknown> }).item
+  }
+
+  beforeEach(() => {
+    h.mode = 'suggest'
+    h.email = 'Rob@Example.org'
+  })
+
+  it('is theirs to apply or turn down while Bryce checks the rest first', async () => {
+    h.item = ruleItem('rob@example.org')
+    for (const action of ['accept', 'reject', 'later', 'delete']) {
+      expect((await post({ action, shown: SHOWN })).status).toBe(200)
+    }
+    expect(called()).toEqual([
+      'acceptItem',
+      'rejectItem',
+      'laterItem',
+      'deleteItem',
+    ])
+    // Under their own address, which the Mac matches to the mark's.
+    expect(h.calls.map(c => c.as)).toEqual(Array(4).fill('rob@example.org'))
+  })
+
+  it('is still decided only on what the page showed', async () => {
+    h.item = ruleItem('rob@example.org')
+    const r = await post({ action: 'accept', shown: 'cd'.repeat(32) })
+    expect(r.status).toBe(412)
+    expect(called()).toEqual([])
+  })
+
+  it('is not theirs when someone else’s chat drafted it, or no chat did', async () => {
+    for (const by of ['mel@example.org', null]) {
+      h.item = ruleItem(by)
+      expect((await post({ action: 'accept', shown: SHOWN })).status).toBe(403)
+    }
+    // Only a rule: the same mark on anything else counts for nothing.
+    h.item = { ...ruleItem('rob@example.org'), type: 'Change' }
+    expect((await post({ action: 'accept', shown: SHOWN })).status).toBe(403)
+    expect(called()).toEqual([])
+  })
+
+  it('gives them no answers to write', async () => {
+    h.item = ruleItem('rob@example.org')
+    expect((await post({ action: 'answer', answer: 'Yes' })).status).toBe(403)
+    expect(called()).toEqual([])
+  })
+
+  it('says so to their page alone, and never hands it the address', async () => {
+    h.item = ruleItem('rob@example.org')
+    const mine = await read()
+    expect(mine.ruleMark).toEqual({
+      chat: true,
+      name: 'Rob Grayson',
+      own: true,
+    })
+    expect(JSON.stringify(mine)).not.toContain('example.org')
+    h.email = 'mel@example.org'
+    expect((await read()).ruleMark).toEqual({ chat: true, name: 'Rob Grayson' })
   })
 })

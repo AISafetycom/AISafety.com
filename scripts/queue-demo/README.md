@@ -153,6 +153,11 @@ with the "Mac" dot at the top right.
     not from the words written about them: those sit under "The chat's own
     description". Here the description speaks only of dates, while the
     edits also add a line about times, and the card shows that line.
+    The chat that proposed it is Rob Demo's, so it is his to decide even
+    though Bryce checks his other decisions first: signed in as Rob, its
+    card says "Proposed in your Fable chat, so it's yours to apply" and
+    offers **Apply rule**, not a suggestion. Signed in as Bryce, it reads
+    "Proposed in Rob's Fable chat".
 
 11. What is applied is what you saw. Open the change from step 9, then
     change its proposed value by hand in `.admin-dev/queue-demo.json` (in

@@ -267,7 +267,8 @@ export function seed(now = Date.now()) {
       }),
     }),
     // A rule proposed in a teammate's Fable chat. It carries the mark that
-    // only the owner's own Apply puts it in (`bryce_applies`), so its card
+    // only the owner's own Apply, or that teammate's, puts it in
+    // (`bryce_applies`; Rob Demo's page offers him Apply rule), so its card
     // is drawn from `edits`, what Apply writes, and the words about them
     // (`summary`, `wording`) are shown only as the chat's own description.
     // Here the two do not quite agree, on purpose: the description speaks

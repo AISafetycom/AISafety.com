@@ -2314,6 +2314,17 @@ function isDecision(a: Action): a is Decision {
  *  every decision as a suggestion (queue-suggest.ts). */
 const ModeContext = createContext<QueueMode>('view')
 
+/** How this person decides this item: a rule their own Fable chat drafted
+ *  is theirs to apply or turn down, even while Bryce checks their other
+ *  decisions first (the API marks it `ruleMark.own`, queue-rule-edits.ts;
+ *  since 7 Dec 2026). Asking Bryce about it stays as it was. */
+function modeFor(
+  item: QueueItem | null | undefined,
+  mode: QueueMode
+): QueueMode {
+  return mode === 'suggest' && item?.ruleMark?.own ? 'edit' : mode
+}
+
 /** A suggestion waits on the item and the person looking can only
  *  suggest: nothing on it is theirs to change until someone acts. Their
  *  own takes Take back; anyone else's (or their own under a name that has
@@ -4775,7 +4786,7 @@ function QueueInbox({
         // Their own suggestion taken back: the item starts again from the
         // edits on its row. A suggestion dismissed: the draft made on it is
         // made again from the row.
-        if (action === 'withdraw' && mode === 'suggest') {
+        if (action === 'withdraw' && modeFor(item, mode) === 'suggest') {
           setDrafts(prev => {
             const rest = { ...prev }
             delete rest[item.id]
@@ -5104,7 +5115,9 @@ function QueueInbox({
         at: Date.now(),
         action,
         extra:
-          action === 'accept' && reply !== null && mode !== 'suggest'
+          action === 'accept' &&
+          reply !== null &&
+          modeFor(item, mode) !== 'suggest'
             ? { replyDraft: reply, ...extra }
             : extra,
         inPlace: Boolean(opts.inPlace),
@@ -5118,7 +5131,7 @@ function QueueInbox({
       setUndoable(null)
       pendingRef.current = { ...pendingRef.current, [item.id]: action }
       setPending(pendingRef.current)
-      const [goes] = afterReplyWords(item, action, mode, d)
+      const [goes] = afterReplyWords(item, action, modeFor(item, mode), d)
       setToast({
         item,
         no: action === 'reject' || action === 'delete',
@@ -5155,7 +5168,12 @@ function QueueInbox({
       delete rest[id]
       pendingRef.current = rest
       setPending(rest)
-      const [, not] = afterReplyWords(wait.item, wait.action, mode, wait.draft)
+      const [, not] = afterReplyWords(
+        wait.item,
+        wait.action,
+        modeFor(wait.item, mode),
+        wait.draft
+      )
       const note =
         why === 'changed'
           ? `${not}: Fable’s reply changed this item after you decided. Have another look.`
@@ -5424,7 +5442,7 @@ function QueueInbox({
         return
       }
       // Bryce checks first: a decision is a suggestion, on its own path.
-      if (mode === 'suggest' && isDecision(action)) {
+      if (modeFor(item, mode) === 'suggest' && isDecision(action)) {
         await suggestDecision(
           item,
           action,
@@ -6178,7 +6196,7 @@ function QueueInbox({
       if (
         item &&
         isOpen(item) &&
-        suggestionLocks(item, mode) &&
+        suggestionLocks(item, modeFor(item, mode)) &&
         ['a', 'r', 'x', 'w', 'c', 'Enter'].includes(e.key)
       ) {
         return
@@ -6258,7 +6276,7 @@ function QueueInbox({
             // for a reason, and Enter in its box then suggests it (Bryce,
             // 5 Dec 2026: "so he adds a note saying briefly why … for when I
             // check his additions").
-            if (mode === 'suggest') {
+            if (modeFor(item, mode) === 'suggest') {
               setDraft(item.id, { mode: 'why' })
               break
             }
@@ -7247,7 +7265,7 @@ function QueueInbox({
                         afterReplyWords(
                           replyWaits[selected.id].item,
                           replyWaits[selected.id].action,
-                          mode,
+                          modeFor(replyWaits[selected.id].item, mode),
                           replyWaits[selected.id].draft
                         )[0]
                       } once Fable’s reply is done`
@@ -7286,7 +7304,7 @@ function QueueInbox({
                   !(isOpen(selected) || Boolean(setAsideUntil(selected))) ||
                   // A suggestion waits on it: nothing changes until it is
                   // decided or taken back.
-                  suggestionLocks(selected, mode)
+                  suggestionLocks(selected, modeFor(selected, mode))
                 }
                 onForBryce={(action, extra) =>
                   forBryceAct(selected, action, extra)
@@ -8857,12 +8875,15 @@ function Detail({
   // Bryce checks first (queue-suggest.ts): decisions here are suggestions,
   // and an item whose suggestion from this person waits is theirs to take
   // back, not to change.
-  const mode = useContext(ModeContext)
+  // A rule this person's own Fable chat drafted is theirs to decide: its
+  // buttons are those of full edit (modeFor). Asking Bryce stays as it is.
+  const checkMode = useContext(ModeContext)
+  const mode = modeFor(item, checkMode)
   const me = useContext(MeContext)
   const locked = isOpen(item) && suggestionLocks(item, mode)
   const lockedFb = locked ? openSuggestion(item.forBryce) : null
   const lockedMine = lockedFb !== null && lockedFb.by === me
-  const canAsk = mode === 'suggest' && !isWaiting(item.forBryce)
+  const canAsk = checkMode === 'suggest' && !isWaiting(item.forBryce)
   const askButton = canAsk ? (
     <button
       className={styles.ghost}
@@ -12673,6 +12694,9 @@ function RuleCard({
 /** Where a marked rule came from, in a line over its edits. */
 function ruleMarkLine(mark: RuleMark): string {
   const whose = mark.name ? `${firstName(mark.name)}’s` : 'a teammate’s'
+  if (mark.own) {
+    return 'Proposed in your Fable chat, so it’s yours to apply. This is what Apply writes, read from the rule’s own edits.'
+  }
   return mark.chat
     ? `Proposed in ${whose} Fable chat. This is what Apply writes, read from the rule’s own edits.`
     : `Drafted from ${mark.name ? `a decision ${firstName(mark.name)} made` : 'a teammate’s decision'}. This is what Apply writes, read from the rule’s own edits.`
