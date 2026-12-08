@@ -1149,7 +1149,8 @@ export default function NewsletterAdmin({
     cards: CardGroup[],
     text: string,
     removed?: RemovedCard[],
-    removedSections?: RemovedSection[]
+    removedSections?: RemovedSection[],
+    subject?: string
   ) {
     setData(d =>
       d
@@ -1162,6 +1163,8 @@ export default function NewsletterAdmin({
                     cards,
                     ...(removed ? { removed } : {}),
                     ...(removedSections ? { removedSections } : {}),
+                    // A highlights subject follows the cards in the email.
+                    ...(subject ? { subject } : {}),
                   }
                 : x
             ),
@@ -1717,8 +1720,15 @@ export default function NewsletterAdmin({
                       <ReorderPanel
                         key={draft.id}
                         draft={draft}
-                        onSaved={(cards, text, removed, sections) =>
-                          draftChanged(draft.id, cards, text, removed, sections)
+                        onSaved={(cards, text, removed, sections, subject) =>
+                          draftChanged(
+                            draft.id,
+                            cards,
+                            text,
+                            removed,
+                            sections,
+                            subject
+                          )
                         }
                         onUnsavedChange={pending =>
                           setUnsavedId(id =>
@@ -1905,7 +1915,10 @@ function ReorderPanel({
     cards: CardGroup[],
     notice: string,
     removed?: RemovedCard[],
-    removedSections?: RemovedSection[]
+    removedSections?: RemovedSection[],
+    /** The draft's subject after the save, when the route gives it: a
+     *  highlights subject changes with the cards. */
+    subject?: string
   ) => void
   /** True while something here isn't in the draft yet; the page holds Send
    *  test and Approve & send back until it is. */
@@ -2306,6 +2319,14 @@ function ReorderPanel({
     if (from >= 0 && to >= 0) move(gid, from, to)
   }
 
+  /** What to add to a note when a save changed the draft's subject: the
+   *  highlights line names and counts the cards in the email (8 Dec 2026). */
+  function subjectNote(after: string | undefined): string {
+    return after && after !== draft.subject
+      ? ` The subject is now “${after}”.`
+      : ''
+  }
+
   /** Write the current card order into the draft (moves save themselves —
    *  Bryce, 25 Sept 2026 — so there is no Save order button). Waits for a
    *  text save in flight; keeps the order on screen as it is, so a card
@@ -2332,6 +2353,7 @@ function ReorderPanel({
           error?: string
           problems?: string[]
           cards?: CardGroup[]
+          subject?: string
         }
         if (!res.ok || !body.cards) {
           throw new Error(
@@ -2340,7 +2362,7 @@ function ReorderPanel({
               : (body.error ?? `HTTP ${res.status}`)
           )
         }
-        onSaved(body.cards, '')
+        onSaved(body.cards, '', undefined, undefined, body.subject)
         return true
       } catch (err) {
         setError(err instanceof Error ? err.message : String(err))
@@ -2382,6 +2404,7 @@ function ReorderPanel({
           problems?: string[]
           cards?: CardGroup[]
           removed?: RemovedCard[]
+          subject?: string
           tick?:
             | { status: 'unticked' }
             | { status: 'none'; why: string }
@@ -2402,7 +2425,7 @@ function ReorderPanel({
           )
         )
         if (body.removed) setRemoved(body.removed)
-        onSaved(body.cards, '', body.removed)
+        onSaved(body.cards, '', body.removed, undefined, body.subject)
         const tick = body.tick
         const undoable = body.removed?.some(
           r => r.group === gid && r.key === card.key && r.canPutBack
@@ -2415,7 +2438,7 @@ function ReorderPanel({
               : tick?.status === 'failed'
                 ? ` Its Newsletter box in Airtable couldn’t be unticked (${tick.reason}): untick it there if it should go in a later issue.`
                 : ''
-          }`,
+          }${subjectNote(body.subject)}`,
           undo: undoable
             ? { gid, key: card.key, title: card.title }
             : undefined,
@@ -2464,6 +2487,7 @@ function ReorderPanel({
           problems?: string[]
           cards?: CardGroup[]
           removed?: RemovedCard[]
+          subject?: string
           tick?:
             | { status: 'ticked' }
             | { status: 'none'; why: string }
@@ -2480,7 +2504,7 @@ function ReorderPanel({
         // card to save), so the draft's answer replaces it.
         setGroups(body.cards.map(g => ({ ...g, cards: [...g.cards] })))
         setRemoved(body.removed ?? [])
-        onSaved(body.cards, '', body.removed ?? [])
+        onSaved(body.cards, '', body.removed ?? [], undefined, body.subject)
         const tick = body.tick
         setRemoveNote({
           kind: 'ok',
@@ -2490,7 +2514,7 @@ function ReorderPanel({
               : tick?.status === 'failed'
                 ? ` Its Newsletter box in Airtable couldn’t be ticked again (${tick.reason}): tick it there, or Pen may pick it for a later issue too.`
                 : ''
-          }`,
+          }${subjectNote(body.subject)}`,
         })
         return true
       } catch (err) {
@@ -2549,6 +2573,7 @@ function ReorderPanel({
           cards?: CardGroup[]
           removed?: RemovedCard[]
           removedSections?: RemovedSection[]
+          subject?: string
           ticks?: SectionTicks
         }
         if (!res.ok || !body.cards) {
@@ -2561,7 +2586,13 @@ function ReorderPanel({
         setGroups(body.cards.map(g => ({ ...g, cards: [...g.cards] })))
         setRemoved(body.removed ?? [])
         setRemovedSecs(body.removedSections ?? [])
-        onSaved(body.cards, '', body.removed ?? [], body.removedSections ?? [])
+        onSaved(
+          body.cards,
+          '',
+          body.removed ?? [],
+          body.removedSections ?? [],
+          body.subject
+        )
         const ticks = body.ticks ?? { changed: 0, failed: [] }
         const n = ticks.changed
         const boxes =
@@ -2569,25 +2600,26 @@ function ReorderPanel({
         const failed = ticks.failed.length
         setRemoveNote({
           kind: 'ok',
-          text: removing
-            ? `Removed the section “${section.label}”.${
-                n > 0
-                  ? ` ${boxes} in Airtable ${n === 1 ? 'is' : 'are'} unticked, so Pen can use ${n === 1 ? 'it' : 'them'} in a later issue.`
-                  : ''
-              }${
-                failed > 0
-                  ? ` ${failed === 1 ? 'One Newsletter box' : `${failed} Newsletter boxes`} in Airtable couldn’t be unticked (${ticks.failed[0]}): untick ${failed === 1 ? 'it' : 'them'} there if ${failed === 1 ? 'it' : 'they'} should go in a later issue.`
-                  : ''
-              }`
-            : `Put back the section “${section.label}” where it was.${
-                n > 0
-                  ? ` ${boxes} in Airtable ${n === 1 ? 'is' : 'are'} ticked again.`
-                  : ''
-              }${
-                failed > 0
-                  ? ` ${failed === 1 ? 'One Newsletter box' : `${failed} Newsletter boxes`} in Airtable couldn’t be ticked again (${ticks.failed[0]}): tick ${failed === 1 ? 'it' : 'them'} there, or Pen may pick ${failed === 1 ? 'it' : 'them'} for a later issue too.`
-                  : ''
-              }`,
+          text:
+            (removing
+              ? `Removed the section “${section.label}”.${
+                  n > 0
+                    ? ` ${boxes} in Airtable ${n === 1 ? 'is' : 'are'} unticked, so Pen can use ${n === 1 ? 'it' : 'them'} in a later issue.`
+                    : ''
+                }${
+                  failed > 0
+                    ? ` ${failed === 1 ? 'One Newsletter box' : `${failed} Newsletter boxes`} in Airtable couldn’t be unticked (${ticks.failed[0]}): untick ${failed === 1 ? 'it' : 'them'} there if ${failed === 1 ? 'it' : 'they'} should go in a later issue.`
+                    : ''
+                }`
+              : `Put back the section “${section.label}” where it was.${
+                  n > 0
+                    ? ` ${boxes} in Airtable ${n === 1 ? 'is' : 'are'} ticked again.`
+                    : ''
+                }${
+                  failed > 0
+                    ? ` ${failed === 1 ? 'One Newsletter box' : `${failed} Newsletter boxes`} in Airtable couldn’t be ticked again (${ticks.failed[0]}): tick ${failed === 1 ? 'it' : 'them'} there, or Pen may pick ${failed === 1 ? 'it' : 'them'} for a later issue too.`
+                    : ''
+                }`) + subjectNote(body.subject),
           undoSection: removing ? section : undefined,
         })
         return true

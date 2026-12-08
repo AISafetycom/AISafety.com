@@ -406,6 +406,8 @@ export interface AcOptions {
   createdSplit?: { type?: string; split_type?: string; split_content?: string }
   /** v1 message_add refuses. */
   messageAddFails?: boolean
+  /** A PUT of a message keeps its old subject, whatever was asked. */
+  subjectPutIgnored?: boolean
 }
 
 export function camp(p: Partial<Camp> & { id: string; name: string }): Camp {
@@ -659,11 +661,16 @@ export function makeAC(opts: AcOptions = {}) {
     m = /^messages\/(\d+)$/.exec(p)
     if (m && method === 'PUT') {
       const body = JSON.parse(String(init?.body)) as {
-        message: { html: string; text: string }
+        message: { html: string; text: string; subject?: string }
       }
       const msg = msgs.get(m[1])!
       msg.html = body.message.html
       msg.text = body.message.text
+      // A highlights subject is saved with the email (newsletter-subject.ts).
+      if (typeof body.message.subject === 'string')
+        msg.subject = opts.subjectPutIgnored
+          ? msg.subject
+          : body.message.subject
       return j({ message: msg })
     }
     if (p === 'campaigns') {

@@ -1355,6 +1355,180 @@ describe('an Updates issue on list 9', () => {
   })
 })
 
+/* ─── Highlights as the subject (newsletter-subject.ts, 8 Dec 2026) ───── */
+
+describe('highlights as the subject', () => {
+  const A = 'recAAAAAAAAAAAAAA'
+  const B = 'recBBBBBBBBBBBBBB'
+  const C = 'recCCCCCCCCCCCCCC'
+  const card = (key: string, title: string) => ({
+    key,
+    title,
+    fields: [
+      ['title', '', title],
+      ['m1', 'calendar', '20–21 November 2099'],
+      ['desc', '', `${title}, described.`],
+    ] as Array<[string, string, string]>,
+  })
+  const PICKS = [
+    { k: C, t: 'Third Thing' },
+    { k: A, t: 'Big Tent' },
+  ]
+  const LINE = 'Big Tent, Third Thing, and 1 more'
+
+  function subjectAC(
+    subject: string,
+    marker: unknown = { v: 1, picks: PICKS, base: 'Week 41, 2026' },
+    opts: Parameters<typeof makeAC>[0] = {}
+  ) {
+    const b64 = Buffer.from(JSON.stringify(marker)).toString('base64')
+    return makeAC({
+      email: buildEmail({
+        cards: [
+          card(A, 'The Big Tent'),
+          card(B, 'Second Thing'),
+          card(C, 'Third Thing Summit'),
+        ],
+        body: `<!--aisafety-subject:${b64}-->`,
+      }),
+      msg: { subject },
+      ...opts,
+    })
+  }
+
+  it('goes out as one ordinary send with the subject the build gave it', async () => {
+    const ac = subjectAC(LINE)
+    vi.stubGlobal('fetch', ac.fetchMock)
+    const nl = await freshModule()
+    const [d] = await nl.listDrafts()
+    expect(d.blocks).toEqual([])
+    expect(d.subject).toBe(LINE)
+    expect(d.abTest).toBeNull()
+    const r = await nl.approveAndSend('200', '6', WHO)
+    expect(r.campaignId).toBe('201')
+    expect(ac.addedMsgs).toEqual([])
+    const create = ac.calls.find(c => c.action === 'campaign_create')!
+    expect(create.form!.get('type')).toBe('single')
+    expect(create.form!.get('m[300]')).toBe('100')
+    expect(ac.msgs.get('300')!.subject).toBe(LINE)
+  })
+
+  it('a removed card drops out of the subject in the same save', async () => {
+    const ac = subjectAC(LINE)
+    vi.stubGlobal('fetch', ac.fetchMock)
+    const nl = await freshModule()
+    const out = await nl.removeDraftCard('200', 'g0', C)
+    expect(out.subject).toBe('Big Tent and 1 more')
+    expect(ac.msgs.get('300')!.subject).toBe('Big Tent and 1 more')
+    const puts = ac.calls.filter(c => c.method === 'PUT')
+    expect(puts).toHaveLength(1)
+    const [d] = await nl.listDrafts()
+    expect(d.subject).toBe('Big Tent and 1 more')
+    expect(d.blocks).toEqual([])
+  })
+
+  it('a removed card that wasn’t picked only changes the count', async () => {
+    const ac = subjectAC(LINE)
+    vi.stubGlobal('fetch', ac.fetchMock)
+    const nl = await freshModule()
+    const out = await nl.removeDraftCard('200', 'g0', B)
+    expect(out.subject).toBe('Big Tent and Third Thing')
+    expect(ac.msgs.get('300')!.subject).toBe('Big Tent and Third Thing')
+  })
+
+  it('names the picked listings in the email’s order after a reorder', async () => {
+    const ac = subjectAC(LINE)
+    vi.stubGlobal('fetch', ac.fetchMock)
+    const nl = await freshModule()
+    const out = await nl.reorderDraft('200', { g0: [C, B, A] })
+    expect(out.subject).toBe('Third Thing, Big Tent, and 1 more')
+    expect(ac.msgs.get('300')!.subject).toBe(
+      'Third Thing, Big Tent, and 1 more'
+    )
+  })
+
+  it('goes back to the issue marker when no picked listing is left', async () => {
+    const ac = subjectAC('Big Tent and 2 more', {
+      v: 1,
+      picks: [{ k: A, t: 'Big Tent' }],
+      base: 'Week 41, 2026',
+    })
+    vi.stubGlobal('fetch', ac.fetchMock)
+    const nl = await freshModule()
+    const out = await nl.removeDraftCard('200', 'g0', A)
+    expect(out.subject).toBe('Week 41, 2026')
+    expect(ac.msgs.get('300')!.subject).toBe('Week 41, 2026')
+    const [d] = await nl.listDrafts()
+    expect(d.blocks).toEqual([])
+  })
+
+  it('leaves the subject out of a save that doesn’t change it', async () => {
+    const ac = subjectAC(LINE)
+    let sent: { message: Record<string, unknown> } | null = null
+    vi.stubGlobal('fetch', (url: string | URL, init?: RequestInit) => {
+      if (init?.method === 'PUT') sent = JSON.parse(String(init.body))
+      return ac.fetchMock(url, init)
+    })
+    const nl = await freshModule()
+    const out = await nl.editDraftCard('200', 'g0', A, { desc: 'New text.' })
+    expect(out).toHaveProperty('cards')
+    expect(Object.keys(sent!.message).sort()).toEqual(['html', 'text'])
+    expect(ac.msgs.get('300')!.subject).toBe(LINE)
+  })
+
+  it('a subject that no longer matches the email blocks the send, and any edit corrects it', async () => {
+    // A card removed before this page kept the subject in step, or a
+    // subject changed in ActiveCampaign itself.
+    const ac = subjectAC('Big Tent, Third Thing, and 5 more')
+    vi.stubGlobal('fetch', ac.fetchMock)
+    const nl = await freshModule()
+    const [d] = await nl.listDrafts()
+    expect(d.blocks.join(' ')).toMatch(
+      /the subject is “Big Tent, Third Thing, and 5 more”, but the listings in the email now make it “Big Tent, Third Thing, and 1 more” – rebuild the issue/
+    )
+    const r = await outcome(nl.approveAndSend('200', '6', WHO))
+    expect(r.err).toBeInstanceOf(nl.DraftProblemError)
+    expect(ac.creates).toHaveLength(0)
+    await nl.editDraftCard('200', 'g0', A, { desc: 'New text.' })
+    expect(ac.msgs.get('300')!.subject).toBe(LINE)
+    const [after] = await nl.listDrafts()
+    expect(after.blocks).toEqual([])
+  })
+
+  it('an unreadable note of the highlights blocks the send and leaves the subject alone', async () => {
+    const ac = subjectAC(LINE, { v: 1, picks: [], base: 'Week 41, 2026' })
+    vi.stubGlobal('fetch', ac.fetchMock)
+    const nl = await freshModule()
+    const [d] = await nl.listDrafts()
+    expect(d.blocks.join(' ')).toMatch(/unreadable – rebuild the issue/)
+    await nl.removeDraftCard('200', 'g0', C)
+    expect(ac.msgs.get('300')!.subject).toBe(LINE)
+  })
+
+  it('fails the edit when ActiveCampaign doesn’t keep the new subject', async () => {
+    const ac = subjectAC(LINE, undefined, { subjectPutIgnored: true })
+    vi.stubGlobal('fetch', ac.fetchMock)
+    const nl = await freshModule()
+    const r = await outcome(nl.removeDraftCard('200', 'g0', C))
+    expect((r.err as Error).message).toMatch(
+      /kept the subject “Big Tent, Third Thing, and 1 more” after the edit, not “Big Tent and 1 more”/
+    )
+    // The send checks then refuse the draft until its subject is right.
+    const [d] = await nl.listDrafts()
+    expect(d.blocks.join(' ')).toMatch(/but the listings in the email now/)
+  })
+
+  it('an email without highlights keeps whatever subject it has', async () => {
+    const ac = makeAC({ msg: { subject: 'Tarbell closes on Friday' } })
+    vi.stubGlobal('fetch', ac.fetchMock)
+    const nl = await freshModule()
+    const [d] = await nl.listDrafts()
+    expect(d.blocks).toEqual([])
+    await nl.editDraftCard('200', 'g0', A, { desc: 'New text.' })
+    expect(ac.msgs.get('300')!.subject).toBe('Tarbell closes on Friday')
+  })
+})
+
 /* ─── A subject line A/B test (newsletter-ab.ts, 24 Nov 2026) ─────────── */
 
 describe('a subject line A/B test', () => {
