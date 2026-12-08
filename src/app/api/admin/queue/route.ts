@@ -185,6 +185,7 @@ import { notOwnPageRequest } from '@/lib/admin/own-page'
 import { actingAs } from '@/lib/admin/queue-actor'
 import { parseFlag } from '@/lib/admin/queue-flag'
 import { publicChoiceOf } from '@/lib/admin/queue-rule-instant'
+import { ownChatRule, withOwnRules } from '@/lib/admin/queue-rule-edits'
 import {
   isQueueOwner,
   ownerOnly,
@@ -260,7 +261,10 @@ export async function GET(req: NextRequest) {
     const several = req.nextUrl.searchParams.get('ids')
     if (several !== null) {
       return json({
-        items: seenBy(await getQueueItems(several.split(',')), owner),
+        items: withOwnRules(
+          seenBy(await getQueueItems(several.split(',')), owner),
+          me?.email
+        ),
       })
     }
     const one = req.nextUrl.searchParams.get('id')
@@ -269,7 +273,7 @@ export async function GET(req: NextRequest) {
       if (!item || (!owner && ownerOnly(item))) {
         return json({ error: 'That item no longer exists.' }, 404)
       }
-      return json({ item })
+      return json({ item: withOwnRules([item], me?.email)[0] })
     }
     // The Field map as it stands, for the map strip on a /map addition:
     // every listing with its place, the ones not yet published included.
@@ -311,7 +315,9 @@ export async function GET(req: NextRequest) {
       const closed = new Set(await closeHandledRows(items))
       if (closed.size) items = items.filter(i => !closed.has(i.id))
     }
-    items = seenBy(items, owner)
+    // A rule this person's own Fable chat drafted is theirs to apply, so
+    // its mark says so (queue-rule-edits.ts, ownChatRule).
+    items = withOwnRules(seenBy(items, owner), me?.email)
     // Which Fable chat this person's page mounts. Only an owner's page is
     // handed the Mac agent: anyone else's would call their own computer.
     const email = me?.email ?? ''
@@ -393,6 +399,15 @@ export async function POST(req: NextRequest) {
   return actingAs(me?.email, () => decide(id, action, body, me))
 }
 
+/** The row as it is after an action, marked for the person who acted. */
+async function readBack(
+  id: string,
+  me: Awaited<ReturnType<typeof currentAdmin>>
+) {
+  const item = await getQueueItem(id)
+  return item ? withOwnRules([item], me?.email)[0] : item
+}
+
 /** One action on one item, by the signed-in admin. */
 async function decide(
   id: string,
@@ -410,7 +425,15 @@ async function decide(
     // The name the row's history keeps for this action.
     const by = me?.name || me?.email || null
     const checkFirst = (await queueMode()) === 'suggest'
-    if (checkFirst && (DECISIONS.has(action) || action === 'answer')) {
+    // One exception to "Bryce checks first": a rule this person's own Fable
+    // chat drafted is theirs to apply or turn down, as Bryce's own are his.
+    // The Mac lets it in on their own Apply alone, and checks any code in
+    // it first (Queue's worker.py and codecheck.py, 7 Dec 2026).
+    const ownRule = checkFirst && ownChatRule(item, me?.email)
+    if (
+      checkFirst &&
+      ((DECISIONS.has(action) && !ownRule) || action === 'answer')
+    ) {
       return json(
         {
           error:
@@ -527,7 +550,7 @@ async function decide(
           : undefined,
         { by, checkFirst }
       )
-      return json({ item: await getQueueItem(id) })
+      return json({ item: await readBack(id, me) })
     } else if (action === 'fix') {
       await fixItem(item, sanitiseEdits(body.edits), by)
     } else if (action === 'later') {
@@ -565,7 +588,7 @@ async function decide(
       `[admin-queue] ${action} ${item.type} ${item.id} "${item.title}" by ${me?.name ?? me?.email ?? '?'}${notPutBack.length ? ` – not put back: ${notPutBack.join(', ')}` : ''}`
     )
     return json({
-      item: await getQueueItem(id),
+      item: await readBack(id, me),
       ...(notPutBack.length ? { notPutBack } : {}),
     })
   } catch (e) {

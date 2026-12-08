@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import {
   editChanges,
+  ownChatRule,
+  RULE_CHAT_BY,
+  ruleChatByOf,
   ruleEditsOf,
   ruleMarkOf,
   shownEdit,
+  withOwnRules,
 } from './queue-rule-edits'
 
 describe('ruleMarkOf', () => {
@@ -142,5 +146,67 @@ describe('editChanges', () => {
   it('says when an edit would change nothing', () => {
     expect(editChanges({ file: 'f', find: 'a', replace: 'a' })).toBe(false)
     expect(editChanges({ file: 'f', find: 'a', replace: 'a ' })).toBe(true)
+  })
+})
+
+describe('whose own chat drafted a rule', () => {
+  const MARK = {
+    why: 'Proposed in the Queue chat by Rob Grayson (rob@example.org): …',
+    rows: [],
+    at: '2026-12-07T03:00:00Z',
+    chat: ' Rob@Example.org ',
+    name: 'Rob Grayson',
+  }
+
+  it('reads the address the mark holds, in lower case', () => {
+    expect(ruleChatByOf(MARK)).toBe('rob@example.org')
+    // A rule drafted from a decision names no chat; nothing else counts.
+    expect(ruleChatByOf({ ...MARK, chat: '' })).toBeNull()
+    expect(ruleChatByOf({ ...MARK, chat: 'Rob Grayson' })).toBeNull()
+    expect(ruleChatByOf({ ...MARK, chat: 7 })).toBeNull()
+    expect(ruleChatByOf(null)).toBeNull()
+  })
+
+  it('makes it theirs alone, and only a rule', () => {
+    const rule = { type: 'Rule', [RULE_CHAT_BY]: 'rob@example.org' }
+    expect(ownChatRule(rule, 'ROB@example.org ')).toBe(true)
+    expect(ownChatRule(rule, 'mel@example.org')).toBe(false)
+    expect(ownChatRule(rule, null)).toBe(false)
+    expect(ownChatRule(rule, '')).toBe(false)
+    expect(ownChatRule({ ...rule, type: 'Change' }, 'rob@example.org')).toBe(
+      false
+    )
+    expect(
+      ownChatRule({ type: 'Rule', [RULE_CHAT_BY]: null }, 'rob@example.org')
+    ).toBe(false)
+  })
+
+  it('marks it for that person’s page, leaving the items read as they were', () => {
+    const mark = { chat: true, name: 'Rob Grayson' }
+    const items = [
+      {
+        id: 'a',
+        type: 'Rule',
+        ruleMark: mark,
+        [RULE_CHAT_BY]: 'rob@example.org',
+      },
+      {
+        id: 'b',
+        type: 'Rule',
+        ruleMark: mark,
+        [RULE_CHAT_BY]: 'mel@example.org',
+      },
+      { id: 'c', type: 'Rule', ruleMark: null, [RULE_CHAT_BY]: null },
+    ]
+    const out = withOwnRules(items, 'rob@example.org')
+    expect(out.map(i => i.ruleMark)).toEqual([
+      { chat: true, name: 'Rob Grayson', own: true },
+      mark,
+      null,
+    ])
+    expect(items[0].ruleMark).toEqual(mark)
+    expect(out[1]).toBe(items[1])
+    // The address stays off the page: JSON leaves the symbol out.
+    expect(JSON.stringify(out)).not.toContain('example.org')
   })
 })

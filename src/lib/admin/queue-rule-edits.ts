@@ -21,12 +21,61 @@ export type RuleEdit = PolicyEdit
 
 /** The mark on a rule that goes in only on the owner's own Apply
  *  (`bryce_applies`, written by the Mac): whether it came from a
- *  teammate's chat, and the name beside it when the row carries one. */
+ *  teammate's chat, and the name beside it when the row carries one.
+ *  Since 7 December 2026 a rule from a teammate's chat is that teammate's
+ *  to decide too (Bryce: "I want Rob to be able to fix things himself"). */
 export interface RuleMark {
   /** Proposed or rewritten in a teammate's Fable chat. Otherwise: drafted
    *  from a decision a teammate made. */
   chat: boolean
   name: string | null
+  /** The signed-in person's own chat proposed it: theirs to decide, with
+   *  "Bryce checks first" on or off (ownChatRule). Set for each reader by
+   *  the API (withOwnRules), never stored. */
+  own?: boolean
+}
+
+/** Where an item keeps the address of the teammate whose chat proposed its
+ *  rule, for the server alone: a symbol key, which JSON leaves out, so the
+ *  address never reaches a page. */
+export const RULE_CHAT_BY: unique symbol = Symbol('ruleChatBy')
+
+/** The address in the mark, lower case, or null. */
+export function ruleChatByOf(v: unknown): string | null {
+  if (!isRecord(v) || typeof v.chat !== 'string') return null
+  const a = v.chat.trim().toLowerCase()
+  return a.includes('@') ? a : null
+}
+
+/** A rule this person's own Fable chat proposed or rewrote (7 December
+ *  2026): its Apply, Reject or Delete is theirs to make even while Bryce
+ *  checks their other decisions first. The Mac takes their Apply on it by
+ *  the same address (worker.applied_by_person) and checks code from a chat
+ *  before it goes in (codecheck.py). */
+export function ownChatRule(
+  item: { type?: string | null; [RULE_CHAT_BY]?: string | null },
+  email: string | null | undefined
+): boolean {
+  const by = item[RULE_CHAT_BY]
+  const me = (email ?? '').trim().toLowerCase()
+  return item.type === 'Rule' && Boolean(by) && Boolean(me) && by === me
+}
+
+/** The items as this person's page gets them: a rule their own chat
+ *  proposed says so (`ruleMark.own`), so the page offers Apply rather than
+ *  a suggestion. New objects: the ones read stay as they were. */
+export function withOwnRules<
+  T extends {
+    type?: string | null
+    ruleMark?: RuleMark | null
+    [RULE_CHAT_BY]?: string | null
+  },
+>(items: T[], email: string | null | undefined): T[] {
+  return items.map(i =>
+    i.ruleMark && ownChatRule(i, email)
+      ? { ...i, ruleMark: { ...i.ruleMark, own: true } }
+      : i
+  )
 }
 
 function isRecord(v: unknown): v is Record<string, unknown> {
