@@ -19,7 +19,8 @@ AISafety.com is a **Next.js 16 (App Router) + TypeScript** app on Vercel. The pu
  │                           map editor · preview · newsletter        │
  │ src/proxy.ts              AI-assistant fetches ─▶ Matomo           │
  │ crons (vercel.json)       check-rebuild · check-catalog · themes · │
- │                           newsletter jobs · subscriber history     │
+ │                           newsletter jobs · subscriber history ·   │
+ │                           chatbot key check                        │
  └────────────────────────────────────────────────────────────────────┘
    │ reads (hourly cache)        │ attachments, transcripts
    ▼                             ▼
@@ -63,6 +64,7 @@ AISafety.com is a **Next.js 16 (App Router) + TypeScript** app on Vercel. The pu
 - **Attached documents** (November 2026). The paperclip in the message box takes PDF, Word (.docx) and text files. The browser turns the file into plain text itself (`extract-document.ts`: PDF.js for PDFs, loaded only when one is picked; `docx.ts` for Word, using the browser's own unzip) and only that text travels, on the message it was attached to (`attachments` on a chat message). The file never reaches the server. `attachments.ts` holds the limits (30,000 characters a document, three documents a message, 60,000 characters a conversation), which the server checks again in `cleanMessages`. `buildApiMessages` puts each document in its own block before the visitor's words, with a prompt-cache point on the newest one. The conversation log never gets a document's text: `validateLogHistoryWithIndices` and `validateFullHistoryWithIndices` swap it for a note with the file's name and length.
 - **Dictation** (November 2026). The microphone in the message box uses the browser's own speech recognition (`useDictation.ts`, the Web Speech API), so the audio goes to the browser's maker and never to the site. The words land in the box as they are heard and nothing is sent until the visitor presses Send. A message with dictated words carries `dictated: true`: the log adds "[Dictated with the microphone.]" to it, the model sees a note that a word may be misheard, and its `chatbot_message` event has the label 'dictated'. ⌘D (Ctrl+D off a Mac) starts and stops it while the chat is open, the same keys as the admin Queue's dictation; with the chat closed, ⌘D bookmarks the page as usual. The button shows only where the browser can do it (not Firefox) and the device has a mouse or trackpad; phone keyboards have their own dictation key.
 - Admin: `/admin/chatbot/log` browses and annotates conversations (`PATCH /api/admin/conversations`), `/admin/chatbot/playground` tries prompt drafts and models against `/api/admin/test-run`. A daily cron, `/api/check-catalog`, checks that every table in the base is either in the catalog's `RESOURCE_TABLES` or its internal denylist.
+- **Key check** (December 2026). The chatbot has one Anthropic key and no second provider, so when Anthropic refuses the key (the account's spending limit or credit, a dead key, a rate limit) every visitor gets an error. A cron, `/api/admin/chatbot/key-check`, sends the smallest request that key can make, on the chatbot's model, every 10 minutes (one token back; a small fraction of a cent a day). Two refused checks with none passing in between send the owner one email naming the cause and the Claude Console page that fixes it (`chatbotKeyAlertMail` in `src/lib/admin/mail.ts`, kind "digest"): once per outage, and once more only if the cause changes. Trouble on Anthropic's own side (a 5xx, an overload, no answer) is logged and never emailed, since there is nothing for the owner to do. The rules are in `src/lib/assistant/key-check.ts`; the count between runs is one Upstash key, `aisafety:chatbot:key-check:state`. Outside production a run is a dry run: it answers with the email it would send and keeps its count in memory. It proves the key and the account are accepted, not that the prompt and tools work.
 
 ## Analytics
 
@@ -115,6 +117,7 @@ A sandboxed copy of the Queue for people applying to work on listings, at `/work
 | `/api/check-catalog`            | daily 09:00 UTC   | every Airtable table is known to the chatbot catalog |
 | `/api/admin/analytics/themes`   | Mondays 07:00 UTC | regroup chatbot questions into themes                |
 | `/api/admin/newsletter/watch`   | every 10 minutes  | watch newsletter sends; cancel waves that mustn't go |
+| `/api/admin/chatbot/key-check`  | every 10 minutes  | email the owner when Anthropic refuses the chatbot   |
 | `/api/admin/newsletter/archive` | daily 06:37 UTC   | file sent issues for the past issues pages and feeds |
 
 Cron routes check the `Authorization` header against `CRON_SECRET`. The admin crons (`cronAuthorized` in `auth.ts`) refuse every request when it isn't set, since preview deployments have none, are open to anyone and share the production database; `/api/check-rebuild` and `/api/check-catalog` skip the check when it isn't set.

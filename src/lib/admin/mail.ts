@@ -1,9 +1,10 @@
 // Email for the admin: the owner hears when someone requests access, a
 // person hears when they have been approved, the owner hears (at most
 // once a day) when someone else publishes the donation guide, the owner
-// hears about every approval of a real newsletter list (kind "digest"), and
-// the owner hears (at most once a day) when the newsletter signup boxes pass
-// their daily alert line (kind "digest").
+// hears about every approval of a real newsletter list (kind "digest"), the
+// owner hears (at most once a day) when the newsletter signup boxes pass
+// their daily alert line (kind "digest"), and the owner hears (once per
+// outage) when Anthropic refuses the chatbot's key (kind "digest").
 //
 // Sent the same way the hackathon forms send their confirmations: a small
 // Google Apps Script web app in the owner's Google account (source mirrored
@@ -21,6 +22,8 @@
 //
 // Off until both variables are set; every send is best effort and logged,
 // never something the sign-in or the approval waits on or fails over.
+
+import type { OwnerProblem } from '@/lib/assistant/key-check'
 
 export type MailKind = 'request' | 'approved' | 'digest'
 
@@ -373,6 +376,133 @@ export function signupAlertMail(p: {
   const html = wrap(
     lines.map(l => `<p>${esc(l)}</p>`).join('') +
       `<p><strong>Signup numbers:</strong> <a href="${esc(p.analyticsUrl)}">${esc(p.analyticsUrl)}</a></p>` +
+      `<p style="color:#666;font-size:13px">${esc(footer)}</p>`
+  )
+  return { subject, text, html }
+}
+
+// What each kind of refusal means and where it is fixed. The links are the
+// Claude Console pages Anthropic's own docs name for each.
+const KEY_PROBLEMS: Record<
+  OwnerProblem,
+  {
+    subject: string
+    cause: (model: string) => string
+    fixes: { label: string; url: string }[]
+    /** A fix that isn't a page to open. */
+    note?: string
+  }
+> = {
+  limit: {
+    subject: 'spending limit or credit',
+    cause: () =>
+      'Anthropic turned down a request that normally works. That is its answer once the account reaches the monthly spending limit set in the Claude Console, or runs out of credit.',
+    fixes: [
+      {
+        label: 'Raise the spending limit',
+        url: 'https://platform.claude.com/spending/spend-limits',
+      },
+      {
+        label: 'Add credit',
+        url: 'https://platform.claude.com/settings/billing',
+      },
+    ],
+  },
+  billing: {
+    subject: 'billing problem at Anthropic',
+    cause: () =>
+      'Anthropic reports a problem with the account’s billing or payment details.',
+    fixes: [
+      {
+        label: 'Billing page',
+        url: 'https://platform.claude.com/settings/billing',
+      },
+    ],
+  },
+  'tier-cap': {
+    subject: 'Anthropic’s monthly cap reached',
+    cause: () =>
+      'The account has reached the monthly spending cap Anthropic sets for its usage tier. Requests stay refused until the account moves to a higher tier or the next month starts.',
+    fixes: [
+      {
+        label: 'Request a tier increase',
+        url: 'https://platform.claude.com/spending/rate-limits',
+      },
+    ],
+  },
+  'rate-limit': {
+    subject: 'Anthropic rate limit',
+    cause: () =>
+      'The account is at its rate limit: more is being sent each minute than Anthropic allows. Everything that uses this Anthropic account shares that allowance.',
+    fixes: [
+      {
+        label: 'See what is using it',
+        url: 'https://platform.claude.com/spending/api-usage',
+      },
+    ],
+  },
+  key: {
+    subject: 'its Anthropic key is refused',
+    cause: () =>
+      'Anthropic no longer accepts the chatbot’s key. It may have been deleted, disabled or expired, or the account may no longer be allowed to use it.',
+    fixes: [
+      { label: 'API keys', url: 'https://platform.claude.com/keys/api-keys' },
+    ],
+    note: 'A new key goes in the site’s ANTHROPIC_API_KEY setting on Vercel, followed by a redeploy.',
+  },
+  model: {
+    subject: 'its model is not available',
+    cause: model =>
+      `Anthropic says the chatbot’s model (${model}) is not available to this account.`,
+    fixes: [],
+    note: 'This needs a change to the site’s code (src/lib/assistant/models.ts).',
+  },
+  other: {
+    subject: 'Anthropic is refusing its requests',
+    cause: () =>
+      'Anthropic turned the request down in a way this check doesn’t recognize.',
+    fixes: [],
+    note: 'This needs a look at the site’s logs on Vercel (search for chatbot-key-check).',
+  },
+}
+
+/** To the owner: Anthropic has refused the chatbot's key on `fails` checks
+ *  with none passing in between (the cron at /api/admin/chatbot/key-check;
+ *  rules in src/lib/assistant/key-check.ts). Sent once per outage, and once
+ *  more only if the cause changes, as kind "digest". */
+export function chatbotKeyAlertMail(p: {
+  problem: OwnerProblem
+  /** What came back from Anthropic, in its own words. */
+  message: string
+  /** ISO time of the first refused check. */
+  since: string
+  fails: number
+  /** The chatbot's model id. */
+  model: string
+}): Mail {
+  const k = KEY_PROBLEMS[p.problem]
+  const subject = `Chatbot down: ${k.subject}`
+  const lines = [
+    `Anthropic has refused the site chatbot’s key on ${p.fails} checks since ${longDate(p.since)}, with none passing in between. Visitors who use the chatbot get an error until this is fixed.`,
+    k.cause(p.model),
+    ...(p.message ? [`What came back: “${p.message}”`] : []),
+    ...(k.note ? [k.note] : []),
+  ]
+  const footer =
+    'This email was sent by the site itself, once per outage. The check runs every 10 minutes, and no email follows when it passes again.'
+  const text = [
+    ...lines.flatMap(l => [l, '']),
+    ...k.fixes.flatMap(f => [`${f.label}: ${f.url}`, '']),
+    footer,
+  ].join('\n')
+  const html = wrap(
+    lines.map(l => `<p>${esc(l)}</p>`).join('') +
+      k.fixes
+        .map(
+          f =>
+            `<p><strong>${esc(f.label)}:</strong> <a href="${esc(f.url)}">${esc(f.url)}</a></p>`
+        )
+        .join('') +
       `<p style="color:#666;font-size:13px">${esc(footer)}</p>`
   )
   return { subject, text, html }

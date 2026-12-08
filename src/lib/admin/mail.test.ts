@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
   approvedMail,
+  chatbotKeyAlertMail,
   newsletterApprovalMail,
   requestMail,
   sendAdminMail,
@@ -239,5 +240,76 @@ describe('signupAlertMail', () => {
       )
       expect(body).toContain('at most once a day')
     }
+  })
+})
+
+describe('chatbotKeyAlertMail', () => {
+  const base = {
+    message:
+      'You have reached your specified API usage limits. You will regain access on 2027-01-01 at 00:00 UTC.',
+    since: '2026-12-08T03:10:00.000Z',
+    fails: 2,
+    model: 'claude-opus-5-5',
+  }
+
+  it('says what happened, the likely cause, Anthropic’s own words and where to fix it', () => {
+    const m = chatbotKeyAlertMail({ ...base, problem: 'limit' })
+    expect(m.subject).toBe('Chatbot down: spending limit or credit')
+    for (const body of [m.text, m.html]) {
+      expect(body).toContain('on 2 checks since 8 December 2026')
+      expect(body).toContain('Visitors who use the chatbot get an error')
+      expect(body).toContain('monthly spending limit')
+      expect(body).toContain('You have reached your specified API usage limits')
+      expect(body).toContain(
+        'https://platform.claude.com/spending/spend-limits'
+      )
+      expect(body).toContain('https://platform.claude.com/settings/billing')
+      expect(body).toContain('once per outage')
+    }
+    expect(m.text).toContain(
+      'Raise the spending limit: https://platform.claude.com/spending/spend-limits'
+    )
+  })
+
+  it('has a subject, a cause and a next step for every problem', () => {
+    const subjects = new Set<string>()
+    for (const problem of [
+      'limit',
+      'billing',
+      'tier-cap',
+      'rate-limit',
+      'key',
+      'model',
+      'other',
+    ] as const) {
+      const m = chatbotKeyAlertMail({ ...base, problem })
+      expect(m.subject.startsWith('Chatbot down: ')).toBe(true)
+      subjects.add(m.subject)
+      // A page to open, or a sentence saying what it needs instead.
+      expect(m.text).toMatch(/https:\/\/platform\.claude\.com\/|This needs /)
+    }
+    expect(subjects.size).toBe(7)
+    expect(chatbotKeyAlertMail({ ...base, problem: 'model' }).text).toContain(
+      '(claude-opus-5-5)'
+    )
+    expect(chatbotKeyAlertMail({ ...base, problem: 'key' }).text).toContain(
+      'ANTHROPIC_API_KEY setting on Vercel'
+    )
+  })
+
+  it('escapes what came back and leaves the line out when nothing did', () => {
+    const m = chatbotKeyAlertMail({
+      ...base,
+      problem: 'other',
+      message: '<b>no</b> & no',
+    })
+    expect(m.html).toContain('&lt;b&gt;no&lt;/b&gt; &amp; no')
+    expect(m.html).not.toContain('<b>no</b>')
+    const quiet = chatbotKeyAlertMail({
+      ...base,
+      problem: 'other',
+      message: '',
+    })
+    expect(quiet.text).not.toContain('What came back')
   })
 })
