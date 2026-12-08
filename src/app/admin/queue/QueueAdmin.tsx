@@ -271,9 +271,10 @@ const REFRESH_MIN_GAP_MS = 5 * 1000
 // 16 Nov 2026: "what to do with it in queue in the meantime").
 //
 // With "Bryce checks first" (queue-suggest.ts, 27 Nov 2026) there are three
-// more. For anyone with full Queue edit, the first section is every item a
-// check-first teammate suggested a decision on or asked about, whatever its
-// kind or status ("From Rob", labelled with their first names). For the
+// more. For anyone with full Queue edit, the first section is every item on
+// the open tab that a check-first teammate suggested a decision on or asked
+// about, whatever its status ("From Rob", labelled with their first names;
+// one tab's kind at a time since 8 Dec 2026). For the
 // teammate, their own suggestions and questions wait folded at the foot of
 // the list ("With Bryce"), out of their counts, and an answered question
 // heads the list ("Answered") until they press Got it.
@@ -3504,10 +3505,15 @@ function QueueInbox({
           pastFable.add(item.id)
           continue
         }
-        groups[placed].push(item)
+        // "From Rob" lists the open tab's items alone: his additions under
+        // Additions, his changes under Changes, his rules under Rules
+        // (Bryce, 8 Dec 2026: "The from Rob section is getting a bit
+        // hectic now that Rob is doing a bunch of stuff"). Until then it
+        // listed every kind on every tab.
+        const k = kindOf(item)
+        if (placed !== 'fromTeam' || k === kind) groups[placed].push(item)
         if (placed === 'withBryce' || !isOpen(item)) continue
         // Theirs to do: in the counts, and urgent first in its section.
-        const k = kindOf(item)
         open++
         openPerKind[k]++
         perKind[k]++
@@ -3518,7 +3524,12 @@ function QueueInbox({
               item.targetRecord ? listingDates[item.targetRecord] : undefined,
               today
             )
-        if (urgency) urgencies.set(item.id, urgency)
+        if (urgency) {
+          urgencies.set(item.id, urgency)
+          // On another tab nothing else shows it can't wait, so it is in
+          // its own tab's urgent count on the switch.
+          if (placed === 'fromTeam') urgentPerKind[k]++
+        }
         continue
       }
       if (!isOpen(item)) {
