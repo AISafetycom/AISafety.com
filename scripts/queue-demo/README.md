@@ -89,7 +89,9 @@ with the "Mac" dot at the top right.
    **Ask Bryce** on the decided "Demo: Safety Careers Evening" (open it from
    Done today).
 
-5. As Bryce: **From Rob** is the first section. Open each item: the card
+5. As Bryce: **From Rob** is the first section on each tab, holding that
+   tab's items (Rob's additions under Additions, his changes under Changes,
+   his rules under Rules). Open each item: the card
    shows Rob's call and reason above his edits. A confirms the Publish. On
    the Reject, R opens Reject with Rob's reason and decline text filled in,
    and Enter confirms. Answer the question on its card. Each item's History
