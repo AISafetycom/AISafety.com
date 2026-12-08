@@ -103,8 +103,12 @@ const CARD_MARK_RE = /<!--card:(g\d+):([^>]+?)-->/g
 
 /** Pure: the highlights line for the email as it is now: the picked cards
  *  still in it, in its order, then how many others it holds. Null when
- *  none of the picks is left. */
-export function abLine(html: string, test: AbTest): string | null {
+ *  none of the picks is left. Since 8 December 2026 the line is every
+ *  issue's subject (newsletter-subject.ts), so it takes the picks alone. */
+export function abLine(
+  html: string,
+  test: Pick<AbTest, 'picks'>
+): string | null {
   const cards: string[] = []
   const shown: string[] = []
   for (const m of html.matchAll(CARD_MARK_RE)) {

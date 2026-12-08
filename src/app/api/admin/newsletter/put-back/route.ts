@@ -121,5 +121,10 @@ export async function POST(req: NextRequest) {
   ])
   if (tick.status === 'failed')
     console.error(`[newsletter] retick ${key} failed: ${tick.reason}`)
-  return json({ cards: back.cards, removed: back.removed, tick })
+  return json({
+    cards: back.cards,
+    removed: back.removed,
+    subject: back.subject,
+    tick,
+  })
 }

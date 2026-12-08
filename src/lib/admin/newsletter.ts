@@ -143,6 +143,11 @@ import {
   type AbHalf,
   type AbTest,
 } from '@/lib/admin/newsletter-ab'
+import {
+  sameSubject,
+  subjectAfterEdit,
+  subjectProblems,
+} from '@/lib/admin/newsletter-subject'
 import { minReadersOnList } from '@/lib/newsletter-archive'
 import {
   keepRemovalCopy,
@@ -2452,6 +2457,9 @@ async function sendChecks(
       ...own.blocks,
       ...(await linkListBlocks(sent, text)),
       ...(await abBlocks(msg)),
+      // Highlights as the subject (newsletter-subject.ts): a subject that
+      // names the listings as they were before an edit.
+      ...subjectProblems(msg.subject ?? '', sent),
       ...olderIssueBlocks(draft.name, sameListDrafts),
     ],
     warnings: own.warnings,
@@ -4688,12 +4696,13 @@ export async function editDraftHeading(
 /** Move the cards of a draft into `order` ({ groupId: keys }) inside
  *  ActiveCampaign: verify the draft first (same checks as approval), rewrite
  *  the message HTML + text, re-stamp the content marker, write it back, and
- *  re-check the live message. Returns the new card order. */
+ *  re-check the live message. Returns the new card order, and the subject
+ *  (a highlights line names its listings in the email's order). */
 export async function reorderDraft(
   draftId: string,
   order: Record<string, string[]>,
   knownMessageId?: string
-): Promise<{ cards: CardGroup[] }> {
+): Promise<{ cards: CardGroup[]; subject: string }> {
   return rewriteDraft(
     draftId,
     body => reorderHtml(body, order),
@@ -4704,12 +4713,14 @@ export async function reorderDraft(
   )
 }
 
-/** A draft's cards after an edit, and the cards and sections taken out
- *  of it. */
+/** A draft's cards after an edit, the cards and sections taken out of it,
+ *  and its subject, which follows the cards when it is the issue's
+ *  highlights line (newsletter-subject.ts). */
 export interface DraftCards {
   cards: CardGroup[]
   removed: RemovedCard[]
   removedSections: RemovedSection[]
+  subject: string
 }
 
 /** Take one card out of a draft, the same way as a reorder: verify, rewrite
@@ -4885,28 +4896,44 @@ async function rewriteDraft(
   // form on its first edit.
   const html = await storedCardsHtml(changed.html)
   const stamped = `<!--aisafety-issue:${contentDigest(html)}-->` + html
+  // Highlights as the subject: the line counts the cards in the email, so a
+  // card removed, put back or moved changes it, and it is saved in the same
+  // write (newsletter-subject.ts). Null leaves the subject alone.
+  const subject = subjectAfterEdit(msg.subject ?? '', html)
   const stored = await v3put<{ message?: RawMessage }>(
     `messages/${acId(messageId)}`,
-    { message: { html: stamped, text } }
+    {
+      message: { html: stamped, text, ...(subject != null ? { subject } : {}) },
+    }
   )
-  const liveHtml =
-    typeof stored.message?.html === 'string'
-      ? stored.message.html
-      : ((await message(messageId)).html ?? '')
+  const live =
+    typeof stored.message?.html === 'string' &&
+    (subject == null || typeof stored.message.subject === 'string')
+      ? stored.message
+      : await message(messageId)
+  const liveHtml = live.html ?? ''
   const m = MARKER_RE.exec(liveHtml)
   if (!m || m[1] !== contentDigest(liveHtml)) {
     throw new Error(
       `message ${messageId} failed verification after the edit — check the ActiveCampaign dashboard`
     )
   }
+  if (subject != null && !sameSubject(live.subject ?? '', subject)) {
+    throw new Error(
+      `message ${messageId} kept the subject “${live.subject ?? ''}” after the edit, not “${subject}” — check the ActiveCampaign dashboard`
+    )
+  }
   const shown = await cardsHtml(liveHtml)
   const cards = cardGroups(shown)
   if (!cards) throw new Error('card markers missing after the edit')
-  console.info(`[newsletter] draft ${draftId} ${logLine}`)
+  console.info(
+    `[newsletter] draft ${draftId} ${logLine}${subject != null ? `; subject now “${subject}”` : ''}`
+  )
   return {
     cards,
     removed: removedCards(shown),
     removedSections: removedSections(shown),
+    subject: subject ?? msg.subject ?? '',
   }
 }
 
