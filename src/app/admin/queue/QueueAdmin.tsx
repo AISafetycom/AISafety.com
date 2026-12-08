@@ -8452,18 +8452,9 @@ function verdictClass(item: { verdict: Verdict | null }): string {
   return styles.no
 }
 
-/** How someone with full edit confirms a suggestion: the usual key. */
-const CONFIRM_HINT: Record<SuggestDid, string> = {
-  accept: 'A confirms it.',
-  reject:
-    'R opens Reject with the reason and decline text filled in, and Enter confirms it.',
-  delete: 'X, then X again, confirms it.',
-  later: 'W confirms it.',
-}
-
 /** A suggestion or a question on the item (queue-suggest.ts), above its
  *  fields: the call and the reason first, then what came with it. For
- *  someone with full edit it says how to confirm, and takes an answer; for
+ *  someone with full edit it takes an answer to a question; for
  *  its author it offers Take back, or Got it once answered. Also the box a
  *  check-first person writes a question in. Nothing when there is neither. */
 function ForBryceCard({
@@ -8630,15 +8621,14 @@ function ForBryceCard({
             {item.error ? ` (${item.error})` : ''}, so there is nothing left to
             confirm.
           </p>
-        ) : mode === 'edit' ? (
-          <p className={styles.note}>
-            {CONFIRM_HINT[fb.did]} You can change anything first, or decide
-            differently.
-          </p>
         ) : (
-          <p className={styles.note}>
-            Waiting for {CHECKER_NAME}. Nothing has changed on the site.
-          </p>
+          // Someone with full edit gets no line here: the item's own
+          // buttons decide it, as on any other item.
+          mode !== 'edit' && (
+            <p className={styles.note}>
+              Waiting for {CHECKER_NAME}. Nothing has changed on the site.
+            </p>
+          )
         )}
       </>
     )
