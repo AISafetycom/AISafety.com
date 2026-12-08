@@ -129,6 +129,7 @@ export async function POST(req: NextRequest) {
     cards: back.cards,
     removed: back.removed,
     removedSections: back.removedSections,
+    subject: back.subject,
     ticks,
   })
 }
