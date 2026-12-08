@@ -3672,6 +3672,9 @@ button.chatFileChip:hover {
   flex-wrap: wrap;
   font-size: 14px;
   font-weight: 600;
+  /* It is an h3, and the site's h3 pulls letters 1.1px together for its
+     22px headings, far too tight at this size. */
+  letter-spacing: 0;
   color: var(--q-text);
 }
 
