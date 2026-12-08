@@ -26,6 +26,10 @@
       "schedule": "*/10 * * * *"
     },
     {
+      "path": "/api/admin/chatbot/key-check",
+      "schedule": "*/10 * * * *"
+    },
+    {
       "path": "/api/admin/newsletter/archive",
       "schedule": "37 6 * * *"
     },
