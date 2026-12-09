@@ -3649,7 +3649,13 @@ function QueueInbox({
         ? byUrgency(urgentAt(a), urgentAt(b))
         : 0) ||
       (fbAt(a) < fbAt(b) ? -1 : 1)
-    groups.fromTeam.sort(fromOrder)
+    // From Rob is in page order, the site's nav order as in the other
+    // sections (rules by rulebook), and in that order inside each page
+    // (Bryce, 9 Dec 2026: "Please order From Rob by page"). No sub-heads:
+    // its rows name their page.
+    groups.fromTeam = splitByPage(groups.fromTeam.sort(fromOrder)).flatMap(
+      g => g.items
+    )
     groups.withBryce.sort(fromOrder)
     groups.answered.sort(fromOrder)
     // Longest wait first: the next to come back on its own.
