@@ -45,6 +45,7 @@ import {
 } from '@/lib/admin/queue-passed'
 import { URL_KEYS, listingLink } from '@/lib/admin/queue-link'
 import { LEFT_OUT_KEY, withLeftOut } from '@/lib/admin/queue-left-out'
+import { withGrantWords } from '@/lib/admin/queue-grant-size'
 import {
   heldRepeat,
   rulePopKey,
@@ -8876,7 +8877,7 @@ function Detail({
   onImage,
   onWrote,
   d,
-  setD,
+  setD: setDraft,
   act,
   onWait,
   onSavePublic,
@@ -9096,6 +9097,14 @@ function Detail({
         }
       : (live?.fields ?? item.fields ?? {})
   const types = new Map((live?.schema ?? []).map(f => [f.name, f]))
+  // An edit to Grant min or Grant max puts the new figure into the card's
+  // Grant size wording too (queue-grant-size.ts).
+  const setD = (patch: Partial<Draft>) =>
+    setDraft(
+      patch.edits
+        ? { ...patch, edits: withGrantWords(d.edits, patch.edits, original) }
+        : patch
+    )
   const editsToSave = () => coerceEdits(activeEdits(d), original, types)
   // An addition's fields as its field list shows them. An applied one
   // shows what its decision wrote, over the record as read: a read made
@@ -9114,7 +9123,7 @@ function Detail({
   }>({ id: '', fields: {}, error: null })
   const fixNow = fixing.id === item.id ? fixing : null
   const canFix = Boolean(onFix)
-  const fixWith = (field: string, edits: Record<string, unknown>) => {
+  const fixWith = (edits: Record<string, unknown>) => {
     if (!onFix) return
     const id = item.id
     setFixing(prev => ({
@@ -9126,14 +9135,22 @@ function Detail({
       setFixing(prev => {
         if (prev.id !== id) return prev
         const fields = { ...prev.fields }
-        delete fields[field]
+        for (const k of Object.keys(edits)) delete fields[k]
         return { id, fields, error }
       })
     )
   }
+  // A fixed Grant min or max takes the card's wording with it, as an edit
+  // before the decision does.
   const fix = onFix
     ? (field: string, text: string) =>
-        fixWith(field, coerceEdits({ [field]: text }, original, types))
+        fixWith(
+          coerceEdits(
+            withGrantWords({}, { [field]: text }, shownFields),
+            original,
+            types
+          )
+        )
     : null
   // The fixes on their way, as the change rows hold values: text.
   const fixText = editsAsText(fixNow?.fields ?? {})
@@ -10455,7 +10472,7 @@ function Detail({
                         canChange
                           ? () => leaveOut(c.field, false)
                           : canFix && !LISTING_SWITCHES.has(c.field)
-                            ? () => fixWith(c.field, { [c.field]: c.to })
+                            ? () => fixWith({ [c.field]: c.to })
                             : null
                       }
                     />
