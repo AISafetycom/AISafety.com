@@ -135,6 +135,7 @@ import {
   rowNote,
   staleDrafts,
   suggestionAt,
+  suggestTone,
   suggestWord,
   type ForBryce,
   type Print,
@@ -7873,14 +7874,36 @@ function QueueInbox({
   )
 }
 
+/** A suggestion's colour class (suggestTone): teal go, red no, amber
+ *  later, as Fable's verdicts. */
+const TONE_CLASS = {
+  go: styles.toneGo,
+  no: styles.toneNo,
+  later: styles.toneLater,
+} as const
+
+/** The icon beside a suggestion's call, as on its button. */
+function suggestIcon(did: SuggestDid): string {
+  if (did === 'accept') return ICON.check
+  if (did === 'later') return ICON.clock
+  if (did === 'delete') return ICON.trash
+  return ICON.x
+}
+
 /** "Rob suggests Publish", "Rob asked", "Bryce answered" on a list row
  *  (queue-suggest.ts); "You …" on the suggester's own rows. */
 function ForBryceTag({ fb, item }: { fb: ForBryce; item: QueueItem }) {
   const me = useContext(MeContext)
   const mine = fb.by !== null && fb.by === me
   const text = rowNote(fb, item.type)
+  // A suggestion is a pill in its call's colour, so a Reject and an Apply
+  // tell apart at a glance; a question keeps the plain accent line.
+  const call =
+    fb.kind === 'suggest'
+      ? `${styles.forBryceCall} ${TONE_CLASS[suggestTone(fb.did)]}`
+      : ''
   return (
-    <span className={`${styles.withIcon} ${styles.forBryceTag}`}>
+    <span className={`${styles.withIcon} ${styles.forBryceTag} ${call}`}>
       <Icon src={fb.kind === 'ask' ? ICON.question : ICON.person} size={12} />
       {mine && fb.kind === 'suggest'
         ? `You suggest ${suggestWord(fb.did, item.type)}`
@@ -8713,10 +8736,18 @@ function ForBryceCard({
     const what = suggestWord(fb.did, item.type)
     body = (
       <>
-        <h3 className={`${styles.forBryceHead} ${styles.withIcon}`}>
-          <Icon src={ICON.person} size={12} />
-          {who} {mine ? 'suggested' : 'suggests'} {what}
-          <span className={styles.when}>{ago(fb.at)}</span>
+        {/* Who and when small, the call itself big in its colour, as
+            "Fable says" heads the panel beside it. */}
+        <h3 className={`${styles.forBryceHead} ${styles.suggestHead}`}>
+          <span className={`${styles.verdictKicker} ${styles.withIcon}`}>
+            <Icon src={ICON.person} size={12} />
+            {who} {mine ? 'suggested' : 'suggests'}
+            <span className={styles.when}>{ago(fb.at)}</span>
+          </span>
+          <span className={`${styles.verdictBig} ${styles.withIcon}`}>
+            <Icon src={suggestIcon(fb.did)} size={16} />
+            {what}
+          </span>
         </h3>
         {fb.reason && <p className={styles.quote}>{fb.reason}</p>}
         {fb.did === 'reject' && fb.rejectReply && (
@@ -8819,8 +8850,9 @@ function ForBryceCard({
       : mode === 'edit' && isWaiting(fb) && (closed || fb.kind === 'suggest')
         ? 'Dismiss'
         : null
+  const tone = fb.kind === 'suggest' ? TONE_CLASS[suggestTone(fb.did)] : ''
   return (
-    <section className={`${styles.panel} ${styles.forBryce}`}>
+    <section className={`${styles.panel} ${styles.forBryce} ${tone}`}>
       {body}
       {button && (
         <div className={styles.buttons}>
