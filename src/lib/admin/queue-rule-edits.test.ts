@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import {
+  editBoxText,
   editChanges,
+  HAND_EDIT,
+  handEditOf,
   ownChatRule,
   RULE_CHAT_BY,
   ruleChatByOf,
   ruleEditsOf,
   ruleMarkOf,
+  rewriteRuleEdit,
   shownEdit,
   withOwnRules,
 } from './queue-rule-edits'
@@ -209,4 +213,164 @@ describe('whose own chat drafted a rule', () => {
     // The address stays off the page: JSON leaves the symbol out.
     expect(JSON.stringify(out)).not.toContain('example.org')
   })
+})
+
+// Bryce, 9 Dec 2026: "Let's make the exact rules editable manually."
+describe('a rule’s wording typed on its card', () => {
+  const ANCHOR = '## Grants'
+  const OLD = '- Grant min and max are\n  the page’s exact amounts.'
+  const MINE = '- Grant min and max are the card’s rounded figures.'
+  const edit = {
+    file: '~/Broom/review-rules.md',
+    find: `${ANCHOR}\nAfter.`,
+    replace: `${ANCHOR}\n${OLD}\nAfter.`,
+  }
+  const HAND = { at: '2026-12-09T10:00:00.000Z', by: 'Bryce Robertson' }
+  const rule = (over: Record<string, unknown> = {}) => ({
+    kind: 'rule',
+    title: 'Grant min and max',
+    summary: 'Use the card’s figures.',
+    applies_to: 'Fable Review of Broom’s flags (Broom/review-rules.md)',
+    wording: '- Grant min and max are the page’s exact amounts.',
+    was: null,
+    diff: '--- a/Broom/review-rules.md',
+    edits: [edit],
+    replay: { for: 'rule:Broom/review-rules.md:abc', checked: 42 },
+    based_on: ['recA'],
+    ...over,
+  })
+
+  it('opens the box on the lines the edit puts in, as written in the file', () => {
+    expect(editBoxText(edit)).toBe(OLD)
+    // A rewrite: only its new lines, not the ones that place it.
+    expect(
+      editBoxText({ file: 'f', find: 'a\nold\nc', replace: 'a\nnew\nc' })
+    ).toBe('new')
+    // Nothing to type over in an edit that only takes words out.
+    expect(
+      editBoxText({ file: 'f', find: 'a\ndrop\nc', replace: 'a\nc' })
+    ).toBeNull()
+  })
+
+  it('puts his words where the old ones were, after the same anchor', () => {
+    const out = rewriteRuleEdit(rule(), 0, MINE, HAND)
+    expect(out?.edits).toEqual([
+      { ...edit, replace: `${ANCHOR}\n${MINE}\nAfter.` },
+    ])
+    expect(out?.[HAND_EDIT]).toEqual(HAND)
+    // The card says what the edits now write; the old test and diff go.
+    expect(out?.wording).toBe(MINE)
+    expect(out?.was).toBeNull()
+    expect(out).not.toHaveProperty('replay')
+    expect(out).not.toHaveProperty('diff')
+    // The rest of the rule stays as it was.
+    expect(out?.title).toBe('Grant min and max')
+    expect(out?.summary).toBe('Use the card’s figures.')
+    expect(out?.based_on).toEqual(['recA'])
+  })
+
+  it('tidies the box’s line ends and keeps indentation', () => {
+    const out = rewriteRuleEdit(
+      rule(),
+      0,
+      '\r\n- First line   \r\n    still the first\n\n',
+      HAND
+    )
+    expect((out?.edits as { replace: string }[])[0].replace).toBe(
+      `${ANCHOR}\n- First line\n    still the first\nAfter.`
+    )
+    expect(out?.wording).toBe('- First line still the first')
+  })
+
+  it('leaves a marked rule’s card text for the Mac to write from the edits', () => {
+    const out = rewriteRuleEdit(
+      rule({ bryce_applies: { why: 'x', chat: 'rob@example.org' } }),
+      0,
+      MINE,
+      HAND
+    )
+    expect(out).not.toHaveProperty('wording')
+    expect(out).not.toHaveProperty('was')
+    expect(out).not.toHaveProperty('diff')
+    expect(out?.bryce_applies).toEqual({ why: 'x', chat: 'rob@example.org' })
+  })
+
+  it('changes only the edit it was typed in, keeping what rides on each', () => {
+    const second = {
+      file: '~/Broom/review-rules.md',
+      find: 'x\nold\ny',
+      replace: 'x\nnew\ny',
+      sha: 'abc',
+    }
+    const out = rewriteRuleEdit(
+      rule({ edits: [edit, second] }),
+      1,
+      'newer',
+      HAND
+    )
+    expect(out?.edits).toEqual([edit, { ...second, replace: 'x\nnewer\ny' }])
+    expect(out?.wording).toBe(`${readableOld()}\n\nnewer`)
+    expect(out?.was).toBe('old')
+  })
+
+  it('is nothing when the words are the same', () => {
+    expect(rewriteRuleEdit(rule(), 0, `${OLD}\n`, HAND)).toBeNull()
+  })
+
+  it('refuses what can’t go in, with a sentence for the page', () => {
+    expect(() => rewriteRuleEdit(rule(), 0, '  \n ', HAND)).toThrow(/empty/)
+    expect(() => rewriteRuleEdit(rule(), 0, 'x'.repeat(20001), HAND)).toThrow(
+      /longer/
+    )
+    // Typed back to what the file says: Apply would change nothing.
+    expect(() =>
+      rewriteRuleEdit(
+        rule({
+          edits: [{ file: 'f', find: 'a\nold\nc', replace: 'a\nnew\nc' }],
+        }),
+        0,
+        'old',
+        HAND
+      )
+    ).toThrow(/says already/)
+    expect(() =>
+      rewriteRuleEdit(
+        rule({ edits: [{ file: 'f', find: 'a\ndrop\nc', replace: 'a\nc' }] }),
+        0,
+        'x',
+        HAND
+      )
+    ).toThrow(/only takes words out/)
+    expect(() => rewriteRuleEdit(rule(), 3, 'x', HAND)).toThrow(
+      /could not be read/
+    )
+    expect(() =>
+      rewriteRuleEdit(rule({ edits: [{ file: 'f' }] }), 0, 'x', HAND)
+    ).toThrow(/could not be read/)
+    // The public page holds its text in a template literal.
+    expect(() =>
+      rewriteRuleEdit(
+        rule({
+          edits: [
+            { file: '~/Comb/listing-policy.md', find: 'a', replace: 'a\nb' },
+          ],
+        }),
+        0,
+        'Use `code`.',
+        HAND
+      )
+    ).toThrow(/backtick/)
+  })
+
+  it('reads who typed it, as a name only', () => {
+    expect(handEditOf(HAND)).toEqual(HAND)
+    expect(handEditOf({ at: 'x', by: 7 })).toEqual({ at: 'x', by: null })
+    for (const none of [undefined, null, 'yes', { by: 'Bryce' }]) {
+      expect(handEditOf(none)).toBeNull()
+    }
+  })
+
+  function readableOld() {
+    return '- Grant min and max are the page’s exact amounts.'
+  }
 })
