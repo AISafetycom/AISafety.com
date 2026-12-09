@@ -1000,8 +1000,8 @@ export default function CommunitiesMap({ communities }: CommunitiesMapProps) {
           >
             {mapFailed ? (
               <p className="paragraph-small">
-                The map needs WebGL, which is off in this browser. Every
-                community is listed below.
+                The map needs WebGL, which isn’t available in this browser.
+                Every community is listed below.
               </p>
             ) : (
               <>
