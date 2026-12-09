@@ -11099,83 +11099,99 @@ function Detail({
               <span>{foundText}</span>
             </div>
           )}
-          {answered ? (
-            // The review before their answer, in its own color when the one
-            // with their answer (the panel's color) differs from it.
-            <>
-              <div
-                className={`${styles.verdictHead} ${
-                  answered.before.verdict !== item.verdict
-                    ? verdictClass(answered.before)
-                    : ''
-                }`}
-              >
-                <span className={styles.verdictKicker}>Fable says</span>
-                <span className={`${styles.verdictBig} ${styles.withIcon}`}>
-                  <Icon src={verdictIcon(answered.before)} size={16} />
-                  {verdictWord(answered.before)}
-                </span>
-                <span className={styles.verdictRevised}>
-                  {answered.after.verdict === answered.before.verdict
-                    ? `Reviewed again with their answer, ${answeredWhere}`
-                    : `Changed to “${verdictWord(answered.after)}” with their answer, ${answeredWhere}`}
-                </span>
-              </div>
-              <ul className={styles.reasons}>
-                {answered.before.reasons.map((r, i) => (
-                  <li key={i}>{r}</li>
-                ))}
-              </ul>
-            </>
-          ) : (
-            item.verdict && (
-              <div className={styles.verdictHead}>
-                <span className={styles.verdictKicker}>
-                  {item.flagUndo ? 'Fable now says' : 'Fable says'}
-                  {/* When its last review ran (9 Dec 2026, Bryce: "put a
+          {(answered ||
+            item.verdict ||
+            (item.type === 'Rule'
+              ? ruleReasonsShown(item.reasons)
+              : item.reasons
+            ).length > 0 ||
+            checked.length > 0) && (
+            // Fable's verdict and its reasons in a box of their own: the
+            // chat can change them, so they must not read as one more
+            // message in it (Bryce, 9 Dec 2026).
+            <div className={styles.verdictBox}>
+              {answered ? (
+                // The review before their answer, in its own color when the one
+                // with their answer (the panel's color) differs from it.
+                <>
+                  <div
+                    className={`${styles.verdictHead} ${
+                      answered.before.verdict !== item.verdict
+                        ? verdictClass(answered.before)
+                        : ''
+                    }`}
+                  >
+                    <span className={styles.verdictKicker}>Fable says</span>
+                    <span className={`${styles.verdictBig} ${styles.withIcon}`}>
+                      <Icon src={verdictIcon(answered.before)} size={16} />
+                      {verdictWord(answered.before)}
+                    </span>
+                    <span className={styles.verdictRevised}>
+                      {answered.after.verdict === answered.before.verdict
+                        ? `Reviewed again with their answer, ${answeredWhere}`
+                        : `Changed to “${verdictWord(answered.after)}” with their answer, ${answeredWhere}`}
+                    </span>
+                  </div>
+                  <ul className={styles.reasons}>
+                    {answered.before.reasons.map((r, i) => (
+                      <li key={i}>{r}</li>
+                    ))}
+                  </ul>
+                </>
+              ) : (
+                item.verdict && (
+                  <div className={styles.verdictHead}>
+                    <span className={styles.verdictKicker}>
+                      {item.flagUndo ? 'Fable now says' : 'Fable says'}
+                      {/* When its last review ran (9 Dec 2026, Bryce: "put a
                       thing showing when the last pass was"); after two
                       weeks the Mac has Fable look again. */}
-                  {item.reviewedAt && (
-                    <span
-                      className={`${styles.when} ${styles.kickerWhen}`}
-                      title={reviewedTitle(item.reviewedAt)}
-                    >
-                      reviewed {ago(item.reviewedAt)}
+                      {item.reviewedAt && (
+                        <span
+                          className={`${styles.when} ${styles.kickerWhen}`}
+                          title={reviewedTitle(item.reviewedAt)}
+                        >
+                          reviewed {ago(item.reviewedAt)}
+                        </span>
+                      )}
                     </span>
-                  )}
-                </span>
-                <span className={`${styles.verdictBig} ${styles.withIcon}`}>
-                  <Icon src={verdictIcon(item)} size={16} />
-                  {verdictWord(item)}
-                </span>
-                {flagRevisedNote(item) && (
-                  <span className={styles.verdictRevised}>
-                    {flagRevisedNote(item)}
-                  </span>
-                )}
-              </div>
-            )
-          )}
-          {!answered &&
-            item.reasons.length > 0 &&
-            (item.type === 'Rule' ? (
-              // A rule's bullets are the decisions it was learned from,
-              // under a heading that folds them away. Its key must differ
-              // from the Chat's below (a sibling keyed by the item id):
-              // sharing one left every rule visited stacked in the panel
-              // (18 Oct 2026).
-              <RuleReasons key={`reasons:${item.id}`} reasons={item.reasons} />
-            ) : (
-              <ul className={styles.reasons}>
-                {item.reasons.map((r, i) => (
-                  <li key={i}>{r}</li>
+                    <span className={`${styles.verdictBig} ${styles.withIcon}`}>
+                      <Icon src={verdictIcon(item)} size={16} />
+                      {verdictWord(item)}
+                    </span>
+                    {flagRevisedNote(item) && (
+                      <span className={styles.verdictRevised}>
+                        {flagRevisedNote(item)}
+                      </span>
+                    )}
+                  </div>
+                )
+              )}
+              {!answered &&
+                item.reasons.length > 0 &&
+                (item.type === 'Rule' ? (
+                  // A rule's bullets are the decisions it was learned from,
+                  // under a heading that folds them away. Its key must differ
+                  // from the Chat's below (a sibling keyed by the item id):
+                  // sharing one left every rule visited stacked in the panel
+                  // (18 Oct 2026).
+                  <RuleReasons
+                    key={`reasons:${item.id}`}
+                    reasons={item.reasons}
+                  />
+                ) : (
+                  <ul className={styles.reasons}>
+                    {item.reasons.map((r, i) => (
+                      <li key={i}>{r}</li>
+                    ))}
+                  </ul>
                 ))}
-              </ul>
-            ))}
-          {checked.length > 0 && (
-            // Keyed by the item, so a claim opened on one item does not
-            // stay open on the next.
-            <Checked key={`checked:${item.id}`} claims={checked} />
+              {checked.length > 0 && (
+                // Keyed by the item, so a claim opened on one item does not
+                // stay open on the next.
+                <Checked key={`checked:${item.id}`} claims={checked} />
+              )}
+            </div>
           )}
           {flagCheck && (
             <FieldFlags
@@ -14032,8 +14048,14 @@ function Checked({ claims }: { claims: CheckedClaim[] }) {
   )
 }
 
+/** A rule's lessons as the panel lists them: the line saying where Accept
+ *  puts it is left out. */
+function ruleReasonsShown(reasons: string[]): string[] {
+  return reasons.filter(r => !/^Accept puts it on /i.test(r))
+}
+
 function RuleReasons({ reasons }: { reasons: string[] }) {
-  const shown = reasons.filter(r => !/^Accept puts it on /i.test(r))
+  const shown = ruleReasonsShown(reasons)
   if (shown.length === 0) return null
   return (
     <details className={styles.findingMore} open>
