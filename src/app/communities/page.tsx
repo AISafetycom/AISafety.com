@@ -6,6 +6,7 @@ import CommunitiesMap from './CommunitiesMap'
 import CardsViewTracker from '@/components/CardsViewTracker'
 import styles from './page.module.css'
 import { getCommunities } from '@/lib/data/communities'
+import { inactiveLast } from '@/lib/community-order'
 import { communityMeta } from './card'
 import { pageMetadata } from '@/lib/page-metadata'
 import { SITE_PAGES } from '@/lib/site-pages'
@@ -73,7 +74,7 @@ export default async function CommunitiesPage() {
         </ul>
 
         {/* Main Content with Search, Cards, and Filters */}
-        <CommunitiesClient communities={communities} />
+        <CommunitiesClient communities={inactiveLast(communities)} />
       </div>
     </div>
   )

@@ -45,6 +45,7 @@ import {
 } from '@/lib/admin/queue-passed'
 import { URL_KEYS, listingLink } from '@/lib/admin/queue-link'
 import { LEFT_OUT_KEY, withLeftOut } from '@/lib/admin/queue-left-out'
+import { withGrantWords } from '@/lib/admin/queue-grant-size'
 import {
   heldRepeat,
   rulePopKey,
@@ -134,6 +135,7 @@ import {
   rowNote,
   staleDrafts,
   suggestionAt,
+  suggestTone,
   suggestWord,
   type ForBryce,
   type Print,
@@ -439,7 +441,8 @@ function splitByPage(list: QueueItem[]): PageGroup[] {
     let group = byKey.get(key)
     if (!group) {
       const none = isRule(item) ? NO_RULEBOOK_LABEL : NO_PAGE_LABEL
-      group = { key, label: key || none, items: [] }
+      const heading = isRule(item) ? ruleBookOf(item)?.heading : undefined
+      group = { key, label: heading ?? (key || none), items: [] }
       byKey.set(key, group)
     }
     group.items.push(item)
@@ -489,13 +492,20 @@ const ICON = {
 // Its row gets that thing's icon ("Comb: …" Comb's, "Listing policy: …" a
 // page) and the Rules list groups by it, in this order, instead of by
 // resource page (Bryce, 17 Nov 2026). Both Fable Review rulebooks get
-// Fable's stars.
-const RULEBOOKS: ReadonlyArray<{ name: string; icon: string }> = [
+// Fable's stars. `heading`, where given, is the Rules list's sub-head in
+// place of the name: the two review rulebooks are told apart there by what
+// they review, while titles and everywhere else keep "Fable Review" (Bryce,
+// 9 Dec 2026). The name still matches the title the Mac writes.
+const RULEBOOKS: ReadonlyArray<{
+  name: string
+  icon: string
+  heading?: string
+}> = [
   { name: 'Listing policy', icon: ICON.policy },
-  { name: 'Fable Review', icon: ICON.stars },
+  { name: 'Fable Review', icon: ICON.stars, heading: 'Addition Review' },
   { name: 'Comb', icon: ICON.comb },
   { name: 'Descriptions', icon: ICON.writing },
-  { name: 'Broom review', icon: ICON.stars },
+  { name: 'Broom review', icon: ICON.stars, heading: 'Change Review' },
   { name: 'Broom', icon: ICON.broom },
   { name: 'Discord intake', icon: ICON.discord },
 ]
@@ -3639,7 +3649,13 @@ function QueueInbox({
         ? byUrgency(urgentAt(a), urgentAt(b))
         : 0) ||
       (fbAt(a) < fbAt(b) ? -1 : 1)
-    groups.fromTeam.sort(fromOrder)
+    // From Rob is in page order, the site's nav order as in the other
+    // sections (rules by rulebook), and in that order inside each page
+    // (Bryce, 9 Dec 2026: "Please order From Rob by page"). No sub-heads:
+    // its rows name their page.
+    groups.fromTeam = splitByPage(groups.fromTeam.sort(fromOrder)).flatMap(
+      g => g.items
+    )
     groups.withBryce.sort(fromOrder)
     groups.answered.sort(fromOrder)
     // Longest wait first: the next to come back on its own.
@@ -7872,14 +7888,36 @@ function QueueInbox({
   )
 }
 
+/** A suggestion's colour class (suggestTone): teal go, red no, amber
+ *  later, as Fable's verdicts. */
+const TONE_CLASS = {
+  go: styles.toneGo,
+  no: styles.toneNo,
+  later: styles.toneLater,
+} as const
+
+/** The icon beside a suggestion's call, as on its button. */
+function suggestIcon(did: SuggestDid): string {
+  if (did === 'accept') return ICON.check
+  if (did === 'later') return ICON.clock
+  if (did === 'delete') return ICON.trash
+  return ICON.x
+}
+
 /** "Rob suggests Publish", "Rob asked", "Bryce answered" on a list row
  *  (queue-suggest.ts); "You …" on the suggester's own rows. */
 function ForBryceTag({ fb, item }: { fb: ForBryce; item: QueueItem }) {
   const me = useContext(MeContext)
   const mine = fb.by !== null && fb.by === me
   const text = rowNote(fb, item.type)
+  // A suggestion is a pill in its call's colour, so a Reject and an Apply
+  // tell apart at a glance; a question keeps the plain accent line.
+  const call =
+    fb.kind === 'suggest'
+      ? `${styles.forBryceCall} ${TONE_CLASS[suggestTone(fb.did)]}`
+      : ''
   return (
-    <span className={`${styles.withIcon} ${styles.forBryceTag}`}>
+    <span className={`${styles.withIcon} ${styles.forBryceTag} ${call}`}>
       <Icon src={fb.kind === 'ask' ? ICON.question : ICON.person} size={12} />
       {mine && fb.kind === 'suggest'
         ? `You suggest ${suggestWord(fb.did, item.type)}`
@@ -8712,10 +8750,18 @@ function ForBryceCard({
     const what = suggestWord(fb.did, item.type)
     body = (
       <>
-        <h3 className={`${styles.forBryceHead} ${styles.withIcon}`}>
-          <Icon src={ICON.person} size={12} />
-          {who} {mine ? 'suggested' : 'suggests'} {what}
-          <span className={styles.when}>{ago(fb.at)}</span>
+        {/* Who and when small, the call itself big in its colour, as
+            "Fable says" heads the panel beside it. */}
+        <h3 className={`${styles.forBryceHead} ${styles.suggestHead}`}>
+          <span className={`${styles.verdictKicker} ${styles.withIcon}`}>
+            <Icon src={ICON.person} size={12} />
+            {who} {mine ? 'suggested' : 'suggests'}
+            <span className={styles.when}>{ago(fb.at)}</span>
+          </span>
+          <span className={`${styles.verdictBig} ${styles.withIcon}`}>
+            <Icon src={suggestIcon(fb.did)} size={16} />
+            {what}
+          </span>
         </h3>
         {fb.reason && <p className={styles.quote}>{fb.reason}</p>}
         {fb.did === 'reject' && fb.rejectReply && (
@@ -8818,8 +8864,9 @@ function ForBryceCard({
       : mode === 'edit' && isWaiting(fb) && (closed || fb.kind === 'suggest')
         ? 'Dismiss'
         : null
+  const tone = fb.kind === 'suggest' ? TONE_CLASS[suggestTone(fb.did)] : ''
   return (
-    <section className={`${styles.panel} ${styles.forBryce}`}>
+    <section className={`${styles.panel} ${styles.forBryce} ${tone}`}>
       {body}
       {button && (
         <div className={styles.buttons}>
@@ -8848,7 +8895,7 @@ function Detail({
   onImage,
   onWrote,
   d,
-  setD,
+  setD: setDraft,
   act,
   onWait,
   onSavePublic,
@@ -9068,6 +9115,14 @@ function Detail({
         }
       : (live?.fields ?? item.fields ?? {})
   const types = new Map((live?.schema ?? []).map(f => [f.name, f]))
+  // An edit to Grant min or Grant max puts the new figure into the card's
+  // Grant size wording too (queue-grant-size.ts).
+  const setD = (patch: Partial<Draft>) =>
+    setDraft(
+      patch.edits
+        ? { ...patch, edits: withGrantWords(d.edits, patch.edits, original) }
+        : patch
+    )
   const editsToSave = () => coerceEdits(activeEdits(d), original, types)
   // An addition's fields as its field list shows them. An applied one
   // shows what its decision wrote, over the record as read: a read made
@@ -9086,7 +9141,7 @@ function Detail({
   }>({ id: '', fields: {}, error: null })
   const fixNow = fixing.id === item.id ? fixing : null
   const canFix = Boolean(onFix)
-  const fixWith = (field: string, edits: Record<string, unknown>) => {
+  const fixWith = (edits: Record<string, unknown>) => {
     if (!onFix) return
     const id = item.id
     setFixing(prev => ({
@@ -9098,14 +9153,22 @@ function Detail({
       setFixing(prev => {
         if (prev.id !== id) return prev
         const fields = { ...prev.fields }
-        delete fields[field]
+        for (const k of Object.keys(edits)) delete fields[k]
         return { id, fields, error }
       })
     )
   }
+  // A fixed Grant min or max takes the card's wording with it, as an edit
+  // before the decision does.
   const fix = onFix
     ? (field: string, text: string) =>
-        fixWith(field, coerceEdits({ [field]: text }, original, types))
+        fixWith(
+          coerceEdits(
+            withGrantWords({}, { [field]: text }, shownFields),
+            original,
+            types
+          )
+        )
     : null
   // The fixes on their way, as the change rows hold values: text.
   const fixText = editsAsText(fixNow?.fields ?? {})
@@ -10427,7 +10490,7 @@ function Detail({
                         canChange
                           ? () => leaveOut(c.field, false)
                           : canFix && !LISTING_SWITCHES.has(c.field)
-                            ? () => fixWith(c.field, { [c.field]: c.to })
+                            ? () => fixWith({ [c.field]: c.to })
                             : null
                       }
                     />

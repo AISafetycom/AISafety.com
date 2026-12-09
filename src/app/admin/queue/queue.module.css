@@ -3690,6 +3690,53 @@ button.chatFileChip:hover {
   font-weight: 600;
 }
 
+/* A suggestion's call in its colour, as a Fable verdict's: teal go (Publish,
+   Apply), red no (Reject, Delete), amber later. Bryce, 9 Dec 2026: "make it
+   more obvious what Rob suggested … Maybe a big color". */
+.toneGo {
+  --tone: var(--q-accent);
+  --tone-soft: var(--q-accent-soft);
+}
+
+.toneNo {
+  --tone: var(--q-danger);
+  --tone-soft: var(--q-danger-soft);
+}
+
+.toneLater {
+  --tone: var(--q-warn);
+  --tone-soft: var(--q-warn-soft);
+}
+
+/* The card above the fields: tinted all over, like Fable's panel. */
+.forBryce.toneGo,
+.forBryce.toneNo,
+.forBryce.toneLater {
+  border-left: 5px solid var(--tone);
+  background: var(--tone-soft);
+}
+
+/* Its heading: who and when small above, the call big below. */
+.suggestHead {
+  display: grid;
+  gap: 2px;
+  color: var(--tone);
+}
+
+.suggestHead .when {
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 400;
+}
+
+/* On a list row: a pill in the call's colour. */
+.forBryceCall {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--tone-soft);
+  color: var(--tone);
+}
+
 /* The suggester's note, ahead of the buttons it goes with. */
 .suggestNote {
   flex: 1 1 220px;

@@ -51,6 +51,7 @@ describe('the demo Airtable', () => {
       'recDEMOQUEUE00006',
       'recDEMOQUEUE00007',
       'recDEMOQUEUE00008',
+      'recDEMOQUEUE00011',
       'recDEMOQUEUE00009',
       'recDEMOQUEUE00010',
     ])
