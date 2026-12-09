@@ -159,11 +159,14 @@ import {
 } from '@/lib/admin/queue-record-read'
 import { COMPUTED_TYPES, HOUSEKEEPING } from '@/lib/admin/queue-fields'
 import {
+  editBoxText,
   editChanges,
   shownEdit,
+  type HandEdit,
   type RuleEdit,
   type RuleMark,
 } from '@/lib/admin/queue-rule-edits'
+import { readable } from '@/lib/admin/queue-rule-public'
 import type { ChatKind } from '@/lib/admin/queue-team-chat'
 import { teamChatFetch } from '@/lib/admin/queue-team-chat-transport'
 import { cleanStatusRows, mergeStatusRows } from '@/lib/admin/queue-chat-shared'
@@ -1971,6 +1974,15 @@ interface Draft {
    *  save, and never goes while one is refused. */
   publicText: string | null
   publicError: string | null
+  /** One of a rule's edits open for typing what it puts in its file, by
+   *  its place in the rule's edits (Bryce, 9 Dec 2026: "Let's make the
+   *  exact rules editable manually"); null = none. */
+  editingRule: number | null
+  /** His words for that edit not on the row yet: being saved, or refused
+   *  (ruleError says why). null = the row's words. Apply waits for a save,
+   *  and never goes while one is refused. */
+  ruleText: { index: number; text: string } | null
+  ruleError: string | null
   /** "Bryce checks first": a note to go with a suggested Publish, Delete or
    *  Review again in a week (a suggested Reject carries its reason). */
   note: string
@@ -1999,6 +2011,9 @@ const FRESH: Draft = {
   editingPublic: false,
   publicText: null,
   publicError: null,
+  editingRule: null,
+  ruleText: null,
+  ruleError: null,
   note: '',
   seed: null,
   busy: false,
@@ -4892,6 +4907,86 @@ function QueueInbox({
     [canEdit, setDraft, refreshRow]
   )
 
+  // A rule's wording as he retyped it, on its way to the row: Apply waits
+  // for it, so the words that go in are the ones on the card.
+  const ruleSaves = useRef<Record<string, Promise<QueueItem | null>>>({})
+
+  /** His own words for what one of a rule's edits puts in its file, saved
+   *  on the row as the box closes (saveRuleWording). Refused words stay in
+   *  the open box with the reason under it; words that met a newer wording
+   *  (the chat rewrote it) stay too, and the card reads the row again so he
+   *  sees what changed before he saves them over it. */
+  const saveRule = useCallback(
+    (item: QueueItem, index: number, text: string) => {
+      const edit = item.ruleEdits?.[index]
+      const seen = edit ? editBoxText(edit) : null
+      if (!canEdit || seen === null) return
+      if (text === seen) {
+        setDraft(item.id, {
+          editingRule: null,
+          ruleText: null,
+          ruleError: null,
+        })
+        return
+      }
+      setDraft(item.id, {
+        editingRule: null,
+        ruleText: { index, text },
+        ruleError: null,
+      })
+      const refused = (why: string) =>
+        setDraft(item.id, { editingRule: index, ruleError: why })
+      const send = async (): Promise<QueueItem | null> => {
+        try {
+          const res = await fetch(API, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              id: item.id,
+              action: 'wording',
+              index,
+              text,
+              seen,
+            }),
+          })
+          const data = (await res.json()) as {
+            item?: QueueItem
+            error?: string
+          }
+          if (!res.ok || !data.item) {
+            refused(data.error ?? `HTTP ${res.status}`)
+            if (res.status === 412 || res.status === 409) {
+              await refreshRow(item)
+            }
+            return null
+          }
+          // A read of the list that began before this landed is stale now.
+          loadSeq.current++
+          const updated = {
+            ...data.item,
+            logo: data.item.logo ?? item.logo,
+            url: data.item.url ?? item.url,
+          }
+          setItems(prev =>
+            prev ? prev.map(i => (i.id === updated.id ? updated : i)) : prev
+          )
+          setDraft(item.id, { ruleText: null, ruleError: null })
+          return updated
+        } catch {
+          refused('No answer from the site; the wording is as it was.')
+          return null
+        }
+      }
+      const run = send().finally(() => {
+        if (ruleSaves.current[item.id] === run) {
+          delete ruleSaves.current[item.id]
+        }
+      })
+      ruleSaves.current[item.id] = run
+    },
+    [canEdit, setDraft, refreshRow]
+  )
+
   /** A field fixed on an addition already published, from Done today: it
    *  goes straight onto the live listing (fixItem). Resolves to an error to
    *  show, or null. */
@@ -5490,6 +5585,24 @@ function QueueInbox({
           draftsRef.current[item.id] ??
           draftOfRow(itemsRef.current, item.id)
         ).keepInternal ?? item.rulePublicChoice === 'internal'
+      // The same for the rule's own wording, retyped on its card.
+      if (action === 'accept' && item.type === 'Rule') {
+        const saving = ruleSaves.current[item.id]
+        if (saving) {
+          const saved = await saving
+          pub = saved?.rulePublic ?? pub
+          shown = saved?.shown ?? shown
+        }
+        const d = draftsRef.current[item.id]
+        if (d?.editingRule != null || d?.ruleText != null) {
+          setDraft(item.id, {
+            busy: false,
+            error:
+              'Not applied: your new wording is not saved yet. Save it in its box, or press Esc there to keep the saved words.',
+          })
+          return
+        }
+      }
       if (action === 'accept' && item.type === 'Rule' && pub) {
         const saving = publicSaves.current[item.id]
         if (saving) {
@@ -7268,6 +7381,7 @@ function QueueInbox({
                 act={(action, extra) => void act(selected, action, extra)}
                 onWait={on => void setWaiting(selected, on)}
                 onSavePublic={text => savePublic(selected, text)}
+                onSaveRule={(index, text) => saveRule(selected, index, text)}
                 onRowChanged={() => void refreshRow(selected)}
                 replyHolds={isOpen(selected) && held.has(selected.id)}
                 replyWait={
@@ -7534,6 +7648,15 @@ function QueueInbox({
                   draft(popUp.id),
                   patch => setDraft(popUp.id, patch),
                   text => savePublic(popUp, text)
+                )
+              : null
+          }
+          wordingEdit={
+            canEdit
+              ? wordingEditOf(
+                  draft(popUp.id),
+                  patch => setDraft(popUp.id, patch),
+                  (index, text) => saveRule(popUp, index, text)
                 )
               : null
           }
@@ -8729,6 +8852,7 @@ function Detail({
   act,
   onWait,
   onSavePublic,
+  onSaveRule,
   onRowChanged,
   replyHolds = false,
   replyWait = null,
@@ -8804,6 +8928,9 @@ function Detail({
   /** A rule's public wording as he retyped it, to save on the row; none
    *  where it can't be edited. */
   onSavePublic?: (text: string) => void
+  /** A rule's wording (what its edit `index` puts in its file) as he
+   *  retyped it, to save on the row; none where it can't be edited. */
+  onSaveRule?: (index: number, text: string) => void
   /** The chat moved the item into or out of Waiting on them: read the row
    *  again. */
   onRowChanged: () => void
@@ -10481,6 +10608,11 @@ function Detail({
             publicEdit={
               onSavePublic && !readOnly && isOpen(item)
                 ? publicEditOf(d, setD, onSavePublic)
+                : null
+            }
+            wordingEdit={
+              onSaveRule && !readOnly && isOpen(item)
+                ? wordingEditOf(d, setD, onSaveRule)
                 : null
             }
           />
@@ -12576,6 +12708,7 @@ function RuleCard({
   onInternal,
   disabled,
   publicEdit,
+  wordingEdit,
 }: {
   item: QueueItem
   /** The wording for the public listing policy stays off the page. */
@@ -12583,6 +12716,7 @@ function RuleCard({
   onInternal: (internal: boolean) => void
   disabled: boolean
   publicEdit: PublicEdit | null
+  wordingEdit: WordingEdit | null
 }) {
   const { lead, rest } = leadSentence(
     item.summary ?? 'No summary was written for this rule.'
@@ -12604,7 +12738,9 @@ function RuleCard({
       others.length > 0 ||
       Boolean(item.appliesTo) ||
       Boolean(item.ruleWording))
-  const wording = <RuleWording item={item} />
+  const wording = (
+    <RuleWording item={item} edit={wordingEdit} disabled={disabled} />
+  )
   // A rule that came by way of a teammate: drawn from its edits, the thing
   // Apply writes, with the words written about them kept apart
   // (queue-rule-edits.ts).
@@ -12612,7 +12748,12 @@ function RuleCard({
     return (
       <section className={styles.block}>
         <p className={styles.note}>{ruleMarkLine(item.ruleMark)}</p>
-        <RuleEdits edits={item.ruleEdits} />
+        <RuleEdits
+          edits={item.ruleEdits}
+          hand={item.ruleHand}
+          edit={wordingEdit}
+          disabled={disabled}
+        />
         {!policy &&
           (test ? (
             <RuleTestStat test={test} />
@@ -12705,8 +12846,19 @@ function ruleMarkLine(mark: RuleMark): string {
 
 /** What Apply writes for a rule, read off its edits (queue-rule-edits.ts):
  *  for each, the file, the words that go in and the words they replace.
- *  Laid out like the wording of any rule. */
-function RuleEdits({ edits }: { edits: RuleEdit[] | null | undefined }) {
+ *  Laid out like the wording of any rule. With `edit`, the words that go
+ *  in open for typing on a click (Bryce, 9 Dec 2026). */
+function RuleEdits({
+  edits,
+  hand = null,
+  edit = null,
+  disabled = false,
+}: {
+  edits: RuleEdit[] | null | undefined
+  hand?: HandEdit | null
+  edit?: WordingEdit | null
+  disabled?: boolean
+}) {
   if (!edits) {
     return (
       <p className={styles.error}>
@@ -12718,16 +12870,22 @@ function RuleEdits({ edits }: { edits: RuleEdit[] | null | undefined }) {
   }
   return (
     <>
-      {edits.map((edit, i) => {
-        const shown = shownEdit(edit)
+      {edits.map((e, i) => {
+        const shown = shownEdit(e)
         return (
           <Fragment key={i}>
-            <h3 className={styles.h3}>Exact wording</h3>
+            <WordingHead hand={hand} edit={edit} indexes={[i]} />
             <p className={styles.note}>In {shown.file}</p>
-            {!editChanges(edit) ? (
+            {!editChanges(e) ? (
               <p className={styles.note}>This edit changes nothing.</p>
             ) : shown.in ? (
-              <blockquote className={styles.quote}>{shown.in}</blockquote>
+              <Wording
+                text={shown.in}
+                ruleEdit={e}
+                index={i}
+                edit={edit}
+                disabled={disabled}
+              />
             ) : (
               <p className={styles.note}>
                 Nothing is added: it only takes words out.
@@ -12744,6 +12902,160 @@ function RuleEdits({ edits }: { edits: RuleEdit[] | null | undefined }) {
           </Fragment>
         )
       })}
+    </>
+  )
+}
+
+/** The box for retyping what one of a rule's edits puts in its file, as
+ *  the card passes it to Wording. Null where the words can't be edited (a
+ *  decided rule, a view-only admin). */
+interface WordingEdit {
+  /** The edit whose box is open, by its place in the rule's edits. */
+  editing: number | null
+  /** His words not on the row yet: being saved, or refused. */
+  text: { index: number; text: string } | null
+  error: string | null
+  onEdit: (index: number) => void
+  onSave: (index: number, text: string) => void
+  onCancel: () => void
+}
+
+/** The box for a rule's wording, wired to the item's draft. */
+function wordingEditOf(
+  d: Draft,
+  setD: (patch: Partial<Draft>) => void,
+  onSave: (index: number, text: string) => void
+): WordingEdit {
+  return {
+    editing: d.editingRule,
+    text: d.ruleText,
+    error: d.ruleError,
+    onEdit: index => setD({ editingRule: index, ruleError: null }),
+    onSave,
+    onCancel: () =>
+      setD({ editingRule: null, ruleText: null, ruleError: null }),
+  }
+}
+
+/** The "Exact wording" heading, with who typed it when someone did, and
+ *  "saving" while words for one of `indexes` are on their way. */
+function WordingHead({
+  hand,
+  edit,
+  indexes,
+}: {
+  hand: HandEdit | null | undefined
+  edit: WordingEdit | null
+  indexes: number[]
+}) {
+  const saving =
+    edit?.text != null &&
+    edit.editing !== edit.text.index &&
+    indexes.includes(edit.text.index)
+  return (
+    <h3 className={styles.h3}>
+      Exact wording
+      {saving ? (
+        <em className={styles.edited}>saving</em>
+      ) : (
+        hand && (
+          <em className={styles.edited}>
+            edited by {hand.by ? firstName(hand.by) : 'hand'}
+          </em>
+        )
+      )}
+    </h3>
+  )
+}
+
+/** The words one of a rule's edits puts in its file (`text`, as the card
+ *  shows them), and with `edit` the box for retyping them: a click opens
+ *  them as they will be written in the file, and closing the box saves
+ *  them on the rule (Bryce, 9 Dec 2026: "Let's make the exact rules
+ *  editable manually"). Esc puts the saved words back. */
+function Wording({
+  text,
+  ruleEdit,
+  index,
+  edit,
+  disabled,
+}: {
+  text: string
+  ruleEdit: RuleEdit | null | undefined
+  index: number
+  edit: WordingEdit | null
+  disabled: boolean
+}) {
+  // Esc puts the saved words back: the blur that follows must not save
+  // what was typed.
+  const cancelled = useRef(false)
+  const box = ruleEdit ? editBoxText(ruleEdit) : null
+  const mine = edit?.text?.index === index ? edit.text.text : null
+  const saving = mine !== null && edit?.editing !== index
+  const shown = saving ? mine : text
+  // An edit that only takes words out has nothing to type over; the chat
+  // can still change it.
+  const canType = Boolean(edit) && box !== null
+  return (
+    <>
+      {edit && edit.editing === index && canType ? (
+        <textarea
+          ref={fitToText}
+          onInput={e => fitToText(e.currentTarget)}
+          className={`${styles.input} ${styles.publicInput}`}
+          aria-label="The rule’s exact wording"
+          rows={(mine ?? box ?? '').split('\n').length}
+          autoFocus
+          defaultValue={mine ?? box ?? ''}
+          onKeyDown={e => {
+            if (e.key === 'Escape') {
+              // Not the page's Esc, which would blur the box (a save) or
+              // close the pop-up.
+              e.preventDefault()
+              e.stopPropagation()
+              cancelled.current = true
+              edit.onCancel()
+            } else if (isDoneKey(e)) {
+              e.preventDefault()
+              e.currentTarget.blur()
+            }
+          }}
+          onFocus={() => {
+            cancelled.current = false
+          }}
+          onBlur={e => {
+            if (!cancelled.current) edit.onSave(index, e.target.value)
+          }}
+        />
+      ) : canType &&
+        !disabled &&
+        edit?.editing == null &&
+        edit?.text == null ? (
+        // One box at a time, and none while words are being saved.
+        <blockquote
+          className={`${styles.quote} ${styles.quoteEditable}`}
+          role="button"
+          tabIndex={0}
+          title="Click to edit"
+          onClick={() => edit?.onEdit(index)}
+          onKeyDown={e => {
+            if (e.key === 'Enter') {
+              e.preventDefault()
+              edit?.onEdit(index)
+            }
+          }}
+        >
+          {shown}
+          <span className={styles.draftHint}>
+            <Icon src={ICON.pencil} size={12} />
+          </span>
+        </blockquote>
+      ) : (
+        <blockquote className={styles.quote}>{shown}</blockquote>
+      )}
+      {edit?.error && edit.editing === index && (
+        <p className={styles.error}>{edit.error}</p>
+      )}
     </>
   )
 }
@@ -12805,15 +13117,60 @@ function RuleDescribed({ item }: { item: QueueItem }) {
 const RULE_OUTCOMES = ['breaks', 'unclear', 'fixes', 'keeps'] as const
 
 /** The rule as it will read in the rulebook, and the words it replaces when
- *  it rewrites one (9 Sept 2026: no diffs on the card). */
-function RuleWording({ item }: { item: QueueItem }) {
+ *  it rewrites one (9 Sept 2026: no diffs on the card). With `edit`, the
+ *  words open for typing on a click, as they will be written in the file:
+ *  one box for each edit that puts words in, so a rule that writes in
+ *  several places shows each place's words on their own (9 Dec 2026). */
+function RuleWording({
+  item,
+  edit = null,
+  disabled = false,
+}: {
+  item: QueueItem
+  edit?: WordingEdit | null
+  disabled?: boolean
+}) {
+  const typable = (item.ruleEdits ?? []).flatMap((e, i) => {
+    const box = editBoxText(e)
+    return box === null ? [] : [{ e, i, box }]
+  })
   return (
     <>
-      {item.ruleWording && (
+      {typable.length > 1 ? (
         <>
-          <h3 className={styles.h3}>Exact wording</h3>
-          <blockquote className={styles.quote}>{item.ruleWording}</blockquote>
+          <WordingHead
+            hand={item.ruleHand}
+            edit={edit}
+            indexes={typable.map(t => t.i)}
+          />
+          {typable.map(t => (
+            <Wording
+              key={t.i}
+              text={readable(t.box)}
+              ruleEdit={t.e}
+              index={t.i}
+              edit={edit}
+              disabled={disabled}
+            />
+          ))}
         </>
+      ) : (
+        item.ruleWording && (
+          <>
+            <WordingHead
+              hand={item.ruleHand}
+              edit={edit}
+              indexes={typable.map(t => t.i)}
+            />
+            <Wording
+              text={item.ruleWording}
+              ruleEdit={typable[0]?.e ?? null}
+              index={typable[0]?.i ?? 0}
+              edit={typable.length === 1 ? edit : null}
+              disabled={disabled}
+            />
+          </>
+        )
       )}
       {item.ruleWas && (
         <>
@@ -12873,6 +13230,7 @@ function RulePopUp({
   onRejecting,
   onInternal,
   publicEdit,
+  wordingEdit,
   onApply,
   onReject,
   onOpen,
@@ -12887,6 +13245,7 @@ function RulePopUp({
   onRejecting: (on: boolean) => void
   onInternal: (internal: boolean) => void
   publicEdit: PublicEdit | null
+  wordingEdit: WordingEdit | null
   onApply: () => void
   onReject: (reason: string) => void
   onOpen: () => void
@@ -12930,14 +13289,19 @@ function RulePopUp({
           // off its edits, never the words written about them.
           <>
             <p className={styles.note}>{ruleMarkLine(item.ruleMark)}</p>
-            <RuleEdits edits={item.ruleEdits} />
+            <RuleEdits
+              edits={item.ruleEdits}
+              hand={item.ruleHand}
+              edit={wordingEdit}
+              disabled={draft.busy}
+            />
           </>
         ) : (
           <>
             {item.summary && <p className={styles.rulePopWhy}>{lead}</p>}
             {/* The words that go into the rulebook, on the card itself, so
                 Apply never needs V first (Bryce, 19 Nov 2026). */}
-            <RuleWording item={item} />
+            <RuleWording item={item} edit={wordingEdit} disabled={draft.busy} />
           </>
         )}
         {/* A listing-policy row is only its wording: no test runs on it. */}

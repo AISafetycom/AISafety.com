@@ -53,6 +53,7 @@ import {
   requireShown,
   saveEdits,
   savePublicWording,
+  saveRuleWording,
   undoItem,
   unflagItem,
   waitItem,
@@ -1678,10 +1679,13 @@ describe('what a decision on a change or a rule is made on', () => {
     expect(got.rulePublicEdits).toBeNull()
   })
 
-  it('leaves a rule with no mark as it was', async () => {
+  it('leaves a rule with no mark as it was, but for its edits', async () => {
     const got = await read(ruleRow())
     expect('ruleMark' in got).toBe(false)
-    expect('ruleEdits' in got).toBe(false)
+    expect('rulePublicEdits' in got).toBe(false)
+    // The card's boxes for typing its wording start from them (9 Dec 2026).
+    expect(got.ruleEdits).toEqual(edits)
+    expect(got.ruleHand).toBeNull()
   })
 })
 
@@ -2230,6 +2234,167 @@ describe('savePublicWording', () => {
       savePublicWording(await current(), MINE, WAS_SHOWN)
     ).rejects.toMatchObject({ status: 409 })
     expect(patches).toBe(0)
+  })
+})
+
+// Bryce, 9 Dec 2026: "Let's make the exact rules editable manually."
+describe('saveRuleWording', () => {
+  const ID = rid('typed')
+  const FLD = {
+    title: 'fldeRsOE3DM3R2vbX',
+    type: 'fldBc9YIDhjmu58f3',
+    status: 'fldTXGYOoXcUApaI2',
+    proposal: 'fldgl9Ny2jnu8T0Da',
+    forBryce: 'fldWFnmC0u06GNC6B',
+  }
+  const FILE = '~/Broom/review-rules.md'
+  const ANCHOR = '## Grant size'
+  const WAS_SHOWN = '- Min and max are the page’s exact amounts.'
+  const MINE = '- Min and max are the card’s rounded figures.'
+  const proposal = {
+    kind: 'rule',
+    file: FILE,
+    title: 'Grant min and max are the card’s rounded figures',
+    summary: 'Use the figures the card shows.',
+    applies_to: 'Fable Review of Broom’s flags (Broom/review-rules.md)',
+    wording: WAS_SHOWN,
+    was: null,
+    diff: '--- a/Broom/review-rules.md',
+    edits: [{ file: FILE, find: ANCHOR, replace: `${ANCHOR}\n${WAS_SHOWN}` }],
+    replay: { for: 'rule:x', checked: 42, pool: 'p', results: [] },
+  }
+  const WHO = { by: 'Bryce Robertson', checkFirst: false }
+  let row: Record<string, unknown>
+  let patches: number
+
+  beforeEach(() => {
+    patches = 0
+    row = {
+      [FLD.title]: 'Broom review: Grant min and max are the card’s figures',
+      [FLD.type]: 'Rule',
+      [FLD.status]: 'Pending',
+      [FLD.proposal]: JSON.stringify(proposal),
+    }
+    mocks.airtableRequest.mockReset()
+    mocks.airtableRequest.mockImplementation(
+      async (path: string, init?: RequestInit) => {
+        if (!path.startsWith(`${QUEUE}/${ID}`)) {
+          return new Response('not here', { status: 404 })
+        }
+        if (init?.method === 'PATCH') {
+          patches++
+          const body = JSON.parse(String(init.body)) as {
+            fields: Record<string, unknown>
+          }
+          for (const [k, v] of Object.entries(body.fields)) {
+            if (v === null) delete row[k]
+            else row[k] = v
+          }
+        }
+        return new Response(
+          JSON.stringify({
+            id: ID,
+            createdTime: '2026-12-09T00:00:00.000Z',
+            fields: row,
+          }),
+          { status: 200 }
+        )
+      }
+    )
+  })
+
+  const current = async () => {
+    const i = await getQueueItem(ID)
+    if (!i) throw new Error('row gone')
+    return i
+  }
+
+  it('puts his words in the edit, after the same anchor, and the card shows them', async () => {
+    const before = await current()
+    expect(before.ruleEdits?.[0].replace).toBe(`${ANCHOR}\n${WAS_SHOWN}`)
+    await saveRuleWording(before, 0, MINE, WAS_SHOWN, WHO)
+    const saved = JSON.parse(String(row[FLD.proposal])) as Record<
+      string,
+      unknown
+    >
+    expect(saved.edits).toEqual([
+      { file: FILE, find: ANCHOR, replace: `${ANCHOR}\n${MINE}` },
+    ])
+    expect(saved.hand_edit).toEqual({
+      at: expect.any(String),
+      by: 'Bryce Robertson',
+    })
+    // The test was of the old words: the Mac tests the new ones.
+    expect(saved).not.toHaveProperty('replay')
+    expect(row[FLD.status]).toBe('Pending')
+    const after = await current()
+    expect(after.ruleWording).toBe(MINE)
+    expect(after.ruleTest).toBeNull()
+    expect(after.ruleHand).toEqual({
+      at: expect.any(String),
+      by: 'Bryce Robertson',
+    })
+    // What Apply is made on is the new edits.
+    expect(after.shown).not.toBe(before.shown)
+  })
+
+  it('refuses words that meet a newer wording on the row (412), writing nothing', async () => {
+    await expect(
+      saveRuleWording(
+        await current(),
+        0,
+        MINE,
+        '- What an older page showed.',
+        WHO
+      )
+    ).rejects.toMatchObject({ status: 412 })
+    expect(patches).toBe(0)
+  })
+
+  it('refuses words that can’t go in (422), writing nothing', async () => {
+    await expect(
+      saveRuleWording(await current(), 0, '   ', WAS_SHOWN, WHO)
+    ).rejects.toMatchObject({ status: 422 })
+    expect(patches).toBe(0)
+  })
+
+  it('writes nothing when the words are the same', async () => {
+    await saveRuleWording(await current(), 0, WAS_SHOWN, WAS_SHOWN, WHO)
+    expect(patches).toBe(0)
+  })
+
+  it('leaves a decided rule alone (409)', async () => {
+    row[FLD.status] = 'Accepted'
+    await expect(
+      saveRuleWording(await current(), 0, MINE, WAS_SHOWN, WHO)
+    ).rejects.toMatchObject({ status: 409 })
+    expect(patches).toBe(0)
+  })
+
+  it('is closed to someone who only suggests while a suggestion waits on it', async () => {
+    row[FLD.forBryce] = JSON.stringify({
+      kind: 'suggest',
+      by: 'Rob Grayson',
+      at: '2026-12-09T09:00:00.000Z',
+      did: 'accept',
+      print: {
+        verdict: 'a',
+        changes: 'b',
+        target: 'c',
+        edits: 'd',
+        reply: 'e',
+      },
+    })
+    await expect(
+      saveRuleWording(await current(), 0, MINE, WAS_SHOWN, {
+        by: 'Rob Grayson',
+        checkFirst: true,
+      })
+    ).rejects.toMatchObject({ status: 409 })
+    expect(patches).toBe(0)
+    // Someone with full edit can still put the words right before deciding.
+    await saveRuleWording(await current(), 0, MINE, WAS_SHOWN, WHO)
+    expect(patches).toBe(1)
   })
 })
 
