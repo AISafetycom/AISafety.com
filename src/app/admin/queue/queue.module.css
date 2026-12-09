@@ -3738,10 +3738,16 @@ button.chatFileChip:hover {
   color: var(--tone);
 }
 
-.suggestHead .when {
+.suggestHead .when,
+.kickerWhen {
   text-transform: none;
   letter-spacing: 0;
   font-weight: 400;
+}
+
+/* "Fable says" and when its last review ran (9 Dec 2026). */
+.kickerWhen {
+  margin-left: 6px;
 }
 
 /* On a list row: a pill in the call's colour. */

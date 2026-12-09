@@ -79,6 +79,7 @@ import {
 import { fillFirst, neededLeft } from './queue-needed'
 import { addedDates, type ListingDates } from './queue-urgent'
 import { reviewAgainAt } from './queue-later'
+import { reviewedAtOf } from './queue-reviewed'
 import {
   passedBlock,
   passedOf,
@@ -405,6 +406,9 @@ export interface QueueItem {
   reviewAgainOn: string | null
   /** It came back from being set aside: the date it was due. */
   cameBackOn: string | null
+  /** When Fable last reviewed it (the proposal's `reviewed_at`, or an
+   *  appeal review; queue-reviewed.ts); null when the Mac has not said. */
+  reviewedAt?: string | null
   /** The flag was updated from the chat (queue-flag.ts) and what it said
    *  before is kept, so Undo can put it back. */
   flagUndo: boolean
@@ -1071,6 +1075,7 @@ function rowToItem(
     error: str(f[F.error]),
     reviewAgainOn: str(f[F.reviewAgainOn]),
     cameBackOn: str(f[F.cameBackOn]),
+    reviewedAt: reviewedAtOf(proposal),
     flagUndo: isRecord(proposal) && isRecord(proposal[FLAG_BEFORE_KEY]),
     ...(kind === 'Add' && isRecord(proposal)
       ? {

@@ -26,6 +26,7 @@ import type {
 import { fillFirst, neededLeft } from '@/lib/admin/queue-needed'
 import { replyWho } from '@/lib/admin/queue-also'
 import { backSince, laterSince, laterUntil } from '@/lib/admin/queue-later'
+import { reviewedTitle } from '@/lib/admin/queue-reviewed'
 import {
   answeredReview,
   askedDay,
@@ -10797,6 +10798,17 @@ function Detail({
               <div className={styles.verdictHead}>
                 <span className={styles.verdictKicker}>
                   {item.flagUndo ? 'Fable now says' : 'Fable says'}
+                  {/* When its last review ran (9 Dec 2026, Bryce: "put a
+                      thing showing when the last pass was"); after two
+                      weeks the Mac has Fable look again. */}
+                  {item.reviewedAt && (
+                    <span
+                      className={`${styles.when} ${styles.kickerWhen}`}
+                      title={reviewedTitle(item.reviewedAt)}
+                    >
+                      reviewed {ago(item.reviewedAt)}
+                    </span>
+                  )}
                 </span>
                 <span className={`${styles.verdictBig} ${styles.withIcon}`}>
                   <Icon src={verdictIcon(item)} size={16} />

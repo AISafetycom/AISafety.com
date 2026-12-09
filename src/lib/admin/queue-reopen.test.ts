@@ -270,4 +270,26 @@ describe('reviewNewerThanChat', () => {
   it('is newer than an empty chat', () => {
     expect(reviewNewerThanChat({ pushback, reopened: null }, null)).toBe(true)
   })
+  it('is newer when Fable looked again after two weeks, since the chat', () => {
+    const plain = { pushback: null, reopened: null }
+    expect(
+      reviewNewerThanChat(
+        { ...plain, reviewedAt: '2026-10-28T08:00:00Z' },
+        chat
+      )
+    ).toBe(true)
+    expect(
+      reviewNewerThanChat(
+        { ...plain, reviewedAt: '2026-10-01T08:00:00Z' },
+        chat
+      )
+    ).toBe(false)
+    // no chat: the panel opens where it always has
+    expect(
+      reviewNewerThanChat(
+        { ...plain, reviewedAt: '2026-10-28T08:00:00Z' },
+        null
+      )
+    ).toBe(false)
+  })
 })

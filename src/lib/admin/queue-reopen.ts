@@ -119,10 +119,21 @@ export function reopenedOf(v: unknown): Reopened | null {
  *  Fellowship, re-reviewed to Publish after their reply while the panel
  *  showed his 13 Oct chat: "Where's Fable's new review?"). */
 export function reviewNewerThanChat(
-  item: { pushback: Pushback | null; reopened: Reopened | null },
+  item: {
+    pushback: Pushback | null
+    reopened: Reopened | null
+    reviewedAt?: string | null
+  },
   chatAt: string | null
 ): boolean {
-  const times = [item.pushback?.reviewed, item.reopened?.at]
+  // Fable's last review (9 Dec 2026: after two weeks it looks again) counts
+  // only against a chat it came after: with no chat the panel opens where
+  // it always has.
+  const times = [
+    item.pushback?.reviewed,
+    item.reopened?.at,
+    chatAt ? item.reviewedAt : null,
+  ]
     .map(at => Date.parse(at ?? ''))
     .filter(Number.isFinite)
   if (!times.length) return false

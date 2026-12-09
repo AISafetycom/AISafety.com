@@ -156,6 +156,9 @@ export function seed(now = Date.now()) {
         url: unconference.URL,
         fields: unconference,
         reply: { to: 'sam.demo@example.org', name: 'Sam Demo' },
+        // When Fable last reviewed it: shown beside "Fable says"
+        // (queue-reviewed.ts).
+        reviewed_at: iso(now - 29 * 3_600_000),
       }),
     }),
     row('recDEMOQUEUE00002', 20, {
@@ -174,6 +177,8 @@ export function seed(now = Date.now()) {
         kind: 'add',
         name: 'Demo: Crypto and AI Builders',
         fields: { Name: 'Demo: Crypto and AI Builders' },
+        // Over two weeks old: the Mac would have Fable look again.
+        reviewed_at: iso(now - 20 * 86_400_000),
       }),
     }),
     row('recDEMOQUEUE00003', 10, {
@@ -192,6 +197,7 @@ export function seed(now = Date.now()) {
       [F.proposal]: JSON.stringify({
         name: 'Demo: Open Alignment Fund',
         changes: [{ field: 'Deadline', from: inDays(14), to: inDays(30) }],
+        reviewed_at: iso(now - 10 * 3_600_000),
       }),
     }),
     row('recDEMOQUEUE00004', 5, {
