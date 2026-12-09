@@ -760,6 +760,24 @@ button.earlierMore {
   color: var(--q-text);
 }
 
+/* Fable's verdict and its reasons, boxed off from the chat under them:
+   the chat can change them, so they read as the item's current verdict,
+   not one more message (Bryce, 9 Dec 2026). The box takes the verdict's
+   colour, as the panel's top edge does. */
+.verdictBox {
+  display: grid;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--q-border-strong);
+  border-radius: 8px;
+  background: var(--q-panel-2);
+}
+
+.detailAside:is(.yes, .maybe, .no) > .verdictBox {
+  border-color: color-mix(in srgb, currentColor 45%, transparent);
+  background: color-mix(in srgb, currentColor 7%, var(--aside-bg));
+}
+
 .verdictHead {
   display: grid;
   gap: 2px;
