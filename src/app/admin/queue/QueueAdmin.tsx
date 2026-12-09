@@ -7911,11 +7911,10 @@ function ForBryceTag({ fb, item }: { fb: ForBryce; item: QueueItem }) {
   const mine = fb.by !== null && fb.by === me
   const text = rowNote(fb, item.type)
   // A suggestion is a pill in its call's colour, so a Reject and an Apply
-  // tell apart at a glance; a question keeps the plain accent line.
-  const call =
-    fb.kind === 'suggest'
-      ? `${styles.forBryceCall} ${TONE_CLASS[suggestTone(fb.did)]}`
-      : ''
+  // tell apart at a glance; a question is an orange pill.
+  const call = `${styles.forBryceCall} ${
+    fb.kind === 'suggest' ? TONE_CLASS[suggestTone(fb.did)] : styles.toneAsk
+  }`
   return (
     <span className={`${styles.withIcon} ${styles.forBryceTag} ${call}`}>
       <Icon src={fb.kind === 'ask' ? ICON.question : ICON.person} size={12} />
@@ -8853,18 +8852,20 @@ function ForBryceCard({
     )
   }
   // Take back while it waits (its author), Got it once answered (its
-  // author). Dismiss for anyone with full edit: on a row closed meanwhile,
-  // and on an open one's suggestion, which then leaves the item open as it
-  // is, so it can always be dealt with.
+  // author). Dismiss for anyone with full edit only on a row closed
+  // meanwhile, where nothing else can clear it. On an open item the item's
+  // own buttons decide the suggestion (Bryce, 9 Dec 2026: "Please remove
+  // the dismiss button").
   const button =
     mode === 'suggest' && mine
       ? isWaiting(fb)
         ? 'Take back'
         : 'Got it'
-      : mode === 'edit' && isWaiting(fb) && (closed || fb.kind === 'suggest')
+      : mode === 'edit' && isWaiting(fb) && closed
         ? 'Dismiss'
         : null
-  const tone = fb.kind === 'suggest' ? TONE_CLASS[suggestTone(fb.did)] : ''
+  const tone =
+    fb.kind === 'suggest' ? TONE_CLASS[suggestTone(fb.did)] : styles.toneAsk
   return (
     <section className={`${styles.panel} ${styles.forBryce} ${tone}`}>
       {body}
@@ -8873,11 +8874,6 @@ function ForBryceCard({
           <button
             className={styles.ghost}
             disabled={busy}
-            title={
-              button === 'Dismiss' && !closed
-                ? `Takes ${firstName(fb.by)}'s suggestion off the item, with nothing decided. The item stays open as it is.`
-                : undefined
-            }
             onClick={() => void send('withdraw')}
           >
             {busy ? 'Sending…' : button}
