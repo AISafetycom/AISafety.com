@@ -411,6 +411,9 @@ export interface QueueItem {
   /** The verdict the chat's update replaced (null when it had none, or the
    *  flag was not updated), so the card can say it changed. */
   flagWas: Verdict | null
+  /** Addition: someone has opened its Position list on this page
+   *  (seePosition), so the box no longer stands out. */
+  positionSeen?: boolean
   /** The decision was a Reject of an addition – also once the Mac deleted
    *  the record and marked the row Applied (queue-reopen.ts). */
   declined: boolean
@@ -516,6 +519,17 @@ const KEPT_KEY = '(kept by Fable)'
  *  replaced too – as they were before the flag was updated from the chat,
  *  for Undo. Raw, as the row held them. */
 const FLAG_BEFORE_KEY = 'flag_before'
+
+/** The key in a row's Proposal (JSON) that says someone opened an
+ *  addition's Position list: who, when, and for which table, since a
+ *  listing moved to another page needs its place picked there. Written
+ *  only here (seePosition); the Mac leaves keys it does not know alone. */
+const POSITION_SEEN_KEY = 'position_seen'
+
+/** Whether a Proposal's `position_seen` covers the row's table now. */
+export function positionSeenOn(v: unknown, table: string | null): boolean {
+  return isRecord(v) && typeof v.table === 'string' && v.table === table
+}
 
 /** Columns Airtable fills itself, and ones the page has no editor for
  *  (pictures, links to other records): never written as an extra field. */
@@ -1058,6 +1072,14 @@ function rowToItem(
     reviewAgainOn: str(f[F.reviewAgainOn]),
     cameBackOn: str(f[F.cameBackOn]),
     flagUndo: isRecord(proposal) && isRecord(proposal[FLAG_BEFORE_KEY]),
+    ...(kind === 'Add' && isRecord(proposal)
+      ? {
+          positionSeen: positionSeenOn(
+            proposal[POSITION_SEEN_KEY],
+            str(f[F.targetTable])
+          ),
+        }
+      : {}),
     flagWas:
       isRecord(proposal) && isRecord(proposal[FLAG_BEFORE_KEY])
         ? (str(proposal[FLAG_BEFORE_KEY].verdict) as Verdict | null)
@@ -3034,6 +3056,36 @@ export async function waitItem(
   await patchQueueRow(item.id, {
     [F.proposal]: JSON.stringify(next, null, 1),
     ...stamped(item, by, on ? 'wait' : 'unwait', at),
+  })
+}
+
+/** Someone opened an addition's Position list (Bryce, 9 Dec 2026: "make
+ *  Position highlighted subtly until clicked by Rob or me – because we
+ *  keep forgetting to do it"). Kept on the row, so the box stops standing
+ *  out for everyone who opens the item, not only in this browser. Not a
+ *  decision: no History line, and a suggestion waiting on the row stays as
+ *  it is (the fingerprint reads the Proposal's changes only). */
+export async function seePosition(
+  item: QueueItem,
+  by: string | null = null
+): Promise<void> {
+  requireOpen(item)
+  if (item.type !== 'Add' || !item.targetTable) {
+    throw new QueueError('Only an addition has a place on its page.', 400)
+  }
+  const f = await rawQueueFields(item.id)
+  const proposal = parseJson(f[F.proposal])
+  if (!isRecord(proposal)) {
+    throw new QueueError("The row's Proposal could not be read.", 409)
+  }
+  if (positionSeenOn(proposal[POSITION_SEEN_KEY], item.targetTable)) return
+  const seen = { at: now(), table: item.targetTable, ...(by ? { by } : {}) }
+  await patchQueueRow(item.id, {
+    [F.proposal]: JSON.stringify(
+      { ...proposal, [POSITION_SEEN_KEY]: seen },
+      null,
+      1
+    ),
   })
 }
 

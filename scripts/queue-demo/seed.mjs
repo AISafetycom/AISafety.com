@@ -72,6 +72,7 @@ export const SCHEMA = [
       text('Name', 'fldDemoCoName0001'),
       link('Link', 'fldDemoCoLink0001'),
       long('Description', 'fldDemoCoDesc0001'),
+      num('Sort', 'fldDemoCoSort0001'),
       box('Publish?', 'fldDemoCoPub00001'),
       box('Hide?', 'fldDemoCoHide0001'),
     ],
@@ -470,6 +471,7 @@ export function seed(now = Date.now()) {
         Name: 'Demo: Crypto and AI Builders',
         Link: 'https://example.org/crypto-ai',
         Description: 'A chat for people building trading bots.',
+        Sort: 15,
       },
       recDEMOCOMMUNITY2: {
         Name: 'Demo: Riverside Tech Futures',
@@ -480,6 +482,23 @@ export function seed(now = Date.now()) {
         Name: 'Demo: Lakeside AI Safety Circle',
         Link: 'https://example.org/lakeside',
         Description: 'A local group that meets monthly to discuss AI safety.',
+        Sort: 10,
+        'Publish?': true,
+      },
+      // Communities keeps a manual order (Sort), so an addition there shows
+      // its Position box: these two give it a list to sit in.
+      recDEMOCOMMUNITY4: {
+        Name: 'Demo: Northside Alignment Meetup',
+        Link: 'https://example.org/northside',
+        Description: 'Evening talks on alignment research, every two weeks.',
+        Sort: 20,
+        'Publish?': true,
+      },
+      recDEMOCOMMUNITY5: {
+        Name: 'Demo: Campus AI Safety Society',
+        Link: 'https://example.org/campus',
+        Description: 'A student society running reading groups on AI safety.',
+        Sort: 30,
         'Publish?': true,
       },
     },

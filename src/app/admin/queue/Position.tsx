@@ -9,6 +9,11 @@
   where it sits now among the published listings and opens the whole list
   to put it after any one of them. The choice is an edit to Sort like any
   other: kept on the row, written by Publish.
+
+  Until someone opens the list on an addition, the box stands out a little
+  (Bryce, 9 Dec 2026: "make Position highlighted subtly until clicked by
+  Rob or me – because we keep forgetting to do it"). Opening it is kept on
+  the row (seePosition), so it stops standing out for everyone.
 */
 
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -66,8 +71,10 @@ export default function Position({
   value,
   edited,
   canEdit,
+  unseen = false,
   focusTick,
   onChange,
+  onOpen,
 }: {
   table: string
   record: string
@@ -77,9 +84,14 @@ export default function Position({
   value: unknown
   edited: boolean
   canEdit: boolean
+  /** Nobody has opened the list on this addition yet, and its place is
+   *  not edited: the box stands out until someone does. */
+  unseen?: boolean
   /** Bumped by P: open the list. */
   focusTick: number
   onChange: (sort: number) => void
+  /** The list was opened. */
+  onOpen?: () => void
 }) {
   const [order, setOrder] = useState<Placed[] | null | undefined>(undefined)
   const [error, setError] = useState<string | null>(null)
@@ -156,6 +168,7 @@ export default function Position({
     const mine = rows.findIndex(r => r.kind === 'new')
     setCursor(mine > 0 ? mine - 1 : mine + 1)
     setOpen(true)
+    onOpen?.()
   }
 
   // P opens the list (a tick from the page; the first value is not a press).
@@ -239,7 +252,12 @@ export default function Position({
     )
 
   return (
-    <section className={own.position} ref={panelRef}>
+    <section
+      className={`${own.position} ${
+        unseen && canEdit && order !== undefined ? own.unseen : ''
+      }`}
+      ref={panelRef}
+    >
       <span className={styles.label}>Position on the page</span>
       <div className={own.line}>
         {summary}
