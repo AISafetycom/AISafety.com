@@ -8852,15 +8852,16 @@ function ForBryceCard({
     )
   }
   // Take back while it waits (its author), Got it once answered (its
-  // author). Dismiss for anyone with full edit: on a row closed meanwhile,
-  // and on an open one's suggestion, which then leaves the item open as it
-  // is, so it can always be dealt with.
+  // author). Dismiss for anyone with full edit only on a row closed
+  // meanwhile, where nothing else can clear it. On an open item the item's
+  // own buttons decide the suggestion (Bryce, 9 Dec 2026: "Please remove
+  // the dismiss button").
   const button =
     mode === 'suggest' && mine
       ? isWaiting(fb)
         ? 'Take back'
         : 'Got it'
-      : mode === 'edit' && isWaiting(fb) && (closed || fb.kind === 'suggest')
+      : mode === 'edit' && isWaiting(fb) && closed
         ? 'Dismiss'
         : null
   const tone =
@@ -8873,11 +8874,6 @@ function ForBryceCard({
           <button
             className={styles.ghost}
             disabled={busy}
-            title={
-              button === 'Dismiss' && !closed
-                ? `Takes ${firstName(fb.by)}'s suggestion off the item, with nothing decided. The item stays open as it is.`
-                : undefined
-            }
             onClick={() => void send('withdraw')}
           >
             {busy ? 'Sending…' : button}

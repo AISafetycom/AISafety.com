@@ -103,8 +103,10 @@ with the "Mac" dot at the top right.
    verdict changed after Rob's suggestion and the page reads the item again.
    Press A once more: it goes, because the page has now read the item as it
    is. Change the verdict again before that second press and it is stopped
-   once more ("changed again since your page read it"). The card's Dismiss
-   takes a suggestion off an open item with nothing decided.
+   once more ("changed again since your page read it"). An open item's
+   suggestion is settled only by deciding the item: its card has no
+   Dismiss. Dismiss shows only on an item that was closed some other way
+   while the suggestion waited, to clear it from the From Rob list.
 
 7. Start again from the seed at any time by deleting
    `.admin-dev/queue-demo.json` (the next request writes a fresh one), or by
