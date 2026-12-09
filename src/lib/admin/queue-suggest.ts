@@ -400,6 +400,23 @@ export function fromLabel(by: (string | null)[]): string {
   return `From ${first.slice(0, -1).join(', ')}, and ${first[first.length - 1]}`
 }
 
+/** Where an item sits inside its page in From Rob, lowest first: a
+ *  suggested Publish (or Apply), then a question, then Review again in a
+ *  week, Reject, and Delete (Bryce, 9 Dec 2026: "order secondarily by
+ *  whether it's suggest publish, ask, or reject"). Nothing waiting goes
+ *  last. */
+const FROM_RANK: Record<SuggestDid | 'ask', number> = {
+  accept: 0,
+  ask: 1,
+  later: 2,
+  reject: 3,
+  delete: 4,
+}
+export function fromRank(fb: ForBryce | null | undefined): number {
+  if (!fb) return 5
+  return FROM_RANK[fb.kind === 'suggest' ? fb.did : 'ask'] ?? 5
+}
+
 /** A short line for the list row: "Rob suggests Publish", "Rob asked",
  *  "Bryce answered". */
 export function rowNote(fb: ForBryce, type: 'Add' | 'Change' | 'Rule'): string {

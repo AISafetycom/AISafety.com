@@ -3,6 +3,7 @@ import {
   editsPrint,
   firstName,
   forBryceOf,
+  fromRank,
   fromLabel,
   hashOf,
   isWaiting,
@@ -216,6 +217,37 @@ describe('words for the page', () => {
         chips
       )
     ).toBeNull()
+  })
+})
+
+describe('the order inside a page in From Rob', () => {
+  it('puts Publish first, then questions, then the rest, Reject near last', () => {
+    const suggest = (did: string) =>
+      forBryceOf({ kind: 'suggest', by: 'Rob', at: AT, did, print })!
+    const ask = forBryceOf({
+      kind: 'ask',
+      by: 'Rob',
+      at: AT,
+      question: 'Is this x-risk?',
+    })!
+    const order = [
+      suggest('reject'),
+      ask,
+      suggest('delete'),
+      null,
+      suggest('later'),
+      suggest('accept'),
+    ]
+      .sort((a, b) => fromRank(a) - fromRank(b))
+      .map(fb => (!fb ? 'none' : fb.kind === 'suggest' ? fb.did : 'ask'))
+    expect(order).toEqual([
+      'accept',
+      'ask',
+      'later',
+      'reject',
+      'delete',
+      'none',
+    ])
   })
 })
 

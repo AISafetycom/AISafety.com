@@ -128,6 +128,7 @@ import {
   CHECKER_NAME,
   firstName,
   fromLabel,
+  fromRank,
   isWaiting,
   openSuggestion,
   publicSeed,
@@ -3690,12 +3691,17 @@ function QueueInbox({
         : 0) ||
       (fbAt(a) < fbAt(b) ? -1 : 1)
     // From Rob is in page order, the site's nav order as in the other
-    // sections (rules by rulebook), and in that order inside each page
-    // (Bryce, 9 Dec 2026: "Please order From Rob by page"). No sub-heads:
-    // its rows name their page.
-    groups.fromTeam = splitByPage(groups.fromTeam.sort(fromOrder)).flatMap(
-      g => g.items
-    )
+    // sections (rules by rulebook) (Bryce, 9 Dec 2026: "Please order From
+    // Rob by page"); inside each page, suggested Publish first, then
+    // questions, then Reject (fromRank; Bryce, 9 Dec 2026: "order
+    // secondarily by whether it's suggest publish, ask, or reject"), then
+    // as the other check-first sections. No sub-heads: its rows name their
+    // page.
+    groups.fromTeam = splitByPage(
+      groups.fromTeam.sort(
+        (a, b) => fromRank(a.forBryce) - fromRank(b.forBryce) || fromOrder(a, b)
+      )
+    ).flatMap(g => g.items)
     groups.withBryce.sort(fromOrder)
     groups.answered.sort(fromOrder)
     // Longest wait first: the next to come back on its own.
