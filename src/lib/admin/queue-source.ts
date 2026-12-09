@@ -70,10 +70,12 @@ export function workMailbox(email: string | null | undefined): string | null {
 }
 
 /** A Gmail search in `mailbox` for a form's notification email: from
- *  Airtable, with the submitter's address (or the listing's name) in it. */
+ *  Airtable, or the site's own form's "(site form)" email (Bryce, 9 December
+ *  2026: the team gets those too), with the submitter's address (or the
+ *  listing's name) in it. */
 export function formSearchHref(mailbox: string, words: string): string {
   const term = words.includes('@') ? words : `"${words.replace(/"/g, '')}"`
-  const query = `from:noreply@airtable.com ${term}`
+  const query = `{from:noreply@airtable.com subject:"site form"} ${term}`
   return `https://mail.google.com/mail/?authuser=${encodeURIComponent(mailbox)}#search/${encodeURIComponent(query)}`
 }
 
