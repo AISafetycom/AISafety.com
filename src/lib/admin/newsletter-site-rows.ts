@@ -257,7 +257,8 @@ export function parseEventDates(
   text: string
 ): { start: string; end: string | null } | null {
   const parts = clean(text)
-    .split(/\s*[–—-]\s*/)
+    .split(/[–—-]/)
+    .map(s => s.trim())
     .filter(Boolean)
   if (parts.length === 1) {
     const start = parseCardDate(parts[0])
@@ -374,7 +375,8 @@ export function listingValues(
     if (row === 'who') {
       const words = t
         .replace(/^who can apply:?\s*/i, '')
-        .split(/\s*,\s*|\s+(?:and|&)\s+/i)
+        .split(/,|\s(?:and|&)\s/i)
+        .map(s => s.trim())
         .filter(Boolean)
       const picked: string[] = []
       for (const w of words) {
@@ -410,9 +412,9 @@ export function listingValues(
     switch (row) {
       case 'place': {
         if (/^online$/i.test(t)) return { fields: { [ef.mode]: 'Online' } }
-        const hybrid = /^online\s*(?:&|and)\s*(.+)$/i.exec(t)
+        const hybrid = /^online\s*(?:&|and)(.*)$/i.exec(t)?.[1].trim()
         if (hybrid)
-          return { fields: { [ef.mode]: 'Hybrid', [ef.location]: hybrid[1] } }
+          return { fields: { [ef.mode]: 'Hybrid', [ef.location]: hybrid } }
         return { fields: { [ef.mode]: 'In person', [ef.location]: t } }
       }
       case 'dates': {
@@ -529,7 +531,8 @@ export function listingValues(
       case 'focus': {
         const words = t
           .replace(/^focus:?\s*/i, '')
-          .split(/\s*,\s*|\s+(?:and|&)\s+/i)
+          .split(/,|\s(?:and|&)\s/i)
+          .map(s => s.trim())
           .filter(Boolean)
         const picked: string[] = []
         for (const w of words) {

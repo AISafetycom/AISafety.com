@@ -2593,6 +2593,12 @@ function escapeHtml(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 }
 
+/** escapeHtml, plus double quotes, for text inside a double-quoted
+ *  attribute such as a card's href. */
+function escapeAttr(s: string): string {
+  return escapeHtml(s).replace(/"/g, '&quot;')
+}
+
 /** The most recent sends (and anything scheduled or stuck), newest first.
  *  Their opens, clicks and the rest are on /admin/analytics' Newsletters
  *  tab (readSendStats). */
@@ -4548,8 +4554,8 @@ export function setCardLinkRaw(
   const old = cardLink(block.raw)
   if (!old) throw new FieldError('this card isn’t a link')
   const card = block.raw
-    .split(`href="${escapeHtml(old)}"`)
-    .join(`href="${escapeHtml(href)}"`)
+    .split(`href="${escapeAttr(old)}"`)
+    .join(`href="${escapeAttr(href)}"`)
   const seg = manifest.text.find(s => s.c === `${gid}:${key}`)
   if (seg) {
     const lines = seg.t.split('\n')
