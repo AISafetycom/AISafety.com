@@ -14,6 +14,8 @@
  * Pure: no React, no fetch. Tested in queue-source.test.ts.
  */
 
+import { OWNER_MAIL_SUBJECTS } from '@/lib/site-feedback'
+
 /** Where a copy shown in place of the link came from. */
 export type SavedPlace =
   | 'email'
@@ -70,12 +72,17 @@ export function workMailbox(email: string | null | undefined): string | null {
 }
 
 /** A Gmail search in `mailbox` for a form's notification email: from
- *  Airtable, or the site's own form's "(site form)" email (Bryce, 9 December
- *  2026: the team gets those too), with the submitter's address (or the
- *  listing's name) in it. */
+ *  Airtable, or the site's own form's email (Bryce, 9 December 2026: the
+ *  team gets those too), with the submitter's address (or the listing's
+ *  name) in it. The site's subjects start "AISafety.com feedback" or
+ *  "AISafety.com correction"; ones sent before 9 December 2026 carry
+ *  "(site form)". */
 export function formSearchHref(mailbox: string, words: string): string {
   const term = words.includes('@') ? words : `"${words.replace(/"/g, '')}"`
-  const query = `{from:noreply@airtable.com subject:"site form"} ${term}`
+  const siteForm = Object.values(OWNER_MAIL_SUBJECTS)
+    .map(s => `subject:"${s}"`)
+    .join(' ')
+  const query = `{from:noreply@airtable.com ${siteForm} subject:"site form"} ${term}`
   return `https://mail.google.com/mail/?authuser=${encodeURIComponent(mailbox)}#search/${encodeURIComponent(query)}`
 }
 

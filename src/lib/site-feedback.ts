@@ -10,6 +10,8 @@
 // Pure: no fetch, no env. The browser imports the types and RESOURCE_CHOICES
 // from here too.
 
+import { SITE_PAGES } from './site-pages'
+
 export type FeedbackKind = 'correction' | 'feedback'
 
 /** The Airtable tables and fields (by permanent id, so a rename in Airtable
@@ -211,9 +213,42 @@ export function airtableFields(s: Submission): {
   }
 }
 
-/** Marks the team's email as one from this form, so the Queue can find it
- *  the way it finds Airtable's own form emails (the record link is in it). */
-export const OWNER_MAIL_TAG = '(site form)'
+/** The start of the team's email subject. The team replies to the visitor
+ *  in that thread, so the subject reads well to them: "AISafety.com
+ *  feedback: Donation guide" (Bryce, 9 December 2026: "(site form)" was
+ *  redundant and the slug read badly). The Queue and the admin's Gmail
+ *  search find these emails by these words, and by "(site form)" for the
+ *  ones sent before. */
+export const OWNER_MAIL_SUBJECTS = {
+  correction: 'AISafety.com correction',
+  feedback: 'AISafety.com feedback',
+} as const
+
+/** Pages outside SITE_PAGES whose name isn't just their path in words. */
+const OTHER_PAGE_NAMES: Record<string, string> = {
+  '/': 'Home page',
+  '/developers': 'Data API',
+  '/media': 'Press and media',
+  '/newsletter': 'Newsletters',
+}
+
+/** The page's name as a visitor knows it: 'Donation guide' for
+ *  /donation-guide, the nav's name for every resource page, and the path in
+ *  words ('Listing policy') for the rest. */
+export function pageName(s: Pick<Submission, 'path' | 'view'>): string {
+  const path = s.path.replace(/\/+$/, '') || '/'
+  if (path === '/training' && s.view === 'recurring') {
+    return 'Recurring training programs'
+  }
+  const page = Object.values(SITE_PAGES).find(p => p.path === path)
+  if (page) return page.title
+  if (OTHER_PAGE_NAMES[path]) return OTHER_PAGE_NAMES[path]
+  const words = (path.split('/').filter(Boolean)[0] ?? '')
+    .replace(/[-_]+/g, ' ')
+    .trim()
+  if (!words) return 'Home page'
+  return words.charAt(0).toUpperCase() + words.slice(1)
+}
 
 function escapeHtml(text: string): string {
   return text
@@ -231,13 +266,9 @@ export function ownerMail(
 ): { subject: string; text: string; html: string } {
   const correction = s.kind === 'correction'
   const about = correction
-    ? s.listingName || s.resource || 'a listing'
-    : `/${pageValue(s.path)}`
-  const subject =
-    `${correction ? 'Correction' : 'Feedback'} ${OWNER_MAIL_TAG}: ${about}`.slice(
-      0,
-      200
-    )
+    ? s.listingName || s.resource || pageName(s)
+    : pageName(s)
+  const subject = `${OWNER_MAIL_SUBJECTS[s.kind]}: ${about}`.slice(0, 200)
   const rows: [string, string][] = [
     ['Page', pageLink(s)],
     ...(correction && s.resource
