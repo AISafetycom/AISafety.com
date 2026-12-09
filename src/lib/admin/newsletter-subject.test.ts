@@ -54,6 +54,7 @@ describe('subjectHighlightsOf', () => {
       { v: 1, picks: H.picks, base: ' ' },
       { v: 1, picks: [{ k: 'recA', t: ' ' }], base: H.base },
       { v: 1, picks: 'recA', base: H.base },
+      { v: 1, ...H, more: 'no' },
     ])
       expect(subjectHighlightsOf(marker(d))).toBe('malformed')
   })
@@ -70,6 +71,52 @@ describe('subjectHighlightsOf', () => {
       picks: [{ k: 'recA', t: 'Career Fair in SF' }],
       base: 'Week 50, 2026',
     })
+  })
+})
+
+describe('Funding: the picks alone, no count', () => {
+  // #29 (Rob, 9 December 2026): two new funders picked, four other cards
+  // (mostly "Always open"): the subject names the two and nothing else.
+  const F = { ...H, base: 'Issue #29, 2026', more: false as const }
+  const FUNDING = email(['recA', 'recB', 'recC', 'recD', 'recE', 'recF'], {
+    v: 1,
+    ...F,
+  })
+
+  it('reads "more": false from the marker, and only false', () => {
+    expect(subjectHighlightsOf(FUNDING)).toEqual(F)
+    expect(
+      subjectHighlightsOf(email(['recA'], { v: 1, ...H, more: true }))
+    ).toEqual(H)
+  })
+
+  it('leaves the count off the line', () => {
+    expect(subjectFor(FUNDING, F)).toBe(
+      'AI Safety Career Fair in SF and PauseAI in Parliament'
+    )
+    expect(
+      subjectProblems(
+        'AI Safety Career Fair in SF and PauseAI in Parliament',
+        FUNDING
+      )
+    ).toEqual([])
+    expect(
+      subjectProblems(
+        'AI Safety Career Fair in SF, PauseAI in Parliament, and 4 more',
+        FUNDING
+      )
+    ).toHaveLength(1)
+  })
+
+  it('follows a card taken out or moved on the page', () => {
+    const before = 'AI Safety Career Fair in SF and PauseAI in Parliament'
+    expect(
+      subjectAfterEdit(before, email(['recA', 'recB', 'recD'], { v: 1, ...F }))
+    ).toBe('AI Safety Career Fair in SF')
+    expect(
+      subjectAfterEdit(before, email(['recB', 'recD'], { v: 1, ...F }))
+    ).toBe('Issue #29, 2026')
+    expect(subjectAfterEdit(before, FUNDING)).toBeNull()
   })
 })
 

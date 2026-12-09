@@ -95,6 +95,7 @@ describe('abLine', () => {
   it('is null once every pick is gone', () => {
     const gone = HTML.replace(card('recA'), '').replace(card('recC'), '')
     expect(abLine(gone, TEST)).toBeNull()
+    expect(abLine(gone, TEST, false)).toBeNull()
   })
 })
 
