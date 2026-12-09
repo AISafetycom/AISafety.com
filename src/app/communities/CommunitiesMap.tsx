@@ -219,6 +219,8 @@ export default function CommunitiesMap({ communities }: CommunitiesMapProps) {
   const updatePinsRef = useRef<((next: Community[]) => void) | null>(null)
   const [scriptLoaded, setScriptLoaded] = useState(false)
   const [pinsLoaded, setPinsLoaded] = useState(false)
+  // True when Mapbox couldn't start in this browser (no WebGL).
+  const [mapFailed, setMapFailed] = useState(false)
 
   function initMap() {
     if (!mapContainerRef.current || !tooltipRef.current || !window.mapboxgl)
@@ -232,14 +234,30 @@ export default function CommunitiesMap({ communities }: CommunitiesMapProps) {
     mapboxgl.accessToken =
       'pk.eyJ1IjoiYWxpZ25tZW50ZWNvc3lzdGVtZGV2ZWxvcG1lbnQiLCJhIjoiY201YnNnbnpzNTEyNTJtcHYzMWVhand6OSJ9._HknM4VVUlEU6mbv8NagGw'
 
-    const map = new mapboxgl.Map({
-      container: mapContainer,
-      style:
-        'mapbox://styles/alignmentecosystemdevelopment/cmh1t3h6u00e401st9gu75gvq',
-      center: INITIAL_CENTER,
-      zoom: INITIAL_ZOOM,
-      logoPosition: 'bottom-right',
-    })
+    let map: any
+    try {
+      map = new mapboxgl.Map({
+        container: mapContainer,
+        style:
+          'mapbox://styles/alignmentecosystemdevelopment/cmh1t3h6u00e401st9gu75gvq',
+        center: INITIAL_CENTER,
+        zoom: INITIAL_ZOOM,
+        logoPosition: 'bottom-right',
+      })
+    } catch (error) {
+      // Mapbox throws here when the browser gives it no WebGL (switched off,
+      // or the graphics card is blocked). Uncaught, that error replaced the
+      // whole page with Next's "This page couldn't load" screen: a Brave
+      // user saw it on 7 December 2026. Only the map needs WebGL, so the map
+      // says so in its place and the cards below still work.
+      console.warn(
+        '[communities map] Mapbox could not start, so the page shows the cards without the map',
+        error
+      )
+      trackEvent('map_unavailable', { page: 'Communities' })
+      setMapFailed(true)
+      return
+    }
     mapRef.current = map
 
     // Read live so behavior adapts when the viewport is resized (e.g.
@@ -980,8 +998,17 @@ export default function CommunitiesMap({ communities }: CommunitiesMapProps) {
             className={`${styles.mapLoading} border-plus-fill`}
             aria-live="polite"
           >
-            <div className={styles.mapSpinner} aria-hidden="true" />
-            <p className="paragraph-small">Loading map…</p>
+            {mapFailed ? (
+              <p className="paragraph-small">
+                The map needs WebGL, which isn’t available in this browser.
+                Every community is listed below.
+              </p>
+            ) : (
+              <>
+                <div className={styles.mapSpinner} aria-hidden="true" />
+                <p className="paragraph-small">Loading map…</p>
+              </>
+            )}
           </div>
         )}
         <Button
@@ -991,12 +1018,14 @@ export default function CommunitiesMap({ communities }: CommunitiesMapProps) {
         >
           View online communities
         </Button>
-        <MapControls
-          className={styles.mapControls}
-          onZoomIn={handleZoomIn}
-          onZoomOut={handleZoomOut}
-          onReset={handleResetView}
-        />
+        {!mapFailed && (
+          <MapControls
+            className={styles.mapControls}
+            onZoomIn={handleZoomIn}
+            onZoomOut={handleZoomOut}
+            onReset={handleResetView}
+          />
+        )}
       </div>
       <div
         ref={tooltipRef}
