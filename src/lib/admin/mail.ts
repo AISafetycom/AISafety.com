@@ -4,7 +4,9 @@
 // hears about every approval of a real newsletter list (kind "digest"), the
 // owner hears (at most once a day) when the newsletter signup boxes pass
 // their daily alert line (kind "digest"), and the owner hears (once per
-// outage) when Anthropic refuses the chatbot's key (kind "digest").
+// outage) when Anthropic refuses the chatbot's key (kind "digest"), and the
+// team hears about every correction or feedback sent through the site's own
+// form (kind "team").
 //
 // Sent the same way the hackathon forms send their confirmations: a small
 // Google Apps Script web app in the owner's Google account (source mirrored
@@ -16,16 +18,18 @@
 //   ADMIN_MAIL_SECRET       shared with the script; it refuses anything else
 //
 // The script also limits what a leaked secret could do: a "request" or
-// "digest" mail can only ever go to the owner's own address (fixed in the
-// script), and an "approved" mail is a fixed template with the recipient as
-// its only variable.
+// "digest" mail can only ever go to the owner's own address, a "team" mail
+// only to the team's work addresses with the owner's Gmail on Bcc (both
+// fixed in the script, which ignores the `to` sent with them), and an
+// "approved" mail is a fixed template with the recipient as its only
+// variable.
 //
 // Off until both variables are set; every send is best effort and logged,
 // never something the sign-in or the approval waits on or fails over.
 
 import type { OwnerProblem } from '@/lib/assistant/key-check'
 
-export type MailKind = 'request' | 'approved' | 'digest'
+export type MailKind = 'request' | 'approved' | 'digest' | 'team'
 
 export interface Mail {
   subject: string

@@ -2,8 +2,10 @@
 // visitor may send, and what it becomes. /api/site-feedback checks a
 // submission with parseSubmission, saves airtableFields() as a row in the
 // same Airtable table the old Airtable forms filled (Site corrections or
-// Site feedback), and emails the owner ownerMail(), because Airtable only
-// sends its "someone responded" email for its own forms.
+// Site feedback), and emails the team ownerMail(), because Airtable only
+// sends its "someone responded" email for its own forms. The admin mail
+// script's "team" kind decides who that is: the team's work addresses, with
+// the owner's Gmail on Bcc so the Mac's tools still find it there.
 //
 // Pure: no fetch, no env. The browser imports the types and RESOURCE_CHOICES
 // from here too.
@@ -209,7 +211,7 @@ export function airtableFields(s: Submission): {
   }
 }
 
-/** Marks the owner's email as one from this form, so the Queue can find it
+/** Marks the team's email as one from this form, so the Queue can find it
  *  the way it finds Airtable's own form emails (the record link is in it). */
 export const OWNER_MAIL_TAG = '(site form)'
 

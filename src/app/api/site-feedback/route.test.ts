@@ -3,7 +3,7 @@ import { NextRequest } from 'next/server'
 
 // POST /api/site-feedback with Airtable replaced by a pretend fetch and the
 // admin mail stubbed: what reaches Airtable, what the form is told, and that
-// the owner is emailed the row only once it is saved.
+// the team is emailed the row only once it is saved.
 
 const h = vi.hoisted(() => {
   // The route builds its Upstash rate limiter when it loads, from these. The
@@ -73,7 +73,7 @@ afterEach(() => {
 })
 
 describe('POST /api/site-feedback', () => {
-  it('saves a correction to Site corrections by field id, then emails the owner the row', async () => {
+  it('saves a correction to Site corrections by field id, then emails the team the row', async () => {
     const res = await post(correction)
     expect(res.status).toBe(204)
 
@@ -100,7 +100,7 @@ describe('POST /api/site-feedback', () => {
       string,
       { text: string },
     ]
-    expect(kind).toBe('digest')
+    expect(kind).toBe('team')
     expect(mail.text).toContain(
       `https://airtable.com/appTEST/${SITE_CORRECTIONS.table}/recNEWNEWNEWNEWNE`
     )

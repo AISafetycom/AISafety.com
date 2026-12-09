@@ -3,7 +3,6 @@ import { Ratelimit } from '@upstash/ratelimit'
 import { Redis } from '@upstash/redis'
 import { getClientIp } from '@/lib/assistant/rate-limit'
 import { sendAdminMail } from '@/lib/admin/mail'
-import { ROOT_ADMINS } from '@/lib/admin/users'
 import {
   airtableFields,
   ownerMail,
@@ -14,8 +13,8 @@ import {
 // The site's own correction and feedback form (FeedbackPopover) posts here.
 // A submission becomes a row in the same Airtable table the Airtable forms
 // filled (Site corrections or Site feedback), so the Queue picks corrections
-// up as before. Airtable only emails the owner about its own forms, so this
-// route emails them each new row itself.
+// up as before. Airtable only emails about its own forms, so this route
+// emails the team each new row itself.
 //
 // Same guards as the hackathon form: a hidden honeypot field and a per-IP
 // limit. No CAPTCHA.
@@ -44,10 +43,11 @@ const limiter = redis
     })
   : null
 
-// The owner's email goes through the admin mail script, whose Gmail quota
-// (about 100 a day) the admin's other mail shares. Past this many in a UTC
-// day the rows are still saved, just not emailed.
-const DAILY_MAIL_CAP = 40
+// The team's email goes through the admin mail script, whose Gmail quota
+// (about 100 recipients a day) the admin's other mail shares. Each of these
+// emails uses three (two work addresses and the Bcc to the owner's Gmail).
+// Past this many in a UTC day the rows are still saved, just not emailed.
+const DAILY_MAIL_CAP = 25
 
 /** Rows saved from a dev server would reach the real tables (and the Queue).
  *  Off the live site they are only logged, unless SITE_FEEDBACK_WRITE=1. */
@@ -74,19 +74,17 @@ async function underMailCap(): Promise<boolean> {
   }
 }
 
-async function emailOwner(s: Submission, recordUrl: string): Promise<void> {
+async function emailTeam(s: Submission, recordUrl: string): Promise<void> {
   if (!(await underMailCap())) {
     console.warn(
       `[site-feedback] over ${DAILY_MAIL_CAP} emails today; saved ${recordUrl} without emailing`
     )
     return
   }
-  const mail = ownerMail(s, recordUrl)
-  for (const owner of ROOT_ADMINS) {
-    // "digest" mail can only ever reach the owner's own address; the mail
-    // script enforces it. sendAdminMail logs a failure and never throws.
-    await sendAdminMail('digest', owner.email, mail)
-  }
+  // "team" mail can only ever reach the team: the recipients are fixed in
+  // the mail script, which ignores the address sent with it. sendAdminMail
+  // logs a failure and never throws.
+  await sendAdminMail('team', '', ownerMail(s, recordUrl))
 }
 
 export async function POST(req: NextRequest) {
@@ -172,7 +170,7 @@ export async function POST(req: NextRequest) {
 
   const recordUrl = `https://airtable.com/${baseId}/${table}/${recordId}`
   // The email isn't something the visitor waits for.
-  after(() => emailOwner(submission, recordUrl))
+  after(() => emailTeam(submission, recordUrl))
 
   return new Response(null, { status: 204 })
 }
