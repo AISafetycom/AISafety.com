@@ -86,7 +86,7 @@ Each page adds its own bar, and seriousness is a separate gate: on topic isn't t
 - A salary alone doesn't make it a job. A research residency people apply to in intake rounds, where residents pursue their own research for a fixed term, is listed here even when paid.
 - Expression-of-interest programs are too early.
 - So is a program with no dates yet. A confirmed cohort whose applications open later can be listed, but only once it has a start date, an end date, or an application deadline.
-- A call for mentors isn't a listing on its own. If the program's participant round has dates, we list that round instead, even before its applications open.
+- A call for mentors isn't a listing on its own. If the program's participant round has dates, we list that round instead, even before its applications open. The round has to be announced to participants – dates that appear only in the mentor call are too early.
 - Individual projects or streams within a larger program aren't listed, only the round itself.
 - Rationalist or effective altruism programs that aren't labeled AI safety can be listed if the link to the field is real.
 - A student group's small program can be listed when people outside the group can apply.
