@@ -102,12 +102,14 @@ export function joinLine(labels: string[], more: number): string {
 const CARD_MARK_RE = /<!--card:(g\d+):([^>]+?)-->/g
 
 /** Pure: the highlights line for the email as it is now: the picked cards
- *  still in it, in its order, then how many others it holds. Null when
- *  none of the picks is left. Since 8 December 2026 the line is every
- *  issue's subject (newsletter-subject.ts), so it takes the picks alone. */
+ *  still in it, in its order, then how many others it holds ("and N
+ *  more"; left off when `more` is false, as for Funding). Null when none
+ *  of the picks is left. Since 8 December 2026 the line is every issue's
+ *  subject (newsletter-subject.ts), so it takes the picks alone. */
 export function abLine(
   html: string,
-  test: Pick<AbTest, 'picks'>
+  test: Pick<AbTest, 'picks'>,
+  more = true
 ): string | null {
   const cards: string[] = []
   const shown: string[] = []
@@ -119,7 +121,7 @@ export function abLine(
     if (pick && !shown.includes(pick.t)) shown.push(pick.t)
   }
   if (shown.length === 0) return null
-  return joinLine(shown, cards.length - shown.length)
+  return joinLine(shown, more ? cards.length - shown.length : 0)
 }
 
 const PREHEADER_RE = /(<div style="display:none[^"]*"[^>]*>)([\s\S]*?)(<\/div>)/

@@ -20,6 +20,14 @@
   subject doesn't match its email can't be sent. With no picked listing
   left, the subject is `base` again. The line is the A/B test's `abLine`;
   keep it in step with render.py `ab_line`.
+
+  Funding's subject names its picks and nothing else, with no "and N more"
+  (Rob, 9 December 2026, on #29's "BlueDot's Short Timelines Fund,
+  Corrigibility Research Fund, and 4 more": "it should just mention
+  BlueDot and Corrigibility"; the 4 were mostly "Always open" funders,
+  which are in every issue). render.py says so in the marker with
+  `"more": false`; a marker without it (Events, Training, and any issue
+  built before) keeps the count.
 */
 
 import { abLine, type AbPick } from '@/lib/admin/newsletter-ab'
@@ -30,6 +38,8 @@ export interface SubjectHighlights {
   picks: AbPick[]
   /** The issue marker ("Week 50, 2026"): the subject when no pick is left. */
   base: string
+  /** false: the line names the picks alone, no "and N more" (Funding). */
+  more?: false
 }
 
 /** A subject longer than this is a mistake in the picks, not a subject
@@ -51,12 +61,14 @@ export function subjectHighlightsOf(
       v?: unknown
       picks?: unknown
       base?: unknown
+      more?: unknown
     }
     if (
       d.v !== 1 ||
       typeof d.base !== 'string' ||
       !clean(d.base) ||
-      !Array.isArray(d.picks)
+      !Array.isArray(d.picks) ||
+      (d.more !== undefined && typeof d.more !== 'boolean')
     )
       return 'malformed'
     const picks: AbPick[] = []
@@ -73,7 +85,9 @@ export function subjectHighlightsOf(
       picks.push({ k: x.k, t: clean(x.t) })
     }
     if (picks.length === 0) return 'malformed'
-    return { picks, base: clean(d.base) }
+    return d.more === false
+      ? { picks, base: clean(d.base), more: false }
+      : { picks, base: clean(d.base) }
   } catch {
     return 'malformed'
   }
@@ -82,7 +96,7 @@ export function subjectHighlightsOf(
 /** Pure: the subject the email calls for as it is now: its highlights line,
  *  or the issue marker when none of the picked listings is left in it. */
 export function subjectFor(html: string, h: SubjectHighlights): string {
-  return abLine(html, h) ?? h.base
+  return abLine(html, h, h.more !== false) ?? h.base
 }
 
 /** Pure: whether two subjects read the same (ActiveCampaign may trim one). */
