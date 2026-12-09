@@ -54,6 +54,7 @@ import {
   saveEdits,
   savePublicWording,
   saveRuleWording,
+  seePosition,
   undoItem,
   unflagItem,
   waitItem,
@@ -1421,6 +1422,103 @@ describe('waitItem', () => {
       waiting_on: { at: '2026-11-26T09:30:00Z', text: 'On Luma?' },
     })
     expect((await current()).asked?.text).toBe('On Luma?')
+  })
+})
+
+// Bryce, 9 Dec 2026: "make Position highlighted subtly until clicked by Rob
+// or me – because we keep forgetting to do it".
+describe('seePosition', () => {
+  const ID = rid('place')
+  const FLD = {
+    title: 'fldeRsOE3DM3R2vbX',
+    type: 'fldBc9YIDhjmu58f3',
+    source: 'flddKkVy62MAZ8M0J',
+    status: 'fldTXGYOoXcUApaI2',
+    proposal: 'fldgl9Ny2jnu8T0Da',
+    history: 'fldjRsqYJAwR6CXpA',
+    targetTable: 'fld45SUjstUZROuXl',
+  }
+  const proposal = {
+    kind: 'add',
+    fields: { Name: 'Hack Club: HCB' },
+    reply: { to: 'zach@example.org' },
+  }
+  let row: Record<string, unknown>
+  let patches: number
+
+  beforeEach(() => {
+    patches = 0
+    row = {
+      [FLD.title]: 'Hack Club: HCB',
+      [FLD.type]: 'Add',
+      [FLD.source]: 'Form',
+      [FLD.status]: 'Pending',
+      [FLD.targetTable]: FUNDING,
+      [FLD.proposal]: JSON.stringify(proposal),
+    }
+    mocks.airtableRequest.mockReset()
+    mocks.airtableRequest.mockImplementation(
+      async (path: string, init?: RequestInit) => {
+        if (!path.startsWith(`${QUEUE}/${ID}`)) {
+          return new Response('not here', { status: 404 })
+        }
+        if (init?.method === 'PATCH') {
+          patches++
+          const body = JSON.parse(String(init.body)) as {
+            fields: Record<string, unknown>
+          }
+          Object.assign(row, body.fields)
+        }
+        return new Response(
+          JSON.stringify({
+            id: ID,
+            createdTime: '2026-12-08T00:00:00.000Z',
+            fields: row,
+          }),
+          { status: 200 }
+        )
+      }
+    )
+  })
+
+  const current = async () => {
+    const i = await getQueueItem(ID)
+    if (!i) throw new Error('row gone')
+    return i
+  }
+  const held = () =>
+    JSON.parse(String(row[FLD.proposal])) as Record<string, unknown>
+
+  it('marks the row once, keeping the rest of the Proposal and the History', async () => {
+    expect((await current()).positionSeen).toBe(false)
+    await seePosition(await current(), 'Rob Grayson')
+    expect((await current()).positionSeen).toBe(true)
+    const { position_seen: seen, ...rest } = held()
+    expect(rest).toEqual(proposal)
+    expect(seen).toMatchObject({ table: FUNDING, by: 'Rob Grayson' })
+    expect(row[FLD.history]).toBeUndefined()
+    await seePosition(await current(), 'Bryce')
+    expect(patches).toBe(1)
+    expect((held().position_seen as { by: string }).by).toBe('Rob Grayson')
+  })
+
+  it('stands out again once the listing moves to another page', async () => {
+    await seePosition(await current(), 'Bryce')
+    row[FLD.targetTable] = EVENTS
+    expect((await current()).positionSeen).toBe(false)
+  })
+
+  it('refuses a decided item and a change', async () => {
+    row[FLD.status] = 'Applied'
+    await expect(seePosition(await current(), 'Bryce')).rejects.toThrow(
+      /already applied/
+    )
+    row[FLD.status] = 'Pending'
+    row[FLD.type] = 'Change'
+    await expect(seePosition(await current(), 'Bryce')).rejects.toThrow(
+      /Only an addition/
+    )
+    expect(patches).toBe(0)
   })
 })
 

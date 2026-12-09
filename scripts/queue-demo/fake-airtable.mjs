@@ -128,6 +128,12 @@ function answer(url, method, body) {
                 !formula.includes('Publish?') ||
                 (r.fields['Publish?'] && !r.fields['Hide?'])
             )
+      // One sort field, ascending, empty first, as the Position list asks.
+      const by = url.searchParams.get('sort[0][field]')
+      if (by && !isQueue) {
+        const at = r => r.fields[by] ?? -Infinity
+        records.sort((a, b) => (at(a) < at(b) ? -1 : at(a) > at(b) ? 1 : 0))
+      }
       return json({ records })
     }
     // A batch: PATCH or POST { records: [{ id?, fields }] }.

@@ -11,6 +11,18 @@
   background: var(--q-panel-2);
 }
 
+/* Nobody has opened the list on this addition yet (Position.tsx): a
+   faint teal edge and tint, and the button in teal, until someone does. */
+.unseen {
+  border-color: color-mix(in srgb, var(--q-accent) 55%, var(--q-border));
+  background: color-mix(in srgb, var(--q-accent) 6%, var(--q-panel-2));
+}
+
+.unseen .move {
+  border-color: var(--q-accent);
+  color: var(--q-accent);
+}
+
 .line {
   display: flex;
   flex-wrap: wrap;

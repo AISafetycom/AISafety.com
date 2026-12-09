@@ -39,10 +39,12 @@
        map strip on a /map addition – queue-map.ts
   POST /api/admin/queue  body { id, action, edits?, reason?, replyDraft? } → { item }
        action: accept | reject | edit | later | undo | flag | reopen | fix
-       | delete | wait | public
+       | delete | wait | public | position-seen
        (later sets the item aside for a week, Fable reviews it again then;
        wait, body { on }, puts it in Waiting on them for a question he asked
        them outside email, or with on: false takes it out – waitItem;
+       position-seen marks an addition's Position list as opened, so the
+       box stops standing out – seePosition;
        delete discards an open item silently: an addition's unpublished
        record goes too, the row closes, no reply, no Undo – deleteItem;
        undo also brings back an item set aside; edit keeps the page's pending edits, and the reply draft as
@@ -180,6 +182,7 @@ import {
   saveEdits,
   savePublicWording,
   saveRuleWording,
+  seePosition,
   suggestItem,
   undoItem,
   unflagItem,
@@ -361,6 +364,7 @@ const ACTIONS = new Set([
   'fix',
   'delete',
   'wait',
+  'position-seen',
   'public',
   'wording',
   'suggest',
@@ -563,6 +567,8 @@ async function decide(
       await laterItem(item, by)
     } else if (action === 'wait') {
       await waitItem(item, body.on !== false, by)
+    } else if (action === 'position-seen') {
+      await seePosition(item, by)
     } else if (action === 'public') {
       if (typeof body.text !== 'string') {
         return json({ error: 'No wording was sent.' }, 400)

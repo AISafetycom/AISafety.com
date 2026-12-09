@@ -2571,6 +2571,46 @@ function QueueInbox({
   const [mailbox, setMailbox] = useState<string | null>(null)
   const [placeFocus, setPlaceFocus] = useState(0)
   const [fieldFocus, setFieldFocus] = useState(0)
+  // Additions whose Position list was opened on this page: the box stops
+  // standing out at once, and stays so while a read of the list from
+  // before the row was marked comes in (seePosition, Position.tsx).
+  const [placesSeen, setPlacesSeen] = useState<ReadonlySet<string>>(
+    () => new Set()
+  )
+  const placesSent = useRef(new Set<string>())
+  const seePlace = useCallback(
+    (item: QueueItem) => {
+      if (!canEdit || item.positionSeen || placesSent.current.has(item.id)) {
+        return
+      }
+      placesSent.current.add(item.id)
+      setPlacesSeen(prev => new Set(prev).add(item.id))
+      // Only a mark on the row: a failure leaves the box plain on this
+      // page, and it stands out again after a reload.
+      void fetch(API, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: item.id, action: 'position-seen' }),
+      })
+        .then(async res => {
+          if (res.ok) return
+          const data = (await res.json().catch(() => ({}))) as {
+            error?: string
+          }
+          placesSent.current.delete(item.id)
+          console.warn(
+            `[queue] Position opened on ${item.id}, not kept on the row: ${data.error ?? `HTTP ${res.status}`}`
+          )
+        })
+        .catch(() => {
+          placesSent.current.delete(item.id)
+          console.warn(
+            `[queue] Position opened on ${item.id}, not kept on the row: no answer from the site`
+          )
+        })
+    },
+    [canEdit]
+  )
   // A /map addition's suggested spot on the map, by item, as its map strip
   // worked it out. Not an edit: it is not saved on the row, and it goes
   // out with Publish only where the listing has no place of its own.
@@ -7434,6 +7474,10 @@ function QueueInbox({
                 askingFor={askingFor}
                 onAskingFor={setAskingFor}
                 placeFocus={placeFocus}
+                placeSeen={
+                  Boolean(selected.positionSeen) || placesSeen.has(selected.id)
+                }
+                onPlaceSeen={() => seePlace(selected)}
                 fieldFocus={fieldFocus}
                 spot={spots[selected.id] ?? null}
                 onSpot={spot => setSpot(selected.id, spot)}
@@ -8917,6 +8961,8 @@ function Detail({
   askingFor,
   onAskingFor: setAskingFor,
   placeFocus,
+  placeSeen = true,
+  onPlaceSeen,
   fieldFocus,
   spot,
   onSpot,
@@ -9022,6 +9068,10 @@ function Detail({
   onAskingFor: (id: string | null) => void
   /** Bumped by P: open the Position list on an addition. */
   placeFocus: number
+  /** Someone has opened that list on this addition: it no longer stands
+   *  out (seePosition). */
+  placeSeen?: boolean
+  onPlaceSeen?: () => void
   /** Bumped by E: open the field list on a change. */
   fieldFocus: number
   /** A /map addition's suggested spot on the map (null: none, or it has a
@@ -10371,6 +10421,8 @@ function Detail({
                   value={SORT_FIELD in d.edits ? d.edits[SORT_FIELD] : sortWas}
                   edited={SORT_FIELD in d.edits}
                   canEdit={(!revising && draftable) || canFix}
+                  unseen={!placeSeen && !fix && !(SORT_FIELD in d.edits)}
+                  onOpen={fix ? undefined : onPlaceSeen}
                   focusTick={placeFocus}
                   onChange={sort => {
                     if (fix) {
