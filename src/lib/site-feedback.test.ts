@@ -118,11 +118,39 @@ describe('what a submission becomes', () => {
   it('emails the owner what was sent and the Airtable row', () => {
     const url = 'https://airtable.com/appX/tblKm44KngUDniaDR/recZZZZZZZZZZZZZZ'
     const mail = ownerMail(card, url)
-    expect(mail.subject).toBe('Correction (site form): AI Safety Camp')
+    expect(mail.subject).toBe('AISafety.com correction: AI Safety Camp')
     expect(mail.text).toContain('The deadline moved to 3 December.')
     expect(mail.text).toContain('Email: ada@example.org')
     expect(mail.text).toContain(url)
     expect(mail.html).toContain(url)
+  })
+
+  it('names the page in the subject, not its slug', () => {
+    const subject = (path: string, view?: string) =>
+      ownerMail(
+        parsed({ kind: 'feedback', text: 'Hi', path, ...(view && { view }) }),
+        'https://airtable.com/x'
+      ).subject
+    expect(subject('/donation-guide')).toBe(
+      'AISafety.com feedback: Donation guide'
+    )
+    expect(subject('/map')).toBe('AISafety.com feedback: Field map')
+    expect(subject('/training', 'recurring')).toBe(
+      'AISafety.com feedback: Recurring training programs'
+    )
+    expect(subject('/')).toBe('AISafety.com feedback: Home page')
+    expect(subject('/developers')).toBe('AISafety.com feedback: Data API')
+    expect(subject('/listing-policy')).toBe(
+      'AISafety.com feedback: Listing policy'
+    )
+  })
+
+  it('names the page in a correction with no listing or resource', () => {
+    const mail = ownerMail(
+      parsed({ kind: 'correction', text: 'Typo', path: '/founders' }),
+      'https://airtable.com/x'
+    )
+    expect(mail.subject).toBe('AISafety.com correction: Founder toolkit')
   })
 
   it('escapes what the visitor typed in the HTML email', () => {
