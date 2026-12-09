@@ -51,10 +51,15 @@ import { sealToken } from './session'
 import { actorEmail } from './queue-actor'
 import { CHAT_SOURCE, chatProposed } from './queue-chat-source'
 import {
+  editBoxText,
+  HAND_EDIT,
+  handEditOf,
+  rewriteRuleEdit,
   RULE_CHAT_BY,
   ruleChatByOf,
   ruleEditsOf,
   ruleMarkOf,
+  type HandEdit,
   type RuleEdit,
   type RuleMark,
 } from './queue-rule-edits'
@@ -316,10 +321,15 @@ export interface QueueItem {
   /** A rule from a teammate's chat: their address, for the server alone
    *  (a symbol key, so never in the JSON a page gets): ownChatRule. */
   [RULE_CHAT_BY]?: string | null
-  /** A marked rule: the edits the worker writes on Apply, to the rulebook
-   *  and to the public listing policy. Null when they cannot be read. */
+  /** Rule: the edits the worker writes on Apply, to the rulebook (any
+   *  rule: the card's boxes for typing its wording start from them) and,
+   *  on a marked rule, to the public listing policy. Null when they cannot
+   *  be read. */
   ruleEdits?: RuleEdit[] | null
   rulePublicEdits?: RuleEdit[] | null
+  /** Rule: who typed its wording on the card, and when (proposal
+   *  `hand_edit`, rewriteRuleEdit); null when nobody did. */
+  ruleHand?: HandEdit | null
   /** Change, Rule: the fingerprint of the changes or edits as this read of
    *  the row found them (queue-shown.ts). The page sends it back with a
    *  decision, which is refused when the row no longer matches. */
@@ -1003,13 +1013,18 @@ function rowToItem(
     ruleInstant,
     rulePublic,
     rulePublicChoice,
+    ...(kind === 'Rule'
+      ? {
+          ruleEdits: isRecord(proposal) ? ruleEditsOf(proposal.edits) : null,
+          ruleHand: isRecord(proposal) ? handEditOf(proposal[HAND_EDIT]) : null,
+        }
+      : {}),
     ...(ruleMark
       ? {
           [RULE_CHAT_BY]: isRecord(proposal)
             ? ruleChatByOf(proposal.bryce_applies)
             : null,
           ruleMark,
-          ruleEdits: isRecord(proposal) ? ruleEditsOf(proposal.edits) : null,
           rulePublicEdits:
             isRecord(proposal) && isRecord(proposal.public)
               ? ruleEditsOf(proposal.public.edits)
@@ -3233,6 +3248,66 @@ export async function savePublicWording(
   if (!block) return
   await patchQueueRow(item.id, {
     [F.proposal]: JSON.stringify({ ...proposal, public: block }, null, 1),
+  })
+}
+
+/** His own words for what one of a rule's edits puts in its file, typed on
+ *  the rule's card (Bryce, 9 Dec 2026: "Let's make the exact rules editable
+ *  manually"): they take the place of the lines the card showed, on the
+ *  row's Proposal, so the chat, the rule test and Apply all see them
+ *  (queue-rule-edits.ts, rewriteRuleEdit). Nothing reaches a rulebook until
+ *  the rule is applied, and the Mac never applies typed words by itself.
+ *  `seen` is what the page's box started from; a row that says something
+ *  else by now (the chat or another tab rewrote it) is refused with 412,
+ *  so his words never replace ones he has not read. Someone whose
+ *  decisions are suggestions can't change a rule while a suggestion on it
+ *  waits, as with any other edit (saveEdits). */
+export async function saveRuleWording(
+  item: QueueItem,
+  index: number,
+  text: string,
+  seen: string | null,
+  who: { by: string | null; checkFirst: boolean }
+): Promise<void> {
+  requireOpen(item)
+  if (item.type !== 'Rule') {
+    throw new QueueError('Only a rule has wording to type here.', 400)
+  }
+  const open = openSuggestion(item.forBryce)
+  if (open && who.checkFirst) {
+    const what = suggestWord(open.did, item.type)
+    throw new QueueError(
+      open.by === who.by
+        ? `You suggested ${what} on this. Take it back first to change anything.`
+        : `${firstName(open.by)} suggested ${what} on this, and it waits for ${CHECKER_NAME}, so it can't be changed now.`,
+      409
+    )
+  }
+  const f = await rawQueueFields(item.id)
+  const proposal = parseJson(f[F.proposal])
+  const edits = isRecord(proposal) ? ruleEditsOf(proposal.edits) : null
+  if (!isRecord(proposal) || !edits) {
+    throw new QueueError(
+      'This rule’s edits could not be read, so its wording can only be changed in the chat.',
+      409
+    )
+  }
+  const current = edits[index] ? editBoxText(edits[index]) : null
+  if (seen !== current) {
+    throw new QueueError(
+      'The wording changed since this page loaded it (in the chat or another tab). Your words are still in the box: save again to use them.',
+      412
+    )
+  }
+  let next: Record<string, unknown> | null
+  try {
+    next = rewriteRuleEdit(proposal, index, text, { at: now(), by: who.by })
+  } catch (e) {
+    throw new QueueError(e instanceof Error ? e.message : String(e), 422)
+  }
+  if (!next) return
+  await patchQueueRow(item.id, {
+    [F.proposal]: JSON.stringify(next, null, 1),
   })
 }
 
