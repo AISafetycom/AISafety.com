@@ -21,6 +21,8 @@
   --q-danger-soft: #3a1f1f;
   --q-warn: #f0b458;
   --q-warn-soft: #3a2d14;
+  --q-ask: #ff9554;
+  --q-ask-soft: #3d2416;
   --q-sel: #1f2c2a;
   --q-shadow: none;
 
@@ -3708,12 +3710,25 @@ button.chatFileChip:hover {
   --tone-soft: var(--q-warn-soft);
 }
 
+/* A question (asked or answered) in orange, its own colour apart from the
+   calls. Bryce, 9 Dec 2026: "Let's make Rob asked orange". */
+.toneAsk {
+  --tone: var(--q-ask);
+  --tone-soft: var(--q-ask-soft);
+}
+
 /* The card above the fields: tinted all over, like Fable's panel. */
 .forBryce.toneGo,
 .forBryce.toneNo,
-.forBryce.toneLater {
+.forBryce.toneLater,
+.forBryce.toneAsk {
   border-left: 5px solid var(--tone);
   background: var(--tone-soft);
+}
+
+/* A question card's heading ("Rob asked") in its colour too. */
+.forBryce.toneAsk .forBryceHead {
+  color: var(--tone);
 }
 
 /* Its heading: who and when small above, the call big below. */
