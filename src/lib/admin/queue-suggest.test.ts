@@ -18,6 +18,7 @@ import {
   stableJson,
   staleDrafts,
   suggestionAt,
+  suggestTone,
   suggestWord,
   unseenParts,
   type ForBryce,
@@ -147,6 +148,13 @@ describe('words for the page', () => {
     expect(suggestWord('accept', 'Add')).toBe('Publish')
     expect(suggestWord('accept', 'Change')).toBe('Apply')
     expect(suggestWord('later', 'Add')).toBe('Review again in a week')
+  })
+
+  it('colours the call: go, no, or later', () => {
+    expect(suggestTone('accept')).toBe('go')
+    expect(suggestTone('reject')).toBe('no')
+    expect(suggestTone('delete')).toBe('no')
+    expect(suggestTone('later')).toBe('later')
   })
 
   it('labels the From section with first names', () => {
