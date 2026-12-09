@@ -441,7 +441,8 @@ function splitByPage(list: QueueItem[]): PageGroup[] {
     let group = byKey.get(key)
     if (!group) {
       const none = isRule(item) ? NO_RULEBOOK_LABEL : NO_PAGE_LABEL
-      group = { key, label: key || none, items: [] }
+      const heading = isRule(item) ? ruleBookOf(item)?.heading : undefined
+      group = { key, label: heading ?? (key || none), items: [] }
       byKey.set(key, group)
     }
     group.items.push(item)
@@ -491,13 +492,20 @@ const ICON = {
 // Its row gets that thing's icon ("Comb: …" Comb's, "Listing policy: …" a
 // page) and the Rules list groups by it, in this order, instead of by
 // resource page (Bryce, 17 Nov 2026). Both Fable Review rulebooks get
-// Fable's stars.
-const RULEBOOKS: ReadonlyArray<{ name: string; icon: string }> = [
+// Fable's stars. `heading`, where given, is the Rules list's sub-head in
+// place of the name: the two review rulebooks are told apart there by what
+// they review, while titles and everywhere else keep "Fable Review" (Bryce,
+// 9 Dec 2026). The name still matches the title the Mac writes.
+const RULEBOOKS: ReadonlyArray<{
+  name: string
+  icon: string
+  heading?: string
+}> = [
   { name: 'Listing policy', icon: ICON.policy },
-  { name: 'Fable Review', icon: ICON.stars },
+  { name: 'Fable Review', icon: ICON.stars, heading: 'Addition Review' },
   { name: 'Comb', icon: ICON.comb },
   { name: 'Descriptions', icon: ICON.writing },
-  { name: 'Broom review', icon: ICON.stars },
+  { name: 'Broom review', icon: ICON.stars, heading: 'Change Review' },
   { name: 'Broom', icon: ICON.broom },
   { name: 'Discord intake', icon: ICON.discord },
 ]
