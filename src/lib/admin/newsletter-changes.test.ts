@@ -47,6 +47,7 @@ function testBenchCard(
     fit: null,
     pipelineFit: null,
     site: false,
+    link: null,
     slots: [],
     fields: [
       {
@@ -57,6 +58,7 @@ function testBenchCard(
         hasLink: false,
         icon: null,
         added: false,
+        site: null,
       },
       {
         name: 'm0',
@@ -66,6 +68,7 @@ function testBenchCard(
         hasLink: false,
         icon: 'pin',
         added: false,
+        site: null,
       },
       {
         name: 'm1',
@@ -75,6 +78,7 @@ function testBenchCard(
         hasLink: false,
         icon: 'calendar',
         added: false,
+        site: null,
       },
       {
         name: 'desc',
@@ -84,6 +88,7 @@ function testBenchCard(
         hasLink: false,
         icon: null,
         added: false,
+        site: null,
       },
       {
         name: 'b0',
@@ -93,6 +98,7 @@ function testBenchCard(
         hasLink: false,
         icon: 'person',
         added: false,
+        site: null,
       },
       {
         name: 'b1',
@@ -102,6 +108,7 @@ function testBenchCard(
         hasLink: false,
         icon: 'tag',
         added: false,
+        site: null,
       },
       {
         name: 'b2',
@@ -111,6 +118,7 @@ function testBenchCard(
         hasLink: false,
         icon: 'paper',
         added: false,
+        site: null,
       },
     ],
   }
@@ -336,6 +344,7 @@ describe('compareCard', () => {
       hasLink: false,
       icon: 'timer',
       added: true,
+      site: null,
     })
     expect(compareCard(card, site())).toEqual({
       changes: [],
@@ -421,6 +430,7 @@ describe('listingAlerts', () => {
           fields: [],
           slots: [],
           site: false,
+          link: null,
         },
         {
           key: 'manual-callout',
@@ -431,6 +441,7 @@ describe('listingAlerts', () => {
           fields: [],
           slots: [],
           site: false,
+          link: null,
         },
       ],
     },
@@ -558,6 +569,7 @@ describe('listingAlerts', () => {
             hasLink: false,
             icon: null,
             added: false,
+            site: null,
           },
           {
             name: 'b0',
@@ -567,6 +579,7 @@ describe('listingAlerts', () => {
             hasLink: false,
             icon: 'form-check',
             added: false,
+            site: null,
           },
           {
             name: 'b1',
@@ -576,6 +589,7 @@ describe('listingAlerts', () => {
             hasLink: false,
             icon: 'tag',
             added: false,
+            site: null,
           },
         ],
       }

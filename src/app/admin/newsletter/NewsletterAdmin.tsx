@@ -46,6 +46,9 @@ interface CardInfo {
    *  shown as empty boxes, `at` = the index in `fields` each sits before.
    *  Typing in one adds the line to the card. */
   slots: Array<{ name: string; label: string; at: number }>
+  /** Where the card links, as the email has it (a click-counter link);
+   *  null when the card isn't a link. */
+  link?: string | null
 }
 
 interface CardField {
@@ -61,6 +64,9 @@ interface CardField {
   added?: boolean
   /** An empty box for a line the card lacks (editorFields). */
   slot?: boolean
+  /** The line of the site's listing this is (newsletter-site-rows.ts), which
+   *  "Use this … on the site too" writes; null when the site has none. */
+  site?: string | null
 }
 
 /** The editor's boxes for a card in the email's order: its text, with the
@@ -121,9 +127,24 @@ const RECORD_KEY_RE = /^rec[A-Za-z0-9]{14}$/
 
 /** The card fields that can go on to the site's listing, and what each is
  *  called on the button (title → the listing's Name, 6 Nov 2026). */
-const SITE_FIELDS: Record<string, string> = {
+/** What "Use this … on the site too" calls each line of the site's listing
+ *  (newsletter-site-rows.ts SiteRow). */
+const SITE_WORDS: Record<string, string> = {
   title: 'title',
   desc: 'description',
+  link: 'link',
+  status: 'status line',
+  who: 'Who can apply line',
+  grant: 'grant size',
+  place: 'location',
+  dates: 'date line',
+  host: 'host',
+  cost: 'cost',
+  apply: 'deadline line',
+  stipend: 'stipend',
+  hours: 'time commitment',
+  entry: 'entry bar',
+  focus: 'focus',
 }
 
 /** How long after the last keystroke the editor saves by itself. */
@@ -1949,7 +1970,21 @@ function ReorderPanel({
     field: string
     text: string
     status: 'saving' | 'done' | { error: string }
+    /** Something the site write left alone (the grant size filter's
+     *  amounts, for a grant size). */
+    note?: string
   } | null>(null)
+  /** The open card's Link box (9 Dec 2026): what's typed, and where the
+   *  card links now (null while it's being looked up, or when it isn't a
+   *  link). */
+  const [linkText, setLinkText] = useState('')
+  const [linkUrl, setLinkUrl] = useState<string | null>(null)
+  const [linkStatus, setLinkStatus] = useState<
+    null | 'loading' | 'saving' | 'saved' | { error: string }
+  >(null)
+  /** The link the Link box is about, so an answer for a card the editor
+   *  has since left is dropped. */
+  const linkFor = useRef<string | null>(null)
   /** The save in flight (text saves itself — Bryce, 25 Sept 2026 — so a
    *  second one waits for it rather than racing it). */
   const inFlight = useRef<Promise<boolean> | null>(null)
@@ -2111,6 +2146,7 @@ function ReorderPanel({
                     pipelineFit: s.pipelineFit,
                     fields: s.fields,
                     slots: s.slots,
+                    link: s.link,
                   }
                 : c
             }),
@@ -2156,17 +2192,119 @@ function ReorderPanel({
     setCardError(null)
     setSavedOnce(false)
     setListing(null)
+    setLinkText('')
+    setLinkUrl(null)
+    setLinkStatus(null)
+    linkFor.current = card.link ?? null
+    if (card.link) void lookUpLink(card.link)
+  }
+
+  /** Where the card's link sends the reader now, for the Link box. */
+  async function lookUpLink(href: string) {
+    linkFor.current = href
+    setLinkStatus('loading')
+    try {
+      const res = await fetch(
+        `/api/admin/newsletter/card?href=${encodeURIComponent(href)}`
+      )
+      const body = (await res.json()) as { url?: string; error?: string }
+      if (linkFor.current !== href) return
+      if (!res.ok || !body.url)
+        throw new Error(body.error ?? `HTTP ${res.status}`)
+      setLinkUrl(body.url)
+      setLinkText(body.url)
+      setLinkStatus(null)
+    } catch (err) {
+      if (linkFor.current !== href) return
+      setLinkStatus({ error: err instanceof Error ? err.message : String(err) })
+    }
+  }
+
+  /** Point the open card at the address in the Link box: a new
+   *  click-counter link in the draft (newsletter-card-link.ts). Waits for
+   *  any text save, as text saves wait for each other. */
+  async function saveLink(gid: string, card: CardInfo) {
+    const typed = linkText.trim()
+    if (!typed || typed === linkUrl) return
+    if (inFlight.current) await inFlight.current
+    const startedFor = card.link ?? null
+    const run = (async () => {
+      setLinkStatus('saving')
+      try {
+        const res = await fetch('/api/admin/newsletter/card', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            campaign: draft.id,
+            message: draft.messageId ?? undefined,
+            group: gid,
+            key: card.key,
+            link: typed,
+          }),
+        })
+        const body = (await res.json()) as {
+          error?: string
+          problems?: string[]
+          cards?: CardGroup[]
+        }
+        if (!res.ok || !body.cards)
+          throw new Error(
+            body.problems?.length
+              ? body.problems.join('; ')
+              : (body.error ?? `HTTP ${res.status}`)
+          )
+        const saved = body.cards
+          .find(g => g.id === gid)
+          ?.cards.find(c => c.key === card.key)
+        setGroups(gs =>
+          gs.map(g =>
+            g.id === gid
+              ? {
+                  ...g,
+                  cards: g.cards.map(c =>
+                    c.key === card.key
+                      ? { ...c, link: saved?.link ?? c.link }
+                      : c
+                  ),
+                }
+              : g
+          )
+        )
+        onSaved(body.cards, '')
+        if (linkFor.current !== startedFor) return true
+        if (saved?.link) await lookUpLink(saved.link)
+        if (linkFor.current !== (saved?.link ?? startedFor)) return true
+        setLinkStatus('saved')
+        return true
+      } catch (err) {
+        if (linkFor.current !== startedFor) return false
+        setLinkStatus({
+          error: err instanceof Error ? err.message : String(err),
+        })
+        return false
+      }
+    })()
+    inFlight.current = run
+    await run
+    inFlight.current = null
   }
 
   async function closeEditor() {
     if (await saveCard()) setEditing(null)
   }
 
-  /** "Put this title / description on the site too": the listing's Name or
-   *  Description in Airtable gets the text in the box (Bryce decides each
-   *  time). */
-  async function pushListing(gid: string, card: CardInfo, field: string) {
-    const text = (values[field] ?? '').replace(/\s+/g, ' ').trim()
+  /** "Use this … on the site too": the listing in Airtable gets the line in
+   *  the box, read back into the fields the site draws it from (Bryce
+   *  decides each time; every line since 9 Dec 2026). `row` is the site's
+   *  line (CardField.site), `raw` the box's text. */
+  async function pushListing(
+    gid: string,
+    card: CardInfo,
+    field: string,
+    row: string,
+    raw: string
+  ) {
+    const text = raw.replace(/\s+/g, ' ').trim()
     if (!text) return
     setListing({ key: card.key, field, text, status: 'saving' })
     try {
@@ -2178,12 +2316,12 @@ function ReorderPanel({
           group: gid,
           key: card.key,
           listing: text,
-          listingField: field,
+          listingField: row,
         }),
       })
       const body = (await res.json()) as {
         error?: string
-        listing?: { ok: true } | { ok: false; reason: string }
+        listing?: { ok: true; note?: string } | { ok: false; reason: string }
       }
       if (!res.ok || !body.listing)
         throw new Error(body.error ?? `HTTP ${res.status}`)
@@ -2192,6 +2330,7 @@ function ReorderPanel({
         field,
         text,
         status: body.listing.ok ? 'done' : { error: body.listing.reason },
+        note: body.listing.ok ? body.listing.note : undefined,
       })
     } catch (err) {
       setListing({
@@ -2888,7 +3027,7 @@ function ReorderPanel({
                         listing.text === vPlain
                           ? listing.status
                           : null
-                      const siteWord = SITE_FIELDS[f.name]
+                      const siteWord = f.site ? SITE_WORDS[f.site] : undefined
                       return (
                         <div key={f.name} className={styles.fieldBlock}>
                           <label className={styles.fitLabel}>
@@ -2943,6 +3082,7 @@ function ReorderPanel({
                               <p className={styles.noticeOk}>
                                 ✓ The site’s listing has this {siteWord} now (it
                                 shows there in two or three minutes).
+                                {listing?.note && ` ${listing.note}`}
                               </p>
                             ) : (
                               <div className={styles.fieldActions}>
@@ -2951,7 +3091,13 @@ function ReorderPanel({
                                   className={styles.rowButton}
                                   disabled={!vPlain || onSite === 'saving'}
                                   onClick={() =>
-                                    void pushListing(g.id, c, f.name)
+                                    void pushListing(
+                                      g.id,
+                                      c,
+                                      f.name,
+                                      f.site ?? '',
+                                      v
+                                    )
                                   }
                                 >
                                   {onSite === 'saving'
@@ -2968,6 +3114,100 @@ function ReorderPanel({
                         </div>
                       )
                     })}
+                    {c.link && (
+                      <div className={styles.fieldBlock}>
+                        <label className={styles.fitLabel}>
+                          Link
+                          <GrowingTextarea
+                            value={linkText}
+                            placeholder={
+                              linkStatus === 'loading'
+                                ? 'Looking up where it goes…'
+                                : undefined
+                            }
+                            disabled={
+                              linkStatus === 'loading' ||
+                              linkStatus === 'saving'
+                            }
+                            spellCheck={false}
+                            onChange={e => {
+                              setLinkText(e.target.value)
+                              if (linkStatus !== 'saving') setLinkStatus(null)
+                            }}
+                            onKeyDown={e => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault()
+                                e.currentTarget.blur()
+                              }
+                            }}
+                            onBlur={() => void saveLink(g.id, c)}
+                          />
+                        </label>
+                        <p
+                          className={
+                            linkStatus && typeof linkStatus === 'object'
+                              ? styles.noticeError
+                              : styles.notice
+                          }
+                          role="status"
+                          aria-live="polite"
+                        >
+                          {linkStatus && typeof linkStatus === 'object'
+                            ? `Not saved: ${linkStatus.error}`
+                            : linkStatus === 'saving'
+                              ? 'Saving the link…'
+                              : linkStatus === 'saved'
+                                ? 'Link saved to the draft; its clicks are still counted. A rebuild goes back to the listing’s own link unless the site has this one too.'
+                                : 'The whole card links here. Saves when you leave the box.'}
+                        </p>
+                        {linkStatus === 'saved' &&
+                          linkUrl &&
+                          RECORD_KEY_RE.test(c.key) &&
+                          (listing?.key === c.key &&
+                          listing.field === 'link' &&
+                          listing.text === linkUrl &&
+                          listing.status === 'done' ? (
+                            <p className={styles.noticeOk}>
+                              ✓ The site’s listing has this link now (it shows
+                              there in two or three minutes).
+                            </p>
+                          ) : (
+                            <div className={styles.fieldActions}>
+                              <button
+                                type="button"
+                                className={styles.rowButton}
+                                disabled={
+                                  listing?.key === c.key &&
+                                  listing.field === 'link' &&
+                                  listing.status === 'saving'
+                                }
+                                onClick={() =>
+                                  void pushListing(
+                                    g.id,
+                                    c,
+                                    'link',
+                                    'link',
+                                    linkUrl
+                                  )
+                                }
+                              >
+                                {listing?.key === c.key &&
+                                listing.field === 'link' &&
+                                listing.status === 'saving'
+                                  ? 'Updating the site…'
+                                  : 'Use this link on the site too'}
+                              </button>
+                              {listing?.key === c.key &&
+                                listing.field === 'link' &&
+                                typeof listing.status === 'object' && (
+                                  <span className={styles.noticeError}>
+                                    Site not updated: {listing.status.error}
+                                  </span>
+                                )}
+                            </div>
+                          ))}
+                      </div>
+                    )}
                     {c.fit !== null && (
                       <div className={styles.fieldBlock}>
                         <label className={styles.fitLabel}>

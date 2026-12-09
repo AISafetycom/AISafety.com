@@ -151,6 +151,7 @@ describe('cardGroups', () => {
             fields: [],
             slots: [],
             site: false,
+            link: null,
           },
           {
             key: 'b',
@@ -161,6 +162,7 @@ describe('cardGroups', () => {
             fields: [],
             slots: [],
             site: false,
+            link: null,
           },
           {
             key: 'c',
@@ -171,6 +173,7 @@ describe('cardGroups', () => {
             fields: [],
             slots: [],
             site: false,
+            link: null,
           },
         ],
       },
@@ -936,6 +939,7 @@ describe('lines a card lacks (mirrors ~/Newsletter/render.py add_rows)', () => {
       hasLink: false,
       icon: 'grant-size',
       added: true,
+      site: 'grant',
     })
     expect(card.fields.filter(f => f.added).map(f => f.name)).toEqual([
       'bgrant',
