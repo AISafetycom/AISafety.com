@@ -72,17 +72,19 @@ export function workMailbox(email: string | null | undefined): string | null {
 }
 
 /** A Gmail search in `mailbox` for a form's notification email: from
- *  Airtable, or the site's own form's email (Bryce, 9 December 2026: the
- *  team gets those too), with the submitter's address (or the listing's
- *  name) in it. The site's subjects start "AISafety.com feedback" or
- *  "AISafety.com correction"; ones sent before 9 December 2026 carry
- *  "(site form)". */
+ *  Airtable, through the team's forms@aisafety.com group (since 9 December
+ *  2026 the Airtable forms email it once for everyone, and it passes
+ *  Airtable's email on under its own address), or the site's own form's
+ *  email (Bryce, 9 December 2026: the team gets those too), with the
+ *  submitter's address (or the listing's name) in it. The site's subjects
+ *  start "AISafety.com feedback" or "AISafety.com correction"; ones sent
+ *  before 9 December 2026 carry "(site form)". */
 export function formSearchHref(mailbox: string, words: string): string {
   const term = words.includes('@') ? words : `"${words.replace(/"/g, '')}"`
   const siteForm = Object.values(OWNER_MAIL_SUBJECTS)
     .map(s => `subject:"${s}"`)
     .join(' ')
-  const query = `{from:noreply@airtable.com ${siteForm} subject:"site form"} ${term}`
+  const query = `{from:noreply@airtable.com from:forms@aisafety.com ${siteForm} subject:"site form"} ${term}`
   return `https://mail.google.com/mail/?authuser=${encodeURIComponent(mailbox)}#search/${encodeURIComponent(query)}`
 }
 
