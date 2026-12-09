@@ -86,8 +86,12 @@
   refused with 412 when the item changed since (requireSuggestionSeen). The
   refusal carries recheck { at, print? }: the page reads the item again
   and sends that print back as suggestedPrint, so the next press goes
-  unless the item changed once more. The decision clears For Bryce and its
-  History line names the suggester too. answer, body { answer }, answers a
+  unless the item changed once more. The decision puts a `decided` record
+  for the suggester (or asker) on For Bryce in place of what waited: what
+  was decided, what the decider changed from theirs, and { note } when the
+  decision sent one, a word for them; it waits at the top of their list
+  until their withdraw (Got it) clears it. Its History line names the
+  suggester too, and keeps the note. answer, body { answer }, answers a
   question (full edit only).
 
   `agent` is { port, token } for the local agent on the owner's Mac (null
@@ -480,6 +484,9 @@ async function decide(
     ) {
       await requireRecordShown(item, body.shown)
     }
+    // With full edit, a decision on a teammate's suggestion or question may
+    // carry a word for them (queue-suggest.ts, Decided).
+    const note = typeof body.note === 'string' ? body.note : null
     let notPutBack: string[] = []
     if (action === 'suggest') {
       const did = body.did as SuggestDid
@@ -541,14 +548,16 @@ async function decide(
                 typeof body.publicSeen === 'string' ? body.publicSeen : null,
             }
           : null,
-        by
+        by,
+        note
       )
     } else if (action === 'reject') {
       await rejectItem(
         item,
         typeof body.reason === 'string' ? body.reason : '',
         typeof body.rejectReply === 'string' ? body.rejectReply : null,
-        by
+        by,
+        note
       )
     } else if (action === 'edit') {
       await saveEdits(
@@ -564,7 +573,7 @@ async function decide(
     } else if (action === 'fix') {
       await fixItem(item, sanitiseEdits(body.edits), by)
     } else if (action === 'later') {
-      await laterItem(item, by)
+      await laterItem(item, by, note)
     } else if (action === 'wait') {
       await waitItem(item, body.on !== false, by)
     } else if (action === 'position-seen') {
@@ -590,7 +599,7 @@ async function decide(
         { by, checkFirst }
       )
     } else if (action === 'delete') {
-      await deleteItem(item, by)
+      await deleteItem(item, by, note)
     } else if (action === 'reopen') {
       await reopenItem(item, by)
     } else if (action === 'flag') {

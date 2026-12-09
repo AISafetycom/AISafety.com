@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
+  decidedChanges,
+  decidedNote,
+  editsApart,
   editsPrint,
+  effectiveEdits,
   firstName,
   forBryceOf,
   fromRank,
@@ -10,7 +14,9 @@ import {
   makePrint,
   openSuggestion,
   parsePrint,
+  overrode,
   partWords,
+  plainConfirm,
   printDiff,
   publicSeed,
   rejectSeed,
@@ -21,7 +27,10 @@ import {
   suggestionAt,
   suggestTone,
   suggestWord,
+  textChange,
   unseenParts,
+  withAfter,
+  type Decided,
   type ForBryce,
 } from './queue-suggest'
 
@@ -351,5 +360,153 @@ describe('the page’s drafts', () => {
         })
       )
     ).toBeNull()
+  })
+})
+
+describe('a decision back to whoever suggested it', () => {
+  const d = (over: Partial<Decided> = {}): Decided => ({
+    kind: 'decided',
+    by: 'Rob Grayson',
+    at: AT,
+    decidedBy: 'Bryce',
+    did: 'accept',
+    suggested: 'accept',
+    question: null,
+    answer: null,
+    note: null,
+    reason: null,
+    changes: [],
+    ...over,
+  })
+
+  it('reads back as written, and is settled, not waiting', () => {
+    const fb = forBryceOf(
+      JSON.stringify({
+        ...d({ note: 'Good find' }),
+        changes: [
+          { field: 'Name', from: 'A', to: 'B' },
+          { field: 'Logo', from: null, to: null, picture: true, after: true },
+          { from: 'no field' },
+        ],
+      })
+    )
+    expect(fb).toEqual(
+      d({
+        note: 'Good find',
+        changes: [
+          { field: 'Name', from: 'A', to: 'B' },
+          { field: 'Logo', from: null, to: null, picture: true, after: true },
+        ],
+      })
+    )
+    expect(isWaiting(fb)).toBe(false)
+    expect(openSuggestion(fb)).toBeNull()
+    expect(fromRank(fb)).toBe(5)
+    // An unknown call is no decided record.
+    expect(forBryceOf(JSON.stringify({ ...d(), did: 'publish' }))).toBeNull()
+  })
+
+  it('tells a plain confirm from one with something to learn', () => {
+    expect(plainConfirm(d())).toBe(true)
+    expect(plainConfirm(d({ did: 'reject' }))).toBe(false)
+    expect(plainConfirm(d({ note: 'Nice' }))).toBe(false)
+    expect(
+      plainConfirm(d({ changes: [{ field: 'Name', from: 'A', to: 'B' }] }))
+    ).toBe(false)
+    expect(plainConfirm(d({ suggested: 'ask', question: 'In scope?' }))).toBe(
+      false
+    )
+    expect(overrode(d({ did: 'reject' }))).toBe(true)
+    expect(overrode(d({ suggested: 'ask', did: 'reject' }))).toBe(false)
+  })
+
+  it('says on a row what happened', () => {
+    expect(decidedNote(d(), 'Add')).toBe('Bryce published')
+    expect(decidedNote(d({ did: 'reject' }), 'Add')).toBe(
+      'Bryce rejected instead'
+    )
+    expect(
+      decidedNote(
+        d({ changes: [{ field: 'Name', from: 'A', to: 'B' }], note: 'x' }),
+        'Change'
+      )
+    ).toBe('Bryce applied, with changes · note')
+    expect(rowNote(d({ did: 'later' }), 'Add')).toBe(
+      'Bryce set aside for a week instead'
+    )
+  })
+
+  it('compares the fields each side set, a left-out field included', () => {
+    const theirs = effectiveEdits({
+      Name: 'A',
+      Tags: ['x', 'y'],
+      Deadline: '2027-01-01',
+      '(left out)': ['Location'],
+      '(before)': { Name: 'old' },
+    })
+    expect(theirs).toEqual({
+      Name: 'A',
+      Tags: ['x', 'y'],
+      Deadline: '2027-01-01',
+      Location: expect.any(Object),
+    })
+    const decided = effectiveEdits({
+      Name: 'A ',
+      Tags: ['x', 'y', 'z'],
+      Free: true,
+    })
+    expect(editsApart(theirs, decided)).toEqual([
+      'Tags',
+      'Deadline',
+      'Location',
+      'Free',
+    ])
+    expect(
+      decidedChanges(theirs, decided, {
+        Deadline: '2027-01-01',
+        Location: 'Paris',
+        Free: false,
+      })
+    ).toEqual([
+      { field: 'Tags', from: 'x, y', to: 'x, y, z' },
+      { field: 'Location', from: 'Left as the listing has it', to: 'Paris' },
+      { field: 'Free', from: 'Not ticked', to: 'Ticked' },
+    ])
+  })
+
+  it('says a picture changed without its links', () => {
+    const pic = [{ url: 'https://example.org/a.png', filename: 'a.png' }]
+    const other = [{ url: 'https://example.org/b.png', filename: 'b.png' }]
+    expect(decidedChanges({ Logo: pic }, { Logo: other }, {})).toEqual([
+      { field: 'Logo', from: null, to: null, picture: true },
+    ])
+    expect(decidedChanges({ Logo: pic }, { Logo: pic }, {})).toEqual([])
+  })
+
+  it('compares texts with their ends trimmed, and empty as empty', () => {
+    expect(textChange('Reply draft', 'Thanks ', 'Thanks')).toBeNull()
+    expect(textChange('Reply draft', null, '')).toBeNull()
+    expect(textChange('Reject reason', 'Too small', null)).toEqual({
+      field: 'Reject reason',
+      from: 'Too small',
+      to: null,
+    })
+  })
+
+  it('adds a fix after the decision, keeping their value', () => {
+    const before = d({ changes: [{ field: 'Name', from: 'A', to: 'B' }] })
+    expect(
+      withAfter(before, [
+        { field: 'Name', from: 'B', to: 'C' },
+        { field: 'Host', from: 'X', to: 'Y' },
+      ]).changes
+    ).toEqual([
+      { field: 'Name', from: 'A', to: 'C', after: true },
+      { field: 'Host', from: 'X', to: 'Y', after: true },
+    ])
+    // Back to theirs: off the list.
+    expect(
+      withAfter(before, [{ field: 'Name', from: 'B', to: 'A' }]).changes
+    ).toEqual([])
   })
 })

@@ -151,17 +151,25 @@ import {
 } from './queue-history'
 import {
   CHECKER_NAME,
+  decidedChanges,
+  editsApart,
   editsPrint,
+  effectiveEdits,
   firstName,
   forBryceOf,
   isWaiting,
   makePrint,
+  MAX_SENT_EDITS,
   MAX_TEXT as FOR_BRYCE_MAX_TEXT,
   openSuggestion,
   partWords,
   replyPrint,
   suggestWord,
+  textChange,
   unseenParts,
+  withAfter,
+  type Decided,
+  type DecidedChange,
   type ForBryce,
   type Print,
   type Question,
@@ -2302,17 +2310,27 @@ const DECISIONS: readonly HistoryDid[] = ['accept', 'reject', 'later', 'delete']
  *  signed-in admin's name; null when the caller has nobody to name.
  *
  *  A decision also settles the row's For Bryce (queue-suggest.ts) in that
- *  same write: the field is cleared, and a suggestion it confirmed or
- *  overrode, or a question it answered by deciding, is named on the entry,
- *  so the line keeps both names. */
+ *  same write: a suggestion it confirmed or overrode, or a question it
+ *  answered by deciding, is named on the entry, so the line keeps both
+ *  names, and the field takes the `decided` record for its author
+ *  (decidedFor), or is cleared when there is none. The decider's note to
+ *  them is kept on the entry too, so it outlives their Got it. */
 function stamped(
   item: QueueItem,
   by: string | null,
   did: HistoryDid,
   at: string,
-  more: { fields?: string[]; undid?: Undid | null } = {}
+  more: {
+    fields?: string[]
+    undid?: Undid | null
+    decided?: Decided | null
+  } = {}
 ): Record<string, unknown> {
+  const { decided = null, ...rest } = more
   const fb = DECISIONS.includes(did) ? (item.forBryce ?? null) : null
+  // An Undo takes back the decision a decided record told of: it goes too,
+  // as the suggestion it replaced went with the decision.
+  const undone = did === 'undo' && item.forBryce?.kind === 'decided'
   const suggested: Suggested | null =
     fb && isWaiting(fb)
       ? { by: fb.by, did: fb.kind === 'suggest' ? fb.did : 'ask' }
@@ -2322,13 +2340,145 @@ function stamped(
       at,
       by,
       did,
-      ...more,
+      ...rest,
       ...(suggested ? { suggested } : {}),
+      ...(suggested && decided?.note ? { note: decided.note } : {}),
       // A decision on a change or a rule: what it was made on.
       ...(DECISIONS.includes(did) && item.shown ? { shown: item.shown } : {}),
     }),
-    ...(fb ? { [F.forBryce]: null } : {}),
+    ...(fb ? { [F.forBryce]: decided ? JSON.stringify(decided) : null } : {}),
+    ...(undone ? { [F.forBryce]: null } : {}),
   }
+}
+
+/** What a decision went with, for the `decided` record (decidedFor). */
+interface DecidedWith {
+  /** The decider's word for whoever suggested it or asked. */
+  note?: string | null
+  /** The edits it was decided with, the left-out list under its key
+   *  included; absent when the fields don't matter to it (a Reject, a
+   *  Delete, a rule). */
+  edits?: Record<string, unknown>
+  /** The reply draft it goes with (an accept), when the item has one. */
+  reply?: string | null
+  /** A Reject's reason and decline text. */
+  reason?: string | null
+  decline?: string | null
+}
+
+/** The edits a suggestion was made with: as its author sent them, or, on
+ *  one from before those were kept, the row's own while they are still as
+ *  the suggestion left them. Null when neither can be known. */
+function theirEdits(
+  s: Suggestion,
+  item: QueueItem
+): Record<string, unknown> | null {
+  if (s.sentEdits !== undefined) return s.sentEdits
+  if (!item.print || item.print.edits !== s.print.edits) return null
+  return withLeftOut(item.edits ?? {}, item.leftOut ?? [])
+}
+
+/** Their reply draft, the same way; undefined when it can't be known. */
+function theirReply(s: Suggestion, item: QueueItem): string | null | undefined {
+  if (s.sentReply !== undefined) return s.sentReply
+  if (!item.print || item.print.reply !== s.print.reply) return undefined
+  return item.replyDraft
+}
+
+/** The record a decision leaves for whoever's suggestion or question it
+ *  settles (queue-suggest.ts, Decided): null when there is nobody else to
+ *  tell (nothing waiting, or the decider's own). A decided record still
+ *  unread is brought up to this decision instead (a "Review again in a
+ *  week" followed by a Publish), keeping what it said before.
+ *
+ *  The fields are compared only where both sides are known; a field one
+ *  side leaves alone is read from the listing, or for a change taken from
+ *  its proposed value. A read that fails leaves the fields out rather than
+ *  stopping the decision. Before anything is written, so an addition's
+ *  record is read as it was before Publish. */
+async function decidedFor(
+  item: QueueItem,
+  by: string | null,
+  did: SuggestDid,
+  at: string,
+  dw: DecidedWith = {}
+): Promise<Decided | null> {
+  const fb = item.forBryce ?? null
+  const note = (dw.note ?? '').trim().slice(0, FOR_BRYCE_MAX_TEXT) || null
+  if (!fb || fb.by === by) return null
+  if (fb.kind === 'decided') {
+    return { ...fb, at, decidedBy: by, did, note: note ?? fb.note }
+  }
+  const base: Decided = {
+    kind: 'decided',
+    by: fb.by,
+    at,
+    decidedBy: by,
+    did,
+    suggested: fb.kind === 'suggest' ? fb.did : 'ask',
+    question: fb.kind === 'ask' ? fb.question : null,
+    answer: fb.kind === 'ask' ? fb.answer : null,
+    note,
+    reason: did === 'reject' ? (dw.reason ?? '').trim() || null : null,
+    changes: [],
+  }
+  if (fb.kind !== 'suggest') return base
+  const changes: DecidedChange[] = []
+  const theirs = dw.edits && item.type !== 'Rule' ? theirEdits(fb, item) : null
+  if (dw.edits && theirs) {
+    const a = effectiveEdits(theirs)
+    const b = effectiveEdits(dw.edits)
+    const apart = editsApart(a, b)
+    const values: Record<string, unknown> = {}
+    // A change's proposed value is what a field it proposes becomes when
+    // nobody edits it.
+    for (const c of item.type === 'Change' ? item.changes : []) {
+      if (apart.includes(c.field)) values[c.field] = c.to
+    }
+    const read = apart.filter(k => !(k in values) && !(k in a && k in b))
+    if (
+      read.length > 0 &&
+      TABLE_ID_RE.test(item.targetTable ?? '') &&
+      isRecordId(item.targetRecord ?? '')
+    ) {
+      try {
+        Object.assign(
+          values,
+          await currentValues(
+            item.targetTable as string,
+            item.targetRecord as string,
+            read
+          )
+        )
+      } catch (e) {
+        console.warn(
+          `[admin-queue] ${item.id}: fields left off the decided record – ${e instanceof Error ? e.message : e}`
+        )
+      }
+    }
+    if (read.every(k => k in values)) {
+      changes.push(...decidedChanges(a, b, values))
+    }
+  }
+  if (dw.reply !== undefined) {
+    const theirsReply = theirReply(fb, item)
+    const c =
+      theirsReply === undefined
+        ? null
+        : textChange('Reply draft', theirsReply, dw.reply)
+    if (c) changes.push(c)
+  }
+  if (fb.did === 'reject' && did === 'reject') {
+    for (const c of [
+      textChange('Reject reason', fb.reason, dw.reason),
+      dw.decline === undefined
+        ? null
+        : textChange('Decline text', fb.rejectReply, dw.decline),
+    ]) {
+      if (c) changes.push(c)
+    }
+  }
+  return { ...base, changes }
 }
 
 /** The row's History with one more entry, which carries the address of
@@ -2742,7 +2892,9 @@ export async function acceptItem(
   keep: string[] = [],
   publicWording: { choice: PublicChoice; seen: string | null } | null = null,
   /** Who pressed it, for the row's history. */
-  by: string | null = null
+  by: string | null = null,
+  /** Their word for whoever suggested it (queue-suggest.ts, Decided). */
+  note: string | null = null
 ): Promise<string[]> {
   requireOpen(item)
   const stamp = now()
@@ -2791,6 +2943,13 @@ export async function acceptItem(
       edits
     )
   }
+  // For whoever suggested it: what was decided and what changed from
+  // theirs, read before the record is written.
+  const decided = await decidedFor(item, by, 'accept', stamp, {
+    note,
+    ...(item.type === 'Rule' ? {} : { edits: pageEdits }),
+    ...(item.replyDraft !== null ? { reply: draft ?? item.replyDraft } : {}),
+  })
   try {
     if (item.type === 'Add') {
       const t = target(item)
@@ -2897,7 +3056,7 @@ export async function acceptItem(
         [F.status]: 'Accepted',
         [F.decidedAt]: stamp,
         [F.error]: null,
-        ...stamped(item, by, 'accept', stamp),
+        ...stamped(item, by, 'accept', stamp, { decided }),
         ...(item.rulePublic && publicWording
           ? {
               [F.edits]: JSON.stringify({ [PUBLIC_KEY]: publicWording.choice }),
@@ -2921,7 +3080,7 @@ export async function acceptItem(
     [F.appliedAt]: stamp,
     [F.edits]: Object.keys(saved).length ? JSON.stringify(saved) : null,
     [F.error]: null,
-    ...stamped(item, by, 'accept', stamp, { fields: wrote }),
+    ...stamped(item, by, 'accept', stamp, { fields: wrote, decided }),
   })
   refreshCache()
   return goneOf(saved[GONE_KEY])
@@ -2970,7 +3129,9 @@ export async function rejectItem(
   item: QueueItem,
   reason: string,
   reply: string | null = null,
-  by: string | null = null
+  by: string | null = null,
+  /** Their word for whoever suggested it (queue-suggest.ts, Decided). */
+  note: string | null = null
 ): Promise<void> {
   requireOpen(item)
   // The reason is optional (Bryce, 24 Sept 2026: "I should be able to
@@ -2985,13 +3146,18 @@ export async function rejectItem(
     item.replyTo && !item.declinedBefore
       ? (reply ?? '').trim().slice(0, 5000)
       : ''
+  const decided = await decidedFor(item, by, 'reject', stamp, {
+    note,
+    reason: why,
+    ...(item.replyTo && !item.declinedBefore ? { decline: words || null } : {}),
+  })
   const fields: Record<string, unknown> = {
     [F.status]: 'Rejected',
     [F.rejectReason]: why || null,
     [F.decidedAt]: stamp,
     [F.error]: null,
     [F.rejectReply]: words || null,
-    ...stamped(item, by, 'reject', stamp),
+    ...stamped(item, by, 'reject', stamp, { decided }),
   }
   if (item.type === 'Change' && item.issueRow && isRecordId(item.issueRow)) {
     // A dismissed Broom flag is done with: clear the flag row now.
@@ -3006,12 +3172,23 @@ export async function rejectItem(
  *  row changes, so its edits and chat are there when it comes back. */
 export async function laterItem(
   item: QueueItem,
-  by: string | null = null
+  by: string | null = null,
+  /** Their word for whoever suggested it (queue-suggest.ts, Decided). */
+  note: string | null = null
 ): Promise<void> {
   requireOpen(item)
+  const at = now()
+  // The row keeps its edits for when it comes back: they are what the
+  // decision leaves, so they are what is compared.
+  const decided = await decidedFor(item, by, 'later', at, {
+    note,
+    ...(item.type === 'Rule'
+      ? {}
+      : { edits: withLeftOut(item.edits ?? {}, item.leftOut ?? []) }),
+  })
   await patchQueueRow(item.id, {
     [F.reviewAgainOn]: reviewAgainAt(Date.now()),
-    ...stamped(item, by, 'later', now()),
+    ...stamped(item, by, 'later', at, { decided }),
   })
 }
 
@@ -3112,10 +3289,14 @@ export const DELETED_NOTE = 'Deleted in the Queue'
  *  one hidden there keeps its record. A change never touches its listing. */
 export async function deleteItem(
   item: QueueItem,
-  by: string | null = null
+  by: string | null = null,
+  /** Their word for whoever suggested it (queue-suggest.ts, Decided). */
+  note: string | null = null
 ): Promise<void> {
   requireOpen(item)
   const record = await deletableRecord(item)
+  const at = now()
+  const decided = await decidedFor(item, by, 'delete', at, { note })
   if (record && !record.hidden) await deleteRecord(record.table, record.id)
   if (item.type === 'Change' && item.issueRow && isRecordId(item.issueRow)) {
     await deleteRecord(BROOM_ISSUES_TABLE_ID, item.issueRow)
@@ -3123,7 +3304,7 @@ export async function deleteItem(
   await patchQueueRow(item.id, {
     [F.status]: 'Closed',
     [F.error]: DELETED_NOTE,
-    ...stamped(item, by, 'delete', now()),
+    ...stamped(item, by, 'delete', at, { decided }),
   })
 }
 
@@ -3449,7 +3630,21 @@ export async function saveEdits(
       print.reply = replyPrint(fields[F.replyDraft])
     }
     if (print.edits !== open.print.edits || print.reply !== open.print.reply) {
-      fields[F.forBryce] = JSON.stringify({ ...open, print })
+      // A suggestion from before it kept what its author sent: their edits
+      // and reply draft are still the row's, so they are kept now, before
+      // this save changes them (Decided compares with them).
+      const sent: Partial<Suggestion> = {}
+      if (open.sentEdits === undefined) {
+        const theirs = theirEdits(open, item)
+        if (theirs && JSON.stringify(theirs).length <= MAX_SENT_EDITS) {
+          sent.sentEdits = theirs
+        }
+      }
+      if (open.sentReply === undefined) {
+        const reply = theirReply(open, item)
+        if (reply !== undefined) sent.sentReply = reply
+      }
+      fields[F.forBryce] = JSON.stringify({ ...open, ...sent, print })
     }
   }
   await patchQueueRow(item.id, fields)
@@ -3541,12 +3736,68 @@ export async function fixItem(
     const sort = edits[SORT_FIELD]
     if (typeof sort === 'number') await makeRoom(t.table, t.record, sort)
   }
+  // Published on someone's suggestion: what this changes goes to them too,
+  // as changed after it went live (queue-suggest.ts, Decided).
+  const after = await afterFix(item, by, t, keys, edits)
   await patchRecord(t.table, t.record, shaped.fields)
   await patchQueueRow(item.id, {
     [F.edits]: JSON.stringify({ ...saved, ...edits }),
     ...stamped(item, by, 'fix', now(), { fields: Object.keys(shaped.fields) }),
+    ...(after ? { [F.forBryce]: JSON.stringify(after) } : {}),
   })
   refreshCache()
+}
+
+/** A field fixed after the decision, for whoever suggested it: added to
+ *  the decided record they have not read yet, or, once read, a new one
+ *  about the decision that stands. Null when the decision was nobody
+ *  else's suggestion, or the item now holds a question or suggestion of
+ *  theirs (that says what they want to know). */
+async function afterFix(
+  item: QueueItem,
+  by: string | null,
+  t: { table: string; record: string },
+  keys: string[],
+  edits: Record<string, unknown>
+): Promise<Decided | null> {
+  const fb = item.forBryce ?? null
+  let d: Decided | null = fb?.kind === 'decided' ? fb : null
+  if (!fb) {
+    // The decision that stands: the last decision line, if it settled a
+    // suggestion or question of someone else's.
+    const last = [...(item.history ?? [])]
+      .reverse()
+      .find(e => DECISIONS.includes(e.did) || e.did === 'undo')
+    const s = last?.suggested
+    if (last && last.did === 'accept' && s) {
+      d = {
+        kind: 'decided',
+        by: s.by,
+        at: last.at,
+        decidedBy: last.by,
+        did: 'accept',
+        suggested: s.did,
+        question: null,
+        answer: null,
+        note: null,
+        reason: null,
+        changes: [],
+      }
+    }
+  }
+  if (!d || !d.by || d.by === by) return null
+  let was: Record<string, unknown>
+  try {
+    was = await currentValues(t.table, t.record, keys)
+  } catch (e) {
+    console.warn(
+      `[admin-queue] ${item.id}: fix not added to the decided record – ${e instanceof Error ? e.message : e}`
+    )
+    return null
+  }
+  const fixes = decidedChanges(was, edits, {})
+  if (fixes.length === 0) return null
+  return withAfter(d, fixes)
 }
 
 /** A picture dropped on a published addition: from then on the Done view
@@ -3870,11 +4121,20 @@ export async function suggestItem(
     fields[F.edits] = saved ? JSON.stringify(saved) : null
     print = { ...print, edits: editsPrint(saved) }
   }
+  let sentReply = item.replyDraft
   if (input.replyDraft !== null && item.replyDraft !== null) {
     const reply = input.replyDraft.trim().slice(0, 5000)
     fields[F.replyDraft] = reply
     print = { ...print, reply: replyPrint(reply) }
+    sentReply = reply
   }
+  // What they sent, for the decision to be compared with (Decided): the
+  // decider's own edits go onto the row before they decide.
+  const sent = input.edits
+    ? input.edits
+    : withLeftOut(item.edits ?? {}, item.leftOut ?? [])
+  const sentEdits =
+    JSON.stringify(sent).length <= MAX_SENT_EDITS ? { ...sent } : null
   const text = (v: string | null) =>
     (v ?? '').trim().slice(0, FOR_BRYCE_MAX_TEXT) || null
   const suggestion: Suggestion = {
@@ -3897,6 +4157,8 @@ export async function suggestItem(
       fb?.kind === 'ask'
         ? { question: fb.question, answer: fb.answer, by: fb.answeredBy }
         : null,
+    sentEdits,
+    sentReply: sentReply ?? null,
   }
   await patchQueueRow(item.id, {
     ...fields,
