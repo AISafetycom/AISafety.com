@@ -45,6 +45,7 @@ const {
   untickNewsletter,
   updateListingDescription,
   updateListingName,
+  updateListingRow,
 } = await import('./newsletter-listing')
 
 const EVENTS = 'tblXbN9swwldwq8f7'
@@ -217,5 +218,67 @@ describe('updateListingName (a card title passed on to the site, 6 Nov 2026)', (
     expect(base.get('recTrainingClear1')!.fields.fldNq08J2QqQ8SreD).toBe(
       'A course'
     )
+  })
+})
+
+describe('updateListingRow (every line the site shows, 9 Dec 2026)', () => {
+  it('reads a funder’s status line back into its two fields, in one write', async () => {
+    expect(
+      await updateListingRow(
+        'recFundingRecord1',
+        'status',
+        'Applications close 31 Jan 2027'
+      )
+    ).toEqual({ ok: true, table: FUNDING })
+    const record = base.get('recFundingRecord1')!
+    expect(record.fields.fldD8GVcdVy4Vonaa).toBe('Applications open')
+    expect(record.fields.fldv6IKA9WMDJNTbT).toBe('2027-01-31')
+    expect(record.comments).toEqual([
+      'Application status updated from the newsletter editor',
+    ])
+    expect(writes).toEqual([
+      `PATCH ${FUNDING}/recFundingRecord1`,
+      `POST ${FUNDING}/recFundingRecord1/comments`,
+    ])
+  })
+  it('passes on what the write left alone', async () => {
+    const r = await updateListingRow(
+      'recFundingRecord1',
+      'grant',
+      'Grant size: Up to $50k'
+    )
+    expect(r.ok && r.note).toMatch(/Grant min/)
+    expect(base.get('recFundingRecord1')!.fields.flddVCzyFr56x9NLs).toBe(
+      'Up to $50k'
+    )
+  })
+  it('writes an event’s dates and a clean link', async () => {
+    await updateListingRow('recEventTicked001', 'dates', '4 – 6 Dec 2026')
+    await updateListingRow(
+      'recEventTicked001',
+      'link',
+      'https://example.org/event?utm_source=aisafety.com&utm_medium=email'
+    )
+    const f = base.get('recEventTicked001')!.fields
+    expect(f.fldsDuvoXahPLGYEN).toBe('2026-12-04')
+    expect(f.fldAAtwTu3POfROpi).toBe('2026-12-06')
+    expect(f.fldvCJ4pBXAxxSWRo).toBe('https://example.org/event')
+  })
+  it('refuses, without writing, a line the site couldn’t show', async () => {
+    const wrongTable = await updateListingRow(
+      'recEventTicked001',
+      'grant',
+      'Up to $5k'
+    )
+    expect(wrongTable.ok).toBe(false)
+    const notAnOption = await updateListingRow(
+      'recTrainingClear1',
+      'stipend',
+      '$2,000 a month'
+    )
+    expect(!notAnOption.ok && notAnOption.reason).toMatch(
+      /stipend line is one of/
+    )
+    expect(writes).toEqual([])
   })
 })

@@ -27,6 +27,10 @@
     none of that burst is counted. Addresses are kept only as a keyed hash,
     for 30 s.
 
+  A card's link changed on /admin/newsletter (9 Dec 2026) gets a list of
+  its own, one entry long, written by the site the same way
+  (admin/newsletter-card-link.ts): a new list, never an edited one.
+
   NEVER DELETE ANYTHING UNDER newsletter/ IN THE BLOB STORE. Every email
   already sent depends on it for good: its links (newsletter/links/) and its
   images (logos, icons, the wordmark, the hero glow). The Upstash copies

@@ -12,6 +12,11 @@
   so the table is told apart by which table's Name field the record carries —
   the first version guessed Events and got a 422 on a Training listing.
 
+  Since 9 December 2026 every other line the site's listing shows gets the
+  button too (Rob: "should be on all fields that appear on the site"), and
+  so does the card's link: newsletter-site-rows.ts turns the line back into
+  the field values the site draws it from, `updateListingRow()` writes them.
+
   Removing a card (9 Oct 2026) clears the listing's Newsletter tick, Pen's
   rule for an item Bryce drops during review: Pen picks listings with the tick
   clear, so it can go in a later issue. Putting it back (29 Oct 2026) ticks
@@ -19,6 +24,12 @@
 */
 
 import { airtableRequest, isRecordId } from '@/lib/admin/airtable'
+import {
+  listingValues,
+  SITE_ROW_NAMES,
+  type ListingTable,
+  type SiteRow,
+} from '@/lib/admin/newsletter-site-rows'
 import { TABLE_ID as EVENTS_TABLE } from '@/lib/data/events'
 import { TABLE_ID as FUNDING_TABLE } from '@/lib/data/funding'
 import { TRAINING_TABLE_ID } from '@/lib/data/training'
@@ -29,24 +40,28 @@ import { TRAINING_TABLE_ID } from '@/lib/data/training'
  *  tick (Pen's; Funding has none: Pen tracks its issues by snapshot). */
 const TABLES: Array<{
   table: string
+  kind: ListingTable
   name: string
   description: string
   newsletter: string | null
 }> = [
   {
     table: EVENTS_TABLE,
+    kind: 'events',
     name: 'fldHDwWtiBFYN9fgf',
     description: 'fldAdLfIFJlJYD3Fm',
     newsletter: 'fldRdDbcWhCsoLrQj',
   },
   {
     table: TRAINING_TABLE_ID,
+    kind: 'training',
     name: 'fldNq08J2QqQ8SreD',
     description: 'fldIRngvk0vjSwjh8',
     newsletter: 'fldirVkgSCVk726Di',
   },
   {
     table: FUNDING_TABLE,
+    kind: 'funding',
     name: 'fldsFpgVduYnNuYkN',
     description: 'fldBm7ZehvD2anFg8',
     newsletter: null,
@@ -114,17 +129,13 @@ async function noteOnRecord(table: string, recordId: string, text: string) {
 }
 
 export type ListingUpdate =
-  | { ok: true; table: string }
+  | {
+      ok: true
+      table: string
+      /** Something the write left alone that the editor should check. */
+      note?: string
+    }
   | { ok: false; reason: string }
-
-/** The listing text a card's field can be passed on to: its title is the
- *  listing's Name, its description the Description. */
-export type ListingText = 'name' | 'description'
-
-const LISTING_NOTE: Record<ListingText, string> = {
-  name: 'Name updated from the newsletter editor',
-  description: 'Description updated from the newsletter editor',
-}
 
 /** Write `description` (plain text) into the listing's Description and leave
  *  a record comment saying where the change came from. */
@@ -132,7 +143,7 @@ export function updateListingDescription(
   recordId: string,
   description: string
 ): Promise<ListingUpdate> {
-  return updateListingText(recordId, 'description', description)
+  return updateListingRow(recordId, 'desc', description)
 }
 
 /** Write `name` (plain text) into the listing's Name, the same way. */
@@ -140,32 +151,40 @@ export function updateListingName(
   recordId: string,
   name: string
 ): Promise<ListingUpdate> {
-  return updateListingText(recordId, 'name', name)
+  return updateListingRow(recordId, 'title', name)
 }
 
-/** Write `text` into the listing's Name or Description and leave a record
- *  comment saying where the change came from. Never throws: the draft edit
- *  has already been saved when this runs, so a failure here is reported next
- *  to it, not instead of it. */
-async function updateListingText(
+/** Make the listing's line `row` say `text` on the site: the field values
+ *  newsletter-site-rows.ts reads it back into, written in one PATCH, and a
+ *  record comment saying where the change came from. Never throws: the
+ *  draft edit has already been saved when this runs, so a failure here is
+ *  reported next to it, not instead of it. */
+export async function updateListingRow(
   recordId: string,
-  which: ListingText,
+  row: SiteRow,
   text: string
 ): Promise<ListingUpdate> {
   try {
     const found = await findListing(recordId)
     if ('missing' in found) return { ok: false, reason: found.missing }
-    const { table } = found.home
-    const field = found.home[which]
+    const { table, kind } = found.home
+    const values = listingValues(kind, row, text, found.fields)
+    if ('error' in values) return { ok: false, reason: values.error }
     const res = await airtableRequest(`${table}/${recordId}`, {
       method: 'PATCH',
-      body: JSON.stringify({ fields: { [field]: text } }),
+      body: JSON.stringify({ fields: values.fields }),
     })
     if (!res.ok) return { ok: false, reason: await refusal(res) }
     // The comment tells whoever looks at the record later where the change
     // came from.
-    await noteOnRecord(table, recordId, LISTING_NOTE[which])
-    return { ok: true, table }
+    await noteOnRecord(
+      table,
+      recordId,
+      `${SITE_ROW_NAMES[row]} updated from the newsletter editor`
+    )
+    return values.note
+      ? { ok: true, table, note: values.note }
+      : { ok: true, table }
   } catch (err) {
     // The page gets a plain line; what went wrong stays in the server log.
     console.error(

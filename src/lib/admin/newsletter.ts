@@ -159,6 +159,8 @@ import {
   inlineCards,
   storeCards,
 } from '@/lib/newsletter-cards-store'
+import { siteRowOf, type SiteRow } from '@/lib/admin/newsletter-site-rows'
+import { LinkError, newCardHref } from '@/lib/admin/newsletter-card-link'
 
 /** Re-exported for callers that already import them from here. */
 export {
@@ -2591,6 +2593,12 @@ function escapeHtml(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 }
 
+/** escapeHtml, plus double quotes, for text inside a double-quoted
+ *  attribute such as a card's href. */
+function escapeAttr(s: string): string {
+  return escapeHtml(s).replace(/"/g, '&quot;')
+}
+
 /** The most recent sends (and anything scheduled or stuck), newest first.
  *  Their opens, clicks and the rest are on /admin/analytics' Newsletters
  *  tab (readSendStats). */
@@ -2722,6 +2730,10 @@ export interface CardInfo {
    *  wording. Events and Training cards never carry the flag (it would
    *  change their emails); theirs come from the site since 2 Oct 2026. */
   site: boolean
+  /** Where the card links, as the email has it: a click-counter link
+   *  (https://aisafety.com/api/nl/<list>/<n>), or the address itself in an
+   *  email built before click counting. Null when the card isn't a link. */
+  link: string | null
 }
 
 export interface CardSlot {
@@ -2751,6 +2763,10 @@ export interface CardField {
   /** A line added on this page to a card that lacked it (its text as built
    *  is ''); emptying it takes it out again. */
   added: boolean
+  /** The line of the site's listing this text is (newsletter-site-rows.ts),
+   *  which "Use this … on the site too" writes; null when the listing has
+   *  no such line. */
+  site: SiteRow | null
 }
 
 export interface CardGroup {
@@ -2929,7 +2945,7 @@ export function cardGroups(html: string): CardGroup[] | null {
     const fit = FIT_HTML_RE.exec(b.raw)
     const pipelineFit = meta?.fit ?? null
     const kind = cardKind(manifest, b.gid, b.key)
-    const fields = cardFields(b.raw, meta?.o ?? {}, meta?.fit != null)
+    const fields = cardFields(b.raw, meta?.o ?? {}, kind)
     g.cards.push({
       key: b.key,
       title: meta?.title ?? b.key,
@@ -2939,6 +2955,7 @@ export function cardGroups(html: string): CardGroup[] | null {
       fields,
       slots: meta ? cardSlots(b.raw, kind, fields) : [],
       site: meta?.site ?? false,
+      link: cardLink(b.raw),
     })
   }
   const out = [...groups.values()].filter(g => g.cards.length > 0)
@@ -3884,15 +3901,16 @@ function fieldLabel(
 function cardFields(
   raw: string,
   origs: Record<string, string>,
-  funding: boolean
+  kind: CardKind
 ): CardField[] {
   const out: CardField[] = []
   for (const m of raw.matchAll(FIELD_RE)) {
     const orig = origs[m[1]]
     const value = stripHtml(m[3])
+    const label = fieldLabel(m[1], m[2], kind === 'funding', value)
     out.push({
       name: m[1],
-      label: fieldLabel(m[1], m[2], funding, value),
+      label,
       value,
       original:
         typeof orig === 'string' && stripHtml(orig) !== value
@@ -3901,6 +3919,7 @@ function cardFields(
       hasLink: /<a\s/i.test(m[3]),
       icon: m[2] ?? null,
       added: SLOT_BY_NAME.has(m[1]) && orig === '',
+      site: siteRowOf(kind, { name: m[1], label, value }),
     })
   }
   return out
@@ -4503,6 +4522,50 @@ function withCard(
   return { html: out, text: rebuildText(manifest, order) }
 }
 
+/* ─── A card's link ─────────────────────────────────────────────────── */
+
+// The whole card is one link (`<a href="…" class="cardlink">`, and the same
+// href on the title for Outlook), and its plain-text segment ends with the
+// address on a line of its own. Changing it is this page's alone: render.py
+// draws the listing's link again on a rebuild (newsletter-card-link.ts).
+
+const CARD_LINK_RE = /<a href="([^"]+)" class="cardlink"/
+
+/** Pure: the card's link as the email has it, or null when the card isn't
+ *  a link. */
+function cardLink(raw: string): string | null {
+  const m = CARD_LINK_RE.exec(raw)
+  return m ? m[1].replace(/&amp;/g, '&') : null
+}
+
+/** Pure: the email with one card's link swapped for `href` everywhere the
+ *  card has it, and in its plain-text segment. Throws FieldError for an
+ *  unknown card or one that isn't a link. */
+export function setCardLinkRaw(
+  html: string,
+  gid: string,
+  key: string,
+  href: string
+): { html: string; text: string } {
+  const manifest = readManifest(html)
+  if (!manifest) throw new FieldError('no card manifest in this email')
+  const block = cardBlocks(html).find(b => b.gid === gid && b.key === key)
+  if (!block) throw new FieldError(`unknown card ${gid}:${key}`)
+  const old = cardLink(block.raw)
+  if (!old) throw new FieldError('this card isn’t a link')
+  const card = block.raw
+    .split(`href="${escapeAttr(old)}"`)
+    .join(`href="${escapeAttr(href)}"`)
+  const seg = manifest.text.find(s => s.c === `${gid}:${key}`)
+  if (seg) {
+    const lines = seg.t.split('\n')
+    const at = lines.findIndex(l => l.trim() === old)
+    if (at >= 0) lines[at] = lines[at].replace(old, href)
+    seg.t = at >= 0 ? lines.join('\n') : seg.t.replace(old, href)
+  }
+  return withCard(html, block, card, manifest)
+}
+
 /** Pure: lines added to one card — `rows` maps slot names to an icon and an
  *  HTML fragment, added in their slots' order — each recorded as built
  *  empty in the card's manifest entry and put in its plain-text segment,
@@ -4672,6 +4735,39 @@ export async function editDraftCard(
       ...Object.keys(values),
       ...(fit !== undefined ? ['fit'] : []),
     ].join(', ')})`,
+    knownMessageId
+  )
+}
+
+/** Point one card of a draft at the address `url` (Rob, 9 Dec 2026), the
+ *  same way as a text edit: verify, store the click counter's list for the
+ *  new link, rewrite HTML + text, re-stamp, write back, re-check. Returns
+ *  the cards. Throws FieldError (with the page's line) for an address that
+ *  isn't one or a card that isn't a link. */
+export async function editDraftCardLink(
+  draftId: string,
+  gid: string,
+  key: string,
+  url: string,
+  knownMessageId?: string
+): Promise<{ cards: CardGroup[] }> {
+  return rewriteDraft(
+    draftId,
+    async body => {
+      const block = cardBlocks(body).find(b => b.gid === gid && b.key === key)
+      if (!block) throw new FieldError(`unknown card ${gid}:${key}`)
+      const old = cardLink(block.raw)
+      if (!old) throw new FieldError('this card isn’t a link')
+      let href: string
+      try {
+        href = await newCardHref(old, url)
+      } catch (err) {
+        if (err instanceof LinkError) throw new FieldError(err.detail)
+        throw err
+      }
+      return setCardLinkRaw(body, gid, key, href)
+    },
+    `card ${gid}:${key} link changed`,
     knownMessageId
   )
 }
