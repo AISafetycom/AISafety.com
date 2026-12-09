@@ -163,6 +163,39 @@ test.describe('public pages', () => {
   }
 })
 
+test.describe('communities map', () => {
+  test('/communities still works in a browser without WebGL', async ({
+    page,
+  }) => {
+    // A browser with WebGL switched off (a Brave user, 7 December 2026) made
+    // Mapbox throw, and the uncaught error replaced the whole page with
+    // "This page couldn't load". Here the browser hands out no WebGL at all.
+    await page.addInitScript(() => {
+      const getContext = HTMLCanvasElement.prototype.getContext
+      HTMLCanvasElement.prototype.getContext = function (
+        this: HTMLCanvasElement,
+        type: string,
+        ...rest: unknown[]
+      ) {
+        if (type.startsWith('webgl')) return null
+        return (getContext as (...args: unknown[]) => unknown).call(
+          this,
+          type,
+          ...rest
+        )
+      } as typeof getContext
+    })
+    const pageErrors: string[] = []
+    page.on('pageerror', error => pageErrors.push(error.message))
+
+    await page.goto('/communities')
+    await expect(page.getByText('The map needs WebGL')).toBeVisible()
+    await expect(page.locator('h1').first()).toHaveText('Communities')
+    expect(await page.locator(LISTING_LINK).count()).toBeGreaterThan(3)
+    expect(pageErrors).toEqual([])
+  })
+})
+
 test.describe('site search', () => {
   test('results that link to other sites carry the UTM tags', async ({
     page,

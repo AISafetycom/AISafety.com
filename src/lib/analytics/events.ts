@@ -233,6 +233,10 @@ export const ALLOWED_EVENT_TYPES = new Set<string>([
   // A click on a numbered bubble of merged pins on the /communities map,
   // which zooms in to split it. `label` is how many pins it held.
   'map_cluster_click',
+  // The /communities map couldn't start because the browser gave Mapbox no
+  // WebGL (switched off, or a blocked graphics card), so the page showed its
+  // cards with a note where the map would be. `page` is 'Communities'.
+  'map_unavailable',
   // The global nav's +N pill (the pages that don't fit the bar) opening its
   // menu. `source` is how: 'hover' (mouse/trackpad) or 'tap' (touch screens);
   // `page` the path it happened on. One per closed→open transition.

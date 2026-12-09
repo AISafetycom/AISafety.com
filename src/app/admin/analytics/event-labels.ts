@@ -10,6 +10,7 @@ const EVENT_LABELS: Record<string, string> = {
   chatbot_click: 'Clicked a result',
   analytics_optout: 'Turned analytics off',
   analytics_optin: 'Turned analytics back on',
+  map_unavailable: 'Couldn’t see the map (no WebGL)',
 }
 
 /** Feed lines for search opens, by how the modal was opened. */
