@@ -39,6 +39,12 @@ const long = (name, id) => ({ id, name, type: 'multilineText' })
 const date = (name, id) => ({ id, name, type: 'date' })
 const box = (name, id) => ({ id, name, type: 'checkbox' })
 const link = (name, id) => ({ id, name, type: 'url' })
+const num = (name, id) => ({
+  id,
+  name,
+  type: 'number',
+  options: { precision: 0 },
+})
 
 /** The base's tables as the meta API lists them: only the columns the
  *  demo's listings use, so these are the only fields the Queue asks for. */
@@ -77,6 +83,9 @@ export const SCHEMA = [
     fields: [
       text('Name', 'fldDemoFuName0001'),
       date('Deadline', 'fldDemoFuDead0001'),
+      text('Grant size (display)', 'fldDemoFuGrant001'),
+      num('Grant min (USD)', 'fldDemoFuGMin0001'),
+      num('Grant max (USD)', 'fldDemoFuGMax0001'),
       box('Publish?', 'fldDemoFuPub00001'),
       box('Hide?', 'fldDemoFuHide0001'),
     ],
@@ -333,6 +342,32 @@ export function seed(now = Date.now()) {
         reply: { to: 'alex.demo@example.org', name: 'Alex Demo' },
       }),
     }),
+    // A Broom range check on a funder: editing Grant min or max moves the
+    // figure in its Grant size wording too (queue-grant-size.ts).
+    row('recDEMOQUEUE00011', 4, {
+      [F.title]: 'Demo: Northwind Safety Grants: grant size',
+      [F.type]: 'Change',
+      [F.source]: 'Broom',
+      [F.status]: 'Pending',
+      [F.page]: '/funding',
+      [F.targetTable]: FUNDING,
+      [F.targetRecord]: 'recDEMOFUNDING002',
+      [F.verdict]: 'Fix',
+      [F.reasons]: "- The fund's grants list now runs from $2,140 to $412,500",
+      [F.rejectChips]: ['The old range is right'].join('\n'),
+      [F.proposal]: JSON.stringify({
+        name: 'Demo: Northwind Safety Grants',
+        changes: [
+          {
+            field: 'Grant size (display)',
+            from: 'Past grants ~$5k – $250k',
+            to: 'Past grants ~$2k – $410k',
+          },
+          { field: 'Grant min (USD)', from: 5000, to: 2000 },
+          { field: 'Grant max (USD)', from: 250000, to: 410000 },
+        ],
+      }),
+    }),
     // Two decided additions he waited on first (queue-asked.ts,
     // waitedBefore): one rejected after no answer, one published once they
     // answered. Done today shows how long each waited.
@@ -452,6 +487,13 @@ export function seed(now = Date.now()) {
       recDEMOFUNDING001: {
         Name: 'Demo: Open Alignment Fund',
         Deadline: inDays(14),
+        'Publish?': true,
+      },
+      recDEMOFUNDING002: {
+        Name: 'Demo: Northwind Safety Grants',
+        'Grant size (display)': 'Past grants ~$5k – $250k',
+        'Grant min (USD)': 5000,
+        'Grant max (USD)': 250000,
         'Publish?': true,
       },
     },
