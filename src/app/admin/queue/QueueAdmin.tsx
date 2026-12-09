@@ -7911,11 +7911,10 @@ function ForBryceTag({ fb, item }: { fb: ForBryce; item: QueueItem }) {
   const mine = fb.by !== null && fb.by === me
   const text = rowNote(fb, item.type)
   // A suggestion is a pill in its call's colour, so a Reject and an Apply
-  // tell apart at a glance; a question keeps the plain accent line.
-  const call =
-    fb.kind === 'suggest'
-      ? `${styles.forBryceCall} ${TONE_CLASS[suggestTone(fb.did)]}`
-      : ''
+  // tell apart at a glance; a question is an orange pill.
+  const call = `${styles.forBryceCall} ${
+    fb.kind === 'suggest' ? TONE_CLASS[suggestTone(fb.did)] : styles.toneAsk
+  }`
   return (
     <span className={`${styles.withIcon} ${styles.forBryceTag} ${call}`}>
       <Icon src={fb.kind === 'ask' ? ICON.question : ICON.person} size={12} />
@@ -8864,7 +8863,8 @@ function ForBryceCard({
       : mode === 'edit' && isWaiting(fb) && (closed || fb.kind === 'suggest')
         ? 'Dismiss'
         : null
-  const tone = fb.kind === 'suggest' ? TONE_CLASS[suggestTone(fb.did)] : ''
+  const tone =
+    fb.kind === 'suggest' ? TONE_CLASS[suggestTone(fb.did)] : styles.toneAsk
   return (
     <section className={`${styles.panel} ${styles.forBryce} ${tone}`}>
       {body}
