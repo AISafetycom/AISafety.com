@@ -1,5 +1,7 @@
 User-agent: *
-Allow: /
+# The public Data API (aisafety.com/developers) is open to tools. The rest of /api/ is internal.
+Allow: /api/v1
 Disallow: /api/
+Allow: /
 
 Sitemap: https://aisafety.com/sitemap.xml
