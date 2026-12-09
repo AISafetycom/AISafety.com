@@ -62,6 +62,10 @@
        { text, seen }, puts his own words for that sentence on the rule in
        place of the ones the page showed (seen) – savePublicWording,
        queue-rule-public.ts; nothing reaches the public page until Apply.
+       wording, body { index, text, seen }, puts his own words in place of
+       what the rule's edit `index` puts in its file, as the card's box
+       started from them (seen) – saveRuleWording, queue-rule-edits.ts;
+       nothing reaches a rulebook until Apply.
 
   Bryce checks first (queue-suggest.ts). With the 'suggest' grant, accept,
   reject, delete and later are refused (403); the page sends them as
@@ -175,6 +179,7 @@ import {
   sanitiseEdits,
   saveEdits,
   savePublicWording,
+  saveRuleWording,
   suggestItem,
   undoItem,
   unflagItem,
@@ -357,6 +362,7 @@ const ACTIONS = new Set([
   'delete',
   'wait',
   'public',
+  'wording',
   'suggest',
   'withdraw',
   'ask',
@@ -565,6 +571,17 @@ async function decide(
         item,
         body.text,
         typeof body.seen === 'string' ? body.seen : null
+      )
+    } else if (action === 'wording') {
+      if (typeof body.text !== 'string' || typeof body.index !== 'number') {
+        return json({ error: 'No wording was sent.' }, 400)
+      }
+      await saveRuleWording(
+        item,
+        body.index,
+        body.text,
+        typeof body.seen === 'string' ? body.seen : null,
+        { by, checkFirst }
       )
     } else if (action === 'delete') {
       await deleteItem(item, by)

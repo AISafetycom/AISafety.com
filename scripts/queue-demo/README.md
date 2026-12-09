@@ -159,7 +159,10 @@ with the "Mac" dot at the top right.
     though Bryce checks his other decisions first: signed in as Rob, its
     card says "Proposed in your Fable chat, so it's yours to apply" and
     offers **Apply rule**, not a suggestion. Signed in as Bryce, it reads
-    "Proposed in Rob's Fable chat".
+    "Proposed in Rob's Fable chat". A click on the exact wording opens it
+    for typing, as it will be written in the file; Enter (or a click
+    elsewhere) saves it on the rule, Esc puts the saved words back, and the
+    heading then says who edited it. Apply goes with the typed words.
 
 11. What is applied is what you saw. Open the change from step 9, then
     change its proposed value by hand in `.admin-dev/queue-demo.json` (in
