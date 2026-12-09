@@ -368,6 +368,15 @@ export function suggestWord(
   }
 }
 
+/** A suggestion's colour, as a Fable verdict's: go (Publish, Apply), no
+ *  (Reject, Delete), or later (Review again in a week). So a suggested
+ *  Reject never looks like a suggested Apply (Bryce, 9 Dec 2026). */
+export function suggestTone(did: SuggestDid): 'go' | 'no' | 'later' {
+  if (did === 'accept') return 'go'
+  if (did === 'later') return 'later'
+  return 'no'
+}
+
 /** The first word of a name ("Rob" for "Rob Grayson"), or the part of an
  *  email before the @; "Someone" when there is none. */
 export function firstName(name: string | null | undefined): string {
