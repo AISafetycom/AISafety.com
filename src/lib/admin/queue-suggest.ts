@@ -27,10 +27,28 @@
   The Proposal's other keys are left out on purpose: the Mac's duties
   rewrite them all day.
 
+  When someone with full edit decides an item that carries a teammate's
+  suggestion or question, the field is not simply cleared: it takes a
+  `decided` record for that teammate (Bryce, 9 Dec 2026: "Rob should see
+  what changes I made before publishing … he definitely needs to know what
+  the decision is … I should be able to write a note to him, because he
+  needs to learn from my decisions"). It says what was decided against
+  what they suggested, every field, reply draft, reason or decline text
+  the decider changed from theirs (each with their value and the decided
+  one), and the decider's note. A suggestion keeps what its author sent
+  (`sentEdits`, `sentReply`) for that comparison, since the decider's own
+  edits go onto the row's Edits before they decide. A field fixed from
+  Done today while the record is still unread joins it, marked `after`.
+  It waits at the top of its teammate's list until they press Got it, which
+  clears the field. It is settled, not waiting: no bot holds the row for it
+  (the Mac's FOR_BRYCE_DONE_KINDS, ~/Queue queue_lib.py, and
+  airtable_wall.py).
+
   Dependency-free, so the page and the server share it.
 */
 
 import { CHECKER_NAME } from './access'
+import { LEFT_OUT_KEY } from './queue-left-out'
 
 export { CHECKER_NAME }
 
@@ -81,6 +99,13 @@ export interface Suggestion {
   print: Print
   /** Their question this suggestion took the place of, with its answer. */
   asked: { question: string; answer: string | null; by: string | null } | null
+  /** The edits they sent with it, as the row kept them (the left-out list
+   *  under its key included): what a decision is compared with, since the
+   *  decider's own edits go onto the row before they decide. Absent on a
+   *  suggestion from before 9 Dec 2026, and null when too big to keep. */
+  sentEdits?: Record<string, unknown> | null
+  /** The reply draft as they sent it; absent or null as sentEdits. */
+  sentReply?: string | null
 }
 
 export interface Question {
@@ -94,11 +119,54 @@ export interface Question {
   answeredAt: string | null
 }
 
-export type ForBryce = Suggestion | Question
+/** One thing the decider changed from what the teammate sent: a field of
+ *  the listing, or "Reply draft", "Reject reason" or "Decline text". Each
+ *  value as the page shows it (null = empty). */
+export interface DecidedChange {
+  field: string
+  /** Theirs. */
+  from: string | null
+  /** As decided. */
+  to: string | null
+  /** A picture: the values are left out, the card says it changed. */
+  picture?: boolean
+  /** Changed after the decision, from Done today (fixItem). */
+  after?: boolean
+}
+
+/** A decision on a teammate's suggestion or question, waiting for them to
+ *  read it (see the top of this file). */
+export interface Decided {
+  kind: 'decided'
+  /** Whose suggestion or question it settled: who it is for. */
+  by: string | null
+  /** When it was decided, ISO. */
+  at: string
+  decidedBy: string | null
+  did: SuggestDid
+  /** What they suggested, or 'ask' for a question. */
+  suggested: SuggestDid | 'ask'
+  /** Their question, and its answer if it had one. */
+  question: string | null
+  answer: string | null
+  /** The decider's word to them. */
+  note: string | null
+  /** A Reject's reason as decided. */
+  reason: string | null
+  changes: DecidedChange[]
+}
+
+export type ForBryce = Suggestion | Question | Decided
 
 export const MAX_TEXT = 5000
 const MAX_NAME = 100
 const MAX_FIELDS = 50
+/** A decided record's limits: each value shown, the changes kept, and a
+ *  suggestion's copy of its edits (JSON), all far inside the 100,000
+ *  characters Airtable keeps in the field. */
+export const MAX_SHOWN = 2000
+const MAX_CHANGES = 20
+export const MAX_SENT_EDITS = 30000
 
 function text(v: unknown, cap = MAX_TEXT): string | null {
   if (typeof v !== 'string') return null
@@ -183,6 +251,36 @@ export function forBryceOf(raw: unknown): ForBryce | null {
               by: text(asked.by, MAX_NAME),
             }
           : null,
+      ...('sentEdits' in r
+        ? {
+            sentEdits:
+              r.sentEdits &&
+              typeof r.sentEdits === 'object' &&
+              !Array.isArray(r.sentEdits)
+                ? (r.sentEdits as Record<string, unknown>)
+                : null,
+          }
+        : {}),
+      ...('sentReply' in r ? { sentReply: text(r.sentReply) } : {}),
+    }
+  }
+  if (r.kind === 'decided') {
+    const did = r.did as SuggestDid
+    const suggested = r.suggested as SuggestDid | 'ask'
+    if (!SUGGEST_DIDS.includes(did)) return null
+    if (suggested !== 'ask' && !SUGGEST_DIDS.includes(suggested)) return null
+    return {
+      kind: 'decided',
+      by,
+      at,
+      decidedBy: text(r.decidedBy, MAX_NAME),
+      did,
+      suggested,
+      question: text(r.question),
+      answer: text(r.answer),
+      note: text(r.note),
+      reason: text(r.reason),
+      changes: decidedChangesOf(r.changes),
     }
   }
   if (r.kind === 'ask') {
@@ -206,7 +304,7 @@ export function forBryceOf(raw: unknown): ForBryce | null {
  *  with no answer yet. An answered question is the asker's again. */
 export function isWaiting(fb: ForBryce | null | undefined): boolean {
   if (!fb) return false
-  return fb.kind === 'suggest' || fb.answer === null
+  return fb.kind === 'suggest' || (fb.kind === 'ask' && fb.answer === null)
 }
 
 /** The suggestion still waiting, when there is one. */
@@ -413,7 +511,7 @@ const FROM_RANK: Record<SuggestDid | 'ask', number> = {
   delete: 4,
 }
 export function fromRank(fb: ForBryce | null | undefined): number {
-  if (!fb) return 5
+  if (!fb || fb.kind === 'decided') return 5
   return FROM_RANK[fb.kind === 'suggest' ? fb.did : 'ask'] ?? 5
 }
 
@@ -423,6 +521,7 @@ export function rowNote(fb: ForBryce, type: 'Add' | 'Change' | 'Rule'): string {
   if (fb.kind === 'suggest') {
     return `${firstName(fb.by)} suggests ${suggestWord(fb.did, type)}`
   }
+  if (fb.kind === 'decided') return decidedNote(fb, type)
   if (fb.answer) return `${firstName(fb.answeredBy)} answered`
   return `${firstName(fb.by)} asked`
 }
@@ -447,4 +546,213 @@ export function publicSeed(fb: ForBryce | null | undefined): boolean | null {
   const s = openSuggestion(fb)
   if (!s || s.did !== 'accept' || !s.publicChoice) return null
   return s.publicChoice === 'internal'
+}
+
+// ─── A decision, back to whoever suggested it ───────────────────────────────
+
+/** What was decided, in the past tense: "published", "applied", "rejected",
+ *  "deleted", "set aside for a week". */
+export function decidedWord(
+  did: SuggestDid,
+  type: 'Add' | 'Change' | 'Rule'
+): string {
+  switch (did) {
+    case 'accept':
+      return type === 'Add' ? 'published' : 'applied'
+    case 'reject':
+      return 'rejected'
+    case 'delete':
+      return 'deleted'
+    case 'later':
+      return 'set aside for a week'
+  }
+}
+
+/** The decision went another way than the suggestion. A question has no
+ *  call to go against. */
+export function overrode(d: Decided): boolean {
+  return d.suggested !== 'ask' && d.suggested !== d.did
+}
+
+/** Done exactly as suggested, with nothing changed and nothing said: no
+ *  more to read than that it went (the page lists these together, with one
+ *  Got it). */
+export function plainConfirm(d: Decided): boolean {
+  return (
+    d.suggested === d.did && d.changes.length === 0 && !d.note && !d.question
+  )
+}
+
+/** A decided record on a list row: "Bryce published", "Bryce rejected
+ *  instead", "Bryce published, with changes", "… · note". */
+export function decidedNote(
+  d: Decided,
+  type: 'Add' | 'Change' | 'Rule'
+): string {
+  const who = firstName(d.decidedBy)
+  const base = `${who} ${decidedWord(d.did, type)}`
+  const how = overrode(d)
+    ? `${base} instead`
+    : d.changes.length > 0
+      ? `${base}, with changes`
+      : base
+  return d.note ? `${how} · note` : how
+}
+
+/** A decided record's changes as stored, each checked. */
+function decidedChangesOf(v: unknown): DecidedChange[] {
+  if (!Array.isArray(v)) return []
+  const out: DecidedChange[] = []
+  for (const x of v) {
+    if (!x || typeof x !== 'object') continue
+    const o = x as Record<string, unknown>
+    const field = text(o.field, MAX_NAME)
+    if (!field) continue
+    out.push({
+      field,
+      from: text(o.from, MAX_SHOWN),
+      to: text(o.to, MAX_SHOWN),
+      ...(o.picture === true ? { picture: true } : {}),
+      ...(o.after === true ? { after: true } : {}),
+    })
+    if (out.length >= MAX_CHANGES) break
+  }
+  return out
+}
+
+/** A field left out of a change, in the values compared below: the listing
+ *  keeps what it holds there. */
+const LEFT_AS_IS = Object.freeze({ [LEFT_OUT_KEY]: true })
+const LEFT_AS_IS_TEXT = 'Left as the listing has it'
+
+/** Edits as a page sends them or the row keeps them, as field → value: the
+ *  bookkeeping keys (in brackets, never a field name) dropped, and each
+ *  field left out standing for "left as the listing has it". */
+export function effectiveEdits(
+  edits: Record<string, unknown> | null | undefined
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {}
+  if (!edits) return out
+  for (const [k, v] of Object.entries(edits)) {
+    if (!k.startsWith('(')) out[k] = v
+  }
+  const left = edits[LEFT_OUT_KEY]
+  if (Array.isArray(left)) {
+    for (const k of left) if (typeof k === 'string') out[k] = LEFT_AS_IS
+  }
+  return out
+}
+
+/** A picture value: one attachment or a list of them. */
+function isPicture(v: unknown): boolean {
+  const list = Array.isArray(v) ? v : [v]
+  return (
+    list.length > 0 &&
+    list.every(
+      x =>
+        x !== null &&
+        typeof x === 'object' &&
+        typeof (x as Record<string, unknown>).url === 'string'
+    )
+  )
+}
+
+/** A value as the decided card shows it; null when empty. */
+export function shownValue(v: unknown): string | null {
+  if (v === LEFT_AS_IS) return LEFT_AS_IS_TEXT
+  if (v === null || v === undefined || v === '') return null
+  if (typeof v === 'boolean') return v ? 'Ticked' : 'Not ticked'
+  if (typeof v === 'number') return String(v)
+  if (typeof v === 'string') return v.trim().slice(0, MAX_SHOWN) || null
+  if (Array.isArray(v) && v.every(x => typeof x === 'string')) {
+    return v.join(', ').slice(0, MAX_SHOWN) || null
+  }
+  return stableJson(v).slice(0, MAX_SHOWN)
+}
+
+/** Two values the same as far as the listing goes: an empty one is any
+ *  other empty one, a text the same with its ends trimmed. */
+function sameValue(a: unknown, b: unknown): boolean {
+  const norm = (v: unknown) =>
+    v === undefined || v === '' || (Array.isArray(v) && v.length === 0)
+      ? null
+      : typeof v === 'string'
+        ? v.trim() || null
+        : v
+  return stableJson(norm(a)) === stableJson(norm(b))
+}
+
+/** The fields whose value differs between their edits and the decided
+ *  ones (each as effectiveEdits gives it): set by either, and not the same
+ *  in both. A field one side does not set is compared with what it holds
+ *  (`base`, read only for these), so the list may still shrink. */
+export function editsApart(
+  theirs: Record<string, unknown>,
+  decided: Record<string, unknown>
+): string[] {
+  const keys = [
+    ...Object.keys(theirs),
+    ...Object.keys(decided).filter(k => !(k in theirs)),
+  ]
+  return keys.filter(
+    k => !(k in theirs && k in decided && sameValue(theirs[k], decided[k]))
+  )
+}
+
+/** What the decider changed in the fields, theirs against the decided
+ *  ones: `base` holds a field's value where one side does not set it (the
+ *  record's own, or a change's proposed value). */
+export function decidedChanges(
+  theirs: Record<string, unknown>,
+  decided: Record<string, unknown>,
+  base: Record<string, unknown>
+): DecidedChange[] {
+  const out: DecidedChange[] = []
+  for (const k of editsApart(theirs, decided)) {
+    const a = k in theirs ? theirs[k] : base[k]
+    const b = k in decided ? decided[k] : base[k]
+    if (sameValue(a, b)) continue
+    if (isPicture(a) || isPicture(b)) {
+      out.push({ field: k, from: null, to: null, picture: true })
+    } else {
+      out.push({ field: k, from: shownValue(a), to: shownValue(b) })
+    }
+    if (out.length >= MAX_CHANGES) break
+  }
+  return out
+}
+
+/** A text the decider changed (a reply draft, a reason, a decline text),
+ *  or null when it reads the same. */
+export function textChange(
+  field: string,
+  theirs: string | null | undefined,
+  decided: string | null | undefined
+): DecidedChange | null {
+  if (sameValue(theirs ?? null, decided ?? null)) return null
+  return { field, from: shownValue(theirs), to: shownValue(decided) }
+}
+
+/** A decided record with fields fixed after the decision added: a field
+ *  already on it keeps their value and takes the new one; one now back to
+ *  their value drops off. */
+export function withAfter(d: Decided, fixes: DecidedChange[]): Decided {
+  const changes = [...d.changes]
+  for (const fix of fixes) {
+    const i = changes.findIndex(c => c.field === fix.field)
+    if (i < 0) {
+      changes.push({ ...fix, after: true })
+      continue
+    }
+    const was = changes[i]
+    const next: DecidedChange = {
+      ...was,
+      to: fix.to,
+      ...(fix.picture ? { picture: true } : {}),
+      after: true,
+    }
+    if (!next.picture && sameValue(next.from, next.to)) changes.splice(i, 1)
+    else changes[i] = next
+  }
+  return { ...d, changes: changes.slice(0, MAX_CHANGES) }
 }

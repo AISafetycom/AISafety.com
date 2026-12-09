@@ -143,3 +143,28 @@ describe('history lines for suggestions and questions', () => {
     ).toEqual(['Rob asked a question', "Answered Rob's question"])
   })
 })
+
+describe('the decider’s note to whoever suggested it', () => {
+  it('is kept on a decision that settled a suggestion', () => {
+    const raw = withEntry([], {
+      at: '2026-12-09T10:00:00.000Z',
+      by: 'Bryce',
+      did: 'accept',
+      suggested: { by: 'Rob Grayson', did: 'accept' },
+      note: '  Commas between a name and a year, please. ',
+    })
+    expect(historyOf(raw)[0].note).toBe(
+      'Commas between a name and a year, please.'
+    )
+  })
+
+  it('is left off an entry that settled nobody’s', () => {
+    const raw = withEntry([], {
+      at: '2026-12-09T10:00:00.000Z',
+      by: 'Bryce',
+      did: 'accept',
+      note: 'To nobody',
+    })
+    expect(historyOf(raw)[0].note).toBeUndefined()
+  })
+})

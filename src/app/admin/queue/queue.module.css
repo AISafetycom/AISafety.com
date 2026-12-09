@@ -3766,6 +3766,121 @@ button.chatFileChip:hover {
   resize: none;
 }
 
+/* The note for whoever suggested it, on their card, that goes with the
+   decision (Decided, 9 Dec 2026). */
+.noteForThem {
+  max-width: 560px;
+  min-height: 56px;
+  background: var(--q-bg);
+}
+
+/* A decision back to whoever suggested it: the call they made, when the
+   decision went another way, stands out in plain text. */
+.decidedOther {
+  color: var(--q-text);
+  font-weight: 600;
+}
+
+.decidedNote {
+  display: grid;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.decidedLabel {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--q-text-2);
+}
+
+.decidedChanges {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.decidedChanges li {
+  display: grid;
+  gap: 2px;
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: var(--q-panel);
+}
+
+.decidedField {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--q-text-2);
+}
+
+.decidedValue {
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--q-text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* A long value that shares too little to read word by word: theirs, then
+   the decided one, each under a name. */
+.decidedValue:has(.decidedWho) {
+  display: grid;
+  gap: 2px;
+}
+
+.decidedWho {
+  margin-top: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--q-muted);
+}
+
+.decidedCut {
+  color: var(--q-muted);
+  text-decoration: line-through;
+}
+
+.decidedNew,
+.decidedTo {
+  color: var(--q-accent);
+}
+
+.decidedArrow {
+  color: var(--q-muted);
+}
+
+/* Their suggestions decided as suggested: a line at the top of their list,
+   in the teal of a Publish. */
+.confirmedLine {
+  background: var(--q-accent-soft);
+}
+
+.confirmedOpen {
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  color: var(--q-accent);
+  cursor: pointer;
+  text-align: left;
+}
+
+.confirmedOpen:hover {
+  text-decoration: underline;
+}
+
+/* The decider's note on a History line, on a line of its own. */
+.historyNote {
+  flex-basis: 100%;
+  color: var(--q-text-2);
+  white-space: pre-wrap;
+}
+
 /* Why a suggested Publish or Apply should go, in its own panel as a
    reject's reason is. */
 .whyNote {

@@ -127,11 +127,14 @@ import {
 } from '@/lib/admin/queue-history'
 import {
   CHECKER_NAME,
+  decidedWord,
   firstName,
   fromLabel,
   fromRank,
   isWaiting,
   openSuggestion,
+  overrode,
+  plainConfirm,
   publicSeed,
   rejectSeed,
   rowNote,
@@ -139,6 +142,8 @@ import {
   suggestionAt,
   suggestTone,
   suggestWord,
+  type Decided as DecidedRecord,
+  type DecidedChange,
   type ForBryce,
   type Print,
   type SuggestDid,
@@ -206,6 +211,7 @@ import {
   shownFlags,
   shownPictures,
   withFlags,
+  wordDiff,
 } from '@/lib/admin/queue-field-flags'
 import type { FableChange } from '@/lib/admin/queue-fable'
 import Position, { forgetOrder } from './Position'
@@ -283,8 +289,12 @@ const REFRESH_MIN_GAP_MS = 5 * 1000
 // about, whatever its status ("From Rob", labelled with their first names;
 // one tab's kind at a time since 8 Dec 2026). For the
 // teammate, their own suggestions and questions wait folded at the foot of
-// the list ("With Bryce"), out of their counts, and an answered question
-// heads the list ("Answered") until they press Got it.
+// the list ("With Bryce"), out of their counts, and what comes back heads
+// the list ("From Bryce") until they press Got it: an answered question, or
+// a decision on their suggestion that went another way, changed something
+// of theirs or came with a note (Decided, 9 Dec 2026; until then
+// "Answered", answers alone). A decision made just as they suggested is a
+// line above the list instead, all of them under one Got it.
 type Section =
   | 'fromTeam'
   | 'answered'
@@ -343,7 +353,7 @@ const URGENT_WHY: Record<Kind, string> = {
 const SECTION_LABEL: Record<Section, string> = {
   // Labelled with who is in it when shown (fromLabel).
   fromTeam: 'From the team',
-  answered: 'Answered',
+  answered: `From ${CHECKER_NAME}`,
   withBryce: `With ${CHECKER_NAME}`,
   fable: 'Fable chats',
   urgent: 'Urgent',
@@ -550,7 +560,7 @@ function rowIcon(item: QueueItem): string {
 // and Unsure (Bryce, 24 Sept 2026).
 const SECTION_ICON: Record<Section, string> = {
   fromTeam: ICON.person,
-  answered: ICON.question,
+  answered: ICON.person,
   withBryce: ICON.person,
   fable: ICON.stars,
   urgent: ICON.clock,
@@ -3554,7 +3564,9 @@ function QueueInbox({
             : mode === 'suggest'
               ? 'withBryce'
               : null
-          : mode === 'suggest' && fb.by === me
+          : mode === 'suggest' &&
+              fb.by === me &&
+              !(fb.kind === 'decided' && plainConfirm(fb))
             ? 'answered'
             : null
       if (placed) {
@@ -5814,6 +5826,12 @@ function QueueInbox({
       // shows, on the item as it was then or as this page last read it
       // after a refusal (queue-suggest.ts).
       const suggestion = decision ? openSuggestion(item.forBryce) : null
+      // A word for whoever suggested it, typed on their card: it goes back
+      // to them with the decision (queue-suggest.ts, Decided).
+      const toThem =
+        decision && isWaiting(item.forBryce)
+          ? (opts.draft ?? draftsRef.current[item.id])?.note.trim() || null
+          : null
       const seenPrint =
         suggestion && seenPrints.current[item.id]?.at === suggestion.at
           ? seenPrints.current[item.id].print
@@ -5832,6 +5850,7 @@ function QueueInbox({
             ...extra,
             ...(suggestion ? { suggested: suggestion.at } : {}),
             ...(seenPrint ? { suggestedPrint: seenPrint } : {}),
+            ...(toThem ? { note: toThem } : {}),
             // A change or a rule: the changes or edits this page showed
             // (queue-shown.ts). The site refuses the decision when the
             // row no longer holds them, and the page reads it again.
@@ -6882,6 +6901,37 @@ function QueueInbox({
       return next
     })
   }
+  // Their suggestions decided just as they suggested, nothing changed and
+  // nothing said (queue-suggest.ts, plainConfirm): one line above the list,
+  // newest first, with one Got it for them all.
+  const confirmed = useMemo(
+    () =>
+      mode !== 'suggest'
+        ? []
+        : (items ?? [])
+            .filter(i => {
+              const fb = i.forBryce
+              return fb?.kind === 'decided' && fb.by === me && plainConfirm(fb)
+            })
+            .sort((a, b) =>
+              (a.forBryce?.at ?? '') < (b.forBryce?.at ?? '') ? 1 : -1
+            ),
+    [items, mode, me]
+  )
+  const [clearing, setClearing] = useState<{
+    busy: boolean
+    error: string | null
+  }>({ busy: false, error: null })
+  const clearConfirmed = async () => {
+    setClearing({ busy: true, error: null })
+    let failed: string | null = null
+    // One at a time: Airtable takes five writes a second.
+    for (const item of confirmed) {
+      const error = await forBryceAct(item, 'withdraw')
+      if (error) failed = error
+    }
+    setClearing({ busy: false, error: failed })
+  }
   // The bar under the top is the open tab's day (Bryce, 13 Oct 2026: "make
   // it for each tab instead of overall").
   const tabDone = ordered.donePerKind[kind]
@@ -7126,6 +7176,17 @@ function QueueInbox({
               )}
             </div>
             <div className={styles.list} ref={listRef}>
+              {!searching && confirmed.length > 0 && (
+                <ConfirmedLine
+                  items={confirmed}
+                  busy={clearing.busy}
+                  error={clearing.error}
+                  onOpen={item =>
+                    isOpen(item) ? select(item.id) : showDecided(item.id)
+                  }
+                  onGotIt={() => void clearConfirmed()}
+                />
+              )}
               {!searching && takenOut.length > 0 && (
                 <TakenOutLine items={takenOut} onClose={closeTakenOut} />
               )}
@@ -7960,6 +8021,19 @@ function suggestIcon(did: SuggestDid): string {
 function ForBryceTag({ fb, item }: { fb: ForBryce; item: QueueItem }) {
   const me = useContext(MeContext)
   const mine = fb.by !== null && fb.by === me
+  // A decision back to a teammate is news for them alone: on anyone else's
+  // row the decision shows for itself.
+  if (fb.kind === 'decided') {
+    if (!mine) return null
+    return (
+      <span
+        className={`${styles.withIcon} ${styles.forBryceTag} ${styles.forBryceCall} ${TONE_CLASS[suggestTone(fb.did)]}`}
+      >
+        <Icon src={ICON.person} size={12} />
+        {rowNote(fb, item.type)}
+      </span>
+    )
+  }
   const text = rowNote(fb, item.type)
   // A suggestion is a pill in its call's colour, so a Reject and an Apply
   // tell apart at a glance; a question is an orange pill.
@@ -8109,6 +8183,70 @@ function TakenOutLine({
           </li>
         ))}
       </ul>
+    </div>
+  )
+}
+
+/** Top of a check-first teammate's list: their suggestions decided just
+ *  as they suggested, each opening its item, with one Got it that clears
+ *  them all (queue-suggest.ts, plainConfirm). */
+const CONFIRMED_SHOWN = 8
+function ConfirmedLine({
+  items,
+  busy,
+  error,
+  onOpen,
+  onGotIt,
+}: {
+  items: QueueItem[]
+  busy: boolean
+  error: string | null
+  onOpen: (item: QueueItem) => void
+  onGotIt: () => void
+}) {
+  const [all, setAll] = useState(false)
+  const shown = all ? items : items.slice(0, CONFIRMED_SHOWN)
+  return (
+    <div className={`${styles.takenOut} ${styles.confirmedLine}`} role="status">
+      <div className={styles.takenOutHead}>
+        <span className={styles.withIcon}>
+          <Icon src={ICON.check} size={12} />
+          {CHECKER_NAME} went with your suggestion · {items.length}
+        </span>
+        <button className={styles.ghost} disabled={busy} onClick={onGotIt}>
+          {busy ? 'Clearing…' : 'Got it'}
+        </button>
+      </div>
+      <p className={styles.note}>
+        Decided as you suggested, with nothing changed.
+      </p>
+      <ul className={styles.takenOutList}>
+        {shown.map(item => {
+          const fb = item.forBryce
+          return (
+            <li key={item.id}>
+              <button
+                className={styles.confirmedOpen}
+                onClick={() => onOpen(item)}
+              >
+                {item.title}
+              </button>
+              {fb?.kind === 'decided' && (
+                <span className={styles.note}>
+                  {' · '}
+                  {decidedWord(fb.did, item.type)} {ago(fb.at)}
+                </span>
+              )}
+            </li>
+          )
+        })}
+      </ul>
+      {!all && items.length > CONFIRMED_SHOWN && (
+        <button className={styles.historyAll} onClick={() => setAll(true)}>
+          Show all {items.length}
+        </button>
+      )}
+      {error && <p className={`${styles.note} ${styles.no}`}>{error}</p>}
     </div>
   )
 }
@@ -8594,6 +8732,12 @@ function History({
               >
                 {dayMonthYear(l.at)}
               </span>
+              {/* The decider's note to whoever suggested it. */}
+              {l.note && (
+                <span className={styles.historyNote}>
+                  Note to {firstName(l.suggested?.by)}: {l.note}
+                </span>
+              )}
             </>
           )
           return (
@@ -8685,6 +8829,8 @@ function ForBryceCard({
   onAsking,
   onForBryce,
   focusTick,
+  note = '',
+  onNote,
 }: {
   item: QueueItem
   /** The Ask box is open. */
@@ -8696,6 +8842,10 @@ function ForBryceCard({
   ) => Promise<string | null>
   /** Bumped by Z: the answer box takes the focus. */
   focusTick: number
+  /** With full edit, on a suggestion: the note for its author that goes
+   *  with the decision (the item's draft), and its setter. */
+  note?: string
+  onNote?: (note: string) => void
 }) {
   const mode = useContext(ModeContext)
   const me = useContext(MeContext)
@@ -8851,9 +9001,33 @@ function ForBryceCard({
             {item.error ? ` (${item.error})` : ''}, so there is nothing left to
             confirm.
           </p>
+        ) : mode === 'edit' && onNote ? (
+          // Someone with full edit decides it with the item's own buttons,
+          // as any other item; a word for its author can go with that
+          // (Bryce, 9 Dec 2026: "I should be able to write a note to him,
+          // because he needs to learn from my decisions").
+          <>
+            <textarea
+              className={`${styles.input} ${styles.noteForThem}`}
+              rows={2}
+              value={note}
+              aria-label={`A note for ${who}`}
+              placeholder={`A note for ${who} (optional)`}
+              onChange={e => onNote(e.target.value)}
+              onKeyDown={e => {
+                // Esc leaves the box with the note kept, so the decision
+                // keys work again.
+                if (e.key === 'Escape') {
+                  e.stopPropagation()
+                  e.currentTarget.blur()
+                }
+              }}
+            />
+            <p className={styles.note}>
+              {who} will see your decision, anything you changed, and this note.
+            </p>
+          </>
         ) : (
-          // Someone with full edit gets no line here: the item's own
-          // buttons decide it, as on any other item.
           mode !== 'edit' && (
             <p className={styles.note}>
               Waiting for {CHECKER_NAME}. Nothing has changed on the site.
@@ -8862,6 +9036,8 @@ function ForBryceCard({
         )}
       </>
     )
+  } else if (fb.kind === 'decided') {
+    body = <DecidedBody fb={fb} item={item} mine={mine} />
   } else if (!fb.answer) {
     body = (
       <>
@@ -8916,7 +9092,9 @@ function ForBryceCard({
         ? 'Dismiss'
         : null
   const tone =
-    fb.kind === 'suggest' ? TONE_CLASS[suggestTone(fb.did)] : styles.toneAsk
+    fb.kind === 'suggest' || fb.kind === 'decided'
+      ? TONE_CLASS[suggestTone(fb.did)]
+      : styles.toneAsk
   return (
     <section className={`${styles.panel} ${styles.forBryce} ${tone}`}>
       {body}
@@ -8933,6 +9111,160 @@ function ForBryceCard({
       )}
       {error && <p className={`${styles.note} ${styles.no}`}>{error}</p>}
     </section>
+  )
+}
+
+/** A decision back to whoever suggested it (queue-suggest.ts, Decided):
+ *  what was decided, against what they suggested, the decider's note, and
+ *  what the decider changed from theirs. */
+function DecidedBody({
+  fb,
+  item,
+  mine,
+}: {
+  fb: DecidedRecord
+  item: QueueItem
+  mine: boolean
+}) {
+  const mode = useContext(ModeContext)
+  const me = useContext(MeContext)
+  const iDecided = fb.decidedBy !== null && fb.decidedBy === me
+  const decider = firstName(fb.decidedBy)
+  const Decider = iDecided ? 'You' : decider
+  const word = decidedWord(fb.did, item.type)
+  const they = mine ? 'you' : firstName(fb.by)
+  const They = mine ? 'You' : firstName(fb.by)
+  const before = fb.changes.filter(c => !c.after)
+  const after = fb.changes.filter(c => c.after)
+  const what = item.type === 'Add' ? 'it went live' : 'it was applied'
+  return (
+    <>
+      <h3 className={`${styles.forBryceHead} ${styles.suggestHead}`}>
+        <span className={`${styles.verdictKicker} ${styles.withIcon}`}>
+          <Icon src={ICON.person} size={12} />
+          {Decider} decided
+          <span className={styles.when}>{ago(fb.at)}</span>
+        </span>
+        <span className={`${styles.verdictBig} ${styles.withIcon}`}>
+          <Icon src={suggestIcon(fb.did)} size={16} />
+          {word[0].toUpperCase()}
+          {word.slice(1)}
+        </span>
+      </h3>
+      <p className={styles.note}>
+        {fb.suggested === 'ask' ? (
+          <>
+            {They} asked &ldquo;{fb.question}&rdquo;
+            {fb.answer ? ` · ${decider} answered \u201c${fb.answer}\u201d` : ''}
+          </>
+        ) : overrode(fb) ? (
+          <span className={styles.decidedOther}>
+            {They} suggested {suggestWord(fb.suggested, item.type)}
+          </span>
+        ) : (
+          `As ${they} suggested`
+        )}
+      </p>
+      {fb.note && (
+        <div className={styles.decidedNote}>
+          <p className={styles.decidedLabel}>
+            {mine
+              ? `${decider}\u2019s note to you`
+              : `${iDecided ? 'Your' : `${decider}\u2019s`} note to ${They}`}
+          </p>
+          <p className={`${styles.quote} ${styles.forBryceText}`}>{fb.note}</p>
+        </div>
+      )}
+      {fb.did === 'reject' && fb.reason && fb.suggested !== 'reject' && (
+        <p className={styles.note}>Reason: {fb.reason}</p>
+      )}
+      {before.length > 0 && (
+        <DecidedChanges
+          title={`${Decider} changed ${before.length === 1 ? 'this' : `these ${before.length}`} from ${mine ? 'yours' : `${They}\u2019s`}`}
+          changes={before}
+          theirs={They}
+          decider={decider}
+        />
+      )}
+      {after.length > 0 && (
+        <DecidedChanges
+          title={`Changed after ${what}`}
+          changes={after}
+          theirs={They}
+          decider={decider}
+        />
+      )}
+      {!mine && mode === 'edit' && (
+        <p className={styles.note}>{They} hasn&rsquo;t read this yet.</p>
+      )}
+    </>
+  )
+}
+
+/** The fields, reply draft or reject wording the decider changed: a longer
+ *  text word by word (theirs struck through, the new words marked), a
+ *  short one as theirs → decided, a picture as a picture. */
+function DecidedChanges({
+  title,
+  changes,
+  theirs,
+  decider,
+}: {
+  title: string
+  changes: DecidedChange[]
+  theirs: string
+  decider: string
+}) {
+  return (
+    <div className={styles.decidedNote}>
+      <p className={styles.decidedLabel}>{title}</p>
+      <ul className={styles.decidedChanges}>
+        {changes.map(c => {
+          const parts = c.picture ? null : wordDiff(c.from, c.to)
+          const long = (c.from?.length ?? 0) > 80 || (c.to?.length ?? 0) > 80
+          return (
+            <li key={c.field}>
+              <span className={styles.decidedField}>{c.field}</span>
+              {c.picture ? (
+                <span className={styles.decidedTo}>A different picture</span>
+              ) : parts ? (
+                <span className={styles.decidedValue}>
+                  {parts.map((p, i) => (
+                    <span
+                      key={i}
+                      className={
+                        p.kind === 'cut'
+                          ? styles.decidedCut
+                          : p.kind === 'new'
+                            ? styles.decidedNew
+                            : undefined
+                      }
+                    >
+                      {p.text}{' '}
+                    </span>
+                  ))}
+                </span>
+              ) : long ? (
+                <span className={styles.decidedValue}>
+                  <span className={styles.decidedWho}>{theirs}</span>
+                  <span className={styles.decidedCut}>{c.from ?? 'Empty'}</span>
+                  <span className={styles.decidedWho}>{decider}</span>
+                  <span className={styles.decidedNew}>{c.to ?? 'Empty'}</span>
+                </span>
+              ) : (
+                <span className={styles.decidedValue}>
+                  <span className={styles.decidedCut}>{c.from ?? 'Empty'}</span>
+                  <span className={styles.decidedArrow} aria-hidden="true">
+                    {' → '}
+                  </span>
+                  <span className={styles.decidedNew}>{c.to ?? 'Empty'}</span>
+                </span>
+              )}
+            </li>
+          )
+        })}
+      </ul>
+    </div>
   )
 }
 
@@ -10323,6 +10655,8 @@ function Detail({
           onAsking={on => setAskingFor(on ? item.id : null)}
           onForBryce={onForBryce}
           focusTick={askFocus}
+          note={d.note}
+          onNote={readOnly ? undefined : note => setDraft({ note })}
         />
         {askedBlock}
         {waitedBlock}

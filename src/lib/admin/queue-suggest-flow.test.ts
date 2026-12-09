@@ -29,6 +29,7 @@ import {
   answerItem,
   askItem,
   deleteItem,
+  fixItem,
   getQueueItem,
   laterItem,
   LIST_FORMULA,
@@ -38,11 +39,12 @@ import {
   requireSuggestionSeen,
   saveEdits,
   suggestItem,
+  undoItem,
   withdrawItem,
   type QueueItem,
   type SuggestInput,
 } from './queue'
-import type { Print } from './queue-suggest'
+import { plainConfirm, type Decided, type Print } from './queue-suggest'
 
 const QUEUE = 'tblonlKwIFJ7Aa8QN'
 const EVENTS = 'tblXbN9swwldwq8f7'
@@ -159,7 +161,14 @@ const history = () =>
     did: string
     by: string | null
     suggested?: { by: string | null; did: string }
+    note?: string
   }[]
+/** The decided record on the row, for Rob. */
+const decided = async (): Promise<Decided> => {
+  const fb = (await current()).forBryce
+  if (fb?.kind !== 'decided') throw new Error(`no decided record: ${fb?.kind}`)
+  return fb
+}
 const last = () => history()[history().length - 1]
 
 function suggestion(over: Partial<SuggestInput> = {}): SuggestInput {
@@ -299,7 +308,7 @@ describe('a suggestion', () => {
 })
 
 describe('confirming a suggestion', () => {
-  it('Publish: goes live, clears For Bryce in the same write, keeps both names', async () => {
+  it('Publish: goes live, leaves Rob the decision in the same write, keeps both names', async () => {
     await suggestItem(await current(), suggestion(), ROB)
     const item = await current()
     const s = item.forBryce
@@ -311,14 +320,26 @@ describe('confirming a suggestion', () => {
     const rowWrites = writes.filter(w => w.path.startsWith(QUEUE))
     const final = rowWrites[rowWrites.length - 1].fields ?? {}
     expect(final[F.status]).toBe('Applied')
-    expect(final[F.forBryce]).toBeNull()
+    expect(JSON.parse(String(final[F.forBryce]))).toMatchObject({
+      kind: 'decided',
+    })
     expect(F.history in final).toBe(true)
-    expect((await current()).forBryce).toBeNull()
+    const d = await decided()
+    expect(d).toMatchObject({
+      by: ROB,
+      decidedBy: BRYCE,
+      did: 'accept',
+      suggested: 'accept',
+      note: null,
+      changes: [],
+    })
+    expect(plainConfirm(d)).toBe(true)
     expect(last()).toMatchObject({
       did: 'accept',
       by: BRYCE,
       suggested: { by: ROB, did: 'accept' },
     })
+    expect(last().note).toBeUndefined()
   })
 
   it('Reject: as suggested, with the decider’s and the suggester’s names', async () => {
@@ -346,7 +367,12 @@ describe('confirming a suggestion', () => {
     const now = await current()
     expect(now.status).toBe('Rejected')
     expect(now.rejectReason).toBe('Not about AI safety')
-    expect(now.forBryce).toBeNull()
+    expect(await decided()).toMatchObject({
+      did: 'reject',
+      suggested: 'reject',
+      reason: 'Not about AI safety',
+      changes: [],
+    })
     expect(last()).toMatchObject({
       did: 'reject',
       by: BRYCE,
@@ -359,7 +385,9 @@ describe('confirming a suggestion', () => {
     const item = await current()
     requireSuggestionSeen(item, item.forBryce?.at ?? null)
     await laterItem(item, BRYCE)
-    expect((await current()).forBryce).toBeNull()
+    const d = await decided()
+    expect(d).toMatchObject({ did: 'later', suggested: 'accept', changes: [] })
+    expect(plainConfirm(d)).toBe(false)
     expect(last()).toMatchObject({
       did: 'later',
       by: BRYCE,
@@ -367,14 +395,208 @@ describe('confirming a suggestion', () => {
     })
   })
 
-  it('Delete: closes the row and clears For Bryce', async () => {
+  it('Delete: closes the row and leaves Rob the decision', async () => {
     await suggestItem(await current(), suggestion({ did: 'delete' }), ROB)
     const item = await current()
-    await deleteItem(item, BRYCE)
+    await deleteItem(item, BRYCE, 'Thanks for catching it')
     const now = await current()
     expect(now.status).toBe('Closed')
-    expect(now.forBryce).toBeNull()
-    expect(last()).toMatchObject({ did: 'delete', suggested: { by: ROB } })
+    expect(await decided()).toMatchObject({
+      did: 'delete',
+      suggested: 'delete',
+      note: 'Thanks for catching it',
+    })
+    expect(last()).toMatchObject({
+      did: 'delete',
+      suggested: { by: ROB },
+      note: 'Thanks for catching it',
+    })
+  })
+})
+
+// Bryce, 9 Dec 2026: "Rob should see what changes I made before publishing
+// … he definitely needs to know what the decision is … I should be able to
+// write a note to him, because he needs to learn from my decisions".
+describe('what goes back to Rob', () => {
+  const suggestThenOpen = async (over: Partial<SuggestInput> = {}) => {
+    await suggestItem(await current(), suggestion(over), ROB)
+    return current()
+  }
+
+  it('keeps what Rob sent on the suggestion itself', async () => {
+    const item = await suggestThenOpen()
+    expect(item.forBryce).toMatchObject({
+      sentEdits: { Name: 'AI Safety Forum 2027' },
+      sentReply: 'Thanks, it is on /events now.',
+    })
+  })
+
+  it('names each field Bryce changed from Rob’s, with both values, and his note', async () => {
+    await suggestThenOpen()
+    // Bryce edits before he decides: his edits go onto the row first.
+    await saveEdits(
+      await current(),
+      { Name: 'AI Safety Forum, 2027', 'Host name': 'The Forum team' },
+      'Thanks! It is on the site now.',
+      ['Name', 'Host name'],
+      { by: BRYCE, checkFirst: false }
+    )
+    const item = await current()
+    requireSuggestionSeen(item, item.forBryce?.at ?? null)
+    await acceptItem(
+      item,
+      item.edits ?? {},
+      'Thanks! It is on the site now.',
+      [],
+      null,
+      BRYCE,
+      '  Commas between a name and a year, please.  '
+    )
+    const d = await decided()
+    expect(d.note).toBe('Commas between a name and a year, please.')
+    expect(d.changes).toEqual([
+      {
+        field: 'Name',
+        from: 'AI Safety Forum 2027',
+        to: 'AI Safety Forum, 2027',
+      },
+      // Rob left it alone: his value is the record's own.
+      { field: 'Host name', from: 'Forum team', to: 'The Forum team' },
+      {
+        field: 'Reply draft',
+        from: 'Thanks, it is on /events now.',
+        to: 'Thanks! It is on the site now.',
+      },
+    ])
+    expect(plainConfirm(d)).toBe(false)
+    // The note outlives Rob's Got it, on the History line.
+    expect(last()).toMatchObject({
+      did: 'accept',
+      note: 'Commas between a name and a year, please.',
+    })
+  })
+
+  it('a field Bryce put back as it was shows the record’s value as his', async () => {
+    const item = await suggestThenOpen()
+    await acceptItem(item, {}, item.replyDraft, [], null, BRYCE)
+    expect((await decided()).changes).toEqual([
+      { field: 'Name', from: 'AI Safety Forum 2027', to: 'AI Safety Forum' },
+    ])
+  })
+
+  it('a suggestion from before Rob’s edits were kept is read from the row before Bryce’s first save', async () => {
+    const item = await suggestThenOpen()
+    const fb = item.forBryce
+    if (fb?.kind !== 'suggest') throw new Error('no suggestion')
+    const { sentEdits: _e, sentReply: _r, ...old } = fb
+    row[F.forBryce] = JSON.stringify(old)
+    await saveEdits(
+      await current(),
+      { Name: 'AI Safety Forum, 2027' },
+      undefined,
+      ['Name'],
+      { by: BRYCE, checkFirst: false }
+    )
+    expect((await current()).forBryce).toMatchObject({
+      sentEdits: { Name: 'AI Safety Forum 2027' },
+    })
+    const now = await current()
+    await acceptItem(now, now.edits ?? {}, now.replyDraft, [], null, BRYCE)
+    expect((await decided()).changes).toEqual([
+      {
+        field: 'Name',
+        from: 'AI Safety Forum 2027',
+        to: 'AI Safety Forum, 2027',
+      },
+    ])
+  })
+
+  it('a Reject instead of Rob’s Publish: the call, and the reason', async () => {
+    const item = await suggestThenOpen()
+    await rejectItem(item, 'Not about AI safety', null, BRYCE)
+    expect(await decided()).toMatchObject({
+      did: 'reject',
+      suggested: 'accept',
+      reason: 'Not about AI safety',
+      changes: [],
+    })
+  })
+
+  it('Rob’s Reject with another reason and decline text', async () => {
+    const item = await suggestThenOpen({
+      did: 'reject',
+      reason: 'Too small',
+      rejectReply: 'Thanks, but it is too small for the site.',
+    })
+    await rejectItem(
+      item,
+      'Not about AI safety',
+      'Thanks, but it is outside what the site lists.',
+      BRYCE
+    )
+    expect((await decided()).changes).toEqual([
+      { field: 'Reject reason', from: 'Too small', to: 'Not about AI safety' },
+      {
+        field: 'Decline text',
+        from: 'Thanks, but it is too small for the site.',
+        to: 'Thanks, but it is outside what the site lists.',
+      },
+    ])
+  })
+
+  it('Got it clears it, by Rob alone, with no History line', async () => {
+    const item = await suggestThenOpen()
+    await acceptItem(item, item.edits ?? {}, item.replyDraft, [], null, BRYCE)
+    const lines = history().length
+    await expect(
+      withdrawItem(await current(), 'Sam Lee', false)
+    ).rejects.toMatchObject({ status: 403 })
+    await withdrawItem(await current(), ROB, false)
+    expect((await current()).forBryce).toBeNull()
+    expect(history().length).toBe(lines)
+  })
+
+  it('an Undo takes it away with the decision', async () => {
+    const item = await suggestThenOpen()
+    await acceptItem(item, item.edits ?? {}, item.replyDraft, [], null, BRYCE)
+    await undoItem(await current(), BRYCE)
+    expect((await current()).forBryce).toBeNull()
+  })
+
+  it('a field fixed after it went live is added, marked after', async () => {
+    const item = await suggestThenOpen()
+    await acceptItem(item, item.edits ?? {}, item.replyDraft, [], null, BRYCE)
+    await fixItem(await current(), { 'Host name': 'The Forum team' }, BRYCE)
+    expect((await decided()).changes).toEqual([
+      {
+        field: 'Host name',
+        from: 'Forum team',
+        to: 'The Forum team',
+        after: true,
+      },
+    ])
+    // Read and cleared: a later fix starts a new one about the Publish.
+    await withdrawItem(await current(), ROB, false)
+    await fixItem(await current(), { 'Host name': 'Forum crew' }, BRYCE)
+    expect(await decided()).toMatchObject({
+      by: ROB,
+      did: 'accept',
+      suggested: 'accept',
+      changes: [
+        {
+          field: 'Host name',
+          from: 'The Forum team',
+          to: 'Forum crew',
+          after: true,
+        },
+      ],
+    })
+  })
+
+  it('nothing goes back when the decider is the one who suggested it', async () => {
+    const item = await suggestThenOpen()
+    await acceptItem(item, item.edits ?? {}, item.replyDraft, [], null, ROB)
+    expect((await current()).forBryce).toBeNull()
   })
 })
 
@@ -548,7 +770,10 @@ describe('the check before a confirm (412)', () => {
       requireSuggestionSeen(item, at, seen)
       await rejectItem(item, 'Not about AI safety', null, BRYCE)
       expect((await current()).status).toBe('Rejected')
-      expect((await current()).forBryce).toBeNull()
+      expect((await current()).forBryce).toMatchObject({
+        kind: 'decided',
+        did: 'reject',
+      })
       expect(last()).toMatchObject({
         did: 'reject',
         by: BRYCE,
@@ -610,7 +835,13 @@ describe('Ask Bryce', () => {
     // A question is no suggestion: nothing to check before deciding.
     requireSuggestionSeen(item, null)
     await rejectItem(item, 'Not in scope', null, BRYCE)
-    expect((await current()).forBryce).toBeNull()
+    expect(await decided()).toMatchObject({
+      did: 'reject',
+      suggested: 'ask',
+      question: 'Is this in scope?',
+      answer: null,
+      reason: 'Not in scope',
+    })
     expect(last()).toMatchObject({
       did: 'reject',
       suggested: { by: ROB, did: 'ask' },

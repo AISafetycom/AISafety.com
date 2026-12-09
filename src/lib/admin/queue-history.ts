@@ -35,7 +35,8 @@
   edit), `withdraw` (taken back by its author, or dismissed), `ask` (a
   question for someone with full edit) and `answer`. A decision that
   confirmed or overrode a suggestion carries `suggested`, so its line keeps
-  both names.
+  both names, and `note` when the decider wrote one for them (9 Dec 2026):
+  it stays here after they have read it on the item.
 
   The team's chat server writes two kinds itself, for the writes it
   carries out (its Airtable gateway, ~/Queue airtable_wall.py): `wait` and
@@ -138,6 +139,9 @@ export interface HistoryEntry {
   undid?: Undid
   /** See Suggested. */
   suggested?: Suggested
+  /** A decision on someone's suggestion or question: the decider's note to
+   *  them (queue-suggest.ts, Decided). */
+  note?: string
   /** A decision on a change or a rule: the fingerprint of what the person
    *  decided on (queue-shown.ts). Kept for the Mac; never shown. */
   shown?: string
@@ -148,6 +152,7 @@ export interface HistoryEntry {
 const MAX_ENTRIES = 100
 const MAX_FIELDS = 30
 const MAX_TEXT = 100
+const MAX_NOTE = 1000
 
 function clean(text: unknown): string | null {
   if (typeof text !== 'string') return null
@@ -192,6 +197,10 @@ function asEntry(x: unknown): HistoryEntry | null {
     ) {
       entry.suggested = { by: clean(s.by), did: what as Suggested['did'] }
     }
+  }
+  if (entry.suggested && typeof o.note === 'string') {
+    const note = o.note.trim().slice(0, MAX_NOTE)
+    if (note) entry.note = note
   }
   if (typeof o.shown === 'string' && /^[0-9a-f]{64}$/.test(o.shown)) {
     entry.shown = o.shown
@@ -242,6 +251,7 @@ export function withEntry(
     fields?: string[]
     undid?: Undid | null
     suggested?: Suggested | null
+    note?: string | null
     shown?: string | null
     email?: string | null
   }

@@ -212,6 +212,28 @@ describe('with full edit', () => {
     expect(called()).toEqual(['acceptItem'])
   })
 
+  it('passes a note for the suggester on to each decision', async () => {
+    const note = 'Commas between a name and a year, please.'
+    await post({ action: 'accept', note })
+    await post({ action: 'reject', reason: 'Not in scope', note })
+    await post({ action: 'later', note })
+    await post({ action: 'delete', note })
+    expect(called()).toEqual([
+      'acceptItem',
+      'rejectItem',
+      'laterItem',
+      'deleteItem',
+    ])
+    expect(h.calls[0].args[6]).toBe(note)
+    expect(h.calls[1].args[4]).toBe(note)
+    expect(h.calls[2].args[2]).toBe(note)
+    expect(h.calls[3].args[2]).toBe(note)
+    // None sent: none passed.
+    h.calls = []
+    await post({ action: 'accept' })
+    expect(h.calls[0].args[6]).toBeNull()
+  })
+
   it('confirms a suggestion only as the page showed it', async () => {
     h.item = {
       ...h.item,

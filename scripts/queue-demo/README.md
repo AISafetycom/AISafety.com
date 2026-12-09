@@ -196,6 +196,22 @@ with the "Mac" dot at the top right.
     verdict, so nothing is suggested, and the item is back in the list with
     "Not suggested: Fable's reply changed this item after you decided".
 
+14. Rob sees what Bryce decided. As Rob, suggest Publish on three additions
+    (step 4). As Bryce, open each: under Rob's call is a box for a note to
+    Rob. On "Demo: Harbor City AI Safety Unconference" change a word in the
+    description, type a note, and press A. On "Demo: Crypto and AI
+    Builders" reject it with a different reason than Rob's, with a note.
+    Publish the third as it is, with no note. As Rob, reload: the line
+    "Bryce went with your suggestion · 1" lists the plain one, and **From
+    Bryce** holds the other two ("Bryce published, with changes · note").
+    Each card shows the decision, Bryce's note, and what Bryce changed from
+    Rob's version (the description word by word, the reject reason as old
+    → new). **Got it** clears a card or the line, and writes nothing to
+    History. As Bryce, the same item in Done today says "You decided", "Your
+    note to Rob" and "Rob hasn't read this yet"; its History shows "Note to
+    Rob: …". Fix a published item from Done today before Rob reads it, and
+    the change is added under "Changed after it went live".
+
 /admin/users shows Rob's card with "Bryce checks first" ticked; unticking it
 or ticking it again writes the change to the log with the old and new value.
 
