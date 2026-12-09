@@ -13,7 +13,13 @@
 //
 // Dependency-free but for two pure helpers, so the page and the server
 // share it.
-import { policyEditsOf, type PolicyEdit } from './queue-rule-public'
+import {
+  policyEditsOf,
+  publicSpan,
+  publicTextProblem,
+  readable,
+  type PolicyEdit,
+} from './queue-rule-public'
 import { tidyName } from './queue-team-chat'
 
 /** One edit to a rulebook file, as the worker reads it. */
@@ -134,4 +140,139 @@ export function shownEdit(edit: RuleEdit): ShownEdit {
 /** Whether an edit changes anything at all. */
 export function editChanges(edit: RuleEdit): boolean {
   return edit.find !== edit.replace
+}
+
+// ─── Typed by hand on the card ─────────────────────────────────────────────
+//
+// Bryce, 9 Dec 2026: "Let's make the exact rules editable manually." The
+// words an edit puts in can be retyped on the card, like the public
+// wording (queue-rule-public.ts): his words take the place of the lines the
+// card shows in `replace`; `find`, and the lines `replace` keeps of it at
+// its start and end, stay, so the edit still goes where it was checked to
+// fit. The rule then carries HAND_EDIT, and the Mac tests it again (its old
+// test was of the old words) but never rewrites, drops or applies it by
+// itself (~/Queue/replay.py, hand_edited).
+
+/** The Proposal key that says a person typed the rule's wording. */
+export const HAND_EDIT = 'hand_edit'
+
+/** Longest wording one edit takes from the box. */
+export const RULE_TEXT_MAX = 20000
+
+/** The listing policy is the public page: its words have rules of their own. */
+const PUBLIC_POLICY_RE = /(^|\/)Comb\/listing-policy\.md$/
+
+/** What the box for one edit starts with: the lines it puts in, as they
+ *  will be written in the file (the card's `in`). Null when it puts in
+ *  nothing (it only takes words out), which the chat can still change. */
+export function editBoxText(edit: RuleEdit): string | null {
+  const span = publicSpan(edit, '')
+  return span ? edit.replace.slice(span[0], span[1]) : null
+}
+
+/** Who typed a rule's wording, and when, as the card shows it. */
+export interface HandEdit {
+  at: string
+  by: string | null
+}
+
+/** The Proposal's HAND_EDIT as the card reads it; null when nobody typed. */
+export function handEditOf(v: unknown): HandEdit | null {
+  if (!isRecord(v) || typeof v.at !== 'string') return null
+  return {
+    at: v.at,
+    by: typeof v.by === 'string' ? tidyName(v.by) || null : null,
+  }
+}
+
+/** The text from the box as it goes in the file: its line ends, with no
+ *  spaces at the end of a line and no blank lines around it. */
+function tidyBox(text: string): string {
+  return text
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .map(line => line.trimEnd())
+    .join('\n')
+    .replace(/^\n+|\n+$/g, '')
+}
+
+/** Why the words can't go in, or null when they can. */
+export function ruleTextProblem(file: string, text: string): string | null {
+  if (!text.trim()) {
+    return 'The wording is empty. To drop the rule, reject it instead.'
+  }
+  if (text.length > RULE_TEXT_MAX) {
+    return `That is longer than the ${RULE_TEXT_MAX.toLocaleString('en-US')} characters the box takes. Shorten it, then save again.`
+  }
+  if (PUBLIC_POLICY_RE.test(file)) return publicTextProblem(text)
+  return null
+}
+
+/** The Proposal with the box's words in place of the ones edit `index`
+ *  showed: that edit's `replace` changes, nothing else of it. The test (of
+ *  the old words) and the diff (describing them) go. On a marked rule the
+ *  card text the Mac wrote from the edits goes too, and the Mac writes it
+ *  again from the new ones (worker.rule_cards; a marked rule whose card
+ *  text is not what its edits write is never applied); on any other rule
+ *  the page's `wording` and `was` are written again from the edits here.
+ *  Null when the words are the same as before. Throws an Error with a
+ *  sentence for the page when they can't go in. */
+export function rewriteRuleEdit(
+  proposal: Record<string, unknown>,
+  index: number,
+  text: string,
+  hand: HandEdit
+): Record<string, unknown> | null {
+  const raw = Array.isArray(proposal.edits) ? proposal.edits : null
+  const edits = ruleEditsOf(raw)
+  if (!raw || !edits || !Number.isInteger(index) || !edits[index]) {
+    throw new Error(
+      'This rule’s edits could not be read, so its wording can only be changed in the chat.'
+    )
+  }
+  const edit = edits[index]
+  const span = publicSpan(edit, '')
+  if (!span) {
+    throw new Error(
+      'This edit only takes words out, so there is nothing to type here. Ask in the chat to change it.'
+    )
+  }
+  const next = tidyBox(text)
+  const problem = ruleTextProblem(edit.file, next)
+  if (problem) throw new Error(problem)
+  if (edit.replace.slice(span[0], span[1]) === next) return null
+  const replaced =
+    edit.replace.slice(0, span[0]) + next + edit.replace.slice(span[1])
+  if (replaced.trim() === edit.find.trim()) {
+    throw new Error(
+      'That is what the file says already. To leave it as it is, reject the rule.'
+    )
+  }
+  const nextEdits = raw.map((e, i) =>
+    i === index ? { ...(e as Record<string, unknown>), replace: replaced } : e
+  )
+  const out: Record<string, unknown> = {
+    ...proposal,
+    edits: nextEdits,
+    [HAND_EDIT]: { at: hand.at, by: hand.by },
+  }
+  delete out.replay
+  delete out.diff
+  if (isRecord(proposal.bryce_applies)) {
+    delete out.wording
+    delete out.was
+  } else {
+    const now = ruleEditsOf(nextEdits) ?? []
+    const shown = now.map(shownEdit)
+    out.wording = shown
+      .map(s => readable(s.in))
+      .filter(Boolean)
+      .join('\n\n')
+    out.was =
+      shown
+        .map(s => readable(s.out))
+        .filter(Boolean)
+        .join('\n\n') || null
+  }
+  return out
 }
