@@ -28,6 +28,7 @@ import type { AgentInfo, QueueItem } from '@/lib/admin/queue'
 import { panelReplying } from '@/lib/admin/queue-chat-replying'
 import { reviewNewerThanChat } from '@/lib/admin/queue-reopen'
 import { insertDictated, isDictationKey } from '@/lib/admin/queue-dictation'
+import { notSentNote, withUnsent } from '@/lib/admin/queue-chat-unsent'
 import {
   oneAtATime,
   opensInTab,
@@ -137,6 +138,9 @@ interface Draft {
   text: string
   quote: string | null
   at: number
+  /** The text is a message that did not go: the line saying so, shown
+   *  once when the item next opens. */
+  note?: string
 }
 
 function readDrafts(): Record<string, Draft> {
@@ -156,14 +160,20 @@ function draftOf(id: string): Draft | null {
   return d && typeof d.text === 'string' ? d : null
 }
 
-function saveDraft(id: string, text: string, quote: string | null) {
+function saveDraft(
+  id: string,
+  text: string,
+  quote: string | null,
+  note?: string
+) {
   const drafts = readDrafts()
   const cutoff = Date.now() - DRAFT_DAYS * 86_400_000
   for (const [k, d] of Object.entries(drafts)) {
     if (!(d?.at > cutoff)) delete drafts[k]
   }
-  if (text.trim() || quote) drafts[id] = { text, quote, at: Date.now() }
-  else delete drafts[id]
+  if (text.trim() || quote) {
+    drafts[id] = { text, quote, at: Date.now(), ...(note ? { note } : {}) }
+  } else delete drafts[id]
   try {
     localStorage.setItem(DRAFTS_KEY, JSON.stringify(drafts))
   } catch {
@@ -173,6 +183,43 @@ function saveDraft(id: string, text: string, quote: string | null) {
 
 // Files waiting to go, per item, while the page stays open.
 const draftFiles = new Map<string, Pending[]>()
+
+/** A change to an item's box from a panel that may have closed since:
+ *  what the box holds now → what it should hold, files to add in front,
+ *  and a line to show under it. */
+interface BoxChange {
+  text: (box: string) => string
+  files?: Pending[]
+  note?: string
+}
+
+// The panel open on each item now, by item id: a closed panel (Bryce moved
+// on while a message was going, or while dictated words were coming back)
+// changes the box of the panel open on the same item again, when there is
+// one, rather than a draft that panel has already read.
+const openBoxes = new Map<string, (change: BoxChange) => void>()
+
+/** Change an item's box: in the panel open on it, else in its draft. */
+function changeBox(id: string, change: BoxChange) {
+  const open = openBoxes.get(id)
+  if (open) {
+    open(change)
+    return
+  }
+  const d = draftOf(id)
+  saveDraft(id, change.text(d?.text ?? ''), d?.quote ?? null, change.note)
+  if (change.files?.length) {
+    draftFiles.set(id, [...change.files, ...(draftFiles.get(id) ?? [])])
+  }
+}
+
+/** A typed message with its picked quote, as it is sent: the quote first,
+ *  as a markdown quote. */
+function asMessage(typed: string, quote: string | null): string {
+  return quote
+    ? '> ' + quote.replace(/\n+/g, '\n> ') + (typed ? '\n\n' + typed : '')
+    : typed
+}
 
 // Fable's edits and reply drafts go on the page by themselves, with a
 // small Undo (Bryce, 16 Oct 2026: "let's make edits apply automatically,
@@ -531,6 +578,12 @@ export default function Chat({
   const [text, setText] = useState(() => draftOf(item.id)?.text ?? '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // A message that did not go is back in the box: the line saying so
+  // (queue-chat-unsent.ts). Kept apart from `error`, which the thread's
+  // load clears.
+  const [unsent, setUnsent] = useState<string | null>(
+    () => draftOf(item.id)?.note ?? null
+  )
   // Text picked out of the panel to answer to: the Reply button that
   // appears over a selection, and the quote it leaves on the message.
   const [pick, setPick] = useState<{
@@ -1210,13 +1263,12 @@ export default function Chat({
     const typed = typedText.trim()
     if (!typed && !quote && files.length === 0) return
     // The quote goes first, as a markdown quote, then what was typed.
-    const msg = quote
-      ? '> ' + quote.replace(/\n+/g, '\n> ') + (typed ? '\n\n' + typed : '')
-      : typed
+    const msg = asMessage(typed, quote)
     const going = files
     setText('')
     setQuote(null)
     setFiles([])
+    setUnsent(null)
     if (inputRef.current) inputRef.current.style.height = 'auto'
     if (busy || pending) {
       // The reply being written carries on; the effect below sends this
@@ -1342,6 +1394,23 @@ export default function Chat({
     } catch (e) {
       if (streaming && !ended) {
         await cutOff()
+      } else if (!streaming) {
+        // The Mac never took it (it said no, or did not answer): the
+        // message comes out of the thread and goes back in the box, so
+        // moving to another item and back can't lose it. In this panel,
+        // or, if Bryce has moved on since, the panel open on the item now
+        // or its draft (changeBox).
+        setMessages(m => (m ?? []).filter(x => x !== mine))
+        seenRef.current = Math.max(0, (seenRef.current ?? 1) - 1)
+        setLive(null)
+        setNote(null)
+        const why =
+          e instanceof Error && !(e instanceof TypeError) ? e.message : noAnswer
+        changeBox(item.id, {
+          text: box => withUnsent(box, [msg]),
+          files: going,
+          note: notSentNote(why),
+        })
       } else {
         setError(e instanceof Error ? e.message : noAnswer)
         setLive(null)
@@ -1402,44 +1471,68 @@ export default function Chat({
   // reply is done, answers them in the background, and the item shows
   // under "Fable chats". Before 8 Oct 2026 they were thrown away (Mexico
   // Tech Policy Panel); until 18 Nov 2026 they went as one joined message.
+  // One the Mac doesn't take goes back in the item's box, with the ones
+  // after it (10 Dec 2026): before, it was only written to the console.
   const callRef = useRef(call)
   callRef.current = call
+  const sendAnyway = async (list: { text: string; files: Pending[] }[]) => {
+    for (const [i, q] of list.entries()) {
+      let why: string
+      try {
+        const attachments = await Promise.all(
+          q.files.map(async f => ({
+            name: f.name,
+            type: f.type,
+            data: await base64Of(f.file),
+          }))
+        )
+        const body = attachments.length
+          ? { message: q.text, attachments }
+          : { message: q.text }
+        let res = await callRef.current('/chat', body)
+        if (res.status === 409) {
+          // A helper on the Mac from before 18 Nov 2026 takes no message
+          // while it answers: it stops that reply and answers both, as
+          // it always did.
+          await callRef.current('/chat/interrupt', {}).catch(() => {})
+          res = await callRef.current('/chat', body)
+        }
+        if (res.ok) {
+          // A 200 is the reply's stream: the Mac keeps answering after the
+          // page lets go of it. A 202 is the Mac holding the message.
+          await res.body?.cancel().catch(() => {})
+          continue
+        }
+        const data = (await res.json().catch(() => ({}))) as {
+          error?: string
+        }
+        why = data.error ?? `HTTP ${res.status}`
+      } catch (e) {
+        why =
+          e instanceof Error && !(e instanceof TypeError) ? e.message : noAnswer
+      }
+      console.warn(
+        `Queue chat: a message was not taken (${why}); it is back in the box`
+      )
+      const back = list.slice(i)
+      changeBox(item.id, {
+        text: box =>
+          withUnsent(
+            box,
+            back.map(b => b.text)
+          ),
+        files: back.flatMap(b => b.files),
+        note: notSentNote(why),
+      })
+      return
+    }
+  }
+  const sendAnywayRef = useRef(sendAnyway)
+  sendAnywayRef.current = sendAnyway
   useEffect(
     () => () => {
       const waiting = queuedRef.current
-      if (waiting.length === 0) return
-      void (async () => {
-        for (const q of waiting) {
-          const attachments = await Promise.all(
-            q.files.map(async f => ({
-              name: f.name,
-              type: f.type,
-              data: await base64Of(f.file),
-            }))
-          )
-          const body = attachments.length
-            ? { message: q.text, attachments }
-            : { message: q.text }
-          let res = await callRef.current('/chat', body)
-          if (res.status === 409) {
-            // A helper on the Mac from before 18 Nov 2026 takes no message
-            // while it answers: it stops that reply and answers both, as
-            // it always did.
-            await callRef.current('/chat/interrupt', {}).catch(() => {})
-            res = await callRef.current('/chat', body)
-          }
-          if (!res.ok) {
-            console.warn(
-              `Queue chat: a waiting message was not taken (HTTP ${res.status})`
-            )
-          }
-          // A 200 is the reply's stream: the Mac keeps answering after the
-          // page lets go of it. A 202 is the Mac holding the message.
-          await res.body?.cancel()
-        }
-      })().catch(e => {
-        console.warn('Queue chat: a waiting message did not reach the Mac', e)
-      })
+      if (waiting.length) void sendAnywayRef.current(waiting)
     },
     []
   )
@@ -1498,11 +1591,9 @@ export default function Chat({
       if (!at) return
       if (!words) liveAt.current = null
       if (!mountedRef.current) {
-        // Gone to another item: its draft may hold the words so far.
-        if (!words) {
-          const d = draftOf(item.id)
-          saveDraft(item.id, at.text, d?.quote ?? null)
-        }
+        // Gone to another item: its draft (or the panel open on it again)
+        // may hold the words so far.
+        if (!words) changeBox(item.id, { text: () => at.text })
         return
       }
       const next = words
@@ -1521,16 +1612,28 @@ export default function Chat({
       const at = liveAt.current
       liveAt.current = null
       if (!mountedRef.current) {
-        // Bryce moved to another item while it listened: the words wait in
-        // this item's draft, in place of the words so far.
+        // Bryce moved to another item while it listened, or pressed Enter
+        // and moved on before the words came back.
         const d = draftOf(item.id)
         const was = at?.text ?? d?.text ?? ''
         const [from, to] = at ? [at.from, at.to] : [was.length, was.length]
-        saveDraft(
-          item.id,
-          insertDictated(was, from, to, words).text,
-          d?.quote ?? null
-        )
+        const full = insertDictated(was, from, to, words).text
+        if (send && !openBoxes.has(item.id)) {
+          // He pressed Enter, so it goes, as it would have had he stayed
+          // (until 10 Dec 2026 it stayed behind in the draft, unsent).
+          // One the Mac doesn't take comes back to the box (sendAnyway).
+          const quote = d?.quote ?? null
+          const going = draftFiles.get(item.id) ?? []
+          draftFiles.delete(item.id)
+          saveDraft(item.id, '', null)
+          void sendAnywayRef.current([
+            { text: asMessage(full.trim(), quote), files: going },
+          ])
+          return
+        }
+        // The words wait in the box, in place of the words so far: in the
+        // panel open on the item again, else in its draft.
+        changeBox(item.id, { text: () => full })
         return
       }
       const el = inputRef.current
@@ -1663,6 +1766,24 @@ export default function Chat({
   // and so the draft.
   const itemId = item.id
   useEffect(() => saveDraft(itemId, text, quote), [itemId, text, quote])
+  // An emptied box has nothing left to be "back in the box".
+  useEffect(() => {
+    if (!text.trim() && !quote) setUnsent(null)
+  }, [text, quote])
+  // This panel is the one open on the item: a closed panel's message that
+  // did not go, or its dictated words, come here (changeBox).
+  useEffect(() => {
+    const take = (change: BoxChange) => {
+      setText(change.text)
+      const more = change.files ?? []
+      if (more.length) setFiles(f => [...more, ...f])
+      if (change.note) setUnsent(change.note)
+    }
+    openBoxes.set(itemId, take)
+    return () => {
+      if (openBoxes.get(itemId) === take) openBoxes.delete(itemId)
+    }
+  }, [itemId])
   useEffect(() => {
     if (files.length) draftFiles.set(itemId, files)
     else draftFiles.delete(itemId)
@@ -1835,6 +1956,7 @@ export default function Chat({
         <p className={styles.chatError}>{TEAM_OFFLINE}</p>
       )}
       {error && <p className={styles.chatError}>{error}</p>}
+      {unsent && <p className={styles.chatError}>{unsent}</p>}
       {pick && (
         <button
           type="button"
