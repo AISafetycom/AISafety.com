@@ -1,0 +1,34 @@
+/* The callcongress.ai bar above the menu (CallBanner.tsx): the homepage's
+   teal card surface ("Gradient surface alt" in docs/css-guidelines.md),
+   full width. */
+.banner {
+  position: relative;
+  background-image: radial-gradient(
+    circle at 20% 0,
+    var(--teal-400),
+    var(--teal-500)
+  );
+}
+
+/* Centered, so it stays balanced when it wraps onto two lines. */
+.message {
+  text-align: center;
+}
+
+/* The × sits at the right end of the bar, clear of the centered text. */
+.close {
+  position: absolute;
+  top: 50%;
+  right: 16px;
+  transform: translateY(-50%);
+}
+
+@media (max-width: 991px) {
+  /* Text and button stack on phones, making the bar taller: the × moves up
+     to the top corner. */
+  .close {
+    top: 8px;
+    right: 8px;
+    transform: none;
+  }
+}
