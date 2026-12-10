@@ -5,11 +5,14 @@
 // Pages are prerendered, so the bar is in every page's HTML, hidden. Two
 // pieces decide whether it shows, before the page is first drawn, so nothing
 // on the page moves when it appears:
-// 1. the proxy (src/proxy.ts) puts the visitor's country, from Vercel's
-//    x-vercel-ip-country header, in a cookie on every page it serves
-//    (countryCookieValue);
-// 2. a script at the top of <body> (src/app/layout.tsx) reads that cookie and
+// 1. the proxy (src/proxy.ts) adds the visitor's country, from Vercel's
+//    x-vercel-ip-country header, to every page's response as a Server-Timing
+//    entry (countryTiming);
+// 2. a script at the top of <body> (src/app/layout.tsx) reads that entry and
 //    marks <html> for a visitor who should see the bar (bootCallBanner).
+// A page can read its own response's Server-Timing entries, so the country
+// reaches it with nothing stored in the browser: the site sets no cookies
+// for visitors (/privacy).
 
 import { LIVE_SITE_HOSTS } from './live-site'
 
@@ -23,8 +26,8 @@ export const CALL_BANNER_ENDS = Date.parse('2027-01-15T08:00:00Z')
 /** Country codes (ISO 3166-1 alpha-2, as Vercel sends them) that see it. */
 export const CALL_BANNER_COUNTRIES: readonly string[] = ['US']
 
-/** The cookie the proxy sets to the visitor's country code. */
-export const COUNTRY_COOKIE = 'aisafety_country'
+/** The name of the Server-Timing entry that holds the visitor's country. */
+export const COUNTRY_TIMING = 'country'
 
 /** localStorage: when this browser closed the banner. It never shows again
  *  in this browser. */
@@ -39,32 +42,28 @@ export const OVERRIDE_KEY = 'aisafety_banner_country'
 /** The attribute on <html> that shows the bar (CallBanner.module.css). */
 export const SHOW_ATTRIBUTE = 'data-call-banner'
 
-/** The proxy's half: the country to put in the cookie, or null to leave the
- *  cookie as it is (no country header, as on localhost; the cookie already
- *  says it; or the trial is over). Sent on every page, so a visitor whose
- *  country changes, a VPN switched on for instance, is up to date on their
- *  next page. */
-export function countryCookieValue({
+/** The proxy's half: the Server-Timing entry to add to a page's response,
+ *  or null (no country header, as on localhost, or the trial is over). Sent
+ *  with every page, so a visitor whose country changes, a VPN switched on for
+ *  instance, is up to date on their next page. */
+export function countryTiming({
   header,
-  current,
   now,
 }: {
   /** Vercel's x-vercel-ip-country request header. */
   header: string | null
-  /** The cookie's current value. */
-  current: string | null
   now: number
 }): string | null {
-  if (now >= CALL_BANNER_ENDS || !header) return null
-  const country = header.toUpperCase()
-  return country === current ? null : country
+  if (now >= CALL_BANNER_ENDS || !header || !/^[A-Za-z]{2}$/.test(header))
+    return null
+  return `${COUNTRY_TIMING};desc=${header.toUpperCase()}`
 }
 
 type BootConfig = {
   ends: number
   countries: readonly string[]
   liveHosts: readonly string[]
-  cookie: string
+  timing: string
   closedKey: string
   overrideKey: string
   attribute: string
@@ -95,10 +94,14 @@ export function bootCallBanner(c: BootConfig): void {
       if (override !== null) country = override.toUpperCase()
     }
     if (country === null) {
-      const match = document.cookie.match(
-        new RegExp('(?:^|;\\s*)' + c.cookie + '=([A-Za-z]{2})(?:;|$)')
-      )
-      if (match) country = match[1].toUpperCase()
+      // Browsers without Server-Timing (Safari before 16.4) get no bar.
+      const page = performance.getEntriesByType('navigation')[0] as
+        | PerformanceNavigationTiming
+        | undefined
+      const entries = (page && page.serverTiming) || []
+      for (let i = 0; i < entries.length; i++)
+        if (entries[i].name === c.timing)
+          country = entries[i].description.toUpperCase()
     }
     if (country && c.countries.indexOf(country) >= 0)
       document.documentElement.setAttribute(c.attribute, '')
@@ -114,7 +117,7 @@ export function callBannerScript(): string {
     ends: CALL_BANNER_ENDS,
     countries: CALL_BANNER_COUNTRIES,
     liveHosts: LIVE_SITE_HOSTS,
-    cookie: COUNTRY_COOKIE,
+    timing: COUNTRY_TIMING,
     closedKey: CLOSED_KEY,
     overrideKey: OVERRIDE_KEY,
     attribute: SHOW_ATTRIBUTE,

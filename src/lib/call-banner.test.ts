@@ -2,48 +2,34 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   CALL_BANNER_ENDS,
   CLOSED_KEY,
-  COUNTRY_COOKIE,
+  COUNTRY_TIMING,
   OVERRIDE_KEY,
   SHOW_ATTRIBUTE,
   bootCallBanner,
   callBannerScript,
-  countryCookieValue,
+  countryTiming,
 } from './call-banner'
 
 const before = Date.parse('2026-12-10T12:00:00Z')
 
-describe('countryCookieValue', () => {
-  it('sets the cookie from the country header', () => {
-    expect(
-      countryCookieValue({ header: 'us', current: null, now: before })
-    ).toBe('US')
+describe('countryTiming', () => {
+  it("adds the visitor's country to the page's response", () => {
+    expect(countryTiming({ header: 'us', now: before })).toBe(
+      `${COUNTRY_TIMING};desc=US`
+    )
   })
 
-  it('updates it when the country changes, for example a VPN', () => {
-    expect(
-      countryCookieValue({ header: 'US', current: 'VN', now: before })
-    ).toBe('US')
-  })
-
-  it('leaves it alone when it already says that, or there is no header', () => {
-    expect(
-      countryCookieValue({ header: 'US', current: 'US', now: before })
-    ).toBeNull()
-    expect(
-      countryCookieValue({ header: null, current: null, now: before })
-    ).toBeNull()
-  })
-
-  it('stops once the trial is over', () => {
-    expect(
-      countryCookieValue({ header: 'US', current: null, now: CALL_BANNER_ENDS })
-    ).toBeNull()
+  it('adds nothing without a country, or once the trial is over', () => {
+    expect(countryTiming({ header: null, now: before })).toBeNull()
+    expect(countryTiming({ header: 'XX1', now: before })).toBeNull()
+    expect(countryTiming({ header: 'US', now: CALL_BANNER_ENDS })).toBeNull()
   })
 })
 
-/** A browser for bootCallBanner: its cookie, address, and storage. */
+/** A browser for bootCallBanner: the country its page was sent with, its
+ *  address, and its storage. */
 function fakeBrowser({
-  cookie = '',
+  country = '',
   hostname = 'aisafety.com',
   search = '',
   local = {} as Record<string, string>,
@@ -56,8 +42,15 @@ function fakeBrowser({
       items[key] = value
     },
   })
+  const serverTiming = [
+    { name: 'other', description: 'x' },
+    ...(country ? [{ name: COUNTRY_TIMING, description: country }] : []),
+  ]
+  vi.stubGlobal('performance', {
+    getEntriesByType: (type: string) =>
+      type === 'navigation' ? [{ serverTiming }] : [],
+  })
   vi.stubGlobal('document', {
-    cookie,
     documentElement: { setAttribute: (name: string) => attributes.add(name) },
   })
   vi.stubGlobal('location', { hostname, search })
@@ -70,7 +63,7 @@ const config = {
   ends: CALL_BANNER_ENDS,
   countries: ['US'],
   liveHosts: ['aisafety.com', 'www.aisafety.com'],
-  cookie: COUNTRY_COOKIE,
+  timing: COUNTRY_TIMING,
   closedKey: CLOSED_KEY,
   overrideKey: OVERRIDE_KEY,
   attribute: SHOW_ATTRIBUTE,
@@ -84,14 +77,14 @@ describe('bootCallBanner', () => {
 
   it('shows the bar to visitors in the USA', () => {
     vi.useFakeTimers({ now: before })
-    const browser = fakeBrowser({ cookie: `other=1; ${COUNTRY_COOKIE}=US` })
+    const browser = fakeBrowser({ country: 'US' })
     bootCallBanner(config)
     expect(browser.shown()).toBe(true)
   })
 
   it('hides it elsewhere, without a country, once closed, or after the end', () => {
     vi.useFakeTimers({ now: before })
-    let browser = fakeBrowser({ cookie: `${COUNTRY_COOKIE}=GB` })
+    let browser = fakeBrowser({ country: 'GB' })
     bootCallBanner(config)
     expect(browser.shown()).toBe(false)
 
@@ -100,14 +93,14 @@ describe('bootCallBanner', () => {
     expect(browser.shown()).toBe(false)
 
     browser = fakeBrowser({
-      cookie: `${COUNTRY_COOKIE}=US`,
+      country: 'US',
       local: { [CLOSED_KEY]: '2026-12-10T12:00:00.000Z' },
     })
     bootCallBanner(config)
     expect(browser.shown()).toBe(false)
 
     vi.setSystemTime(CALL_BANNER_ENDS)
-    browser = fakeBrowser({ cookie: `${COUNTRY_COOKIE}=US` })
+    browser = fakeBrowser({ country: 'US' })
     bootCallBanner(config)
     expect(browser.shown()).toBe(false)
   })
@@ -130,7 +123,7 @@ describe('bootCallBanner', () => {
     browser = fakeBrowser({
       hostname: 'localhost',
       search: '?banner-country=',
-      cookie: `${COUNTRY_COOKIE}=US`,
+      country: 'US',
       session,
     })
     bootCallBanner(config)
@@ -153,7 +146,7 @@ describe('callBannerScript', () => {
 
   it('is a script that runs on its own, with the real config', () => {
     vi.useFakeTimers({ now: before })
-    const browser = fakeBrowser({ cookie: `${COUNTRY_COOKIE}=US` })
+    const browser = fakeBrowser({ country: 'US' })
     new Function(callBannerScript())()
     expect(browser.shown()).toBe(true)
   })

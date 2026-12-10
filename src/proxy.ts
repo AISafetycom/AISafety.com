@@ -1,7 +1,7 @@
 import type { NextFetchEvent, NextRequest } from 'next/server'
 import { NextResponse } from 'next/server'
 import { isLiveSiteHost } from '@/lib/live-site'
-import { COUNTRY_COOKIE, countryCookieValue } from '@/lib/call-banner'
+import { countryTiming } from '@/lib/call-banner'
 
 // AI assistants (ChatGPT, Claude, Perplexity, ...) fetch pages without running
 // JavaScript, so the Matomo snippet in layout.tsx never sees them. They do
@@ -48,19 +48,12 @@ export function proxy(request: NextRequest, event: NextFetchEvent) {
   // The callcongress.ai banner: the visitor's country, for the script that
   // shows the bar before the page is first drawn (src/lib/call-banner.ts).
   // Vercel sends the header; on localhost there is none and this does
-  // nothing. Not httpOnly: that script reads it.
-  const country = countryCookieValue({
+  // nothing. A response header, not a cookie: nothing is stored.
+  const timing = countryTiming({
     header: request.headers.get('x-vercel-ip-country'),
-    current: request.cookies.get(COUNTRY_COOKIE)?.value ?? null,
     now: Date.now(),
   })
-  if (country)
-    response.cookies.set(COUNTRY_COOKIE, country, {
-      path: '/',
-      sameSite: 'lax',
-      secure: true,
-      maxAge: 60 * 60 * 24 * 7,
-    })
+  if (timing) response.headers.append('Server-Timing', timing)
 
   return response
 }
