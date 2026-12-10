@@ -114,6 +114,13 @@ function recording(st) {
           {},
           'Open the pages Fable should read, and wait for each to load.'
         ),
+    st.pictures
+      ? el(
+          'p',
+          { class: 'muted' },
+          `With ${plural(st.pictures, 'picture')} from the site, such as its logo.`
+        )
+      : '',
     n >= 30
       ? el('p', { class: 'muted' }, '30 pages is the most one send takes.')
       : '',

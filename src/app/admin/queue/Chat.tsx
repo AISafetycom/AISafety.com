@@ -232,7 +232,7 @@ function pendingOf(file: File): Pending {
 whenNoChat((item, m) =>
   changeBox(item, {
     text: box => withUnsent(box, [m.text]),
-    files: [pendingOf(m.file)],
+    files: m.files.map(pendingOf),
     note: 'The pages from Send to Fable are in the box: press Enter to send them.',
   })
 )
@@ -1467,7 +1467,7 @@ export default function Chat({
     if (messages === null || pagesIn.length === 0) return
     setQueued(q => [
       ...q,
-      ...pagesIn.map(m => ({ text: m.text, files: [pendingOf(m.file)] })),
+      ...pagesIn.map(m => ({ text: m.text, files: m.files.map(pendingOf) })),
     ])
     setPagesIn([])
   }, [messages, pagesIn])

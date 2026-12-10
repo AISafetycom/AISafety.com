@@ -44,10 +44,12 @@ recording: the pages then go to the listing chat you have open in the Queue.
 
 ## What it keeps
 
-The text of each page as your browser shows it (no pictures), its address
-and title, and when you opened it. A bot check's own page is never kept. The
-pages stay in Chrome until you send or stop, and go only to the Queue page
-you have open.
+The text of each page as your browser shows it, its address and title, and
+when you opened it. Also up to 6 of the site's pictures, so Fable can check
+the listing's logo: those in the site's header, anything named as a logo,
+the site's icon and the picture it shares on social media. A bot check's own
+page is never kept. The pages stay in Chrome until you send or stop, and go
+only to the Queue page you have open.
 
 ## After an update
 

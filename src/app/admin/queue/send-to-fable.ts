@@ -14,11 +14,16 @@
 import { useSyncExternalStore } from 'react'
 import {
   parseSitePages,
+  picturesThatFit,
   sitePagesFileName,
   sitePagesMarkdown,
   sitePagesMessage,
+  sitePictureFileName,
+  type AttachedPicture,
   type SitePages,
+  type SitePicture,
 } from '@/lib/admin/queue-site-pages'
+import { TEAM_FILES_MAX_BYTES } from '@/lib/admin/queue-team-chat'
 
 const FROM_PAGE = 'aisafety-queue'
 const FROM_EXTENSION = 'send-to-fable'
@@ -38,10 +43,11 @@ interface Snapshot {
   recording: Recording | null
 }
 
-/** A message with the pages, ready for an item's chat. */
+/** A message with the pages, ready for an item's chat: the pages file
+ *  first, then the site's pictures. */
 export interface PagesMessage {
   text: string
-  file: File
+  files: File[]
   pages: SitePages
 }
 
@@ -89,16 +95,90 @@ function readRecording(raw: unknown): Recording | null {
   }
 }
 
-function toMessage(pages: SitePages): PagesMessage {
-  const file = new File([sitePagesMarkdown(pages)], sitePagesFileName(pages), {
-    type: 'text/markdown',
-  })
-  return { text: sitePagesMessage(pages), file, pages }
+function bytesOf(base64: string): Uint8Array<ArrayBuffer> {
+  const bin = atob(base64)
+  const out = new Uint8Array(bin.length)
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i)
+  return out
+}
+
+/** Fable sees PNG, JPEG, GIF and WebP pictures; a drawing (svg), an icon
+ *  file or an AVIF is drawn here as a PNG, its long side 800 pixels for a
+ *  drawing. Null when the browser cannot draw it: the file then goes as
+ *  it came. */
+async function asPng(blob: Blob, drawing: boolean): Promise<Blob | null> {
+  const url = URL.createObjectURL(blob)
+  try {
+    const img = new Image()
+    img.src = url
+    await img.decode()
+    const w = img.naturalWidth || 300
+    const h = img.naturalHeight || 150
+    const scale = drawing
+      ? Math.min(800 / Math.max(w, h), 8)
+      : Math.min(1024 / Math.max(w, h), 1)
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.max(1, Math.round(w * scale))
+    canvas.height = Math.max(1, Math.round(h * scale))
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return null
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
+    return await new Promise<Blob | null>(done =>
+      canvas.toBlob(done, 'image/png')
+    )
+  } catch (e) {
+    console.warn('Send to Fable: a picture could not be drawn as a PNG', e)
+    return null
+  } finally {
+    URL.revokeObjectURL(url)
+  }
+}
+
+const SEEN_AS_IS = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/gif',
+  'image/webp',
+])
+
+/** A picture as the file that goes to the chat. */
+async function pictureBlob(p: SitePicture): Promise<Blob> {
+  const raw = new Blob([bytesOf(p.data)], { type: p.type })
+  if (SEEN_AS_IS.has(p.type)) return raw
+  return (await asPng(raw, p.type === 'image/svg+xml')) ?? raw
+}
+
+async function toMessage(pages: SitePages): Promise<PagesMessage> {
+  const blobs = await Promise.all(pages.pictures.map(pictureBlob))
+  // The pages file without the picture list, plus room for that list.
+  const pagesBytes = new Blob([sitePagesMarkdown(pages)]).size + 4000
+  const n = picturesThatFit(
+    pagesBytes,
+    blobs.map(b => b.size),
+    TEAM_FILES_MAX_BYTES
+  )
+  const attached: AttachedPicture[] = []
+  const files: File[] = []
+  for (let i = 0; i < n; i++) {
+    const name = sitePictureFileName(i, pages.pictures[i].kind, blobs[i].type)
+    attached.push({ name, picture: pages.pictures[i] })
+    files.push(new File([blobs[i]], name, { type: blobs[i].type }))
+  }
+  const md = new File(
+    [sitePagesMarkdown(pages, attached, pages.pictures.slice(n))],
+    sitePagesFileName(pages),
+    { type: 'text/markdown' }
+  )
+  return {
+    text: sitePagesMessage(pages, attached.length),
+    files: [md, ...files],
+    pages,
+  }
 }
 
 /** The pages arrived: to the item's open chat, else open the item and let
  *  its chat take them; if it never does, into the item's box. */
-function deliver(id: string, raw: unknown) {
+async function deliver(id: string, raw: unknown) {
   const reply = (r: {
     ok: boolean
     error?: string
@@ -119,7 +199,14 @@ function deliver(id: string, raw: unknown) {
     })
     return
   }
-  const m = toMessage(pages)
+  let m: PagesMessage
+  try {
+    m = await toMessage(pages)
+  } catch (e) {
+    console.warn('Send to Fable: the pages could not be made into a message', e)
+    reply({ ok: false, error: 'The Queue could not read what came.' })
+    return
+  }
   const take = takers.get(target)
   if (take) {
     take(m)
@@ -163,7 +250,7 @@ function start() {
         set({ installed: true, recording: readRecording(msg.state) })
         return
       case 'deliver':
-        if (typeof msg.id === 'string') deliver(msg.id, msg.payload)
+        if (typeof msg.id === 'string') void deliver(msg.id, msg.payload)
         return
       case 'record-result':
       case 'send-result':
