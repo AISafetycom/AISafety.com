@@ -1,0 +1,151 @@
+/* The extension's own two pages (popup.html, start.html), in the
+   AISafety.com look: dark teal, Inter if it is there, teal accents. */
+:root {
+  --bg: #04292a;
+  --panel: #094141;
+  --line: #176c6c;
+  --text: #f1faf9;
+  --muted: #a6dad9;
+  --accent: #4da9a7;
+  --accent-text: #00191b;
+  --rec: #c0392b;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font:
+    300 14px/1.45 Inter,
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    sans-serif;
+}
+
+h1 {
+  margin: 0 0 8px;
+  font-size: 16px;
+  font-weight: 500;
+}
+
+p {
+  margin: 0 0 10px;
+}
+
+.muted {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.error {
+  color: #ffb580;
+}
+
+button {
+  font: inherit;
+  cursor: pointer;
+}
+
+.primary {
+  display: block;
+  width: 100%;
+  margin: 12px 0 0;
+  padding: 9px 12px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-weight: 500;
+}
+
+.primary:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.quiet {
+  display: block;
+  width: 100%;
+  margin: 8px 0 0;
+  padding: 7px 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: none;
+  color: var(--muted);
+}
+
+.quiet:hover {
+  color: var(--text);
+}
+
+.rec {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--rec);
+  vertical-align: 1px;
+}
+
+ol {
+  max-height: 220px;
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  list-style-position: inside;
+  overflow: auto;
+  border-radius: 6px;
+  background: var(--panel);
+  font-size: 12.5px;
+}
+
+li {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+li span {
+  color: var(--muted);
+}
+
+/* The popup */
+body.popup {
+  width: 340px;
+  padding: 14px;
+}
+
+/* start.html, a whole tab */
+body.page {
+  display: grid;
+  min-height: 100vh;
+  place-items: center;
+  padding: 24px;
+}
+
+.card {
+  width: 100%;
+  max-width: 480px;
+  padding: 24px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+}
+
+.card h1 {
+  font-size: 20px;
+}
+
+.card .primary {
+  margin-top: 18px;
+}
+
+.name {
+  color: var(--accent);
+  font-weight: 500;
+}

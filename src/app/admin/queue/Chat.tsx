@@ -60,6 +60,15 @@ import {
 } from '@/lib/admin/queue-markdown'
 import styles from './queue.module.css'
 import { useDictation } from './useDictation'
+import {
+  recordSite,
+  sendRecording,
+  stopRecording,
+  takePages,
+  useSendToFable,
+  whenNoChat,
+  type PagesMessage,
+} from './send-to-fable'
 
 // A conversation with Fable about the open item, beside the verdict. Each
 // message goes to the agent on the owner's Mac (~/Queue/agent.py, POST
@@ -212,6 +221,21 @@ function changeBox(id: string, change: BoxChange) {
     draftFiles.set(id, [...change.files, ...(draftFiles.get(id) ?? [])])
   }
 }
+
+/** A file made here (the pages from Send to Fable), as the box holds it. */
+function pendingOf(file: File): Pending {
+  return { file, name: file.name, type: file.type, size: file.size }
+}
+
+// Pages from Send to Fable for an item whose chat never opened (the Mac is
+// off, or the item is not in the list): they wait in its box.
+whenNoChat((item, m) =>
+  changeBox(item, {
+    text: box => withUnsent(box, [m.text]),
+    files: [pendingOf(m.file)],
+    note: 'The pages from Send to Fable are in the box: press Enter to send them.',
+  })
+)
 
 /** A typed message with its picked quote, as it is sent: the quote first,
  *  as a markdown quote. */
@@ -1426,6 +1450,40 @@ export default function Chat({
   // to answer (one it was still writing after a reload, or ones it holds).
   const deliverRef = useRef(deliver)
   deliverRef.current = deliver
+
+  // "Show Fable the site" (send-to-fable.ts, 10 Dec 2026): the pages of
+  // the listing's site that Bryce or Rob opened in their own Chrome arrive
+  // as a file, in a message of their own. They wait for the thread to be
+  // read, then go like a message typed while Fable answers (after any reply
+  // under way), so nothing typed in the box is touched.
+  const fableSite = useSendToFable()
+  const [pagesIn, setPagesIn] = useState<PagesMessage[]>([])
+  const [siteBusy, setSiteBusy] = useState(false)
+  useEffect(
+    () => takePages(item.id, m => setPagesIn(p => [...p, m])),
+    [item.id]
+  )
+  useEffect(() => {
+    if (messages === null || pagesIn.length === 0) return
+    setQueued(q => [
+      ...q,
+      ...pagesIn.map(m => ({ text: m.text, files: [pendingOf(m.file)] })),
+    ])
+    setPagesIn([])
+  }, [messages, pagesIn])
+  const siteUrl = /^https?:\/\//i.test(item.url ?? '') ? item.url : null
+  const recording = fableSite.recording
+  const recordingHere =
+    recording !== null &&
+    (recording.item === item.id || recording.item === null)
+  const siteAction = async (
+    run: () => Promise<{ ok: boolean; error: string | null }>
+  ) => {
+    setSiteBusy(true)
+    const r = await run()
+    setSiteBusy(false)
+    if (!r.ok) setError(r.error ?? 'Send to Fable did not answer.')
+  }
   const queuedRef = useRef(queued)
   queuedRef.current = queued
   useEffect(() => {
@@ -1828,6 +1886,65 @@ export default function Chat({
     } else if (!dictation.finish('send')) submit()
   }
 
+  // Show Fable the site, under the box (only where the extension is):
+  // beside "Start over" once there is a thread, on its own line before.
+  const siteLine =
+    fableSite.installed && (siteUrl || recording) ? (
+      <span className={styles.chatSite}>
+        {recording && recordingHere ? (
+          <>
+            <span className={styles.chatRecDot} />
+            Recording {recording.hosts.join(', ')}: {recording.count} page
+            {recording.count === 1 ? '' : 's'}
+            {' · '}
+            <button
+              type="button"
+              className={styles.chatLink}
+              disabled={siteBusy || recording.count === 0}
+              title={
+                recording.count === 0
+                  ? 'Open the pages Fable should read first'
+                  : 'Send the pages to Fable, here'
+              }
+              onClick={() => void siteAction(sendRecording)}
+            >
+              Send to Fable
+            </button>
+            {' · '}
+            <button
+              type="button"
+              className={styles.chatLink}
+              disabled={siteBusy}
+              onClick={() => void siteAction(stopRecording)}
+            >
+              Stop
+            </button>
+          </>
+        ) : recording ? (
+          <>
+            Recording {recording.hosts.join(', ')} for{' '}
+            {recording.name ?? 'another listing'}
+          </>
+        ) : (
+          siteUrl && (
+            <button
+              type="button"
+              className={styles.chatLink}
+              disabled={siteBusy}
+              title="The site blocks Fable? Open it in your own Chrome, click through the pages Fable should read, then send them here"
+              onClick={() =>
+                void siteAction(() =>
+                  recordSite(siteUrl, itemId, item.name ?? item.title)
+                )
+              }
+            >
+              Show Fable the site
+            </button>
+          )
+        )}
+      </span>
+    ) : null
+
   const cardMode = useMemo(() => ({ checkFirst, locked }), [checkFirst, locked])
   const panel = (
     <div
@@ -2173,6 +2290,9 @@ export default function Chat({
             )}
           </p>
         )}
+        {siteLine && thread.length === 0 && (
+          <div className={styles.chatHint}>{siteLine}</div>
+        )}
         {thread.length > 0 && (
           // Always there once a thread exists, so the panel's foot keeps
           // its height while Fable answers (the box looked cut off at the
@@ -2182,6 +2302,8 @@ export default function Chat({
               {held.length + queued.length > 0
                 ? `${held.length + queued.length} waiting`
                 : ''}
+              {held.length + queued.length > 0 && siteLine ? ' · ' : ''}
+              {siteLine}
             </span>
             {!busy && !pending && (
               <button
