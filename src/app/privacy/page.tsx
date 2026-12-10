@@ -165,7 +165,7 @@ export default function PrivacyPage() {
           </p>
 
           <p className="paragraph-small color-teal-grey-300 padding-bottom-80px">
-            Last updated: 26 November 2026
+            Last updated: 10 December 2026
           </p>
         </div>
       </div>
