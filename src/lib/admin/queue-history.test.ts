@@ -296,6 +296,13 @@ describe('lineText', () => {
     expect(lineText(line({ did: 'later' }))).toBe('Set aside for a week')
     expect(lineText(line({ did: 'fix', fields: ['Name'] }))).toBe('Edited Name')
     expect(lineText(line({ did: 'reopen' }))).toBe('Reopened')
+    // A /map policy org held for its week's notice (queue-notice.ts)
+    expect(lineText(line({ did: 'accept', held: true }))).toBe(
+      'Published, to go live after a week’s notice'
+    )
+    expect(lineText(line({ did: 'live' }))).toBe(
+      'Went live after a week with no objection'
+    )
     expect(lineText(line({ did: 'delete' }))).toBe('Deleted')
   })
   it('says what Fable changed from the chat', () => {
@@ -535,5 +542,24 @@ describe('what a decision was made on', () => {
       })
       expect('email' in JSON.parse(written)[0]).toBe(false)
     }
+  })
+})
+
+describe('the held mark', () => {
+  it('is kept on a held Publish and read back', () => {
+    const raw = withEntry([], {
+      at: '2026-12-10T08:00:00.000Z',
+      by: 'Bryce',
+      did: 'accept',
+      held: true,
+    })
+    expect(historyOf(raw)[0].held).toBe(true)
+    const plain = withEntry([], {
+      at: '2026-12-10T08:00:00.000Z',
+      by: 'Bryce',
+      did: 'reject',
+      held: true,
+    })
+    expect(historyOf(plain)[0].held).toBeUndefined()
   })
 })

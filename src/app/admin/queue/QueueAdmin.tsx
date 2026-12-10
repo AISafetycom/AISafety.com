@@ -44,6 +44,7 @@ import {
   unseenTakenOut,
   type TakenOut,
 } from '@/lib/admin/queue-passed'
+import { noticeLabel } from '@/lib/admin/queue-notice'
 import { URL_KEYS, listingLink } from '@/lib/admin/queue-link'
 import { LEFT_OUT_KEY, withLeftOut } from '@/lib/admin/queue-left-out'
 import { withGrantWords } from '@/lib/admin/queue-grant-size'
@@ -1704,6 +1705,7 @@ function verdictWord(item: { verdict: Verdict | null }): string {
 /** An emailed request whose reply draft still has to reach Gmail. */
 function wantsDraft(item: QueueItem): boolean {
   return (
+    !heldForNotice(item) &&
     Boolean(item.replyDraft) &&
     (item.source === 'Email' || item.source === 'Form') &&
     item.replyStatus !== 'Saved' &&
@@ -1743,6 +1745,14 @@ function discordRejectText(item: QueueItem): string | null {
     : null
 }
 
+/** A /map policy org held for its week's notice (queue-notice.ts): its
+ *  reply ("it's on aisafety.com/map") waits until it is live. */
+function heldForNotice(item: QueueItem): boolean {
+  return (
+    item.status === 'Accepted' && item.type === 'Add' && Boolean(item.notice)
+  )
+}
+
 /** What a decision's toast says once its Discord reply is on the clipboard. */
 const COPIED_NOTE = 'Reply copied · paste it in Discord'
 
@@ -1761,6 +1771,7 @@ function toastReply(toast: Toast): string | null {
     return null
   if (toast.state === 'failed' || toast.state === 'undoing' || toast.undone)
     return null
+  if (!toast.no && heldForNotice(toast.item)) return null
   if (toast.copied) return toast.copied
   if (toast.state !== 'done') return null
   return (
@@ -1784,6 +1795,7 @@ function replyLabel(item: QueueItem): string {
     return wantsRejectReply(item) ? 'Reply on its way to Gmail' : ''
   }
   if (!item.replyDraft) return ''
+  if (heldForNotice(item)) return 'Reply waits until it goes live'
   // A Discord reply is copied and sent by hand: nothing to report here.
   if (item.source === 'Discord') return ''
   if (item.replyStatus === 'Saved') return 'Draft saved in Gmail'
@@ -1799,6 +1811,8 @@ function doneLabel(item: QueueItem): string {
   const later = setAsideUntil(item)
   if (later) return `Back on ${dayMonth(later)}`
   if (isRejected(item)) return 'Rejected'
+  // A /map policy org held for its week's notice (queue-notice.ts).
+  if (heldForNotice(item) && item.notice) return noticeLabel(item.notice)
   if (item.status === 'Accepted') return 'Accepted'
   if (item.type === 'Add') return 'Published'
   if (item.type === 'Change') {
