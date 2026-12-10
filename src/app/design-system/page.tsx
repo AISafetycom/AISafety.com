@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import Button from '@/components/Button'
+import CallBanner from '@/components/CallBanner'
 import FeedbackFormLink from '@/components/FeedbackFormLink'
 import TextField from '@/components/TextField'
 import { CORRECTIONS_FORM, FEEDBACK_FORM } from '@/lib/selection-feedback'
@@ -234,6 +235,15 @@ export default function DesignSystemPage() {
           Give feedback
         </FeedbackFormLink>
       </div>
+
+      <h2 className="padding-top-40px padding-bottom-12px">Call banner</h2>
+      <p className="paragraph-small color-teal-grey-300 padding-bottom-24px">
+        A bar above the menu asking visitors in the USA to call their
+        representatives, until 15 January 2027. Only the USA sees it, and
+        closing it hides it for good in that browser. On the site it spans the
+        whole window.
+      </p>
+      <CallBanner demo />
     </main>
   )
 }
