@@ -241,12 +241,6 @@ export const ALLOWED_EVENT_TYPES = new Set<string>([
   // menu. `source` is how: 'hover' (mouse/trackpad) or 'tap' (touch screens);
   // `page` the path it happened on. One per closed→open transition.
   'nav_overflow_open',
-  // The callcongress.ai bar above the menu, shown only to visitors in the
-  // USA (CallBanner): `source` is what happened ('view' = it was shown, once
-  // per browser session; 'click' = the callcongress.ai button; 'close' = the
-  // ×, which hides it for good in that browser), `page` the path, `url` the
-  // link on a click.
-  'call_banner',
 ])
 
 /** The pages whose header carries the newsletter signup box: the resource
@@ -280,14 +274,6 @@ const NAV_OVERFLOW_OPEN_LABEL: Record<string, string> = {
   hover: 'Hover',
   tap: 'Tap',
 }
-
-/** Dashboard rows for the callcongress.ai banner (call_banner.source). */
-const CALL_BANNER_LABEL: Record<string, string> = {
-  view: 'Saw it',
-  click: 'Clicked through',
-  close: 'Closed it',
-}
-const CALL_BANNER_ORDER = Object.values(CALL_BANNER_LABEL)
 
 /** Dashboard labels for what a press-page click did (press_action.source):
  *  the same four words Matomo records as the event's action, so the two
@@ -980,11 +966,6 @@ export interface DashboardData {
   /** The +N table's Total row: distinct visitors who opened the menu at all
    *  vs distinct visitors site-wide. */
   anyNavOverflowOpenShare: VisitorShare
-  /** The callcongress.ai banner (visitors in the USA, December 2026 to
-   *  15 January 2027): 'Saw it', 'Clicked through', 'Closed it', in that
-   *  order, following the count mode. Views are counted once per browser
-   *  session. */
-  callBanner: Counted[]
   /** The press and media page (/media, from 19 September 2026): its copy,
    *  download, email and jump-button clicks, per action and per item. */
   press: PressPanelData
@@ -1119,7 +1100,6 @@ const EMPTY: Omit<DashboardData, 'source'> = {
   navOverflowOpens: [],
   navOverflowOpenShare: [],
   anyNavOverflowOpenShare: { name: 'Any open', active: 0, visitors: 0 },
-  callBanner: [],
   press: {
     byAction: [],
     byItem: [],
@@ -1689,18 +1669,6 @@ function aggregateSite(
     )
   )
   const anyNavOverflowOpenShare = anyOnSite(navOpens, 'Any open')
-  // The callcongress.ai banner: views, clicks and closes, in that order
-  // (a funnel reads top to bottom, whatever the counts).
-  const bannerTally = tallyBy(
-    inRange.filter(e => e.type === 'call_banner'),
-    e => CALL_BANNER_LABEL[e.source ?? ''] ?? 'Unknown',
-    unique
-  )
-  const callBanner = [...bannerTally].sort(
-    (a, b) =>
-      (CALL_BANNER_ORDER.indexOf(a.name) + 1 || 99) -
-      (CALL_BANNER_ORDER.indexOf(b.name) + 1 || 99)
-  )
   const press = pressPanel(inRange, unique, viewVidsByPage.get('/media'))
 
   const newsletterResults = newsletterSignupResults(inRange, unique)
@@ -1767,7 +1735,6 @@ function aggregateSite(
       navOverflowOpens,
       navOverflowOpenShare,
       anyNavOverflowOpenShare,
-      callBanner,
       press,
       funnel: {
         opened: usersOf('chatbot_open'),

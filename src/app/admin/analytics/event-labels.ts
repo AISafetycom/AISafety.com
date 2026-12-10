@@ -29,8 +29,6 @@ export function pillFor(e: { page?: string; type: string }): string | null {
   if (e.type === 'footer_click') return 'Footer'
   // Likewise the +N menu: it belongs to the nav, whatever page it opened on.
   if (e.type === 'nav_overflow_open') return 'Nav'
-  // The callcongress.ai bar sits above every page, like the nav.
-  if (e.type === 'call_banner') return 'Banner'
   if (e.page) return e.page
   return null
 }
@@ -46,12 +44,6 @@ export function labelFor(e: {
     return e.source === 'tap'
       ? 'Opened the +N menu (tap)'
       : 'Opened the +N menu'
-  if (e.type === 'call_banner')
-    return e.source === 'click'
-      ? 'Clicked through to callcongress.ai'
-      : e.source === 'close'
-        ? 'Closed the callcongress.ai banner'
-        : 'Saw the callcongress.ai banner'
   if (e.type === 'search_open')
     return SEARCH_OPEN_LABELS[e.source ?? ''] ?? 'Opened search'
   if (e.type === 'search_query')
