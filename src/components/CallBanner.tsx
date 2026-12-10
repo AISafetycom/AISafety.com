@@ -1,23 +1,12 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useSyncExternalStore } from 'react'
 import Button from './Button'
 import { trackCallBanner } from '@/lib/analytics'
-import { isLiveSiteHost } from '@/lib/live-site'
 import { withUtm } from '@/lib/utm'
-import {
-  CALL_BANNER_ENDS,
-  CALL_BANNER_URL,
-  callBannerShows,
-  freshCountry,
-} from '@/lib/call-banner'
+import { CALL_BANNER_URL, CLOSED_KEY, SHOW_ATTRIBUTE } from '@/lib/call-banner'
 import styles from './CallBanner.module.css'
 
-/** This browser closed the banner: it never shows again here. */
-const CLOSED_KEY = 'aisafety_call_banner_closed'
-/** The visitor's country from /api/visitor-country, with when it was looked
- *  up, so most page views need no request (see freshCountry). */
-const COUNTRY_KEY = 'aisafety_country'
 /** sessionStorage: the view was already counted this session. */
 const SEEN_KEY = 'aisafety_call_banner_seen'
 
@@ -25,8 +14,8 @@ const HREF = withUtm(CALL_BANNER_URL, 'call-banner')
 
 // localStorage and sessionStorage throw in some private modes and when site
 // data is blocked. Then the banner simply doesn't remember: a visitor who
-// closed it sees it again on their next page, and the country is looked up
-// on every page.
+// closed it sees it again on their next page, and a view may be counted
+// more than once.
 function readStorage(storage: () => Storage, key: string): string | null {
   try {
     return storage().getItem(key)
@@ -44,71 +33,46 @@ function writeStorage(storage: () => Storage, key: string, value: string) {
 const local = () => window.localStorage
 const session = () => window.sessionStorage
 
+// Whether <html> carries the early script's mark, followed as it changes
+// (closing the bar removes it). On the server, and while the page hydrates,
+// it reads false: the CSS has already shown or hidden the bar by then, so
+// this only drives counting the view and measuring the bar.
+function subscribeToMark(onChange: () => void) {
+  const observer = new MutationObserver(onChange)
+  observer.observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: [SHOW_ATTRIBUTE],
+  })
+  return () => observer.disconnect()
+}
+const markedNow = () => document.documentElement.hasAttribute(SHOW_ATTRIBUTE)
+const markedOnServer = () => false
+
 /**
  * A bar above the menu asking visitors in the USA to call their
  * representatives, linking to callcongress.ai (a Lightcone Infrastructure
- * project). A trial until CALL_BANNER_ENDS (src/lib/call-banner.ts), after
- * which it never renders. Pages are prerendered, so the static HTML never
- * holds it: the browser looks up its country and adds the bar if it's in
- * the USA. Closing it hides it for good in that browser.
+ * project). A trial until CALL_BANNER_ENDS (src/lib/call-banner.ts).
+ *
+ * Every page's HTML holds the bar, hidden. A script that runs before the page
+ * is first drawn (bootCallBanner in src/lib/call-banner.ts) marks <html> for
+ * a visitor in the USA, and the CSS shows the bar from the first frame, so
+ * nothing below it moves when it appears. Closing it hides it for good in
+ * that browser.
  *
  * Off the live site (localhost, Vercel previews) `?banner-country=US` (or
  * any other code) sets the country, so it can be checked from anywhere.
  *
  * `demo` (the /design-system page only) shows the bar as it looks, always,
- * without looking anything up, counting anything, or moving the menu.
+ * without counting anything or moving the menu.
  */
 export default function CallBanner({ demo = false }: { demo?: boolean }) {
-  const [show, setShow] = useState(demo)
+  const marked = useSyncExternalStore(
+    subscribeToMark,
+    markedNow,
+    markedOnServer
+  )
+  const show = demo || marked
   const ref = useRef<HTMLElement>(null)
-
-  useEffect(() => {
-    if (demo) return
-    const now = Date.now()
-    if (readStorage(local, CLOSED_KEY) || now >= CALL_BANNER_ENDS) return
-
-    if (!isLiveSiteHost(window.location.hostname)) {
-      const override = new URLSearchParams(window.location.search).get(
-        'banner-country'
-      )
-      if (override !== null)
-        writeStorage(
-          local,
-          COUNTRY_KEY,
-          JSON.stringify({ country: override.toUpperCase() || null, at: now })
-        )
-    }
-
-    let cancelled = false
-    const decide = (country: string | null) => {
-      if (!cancelled && callBannerShows({ country, closed: false, now }))
-        setShow(true)
-    }
-
-    const known = freshCountry(readStorage(local, COUNTRY_KEY), now)
-    if (known !== undefined) {
-      decide(known)
-      return
-    }
-    fetch('/api/visitor-country')
-      .then(res => {
-        if (!res.ok) throw new Error(`HTTP ${res.status}`)
-        return res.json() as Promise<{ country: string | null }>
-      })
-      .then(({ country }) => {
-        writeStorage(
-          local,
-          COUNTRY_KEY,
-          JSON.stringify({ country, at: Date.now() })
-        )
-        decide(country)
-      })
-      // No country, no banner: the page itself is unaffected.
-      .catch(err => console.warn('[call-banner] country lookup failed', err))
-    return () => {
-      cancelled = true
-    }
-  }, [demo])
 
   // Count the view once per browser session, not on every page.
   useEffect(() => {
@@ -134,13 +98,11 @@ export default function CallBanner({ demo = false }: { demo?: boolean }) {
     }
   }, [demo, show])
 
-  if (!show) return null
-
   const close = () => {
     if (demo) return
     writeStorage(local, CLOSED_KEY, new Date().toISOString())
     trackCallBanner('close')
-    setShow(false)
+    document.documentElement.removeAttribute(SHOW_ATTRIBUTE)
   }
 
   return (
@@ -150,7 +112,7 @@ export default function CallBanner({ demo = false }: { demo?: boolean }) {
       // copy sits mid-page, so it has none.
       id={demo ? undefined : 'call-banner'}
       aria-label="Call your representatives"
-      className={`${styles.banner} padding-top-12px padding-bottom-12px padding-left-56px padding-right-56px`}
+      className={`${styles.banner}${demo ? '' : ` hidden ${styles.gated}`} padding-top-12px padding-bottom-12px padding-left-56px padding-right-56px`}
     >
       <div className="flex items-center justify-center gap-24px flex-col-mobile">
         <p className={`${styles.message} paragraph-small-bold shadow-text`}>

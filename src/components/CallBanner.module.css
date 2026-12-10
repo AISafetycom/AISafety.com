@@ -10,6 +10,15 @@
   );
 }
 
+/* The real bar is in every page's HTML with the .hidden utility, until the
+   script that runs before the page is first drawn marks <html> for a
+   visitor who should see it (bootCallBanner in src/lib/call-banner.ts).
+   Then it is there from the first frame and nothing below it moves. The
+   /design-system copy has neither, so it always shows. */
+:global(html[data-call-banner]) .gated {
+  display: block;
+}
+
 /* Centered, so it stays balanced when it wraps onto two lines. */
 .message {
   text-align: center;
