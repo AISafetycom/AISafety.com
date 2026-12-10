@@ -36,7 +36,6 @@ import {
   sendAdminMail,
   signupAlertMail,
 } from '@/lib/admin/mail'
-import { ROOT_ADMINS } from '@/lib/admin/users'
 import type { SignupFormKey } from '@/lib/newsletter-signup'
 
 export const IP_SIGNUPS_PER_HOUR = 30
@@ -238,8 +237,9 @@ export async function countSignupToday(
   return { day, count, alert }
 }
 
-/** Email the owner that today's signups passed the alert line. Best effort:
- *  sendAdminMail logs a failure and never throws. */
+/** Email the team (Bryce and Rob, who writes the newsletters) that today's
+ *  signups passed the alert line. Best effort: sendAdminMail logs a failure
+ *  and never throws. */
 export async function alertOwner(day: SignupDay): Promise<void> {
   const mail = signupAlertMail({
     day: day.day,
@@ -247,9 +247,7 @@ export async function alertOwner(day: SignupDay): Promise<void> {
     cap: DAILY_CAP,
     analyticsUrl: 'https://aisafety.com/admin/analytics?tab=newsletters',
   })
-  for (const owner of ROOT_ADMINS) {
-    // "digest" mail can only ever reach the owner's own address; the mail
-    // script enforces it.
-    await sendAdminMail('digest', owner.email, mail)
-  }
+  // "team" mail only ever reaches the team's work addresses (the owner's
+  // Gmail on Bcc); the mail script fixes the recipients and ignores `to`.
+  await sendAdminMail('team', '', mail)
 }

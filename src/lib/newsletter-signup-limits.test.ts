@@ -254,7 +254,7 @@ describe('per day', () => {
     })
   })
 
-  it('emails the owner, owner-only', async () => {
+  it('emails the team (Bryce and Rob), as team mail', async () => {
     const { alertOwner } = await limits()
     await alertOwner({ day: '2026-10-08', count: 101, alert: true })
     expect(h.sendAdminMail).toHaveBeenCalledTimes(1)
@@ -263,8 +263,9 @@ describe('per day', () => {
       string,
       { subject: string; text: string },
     ]
-    expect(kind).toBe('digest')
-    expect(to).toBe('bryceerobertson@gmail.com')
+    expect(kind).toBe('team')
+    // The mail script fixes team mail's recipients and ignores `to`.
+    expect(to).toBe('')
     expect(mail.subject).toBe('Newsletter signups passed 100 today')
     expect(mail.text).toContain('8 October 2026')
     expect(mail.text).toContain('1,000')

@@ -114,7 +114,6 @@
 import { createHash } from 'node:crypto'
 import { Redis } from '@upstash/redis'
 import { newsletterApprovalMail, sendAdminMail } from '@/lib/admin/mail'
-import { ROOT_ADMINS } from '@/lib/admin/users'
 import {
   FAIL_CLOSED_MINUTES,
   HEALTH_CHECK_LISTS,
@@ -6975,10 +6974,12 @@ async function deleteBadSend(
  *  the production site). */
 const ADMIN_PAGE_URL = 'https://aisafety.com/admin/newsletter'
 
-/** Email the owner about a real-list approval, or one that may have gone
+/** Email the team (Bryce and Rob, who may both press Approve since
+ *  10 December 2026) about a real-list approval, or one that may have gone
  *  out despite an error (`maybe`). The route sends only the `maybe` kind
  *  since 2 Oct 2026 (Bryce: no email for an ordinary approval). The admin
- *  mail script only ever delivers "digest" mail to the owner's own address.
+ *  mail script only ever delivers "team" mail to the team's work addresses,
+ *  with the owner's Gmail on Bcc.
  *  Best effort and never throws: the route runs it after answering, so the
  *  approval never waits on it. */
 export async function notifyApproval(
@@ -6992,11 +6993,7 @@ export async function notifyApproval(
     maybe,
     adminUrl: ADMIN_PAGE_URL,
   })
-  let sent = false
-  for (const owner of ROOT_ADMINS) {
-    if (await sendAdminMail('digest', owner.email, mail)) sent = true
-  }
-  return sent
+  return sendAdminMail('team', '', mail)
 }
 
 /* ─── Stop: cancel, pause, stop, resume ───────────────────────────────────
