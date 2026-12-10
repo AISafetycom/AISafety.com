@@ -54,12 +54,16 @@ const session = () => window.sessionStorage
  *
  * Off the live site (localhost, Vercel previews) `?banner-country=US` (or
  * any other code) sets the country, so it can be checked from anywhere.
+ *
+ * `demo` (the /design-system page only) shows the bar as it looks, always,
+ * without looking anything up, counting anything, or moving the menu.
  */
-export default function CallBanner() {
-  const [show, setShow] = useState(false)
+export default function CallBanner({ demo = false }: { demo?: boolean }) {
+  const [show, setShow] = useState(demo)
   const ref = useRef<HTMLElement>(null)
 
   useEffect(() => {
+    if (demo) return
     const now = Date.now()
     if (readStorage(local, CLOSED_KEY) || now >= CALL_BANNER_ENDS) return
 
@@ -104,20 +108,20 @@ export default function CallBanner() {
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [demo])
 
   // Count the view once per browser session, not on every page.
   useEffect(() => {
-    if (!show || readStorage(session, SEEN_KEY)) return
+    if (demo || !show || readStorage(session, SEEN_KEY)) return
     writeStorage(session, SEEN_KEY, '1')
     trackCallBanner('view')
-  }, [show])
+  }, [demo, show])
 
   // The bar's height, for the Field map, which fills the window below the
   // menu (map/page.module.css). It changes as the text wraps.
   useEffect(() => {
     const el = ref.current
-    if (!show || !el) return
+    if (demo || !show || !el) return
     const root = document.documentElement
     const publish = () =>
       root.style.setProperty('--call-banner-height', `${el.offsetHeight}px`)
@@ -128,11 +132,12 @@ export default function CallBanner() {
       observer.disconnect()
       root.style.removeProperty('--call-banner-height')
     }
-  }, [show])
+  }, [demo, show])
 
   if (!show) return null
 
   const close = () => {
+    if (demo) return
     writeStorage(local, CLOSED_KEY, new Date().toISOString())
     trackCallBanner('close')
     setShow(false)
@@ -141,12 +146,14 @@ export default function CallBanner() {
   return (
     <aside
       ref={ref}
-      id="call-banner"
+      // The menu measures the bar by this id (Navigation.tsx); the demo
+      // copy sits mid-page, so it has none.
+      id={demo ? undefined : 'call-banner'}
       aria-label="Call your representatives"
       className={`${styles.banner} padding-top-12px padding-bottom-12px padding-left-56px padding-right-56px`}
     >
       <div className="flex items-center justify-center gap-24px flex-col-mobile">
-        <p className={`${styles.message} paragraph-small shadow-text`}>
+        <p className={`${styles.message} paragraph-small-bold shadow-text`}>
           Live in the USA? Call your representatives and ask for action on AI
           risks.
         </p>
@@ -156,8 +163,11 @@ export default function CallBanner() {
           target="_blank"
           rel="noopener noreferrer"
           size="small"
-          icon="/images/icons/arrow-right.svg"
-          onClick={() => trackCallBanner('click', CALL_BANNER_URL)}
+          icon="/images/icons/arrow-up-right.svg"
+          className="drop-shadow-light"
+          onClick={() => {
+            if (!demo) trackCallBanner('click', CALL_BANNER_URL)
+          }}
         >
           callcongress.ai
         </Button>
