@@ -681,6 +681,17 @@ function isDoneKey(e: React.KeyboardEvent): boolean {
   return e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing
 }
 
+/** A text box also loses focus when the whole page does: a switch to
+ *  another browser tab or app. That is not clicking away, so the box stays
+ *  open with what was typed (Bryce, 10 Dec 2026: "When I am editing a field
+ *  and switch tabs, it closes the field editor"). The browser tells the two
+ *  apart: on a switch the box is still the page's focused element while it
+ *  loses focus, and the cursor goes back into it on return; on a click
+ *  elsewhere, or the box's own blur() after Enter, it no longer is. */
+function leftThePage(e: React.FocusEvent): boolean {
+  return document.activeElement === e.currentTarget
+}
+
 /** Sizes a text box to what is typed in it, on open and on every keystroke,
  *  so a long description is never hidden behind a scrollbar. */
 function fitToText(el: HTMLTextAreaElement | null) {
@@ -9972,6 +9983,7 @@ function Detail({
             }
           }}
           onBlur={e => {
+            if (leftThePage(e)) return
             const text = e.target.value
             setD({
               editingDecline: false,
@@ -10050,7 +10062,11 @@ function Detail({
                 e.currentTarget.blur()
               }
             }}
-            onBlur={e => setD({ editingReply: false, reply: e.target.value })}
+            onBlur={e => {
+              if (!leftThePage(e)) {
+                setD({ editingReply: false, reply: e.target.value })
+              }
+            }}
           />
         ) : (
           <ReplyDraft
@@ -12799,7 +12815,9 @@ function FieldEditor({
         defaultValue={value}
         onKeyDown={esc}
         onChange={e => save(e.target.value)}
-        onBlur={e => save(e.target.value)}
+        onBlur={e => {
+          if (!leftThePage(e)) save(e.target.value)
+        }}
       >
         <option value="">—</option>
         {/* A value that is not one of the field's options stays listed,
@@ -12865,7 +12883,9 @@ function FieldEditor({
           esc(e)
           if (e.key === 'Enter') save((e.target as HTMLInputElement).value)
         }}
-        onBlur={e => save(e.target.value)}
+        onBlur={e => {
+          if (!leftThePage(e)) save(e.target.value)
+        }}
       />
     )
   }
@@ -12888,7 +12908,9 @@ function FieldEditor({
             save(e.currentTarget.value)
           }
         }}
-        onBlur={e => save(e.target.value)}
+        onBlur={e => {
+          if (!leftThePage(e)) save(e.target.value)
+        }}
       />
       {cap !== undefined && <Counted text={typed} cap={cap} />}
     </>
@@ -13500,7 +13522,9 @@ function Wording({
             cancelled.current = false
           }}
           onBlur={e => {
-            if (!cancelled.current) edit.onSave(index, e.target.value)
+            if (!cancelled.current && !leftThePage(e)) {
+              edit.onSave(index, e.target.value)
+            }
           }}
         />
       ) : canType &&
@@ -13938,7 +13962,9 @@ function PublicWording({
             cancelled.current = false
           }}
           onBlur={e => {
-            if (!cancelled.current) edit.onSave(e.target.value)
+            if (!cancelled.current && !leftThePage(e)) {
+              edit.onSave(e.target.value)
+            }
           }}
         />
       ) : canType && !disabled && !saving ? (
