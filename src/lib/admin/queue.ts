@@ -119,6 +119,14 @@ import {
   type Asked,
 } from './queue-asked'
 import { replyAlsoOf } from './queue-also'
+import {
+  needsNotice,
+  NOTICE_KEY,
+  noticeHold,
+  noticeOf,
+  noticeWithdrawn,
+  type Notice,
+} from './queue-notice'
 import { reasonsText, type FlagUpdate } from './queue-flag'
 import { LEFT_OUT_KEY, leftOutOf, withLeftOut } from './queue-left-out'
 import {
@@ -442,6 +450,10 @@ export interface QueueItem {
   /** Its date went by while someone waits for a reply (the Mac's daily
    *  check, queue-passed.ts): Publish is off, Reject drafts the reply. */
   passed: Passed | null
+  /** A /map policy org held for a week's notice before it goes live
+   *  (queue-notice.ts): where that stands. Null for every other item, and
+   *  for one whose hold an Undo withdrew. */
+  notice?: Notice | null
   /** Add: the fields Fable would change, from its field check after a
    *  Publish or Unsure verdict, or a one-off pass on Don't publish (the proposal's
    *  `field_flags`, queue-field-flags.ts);
@@ -870,6 +882,7 @@ function rowToItem(
   let reopened: Reopened | null = null
   let declinedBefore: DeclinedBefore | null = null
   let passed: Passed | null = null
+  let notice: Notice | null = null
   let fieldFlags: FieldFlags | null = null
   let checked: CheckedClaim[] = []
   const preparedLogos = preparedFilesOf(f[F.preparedLogo], isExpiredAttachment)
@@ -878,6 +891,7 @@ function rowToItem(
     // emailed question, read below, counts instead when it is later.
     asked = elsewhereOf(proposal[ELSEWHERE_KEY])
     passed = passedOf(proposal.passed)
+    notice = noticeOf(proposal[NOTICE_KEY])
     fieldFlags = fieldFlagsOf(proposal[FIELD_FLAGS_KEY])
     checked = checkedOf(proposal[CHECKED_KEY])
     reopening = reopeningOf(proposal.reopen)
@@ -955,6 +969,7 @@ function rowToItem(
           k !== 'pushback' &&
           k !== 'reopened' &&
           k !== 'passed' &&
+          k !== NOTICE_KEY &&
           k !== FIELD_FLAGS_KEY &&
           k !== CHECKED_KEY
         )
@@ -1111,6 +1126,7 @@ function rowToItem(
     reopened,
     declinedBefore,
     passed,
+    notice,
     fieldFlags,
     checked,
     preparedLogos,
@@ -2324,6 +2340,7 @@ function stamped(
     fields?: string[]
     undid?: Undid | null
     decided?: Decided | null
+    held?: boolean
   } = {}
 ): Record<string, unknown> {
   const { decided = null, ...rest } = more
@@ -2950,6 +2967,10 @@ export async function acceptItem(
     ...(item.type === 'Rule' ? {} : { edits: pageEdits }),
     ...(item.replyDraft !== null ? { reply: draft ?? item.replyDraft } : {}),
   })
+  // A /map policy org waits a week for its notice (queue-notice.ts): the
+  // row's proposal with its `notice` block, written below in place of the
+  // publish. Null for everything that goes live now.
+  let held: Record<string, unknown> | null = null
   try {
     if (item.type === 'Add') {
       const t = target(item)
@@ -2965,7 +2986,24 @@ export async function acceptItem(
       // that one and the run after it move down one first.
       const sort = fields[SORT_FIELD]
       if (typeof sort === 'number') await makeRoom(t.table, t.record, sort)
-      await patchRecord(t.table, t.record, { ...fields, 'Publish?': true })
+      const categories =
+        item.page === '/map'
+          ? 'Category' in fields
+            ? fields.Category
+            : (await getTargetFields(t.table, t.record))?.fields.Category
+          : null
+      if (needsNotice(item, categories, stamp)) {
+        // The page's edits go on the record now, so the notice names the
+        // listing as it will read; Publish? waits for the Mac.
+        if (Object.keys(fields).length > 0) {
+          await patchRecord(t.table, t.record, fields)
+        }
+        const raw = parseJson((await rawQueueFields(item.id))[F.proposal])
+        held = isRecord(raw) ? { ...raw } : {}
+        held[NOTICE_KEY] = noticeHold(held[NOTICE_KEY], stamp, by)
+      } else {
+        await patchRecord(t.table, t.record, { ...fields, 'Publish?': true })
+      }
     } else if (item.type === 'Change') {
       // A row with no listing at all is a correction the Mac could not place
       // (no page named, no listing plainly the one): nothing to apply, so
@@ -3075,14 +3113,21 @@ export async function acceptItem(
   }
   await patchQueueRow(item.id, {
     ...draftFields,
-    [F.status]: 'Applied',
+    // Held for the notice: decided, with the publish still to do (the
+    // Mac's notice duty, ~/Queue notice.py).
+    [F.status]: held ? 'Accepted' : 'Applied',
     [F.decidedAt]: stamp,
-    [F.appliedAt]: stamp,
+    [F.appliedAt]: held ? null : stamp,
     [F.edits]: Object.keys(saved).length ? JSON.stringify(saved) : null,
     [F.error]: null,
-    ...stamped(item, by, 'accept', stamp, { fields: wrote, decided }),
+    ...(held ? { [F.proposal]: JSON.stringify(held, null, 1) } : {}),
+    ...stamped(item, by, 'accept', stamp, {
+      fields: wrote,
+      decided,
+      ...(held ? { held: true } : {}),
+    }),
   })
-  refreshCache()
+  if (!held) refreshCache()
   return goneOf(saved[GONE_KEY])
 }
 
@@ -3975,6 +4020,20 @@ export async function undoItem(
       }
     }
     await patchQueueRow(item.id, reopen)
+    return []
+  }
+  if (item.status === 'Accepted' && item.type === 'Add' && item.notice) {
+    // Held for the week's notice (queue-notice.ts): nothing is live, so
+    // reopening is the Undo. The block is marked withdrawn, so the Mac
+    // publishes nothing and deletes a notice draft nobody sent.
+    const raw = parseJson((await rawQueueFields(item.id))[F.proposal])
+    const proposal = isRecord(raw) ? { ...raw } : {}
+    const withdrawn = noticeWithdrawn(proposal[NOTICE_KEY], now())
+    if (withdrawn) proposal[NOTICE_KEY] = withdrawn
+    await patchQueueRow(item.id, {
+      ...reopen,
+      ...(withdrawn ? { [F.proposal]: JSON.stringify(proposal, null, 1) } : {}),
+    })
     return []
   }
   if (

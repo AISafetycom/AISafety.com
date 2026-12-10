@@ -92,6 +92,9 @@ export type HistoryDid =
   // they put the earlier ones back (queue-flag.ts).
   | 'flag'
   | 'unflag'
+  // Written by the Mac: a /map policy org held for its week's notice went
+  // live with no objection (queue-notice.ts, 10 Dec 2026).
+  | 'live'
 
 const DID: readonly string[] = [
   'accept',
@@ -110,6 +113,7 @@ const DID: readonly string[] = [
   'answer',
   'flag',
   'unflag',
+  'live',
 ]
 
 /** Whose suggestion or question an entry is about, and what it was: on a
@@ -137,6 +141,9 @@ export interface HistoryEntry {
   fields?: string[]
   /** undo: what it took back. */
   undid?: Undid
+  /** accept of a /map policy org: Publish held it for the week's notice
+   *  instead of putting it live (queue-notice.ts). */
+  held?: true
   /** See Suggested. */
   suggested?: Suggested
   /** A decision on someone's suggestion or question: the decider's note to
@@ -187,6 +194,7 @@ function asEntry(x: unknown): HistoryEntry | null {
   if (did === 'undo' && undid && UNDID.includes(undid)) {
     entry.undid = undid as Undid
   }
+  if (did === 'accept' && o.held === true) entry.held = true
   const sug = o.suggested
   if (sug && typeof sug === 'object') {
     const s = sug as Record<string, unknown>
@@ -250,6 +258,7 @@ export function withEntry(
     did: HistoryDid
     fields?: string[]
     undid?: Undid | null
+    held?: boolean
     suggested?: Suggested | null
     note?: string | null
     shown?: string | null
@@ -453,6 +462,9 @@ function decisionText(line: HistoryLine): string {
   const fields = line.fields ?? []
   switch (line.did) {
     case 'accept':
+      if (line.type === 'Add' && line.held) {
+        return 'Published, to go live after a week’s notice'
+      }
       if (line.type === 'Add') return 'Published'
       if (line.type === 'Rule') return 'Applied'
       if (fields.length > 0) return `Changed ${nameList(fields)}`
@@ -469,6 +481,8 @@ function decisionText(line: HistoryLine): string {
       return fableText(fields)
     case 'reopen':
       return 'Reopened'
+    case 'live':
+      return 'Went live after a week with no objection'
     case 'delete':
       return 'Deleted'
     case 'wait':
