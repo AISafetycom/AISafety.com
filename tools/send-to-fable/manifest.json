@@ -1,0 +1,44 @@
+{
+  "manifest_version": 3,
+  "name": "Send to Fable",
+  "version": "1.0.0",
+  "description": "Records the pages of a site you open yourself and sends them to Fable in the AISafety.com Queue.",
+  "minimum_chrome_version": "116",
+  "action": {
+    "default_title": "Send to Fable",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "permissions": ["activeTab", "scripting", "storage"],
+  "host_permissions": [
+    "https://www.aisafety.com/admin/*",
+    "https://aisafety.com/admin/*",
+    "http://localhost/admin/*"
+  ],
+  "optional_host_permissions": ["https://*/*", "http://*/*"],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.aisafety.com/admin/*",
+        "https://aisafety.com/admin/*",
+        "http://localhost/admin/*"
+      ],
+      "js": ["queue-bridge.js"],
+      "run_at": "document_start"
+    }
+  ]
+}
