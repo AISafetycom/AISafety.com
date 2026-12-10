@@ -1,5 +1,5 @@
 /*
-  Warm-up waves, the Stop buttons, grouping by issue and the owner's notice,
+  Warm-up waves, the Stop buttons, grouping by issue and the team's notice,
   against the pretend ActiveCampaign (./__fixtures__/fake-ac.ts).
 
   The numbers are the test sweep's practice export (29 Sept 2026): 2,889 on
@@ -1044,15 +1044,15 @@ describe('all or nothing: a press that fails part-way takes back what it made', 
   })
 })
 
-/* ─── The owner hears about every real-list approval ──────────────────── */
+/* ─── The team hears about every real-list approval ───────────────────── */
 
-describe('the owner’s notice', () => {
+describe('the team’s notice', () => {
   const MAIL_ENV = {
     ADMIN_MAIL_SCRIPT_URL: MAIL_SCRIPT_URL,
     ADMIN_MAIL_SECRET: 'secret',
   }
 
-  it('emails the owner what went, which wave, to how many, when, by whom, and where to stop it', async () => {
+  it('emails the team what went, which wave, to how many, when, by whom, and where to stop it', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date('2026-10-08T15:00:00Z'))
     const ac = makeAC(waved())
@@ -1066,8 +1066,8 @@ describe('the owner’s notice', () => {
     expect(ac.mails).toHaveLength(1)
     const m = ac.mails[0]
     expect(m).toMatchObject({
-      kind: 'digest',
-      to: 'bryceerobertson@gmail.com',
+      kind: 'team',
+      to: '',
       secret: 'secret',
       subject: `Newsletter approved: ${ISSUE} · wave 1/4 (494 people)`,
     })

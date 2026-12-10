@@ -2,7 +2,7 @@
   Send watcher for the newsletters (29 September 2026, build item S8 in
   ~/Newsletter/TEST_SWEEP_2026-09-29.md). A Vercel cron
   (GET /api/admin/newsletter/watch, every 10 minutes, see vercel.json) reads
-  ActiveCampaign and emails the owner once per problem it finds, so a held,
+  ActiveCampaign and emails the team once per problem it finds, so a held,
   stuck or unexpected send is noticed while the Mac is asleep. The same
   problems show as a red banner on /admin/newsletter (NewsletterAlerts.tsx,
   via GET /api/admin/newsletter/alerts).
@@ -93,7 +93,6 @@ import {
   deleteFinishedIssueDraft,
   type WatcherCancel,
 } from '@/lib/admin/newsletter'
-import { ROOT_ADMINS } from '@/lib/admin/users'
 import { type CampaignClicks, readClicks } from '@/lib/newsletter-clicks'
 import {
   FAIL_CLOSED_MINUTES,
@@ -1172,14 +1171,12 @@ async function previousCheck(
   }
 }
 
-/** The owner-only admin mail ("digest" mail can only ever reach the owner's
- *  own address; the script enforces it). */
-async function mailOwner(mail: Mail): Promise<boolean> {
-  let sent = false
-  for (const owner of ROOT_ADMINS) {
-    if (await sendAdminMail('digest', owner.email, mail)) sent = true
-  }
-  return sent
+/** The team's admin mail: Bryce and Rob, who writes the newsletters (Bryce,
+ *  10 December 2026). "team" mail only ever reaches the team's work
+ *  addresses, with the owner's Gmail on Bcc; the script fixes the
+ *  recipients and ignores `to`. */
+async function mailTeam(mail: Mail): Promise<boolean> {
+  return sendAdminMail('team', '', mail)
 }
 
 // ─── The run ────────────────────────────────────────────────────────────────
@@ -1259,7 +1256,7 @@ export async function runWatch(opts: WatchOptions = {}): Promise<WatchSummary> {
   const dry = opts.dry ?? false
   const store = opts.store ?? sharedStore()
   const origin = opts.origin ?? PRODUCTION_ORIGIN
-  const mail = opts.mail ?? mailOwner
+  const mail = opts.mail ?? mailTeam
   const readIssueClicks = opts.clicks ?? readClicks
   /** An issue's clicks so far (every wave together, by its base name) with
    *  its TOP_LINKS most-clicked links; null when they can't be read, and

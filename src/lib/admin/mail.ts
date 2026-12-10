@@ -1,12 +1,13 @@
 // Email for the admin: the owner hears when someone requests access, a
 // person hears when they have been approved, the owner hears (at most
 // once a day) when someone else publishes the donation guide, the owner
-// hears about every approval of a real newsletter list (kind "digest"), the
-// owner hears (at most once a day) when the newsletter signup boxes pass
-// their daily alert line (kind "digest"), and the owner hears (once per
-// outage) when Anthropic refuses the chatbot's key (kind "digest"), and the
-// team hears about every correction or feedback sent through the site's own
-// form (kind "team").
+// hears (once per outage) when Anthropic refuses the chatbot's key (kind
+// "digest"), and the team (Bryce and Rob) hears about every correction or
+// feedback sent through the site's own form, every newsletter problem the
+// newsletter watch finds, a newsletter approval that may have gone out
+// despite an error, and (at most once a day) the newsletter signup boxes
+// passing their daily alert line (kind "team"; the newsletter mail since
+// 10 December 2026).
 //
 // Sent the same way the hackathon forms send their confirmations: a small
 // Google Apps Script web app in the owner's Google account (source mirrored
