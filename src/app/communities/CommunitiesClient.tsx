@@ -3,6 +3,7 @@
 import {
   Suspense,
   useCallback,
+  useEffect,
   useState,
   useMemo,
   useRef,
@@ -19,7 +20,11 @@ import ContributeButtons from '@/components/ContributeButtons'
 import Tabs from '@/components/Tabs'
 import StickyBar, { scrollToAnchor } from '@/components/StickyBar'
 import { Community } from '@/lib/data/communities'
-import { inTab, type CommunityTab } from '@/lib/community-tabs'
+import {
+  inTab,
+  SHOW_ONLINE_EVENT,
+  type CommunityTab,
+} from '@/lib/community-tabs'
 import { trackViewSwitch } from '@/lib/analytics'
 import { filterItems, optionCounts } from '@/lib/filter-counts'
 import { withUtm } from '@/lib/utm'
@@ -139,6 +144,19 @@ export default function CommunitiesClient({
     scrollToAnchor(toggleAnchorRef.current)
     trackViewSwitch('Communities', TAB_LABELS[next])
   }
+
+  // The map's "View online communities" button: back to Online, without the
+  // jump (the button scrolls to the list itself) and not recorded as a tab
+  // switch (the button click is recorded on its own).
+  useEffect(() => {
+    const showOnline = () => {
+      setCountryFilters([])
+      setTab('online')
+      syncViewParam('online')
+    }
+    window.addEventListener(SHOW_ONLINE_EVENT, showOnline)
+    return () => window.removeEventListener(SHOW_ONLINE_EVENT, showOnline)
+  }, [])
 
   // The communities under the open tab, in page order.
   const tabCommunities = useMemo(

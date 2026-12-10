@@ -7,7 +7,7 @@ import { activityIcon } from './activity-icon'
 // the featured cards. The first row matches the tab's own filter: Online
 // cards say where the group meets (Platform), Local cards where it is
 // (Location). A network open to anyone that shows under Local too has no
-// Location, so it reads Worldwide.
+// Location, so it reads Worldwide, with a globe instead of the pin.
 export function communityMeta(
   community: Community,
   tab: CommunityTab = homeTab(community)
@@ -15,7 +15,10 @@ export function communityMeta(
   return [
     tab === 'local'
       ? {
-          icon: '/images/icons/pin.svg',
+          // The globe for Worldwide, as the old Type row had for Global.
+          icon: community.location
+            ? '/images/icons/pin.svg'
+            : '/images/icons/globe-2.svg',
           label: 'Location',
           value: community.location ?? 'Worldwide',
         }

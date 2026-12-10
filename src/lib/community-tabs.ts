@@ -9,6 +9,13 @@
 
 export type CommunityTab = 'online' | 'local'
 
+/** The window event the map's "View online communities" button sends, so
+ *  the list below switches to its Online tab. The map and the list are
+ *  separate parts of the page, and the tab isn't in the router's state
+ *  (a tab click writes ?view= with replaceState, which Next doesn't hear),
+ *  so the address can't carry it. */
+export const SHOW_ONLINE_EVENT = 'communities:show-online'
+
 /** The fields the tab rules read — a Community satisfies this. */
 interface Tabbable {
   scope: 'Local' | 'Global'

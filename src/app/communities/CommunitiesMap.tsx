@@ -15,6 +15,7 @@ import {
 } from '@/lib/analytics'
 import { withUtm } from '@/lib/utm'
 import { MAPBOX_GL_CSS_URL, MAPBOX_GL_JS_URL } from '@/lib/communities-map'
+import { SHOW_ONLINE_EVENT } from '@/lib/community-tabs'
 
 interface CommunitiesMapProps {
   communities: Community[]
@@ -954,16 +955,9 @@ export default function CommunitiesMap({ communities }: CommunitiesMapProps) {
 
   function handleViewOnline() {
     trackCardsButtonClick('Communities', 'View online communities')
-    // The list below follows the address: a visitor on its Local tab has
-    // ?view=local, and the button promises the online ones, so drop it and
-    // the list switches back to Online (CommunitiesClient's ViewParamSync).
-    // A null state, as in Next's docs, so the router hears of the change
-    // and useSearchParams updates; passing Next's own state would skip it.
-    const url = new URL(window.location.href)
-    if (url.searchParams.has('view')) {
-      url.searchParams.delete('view')
-      window.history.replaceState(null, '', url)
-    }
+    // The button promises the online ones, so the list below switches back
+    // to its Online tab if it's on Local (CommunitiesClient listens).
+    window.dispatchEvent(new Event(SHOW_ONLINE_EVENT))
     if (mapContainerRef.current) {
       const mapRect = mapContainerRef.current.getBoundingClientRect()
       window.scrollTo({
