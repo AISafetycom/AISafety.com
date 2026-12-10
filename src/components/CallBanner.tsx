@@ -4,7 +4,12 @@ import { useEffect, useRef, useSyncExternalStore } from 'react'
 import Button from './Button'
 import { trackCallBanner } from '@/lib/analytics'
 import { withUtm } from '@/lib/utm'
-import { CALL_BANNER_URL, CLOSED_KEY, SHOW_ATTRIBUTE } from '@/lib/call-banner'
+import {
+  CALL_BANNER_URL,
+  CLOSED_KEY,
+  SHOW_ATTRIBUTE,
+  callBannerHeightScript,
+} from '@/lib/call-banner'
 import styles from './CallBanner.module.css'
 
 /** sessionStorage: the view was already counted this session. */
@@ -48,6 +53,14 @@ function subscribeToMark(onChange: () => void) {
 const markedNow = () => document.documentElement.hasAttribute(SHOW_ATTRIBUTE)
 const markedOnServer = () => false
 
+// True only while the server renders the page and the browser hydrates it,
+// false ever after: the measuring script below belongs in the page's HTML,
+// where it runs as the page loads. React never runs a script it adds itself,
+// so it is left out of later renders.
+const subscribeNever = () => () => {}
+const inServerHtml = () => true
+const notInServerHtml = () => false
+
 /**
  * A bar above the menu asking visitors in the USA to call their
  * representatives, linking to callcongress.ai (a Lightcone Infrastructure
@@ -72,6 +85,11 @@ export default function CallBanner({ demo = false }: { demo?: boolean }) {
     markedOnServer
   )
   const show = demo || marked
+  const fromServer = useSyncExternalStore(
+    subscribeNever,
+    notInServerHtml,
+    inServerHtml
+  )
   const ref = useRef<HTMLElement>(null)
 
   // Count the view once per browser session, not on every page.
@@ -147,6 +165,11 @@ export default function CallBanner({ demo = false }: { demo?: boolean }) {
           onClick={close}
         />
       </div>
+      {!demo && fromServer && (
+        <script
+          dangerouslySetInnerHTML={{ __html: callBannerHeightScript() }}
+        />
+      )}
     </aside>
   )
 }

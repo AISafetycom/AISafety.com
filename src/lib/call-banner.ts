@@ -121,3 +121,12 @@ export function callBannerScript(): string {
   }
   return `(${bootCallBanner.toString()})(${JSON.stringify(config)})`
 }
+
+/** The inline script right after the bar in the page's HTML (CallBanner):
+ *  publishes the bar's height as --call-banner-height before the rest of the
+ *  page is drawn, so the Field map, which fills the window below the menu
+ *  (map/page.module.css), has its final height from the first frame. The
+ *  component's ResizeObserver keeps it right after that. */
+export function callBannerHeightScript(): string {
+  return `(function(){var r=document.documentElement,b=document.getElementById('call-banner');if(b&&r.hasAttribute('${SHOW_ATTRIBUTE}'))r.style.setProperty('--call-banner-height',b.offsetHeight+'px')})()`
+}
