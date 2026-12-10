@@ -1,13 +1,11 @@
 import { fetchLastUpdated } from '@/lib/data/last-updated'
 import PageHeader from '@/components/PageHeader'
-import FeaturedCard from '@/components/FeaturedCard'
 import CommunitiesClient from './CommunitiesClient'
 import CommunitiesMap from './CommunitiesMap'
 import CardsViewTracker from '@/components/CardsViewTracker'
 import styles from './page.module.css'
 import { getCommunities } from '@/lib/data/communities'
 import { inactiveLast } from '@/lib/community-order'
-import { communityMeta } from './card'
 import { pageMetadata } from '@/lib/page-metadata'
 import { SITE_PAGES } from '@/lib/site-pages'
 
@@ -18,11 +16,6 @@ export default async function CommunitiesPage() {
     getCommunities(),
     fetchLastUpdated('communities'),
   ])
-
-  const featuredCommunities = [
-    communities.find(c => c.featured === '1'),
-    communities.find(c => c.featured === '2'),
-  ].filter((c): c is NonNullable<typeof c> => c != null)
 
   return (
     <div>
@@ -49,31 +42,8 @@ export default async function CommunitiesPage() {
           }
         />
 
-        {/* Featured Communities: two width-6-col cards fill the row; gap-56px
-            must match GRID_GAP in FeaturedCard so the shared gradient lines up.
-            (The "Related resources" links live in CommunitiesClient's sidebar.) */}
-        <ul role="list" className="flex flex-wrap gap-56px padding-bottom-80px">
-          {featuredCommunities.map((community, i) => (
-            <FeaturedCard
-              key={community.id}
-              className="width-6-col"
-              href={community.joinLink !== '#' ? community.joinLink : undefined}
-              tagline={community.featuredTagline!}
-              name={community.name}
-              description={community.description}
-              logo={community.logo ?? undefined}
-              meta={communityMeta(community)}
-              trackingPage="Communities"
-              trackingId={community.id}
-              trackingPosition={`F${community.featured}`}
-              trackingSource="cards"
-              index={i}
-              count={featuredCommunities.length}
-            />
-          ))}
-        </ul>
-
-        {/* Main Content with Search, Cards, and Filters */}
+        {/* The Online / Local tabs, the featured cards, the filters and the
+            cards (the "Related resources" links live in its sidebar) */}
         <CommunitiesClient communities={inactiveLast(communities)} />
       </div>
     </div>
