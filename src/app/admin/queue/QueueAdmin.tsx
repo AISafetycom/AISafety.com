@@ -9023,9 +9023,6 @@ function ForBryceCard({
                 }
               }}
             />
-            <p className={styles.note}>
-              {who} will see your decision, anything you changed, and this note.
-            </p>
           </>
         ) : (
           mode !== 'edit' && (
