@@ -2,10 +2,14 @@ import { describe, expect, it } from 'vitest'
 import {
   MAX_SUBJECT,
   sameSubject,
+  setSubjectEdit,
   subjectAfterEdit,
+  subjectEditOf,
+  subjectEditRefusal,
   subjectFor,
   subjectHighlightsOf,
   subjectProblems,
+  SUBJECT_MARKER_RE,
   type SubjectHighlights,
 } from './newsletter-subject'
 
@@ -200,5 +204,94 @@ describe('sameSubject', () => {
   it('ignores spaces ActiveCampaign may trim, nothing else', () => {
     expect(sameSubject('A,  B ', 'A, B')).toBe(true)
     expect(sameSubject('A, B', 'A, b')).toBe(false)
+  })
+})
+
+describe('a subject rewritten on the page', () => {
+  const MINE = 'PauseAI goes to Parliament, plus a career fair in SF'
+  const edited = setSubjectEdit(HTML, `  ${MINE}  `)!
+
+  it('is kept in the marker, with the cards the email held then', () => {
+    expect(subjectHighlightsOf(edited)).toEqual({
+      ...H,
+      edited: { text: MINE, cards: 4 },
+    })
+    // Nothing else in the email moves, and the build's own fields stay.
+    expect(edited.replace(SUBJECT_MARKER_RE, '')).toBe(
+      HTML.replace(SUBJECT_MARKER_RE, '')
+    )
+    const funding = setSubjectEdit(
+      email(['recA', 'recB'], { v: 1, ...H, more: false }),
+      MINE
+    )!
+    expect(subjectHighlightsOf(funding)).toMatchObject({ more: false })
+  })
+
+  it('is the subject the email calls for, whatever the cards do', () => {
+    expect(subjectAfterEdit(LINE, edited)).toBe(MINE)
+    expect(subjectAfterEdit(MINE, edited)).toBeNull()
+    expect(subjectProblems(MINE, edited)).toEqual([])
+    // A card taken out: the automatic line would change, this one doesn't.
+    const fewer = edited.replace(card('recB'), '')
+    expect(subjectAfterEdit(MINE, fewer)).toBeNull()
+    expect(subjectProblems(MINE, fewer)).toEqual([])
+    expect(subjectEditOf(fewer)).toEqual({
+      edited: true,
+      automatic:
+        'AI Safety Career Fair in SF, PauseAI in Parliament, and 1 more',
+    })
+  })
+
+  it('blocks the send when the subject in ActiveCampaign is another one', () => {
+    expect(subjectProblems(LINE, edited)).toEqual([
+      `the subject is “${LINE}”, but the one written on this page is “${MINE}” – save the subject again`,
+    ])
+  })
+
+  it('blocks a written count once the email holds a different number of cards', () => {
+    const counted = setSubjectEdit(HTML, 'PauseAI in Parliament and 3 more')!
+    expect(
+      subjectProblems('PauseAI in Parliament and 3 more', counted)
+    ).toEqual([])
+    const fewer = counted.replace(card('recB'), '')
+    expect(subjectProblems('PauseAI in Parliament and 3 more', fewer)).toEqual([
+      'the subject “PauseAI in Parliament and 3 more” was written when the email had 4 listings, and it now has 3 – check its count, then save the subject again (or use the automatic subject)',
+    ])
+    // Saved again (same words or new ones), it counts from now.
+    const again = setSubjectEdit(fewer, 'PauseAI in Parliament and 2 more')!
+    expect(subjectProblems('PauseAI in Parliament and 2 more', again)).toEqual(
+      []
+    )
+  })
+
+  it('comes out again, and the cards make the subject as before', () => {
+    const back = setSubjectEdit(edited, null)!
+    expect(back).toBe(HTML)
+    expect(subjectEditOf(back)).toEqual({ edited: false, automatic: LINE })
+    expect(subjectAfterEdit(MINE, back)).toBe(LINE)
+  })
+
+  it('refuses an empty subject and one too long', () => {
+    expect(subjectEditRefusal('   ')).toBe('the subject can’t be empty')
+    expect(subjectEditRefusal('x'.repeat(MAX_SUBJECT))).toBeNull()
+    expect(subjectEditRefusal('x'.repeat(MAX_SUBJECT + 1))).toMatch(
+      new RegExp(`more than ${MAX_SUBJECT}`)
+    )
+    expect(() => setSubjectEdit(HTML, ' ')).toThrow(/can’t be empty/)
+  })
+
+  it('is not offered where the subject isn’t made from highlights', () => {
+    expect(setSubjectEdit(card('recA'), MINE)).toBeNull()
+    expect(subjectEditOf(card('recA'))).toBeNull()
+    const bad = email(['recA'], { v: 1, picks: [], base: 'x' })
+    expect(setSubjectEdit(bad, MINE)).toBeNull()
+    expect(subjectEditOf(bad)).toBeNull()
+  })
+
+  it('calls an edit it can’t read malformed', () => {
+    for (const e of ['text', { t: '', n: 1 }, { t: 'x' }, { t: 'x', n: 1.5 }])
+      expect(
+        subjectHighlightsOf(email(['recA'], { v: 1, ...H, edited: e }))
+      ).toBe('malformed')
   })
 })
