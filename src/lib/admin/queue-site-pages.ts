@@ -207,7 +207,7 @@ export function sitePagesFileName(sp: SitePages): string {
 const KIND_WORDS: Record<PictureKind, string> = {
   header: 'in the header of',
   logo: 'named as a logo on',
-  icon: "the site's icon, from",
+  icon: 'the icon of',
   'share image': 'the picture shared on social media by',
 }
 
@@ -263,7 +263,7 @@ function pictureLines(
       const alt = p.alt ? ` (its text: "${p.alt}")` : ''
       const from = p.url
         ? `, from ${p.url}`
-        : ', a drawing inside the page (made into a picture)'
+        : ', a drawing inside the page itself'
       lines.push(`- ${name}: ${KIND_WORDS[p.kind]} ${p.page}${alt}${from}`)
     }
   }

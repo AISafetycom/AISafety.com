@@ -727,8 +727,10 @@ button.earlierMore {
   /* The chat below the verdict can run long: the panel scrolls on its
      own, the box to type in stays at its foot. The height leaves room for
      the two bars above and the Accept bar below, which otherwise covered
-     the foot and left "Start over" on its edge (Bryce, 24 Sept 2026). */
-  max-height: calc(100vh - 250px);
+     the foot and left "Start over" on its edge (Bryce, 24 Sept 2026).
+     --q-actions-h is that bar's height at rest (QueueAdmin.tsx): two rows
+     for a teammate, one (73px) for the owner. */
+  max-height: calc(100vh - 177px - var(--q-actions-h, 73px));
   overflow-y: auto;
 }
 

@@ -6,6 +6,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -9488,6 +9489,31 @@ function Detail({
   const declineRef = useRef<HTMLElement>(null)
   const actionsRef = useRef<HTMLDivElement>(null)
   const rejecting = d.mode === 'reject'
+  // The panel beside the item stops above this bar, however tall the bar
+  // is at rest: a teammate's has two rows, which hid the line under the
+  // chat box ("Start over", "Show Fable the site", 10 Dec 2026). The
+  // reasons Reject opens are left out, so the panel doesn't jump then.
+  const rejectingRef = useRef(rejecting)
+  // Before the bar is measured again (a layout effect runs first).
+  useLayoutEffect(() => {
+    rejectingRef.current = rejecting
+  }, [rejecting])
+  useEffect(() => {
+    const bar = actionsRef.current
+    const box = bar?.parentElement
+    if (!bar || !box || typeof ResizeObserver === 'undefined') return
+    const measure = () => {
+      if (rejectingRef.current) return
+      box.style.setProperty('--q-actions-h', `${bar.offsetHeight}px`)
+    }
+    measure()
+    const watch = new ResizeObserver(measure)
+    watch.observe(bar)
+    return () => {
+      watch.disconnect()
+      box.style.removeProperty('--q-actions-h')
+    }
+  }, [item.id])
   useEffect(() => {
     if (!rejecting) return
     const frame = requestAnimationFrame(() => {

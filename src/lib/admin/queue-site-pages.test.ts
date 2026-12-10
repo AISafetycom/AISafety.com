@@ -242,7 +242,7 @@ describe('the pictures', () => {
       '- picture-1-header.png: in the header of https://alignment.dais.princeton.edu/ (its text: "Princeton AI Alignment and Safety"), from https://alignment.dais.princeton.edu/logo.png'
     )
     expect(md).toContain(
-      "- https://alignment.dais.princeton.edu/logo.png: the site's icon, from https://alignment.dais.princeton.edu/; copied, but it would have made the message too big"
+      '- https://alignment.dais.princeton.edu/logo.png: the icon of https://alignment.dais.princeton.edu/; copied, but it would have made the message too big'
     )
     expect(md).toContain(
       '- https://cdn.example.org/og.jpg: the picture shared on social media by https://alignment.dais.princeton.edu/; not copied, as its server would not let it be copied'
