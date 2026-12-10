@@ -28,7 +28,7 @@ export default function Banner({
 }) {
   return (
     <div
-      className={`${styles.banner} bg-teal-850 drop-shadow-dark flex items-center justify-center padding-left-56px padding-right-56px`}
+      className={`${styles.banner} bg-teal-850 drop-shadow-dark flex items-center justify-center`}
     >
       <div className="flex items-center justify-center gap-16px flex-col-mobile">
         <p className={`${styles.message} paragraph-small`}>{children}</p>
