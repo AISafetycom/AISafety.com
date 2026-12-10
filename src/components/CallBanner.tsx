@@ -129,41 +129,43 @@ export default function CallBanner({ demo = false }: { demo?: boolean }) {
       // The menu measures the bar by this id (Navigation.tsx); the demo
       // copy sits mid-page, so it has none.
       id={demo ? undefined : 'call-banner'}
-      aria-label="Call your representatives"
-      className={`${styles.banner}${demo ? '' : ` hidden ${styles.gated}`} padding-top-12px padding-bottom-12px padding-left-56px padding-right-56px`}
+      aria-label="Contact your representatives"
+      className={`${demo ? '' : `hidden ${styles.gated} `}padding-top-8px padding-bottom-8px padding-left-8px padding-right-8px`}
     >
-      <div className="flex items-center justify-center gap-24px flex-col-mobile">
-        <p className={`${styles.message} paragraph-small-bold shadow-text`}>
-          Live in the USA? Call your representatives and ask for action on AI
-          risks.
-        </p>
-        <Button
-          as="a"
-          href={HREF}
-          target="_blank"
-          rel="noopener noreferrer"
-          size="small"
-          icon="/images/icons/arrow-up-right.svg"
-          className="drop-shadow-light"
-          onClick={() => {
-            if (!demo) trackCallBanner('click', CALL_BANNER_URL)
-          }}
-        >
-          callcongress.ai
-        </Button>
-      </div>
-      <div className={styles.close}>
-        {/* An X plainly means close, so no tooltip (Melissa, 23 November
-            2026). */}
-        <Button
-          variant="clear"
-          size="xs"
-          icon="/images/icons/x.svg"
-          iconPosition="only"
-          aria-label="Close"
-          tooltip={false}
-          onClick={close}
-        />
+      <div
+        className={`${styles.bar} bg-teal-850 drop-shadow-dark padding-top-12px padding-bottom-12px padding-left-56px padding-right-56px`}
+      >
+        <div className="flex items-center justify-center gap-16px flex-col-mobile">
+          <p className={`${styles.message} paragraph-small`}>
+            Live in the USA? Contact your representatives and ask for action on
+            AI risks.
+          </p>
+          <Button
+            as="a"
+            href={HREF}
+            target="_blank"
+            rel="noopener noreferrer"
+            size="small"
+            icon="/images/icons/arrow-up-right.svg"
+            onClick={() => {
+              if (!demo) trackCallBanner('click', CALL_BANNER_URL)
+            }}
+          >
+            callcongress.ai
+          </Button>
+        </div>
+        <div className={styles.close}>
+          {/* An X plainly means close, so no tooltip (Melissa, 23 November
+              2026). */}
+          <Button
+            variant="clear"
+            icon="/images/icons/x-large.svg"
+            iconPosition="only"
+            aria-label="Close"
+            tooltip={false}
+            onClick={close}
+          />
+        </div>
       </div>
       {!demo && fromServer && (
         <script

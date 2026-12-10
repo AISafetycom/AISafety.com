@@ -1,13 +1,10 @@
-/* The callcongress.ai bar above the menu (CallBanner.tsx): the homepage's
-   teal card surface ("Gradient surface alt" in docs/css-guidelines.md),
-   full width. */
-.banner {
+/* The callcongress.ai bar above the menu (CallBanner.tsx): a teal-850
+   card floating 8px inside the window's edges, with a teal-700 outline
+   (Figma "banners", node 11830:44735). */
+.bar {
   position: relative;
-  background-image: radial-gradient(
-    circle at 20% 0,
-    var(--teal-400),
-    var(--teal-500)
-  );
+  border: 1px solid var(--teal-700);
+  border-radius: 16px;
 }
 
 /* The real bar is in every page's HTML with the .hidden utility, until the
