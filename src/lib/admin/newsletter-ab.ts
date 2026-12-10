@@ -124,6 +124,13 @@ export function abLine(
   return joinLine(shown, more ? cards.length - shown.length : 0)
 }
 
+/** Pure: how many cards the email holds, counted as abLine counts them. */
+export function cardCount(html: string): number {
+  const cards = new Set<string>()
+  for (const m of html.matchAll(CARD_MARK_RE)) cards.add(`${m[1]}:${m[2]}`)
+  return cards.size
+}
+
 const PREHEADER_RE = /(<div style="display:none[^"]*"[^>]*>)([\s\S]*?)(<\/div>)/
 
 function escapeHtml(s: string): string {

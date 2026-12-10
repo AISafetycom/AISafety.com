@@ -227,6 +227,10 @@ interface Draft {
   editLock: string | null
   /** The inbox preview line (hidden preheader), as Gmail shows it. */
   preview: string | null
+  /** The subject can be rewritten here (an issue whose subject is its
+   *  highlights line): whether it has been, and the subject the cards
+   *  make. Null when it can't. */
+  subjectEdit: { edited: boolean; automatic: string } | null
   /** A subject line A/B test: what each half of the list sees in the inbox
    *  (half A the highlights as the subject, half B as the preview line). */
   abTest: {
@@ -420,6 +424,10 @@ const POLL_MS = 30_000
 
 /** Drafts whose listings are checked against the site: still to go out, not
  *  mid-waves, carrying cards, passing the pipeline's checks. */
+/** The longest subject the page saves (MAX_SUBJECT in
+ *  src/lib/admin/newsletter-subject.ts, which refuses a longer one). */
+const MAX_SUBJECT = 150
+
 function checkable(d: Draft): boolean {
   return (
     !d.alreadySent && !d.editLock && d.cards != null && d.problems.length === 0
@@ -1162,6 +1170,86 @@ export default function NewsletterAdmin({
     setPreviewId(previewId === id ? null : id)
   }
 
+  /* ─── The subject, rewritten here (10 Dec 2026) ───
+     An issue whose subject is its highlights line can have it rewritten
+     (Edit beside Subject). A saved subject no longer follows the cards;
+     "Use the automatic subject" takes the edit out again. Pen is shown
+     both lines after the send (learn.py). One box open at a time. */
+  const [subjectOpenId, setSubjectOpenId] = useState<string | null>(null)
+  const [subjectText, setSubjectText] = useState('')
+  const [subjectBusy, setSubjectBusy] = useState(false)
+  const [subjectError, setSubjectError] = useState<string | null>(null)
+
+  function toggleSubject(draft: Draft) {
+    if (subjectBusy) return
+    setSubjectError(null)
+    setSubjectText(draft.subject)
+    setSubjectOpenId(id => (id === draft.id ? null : draft.id))
+  }
+
+  /** Save `subject` as the draft's subject, or with null go back to the
+   *  one its cards make. */
+  async function saveSubject(draft: Draft, subject: string | null) {
+    setSubjectBusy(true)
+    setSubjectError(null)
+    try {
+      const res = await fetch('/api/admin/newsletter/subject', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          campaign: draft.id,
+          message: draft.messageId ?? undefined,
+          subject,
+        }),
+      })
+      const body = (await res.json()) as {
+        error?: string
+        problems?: string[]
+        subject?: string
+        subjectEdit?: NonNullable<Draft['subjectEdit']>
+      }
+      if (!res.ok || !body.subject || !body.subjectEdit) {
+        throw new Error(
+          body.problems?.length
+            ? body.problems.join('; ')
+            : (body.error ?? `HTTP ${res.status}`)
+        )
+      }
+      const saved = { subject: body.subject, subjectEdit: body.subjectEdit }
+      setData(d =>
+        d
+          ? {
+              ...d,
+              drafts: d.drafts.map(x =>
+                x.id === draft.id ? { ...x, ...saved } : x
+              ),
+            }
+          : d
+      )
+      // A test copy sent before this carries the old subject.
+      setTestResults(rs => {
+        const t = rs[draft.id]
+        return t?.kind === 'ok'
+          ? { ...rs, [draft.id]: { ...t, edited: true } }
+          : rs
+      })
+      setSubjectOpenId(null)
+      setNotice({
+        kind: 'ok',
+        text:
+          subject === null
+            ? `${draft.name}: the subject is the automatic one again, “${saved.subject}”.`
+            : `${draft.name}: subject saved, “${saved.subject}”. Pen sees the change once the issue is sent.`,
+      })
+      // The send checks read the subject: read them again.
+      void load({ quiet: true })
+    } catch (err) {
+      setSubjectError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setSubjectBusy(false)
+    }
+  }
+
   /** A reorder or a text edit was written into the draft: keep the cards,
    *  reload the preview where the reader was, say so (an empty `text` = an
    *  autosave, which reports inside the editor instead). */
@@ -1480,7 +1568,22 @@ export default function NewsletterAdmin({
           const { ok, clean, choice, approvable, going, waiting, held } =
             approvalState(draft, choices[draft.id])
           const last = draft.waves?.waves.length ?? 0
-          const unsaved = unsavedId === draft.id
+          const cardsUnsaved = unsavedId === draft.id
+          const canEditSubject =
+            data.canSend && draft.editable && draft.subjectEdit != null
+          const subjectOpen = canEditSubject && subjectOpenId === draft.id
+          const subjectClean = subjectText.replace(/\s+/g, ' ').trim()
+          // Typed but not saved: a test copy or an approval now would go
+          // out with the old subject, so those wait, as for card edits.
+          const subjectPending =
+            subjectOpen && (subjectBusy || subjectClean !== draft.subject)
+          const subjectSavable =
+            subjectClean !== '' &&
+            subjectClean.length <= MAX_SUBJECT &&
+            // Saving the automatic line as it stands would only freeze it.
+            (subjectClean !== draft.subject ||
+              draft.subjectEdit?.edited === true)
+          const unsaved = cardsUnsaved || subjectPending
           const result = testResults[draft.id] ?? null
           return (
             <div key={draft.id} className={adminStyles.editorBlock}>
@@ -1533,6 +1636,24 @@ export default function NewsletterAdmin({
                       <span className={styles.draftMetaValue}>
                         {draft.subject}
                       </span>
+                      {draft.subjectEdit?.edited && (
+                        <span className={styles.rowEdited}> · edited</span>
+                      )}
+                      {canEditSubject && (
+                        <>
+                          {' '}
+                          <button
+                            type="button"
+                            className={styles.rowButton}
+                            disabled={subjectBusy}
+                            aria-expanded={subjectOpen}
+                            aria-label={`${subjectOpen ? 'Close' : 'Edit'} the subject of ${draft.name}`}
+                            onClick={() => toggleSubject(draft)}
+                          >
+                            {subjectOpen ? 'Close' : 'Edit'}
+                          </button>
+                        </>
+                      )}
                     </span>
                     {draft.preview && (
                       <span>
@@ -1575,6 +1696,92 @@ export default function NewsletterAdmin({
                 </span>
                 <span className={styles.muted}>campaign {draft.id}</span>
               </p>
+              {subjectOpen && (
+                <div className={styles.fitEditor}>
+                  <div className={styles.fieldBlock}>
+                    <label className={styles.fitLabel}>
+                      Subject
+                      <GrowingTextarea
+                        value={subjectText}
+                        autoFocus
+                        disabled={subjectBusy}
+                        onChange={e => setSubjectText(e.target.value)}
+                        onKeyDown={e => {
+                          // One line: Enter saves, Escape closes.
+                          if (e.key === 'Enter') {
+                            e.preventDefault()
+                            if (subjectSavable && !cardsUnsaved && !subjectBusy)
+                              void saveSubject(draft, subjectClean)
+                          } else if (e.key === 'Escape' && !subjectBusy) {
+                            setSubjectOpenId(null)
+                          }
+                        }}
+                      />
+                    </label>
+                    <div className={styles.fieldActions}>
+                      <button
+                        type="button"
+                        className={styles.rowButton}
+                        disabled={
+                          !subjectSavable || cardsUnsaved || subjectBusy
+                        }
+                        title={
+                          cardsUnsaved
+                            ? 'Waits for your card edits to save'
+                            : undefined
+                        }
+                        onClick={() => void saveSubject(draft, subjectClean)}
+                      >
+                        Save
+                      </button>
+                      <button
+                        type="button"
+                        className={styles.rowButton}
+                        disabled={subjectBusy}
+                        onClick={() => setSubjectOpenId(null)}
+                      >
+                        Cancel
+                      </button>
+                      {draft.subjectEdit?.edited && (
+                        <button
+                          type="button"
+                          className={styles.rowButton}
+                          disabled={cardsUnsaved || subjectBusy}
+                          title={draft.subjectEdit.automatic}
+                          onClick={() => void saveSubject(draft, null)}
+                        >
+                          Use the automatic subject
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <p
+                    className={
+                      subjectError ||
+                      !subjectClean ||
+                      subjectClean.length > MAX_SUBJECT
+                        ? styles.noticeError
+                        : styles.notice
+                    }
+                    role="status"
+                    aria-live="polite"
+                  >
+                    {subjectError
+                      ? `Not saved: ${subjectError}`
+                      : subjectBusy
+                        ? 'Saving…'
+                        : !subjectClean
+                          ? 'The subject can’t be empty.'
+                          : subjectClean.length > MAX_SUBJECT
+                            ? `${subjectClean.length} characters: the most is ${MAX_SUBJECT}.`
+                            : `${subjectClean.length} characters. Inboxes show about 40 on a phone and 70 on a computer.${
+                                draft.subjectEdit?.edited
+                                  ? ''
+                                  : ' Once saved, it no longer follows the cards.'
+                              }`}
+                  </p>
+                </div>
+              )}
               {draft.alreadySent && (
                 <p className={`${styles.noticeError} ${styles.testResult}`}>
                   Already sent as campaign {draft.alreadySent.campaignId} (
@@ -2461,8 +2668,11 @@ function ReorderPanel({
   /** What to add to a note when a save changed the draft's subject: the
    *  highlights line names and counts the cards in the email (8 Dec 2026). */
   function subjectNote(after: string | undefined): string {
-    return after && after !== draft.subject
-      ? ` The subject is now “${after}”.`
+    if (after && after !== draft.subject)
+      return ` The subject is now “${after}”.`
+    // A subject written on this page doesn't follow the cards.
+    return draft.subjectEdit?.edited
+      ? ' The subject was written by hand, so it hasn’t changed: check it still fits.'
       : ''
   }
 

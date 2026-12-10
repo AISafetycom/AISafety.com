@@ -1527,6 +1527,96 @@ describe('highlights as the subject', () => {
     await nl.editDraftCard('200', 'g0', A, { desc: 'New text.' })
     expect(ac.msgs.get('300')!.subject).toBe('Tarbell closes on Friday')
   })
+
+  /* The subject rewritten on the page (10 Dec 2026). */
+  const MINE = 'Third Thing comes to town, and the Big Tent opens'
+
+  it('a subject written on the page is saved with the email, and sent', async () => {
+    const ac = subjectAC(LINE)
+    vi.stubGlobal('fetch', ac.fetchMock)
+    const nl = await freshModule()
+    const [before] = await nl.listDrafts()
+    expect(before.subjectEdit).toEqual({ edited: false, automatic: LINE })
+    const text = ac.msgs.get('300')!.text
+    const out = await nl.editDraftSubject('200', MINE)
+    expect(out).toEqual({
+      subject: MINE,
+      subjectEdit: { edited: true, automatic: LINE },
+    })
+    // One save: the email (its marker) and the subject together.
+    expect(ac.calls.filter(c => c.method === 'PUT')).toHaveLength(1)
+    expect(ac.msgs.get('300')!.subject).toBe(MINE)
+    expect(ac.msgs.get('300')!.text).toBe(text)
+    const [d] = await nl.listDrafts()
+    expect(d.subject).toBe(MINE)
+    expect(d.subjectEdit).toEqual({ edited: true, automatic: LINE })
+    expect(d.problems).toEqual([])
+    expect(d.blocks).toEqual([])
+    const r = await nl.approveAndSend('200', '6', WHO)
+    expect(r.campaignId).toBe('201')
+    expect(ac.msgs.get('300')!.subject).toBe(MINE)
+  })
+
+  it('a written subject stays when a card goes, and comes out on request', async () => {
+    const ac = subjectAC(LINE)
+    vi.stubGlobal('fetch', ac.fetchMock)
+    const nl = await freshModule()
+    await nl.editDraftSubject('200', MINE)
+    const out = await nl.removeDraftCard('200', 'g0', C)
+    expect(out.subject).toBe(MINE)
+    expect(ac.msgs.get('300')!.subject).toBe(MINE)
+    const [d] = await nl.listDrafts()
+    expect(d.blocks).toEqual([])
+    expect(d.subjectEdit).toEqual({
+      edited: true,
+      automatic: 'Big Tent and 1 more',
+    })
+    const back = await nl.editDraftSubject('200', null)
+    expect(back).toEqual({
+      subject: 'Big Tent and 1 more',
+      subjectEdit: { edited: false, automatic: 'Big Tent and 1 more' },
+    })
+    expect(ac.msgs.get('300')!.subject).toBe('Big Tent and 1 more')
+  })
+
+  it('a written count blocks the send once a card has gone', async () => {
+    const ac = subjectAC(LINE)
+    vi.stubGlobal('fetch', ac.fetchMock)
+    const nl = await freshModule()
+    await nl.editDraftSubject('200', 'The Big Tent and 2 more')
+    await nl.removeDraftCard('200', 'g0', B)
+    const [d] = await nl.listDrafts()
+    expect(d.blocks.join(' ')).toMatch(
+      /was written when the email had 3 listings, and it now has 2/
+    )
+    const r = await outcome(nl.approveAndSend('200', '6', WHO))
+    expect(r.err).toBeInstanceOf(nl.DraftProblemError)
+    expect(ac.creates).toHaveLength(0)
+    await nl.editDraftSubject('200', 'The Big Tent and 1 more')
+    const [after] = await nl.listDrafts()
+    expect(after.blocks).toEqual([])
+  })
+
+  it('refuses a subject it can’t take, and an email without highlights', async () => {
+    const ac = subjectAC(LINE)
+    vi.stubGlobal('fetch', ac.fetchMock)
+    const nl = await freshModule()
+    const empty = await outcome(nl.editDraftSubject('200', '  '))
+    expect(empty.err).toBeInstanceOf(nl.FieldError)
+    const long = await outcome(nl.editDraftSubject('200', 'x'.repeat(151)))
+    expect(long.err).toBeInstanceOf(nl.FieldError)
+    expect(ac.calls.filter(c => c.method === 'PUT')).toHaveLength(0)
+    expect(ac.msgs.get('300')!.subject).toBe(LINE)
+
+    const plain = makeAC({ msg: { subject: 'Tarbell closes on Friday' } })
+    vi.stubGlobal('fetch', plain.fetchMock)
+    const nl2 = await freshModule()
+    const [d] = await nl2.listDrafts()
+    expect(d.subjectEdit).toBeNull()
+    const r = await outcome(nl2.editDraftSubject('200', MINE))
+    expect(r.err).toBeInstanceOf(nl2.FieldError)
+    expect(plain.calls.filter(c => c.method === 'PUT')).toHaveLength(0)
+  })
 })
 
 /* ─── A subject line A/B test (newsletter-ab.ts, 24 Nov 2026) ─────────── */

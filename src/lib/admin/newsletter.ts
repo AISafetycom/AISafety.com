@@ -145,8 +145,12 @@ import {
 } from '@/lib/admin/newsletter-ab'
 import {
   sameSubject,
+  setSubjectEdit,
   subjectAfterEdit,
+  subjectEditOf,
+  subjectEditRefusal,
   subjectProblems,
+  type SubjectEdit,
 } from '@/lib/admin/newsletter-subject'
 import { minReadersOnList } from '@/lib/newsletter-archive'
 import {
@@ -686,6 +690,11 @@ export interface DraftSummary {
   /** The inbox preview line (the email's hidden preheader), as Gmail shows it
    *  after the subject. Null when the email has none. */
   preview: string | null
+  /** The subject can be rewritten on the page (newsletter-subject.ts):
+   *  whether it has been, and the subject the cards make. Null when its
+   *  subject isn't made from highlights (a closing alert, Updates, an A/B
+   *  test issue). */
+  subjectEdit: SubjectEdit | null
   /** A subject line A/B test (newsletter-ab.ts): what each half of the list
    *  sees in the inbox, as it would go out now. Null for a usual issue, or
    *  when the test can't be made (its block says why). */
@@ -2411,6 +2420,7 @@ export async function listDrafts(): Promise<DraftSummary[]> {
       deletable: deleteRefusal(listIds) == null && wavesStillToGo(sent) == null,
       editLock,
       preview: previewText(msg.html ?? ''),
+      subjectEdit: subjectEditOf(msg.html ?? ''),
       abTest: abTestShown(msg),
       designChangedSince: designSince,
       cards: shown == null ? null : cardGroups(shown),
@@ -4789,6 +4799,41 @@ export async function editDraftHeading(
   )
 }
 
+/** Rewrite a draft's subject (10 Dec 2026), or with null take that edit out
+ *  again so the subject is the one its cards make (newsletter-subject.ts).
+ *  The same way as a card edit: verify, note the edit in the email's
+ *  subject marker, re-stamp, write the email and the subject back in one
+ *  save, re-check. The email's text is untouched. */
+export async function editDraftSubject(
+  draftId: string,
+  subject: string | null,
+  knownMessageId?: string
+): Promise<{ subject: string; subjectEdit: SubjectEdit }> {
+  if (subject !== null) {
+    const why = subjectEditRefusal(subject)
+    if (why) throw new FieldError(why)
+  }
+  // Filled by the change below (a holder, so TypeScript follows it).
+  const made: { edit: SubjectEdit | null } = { edit: null }
+  const out = await rewriteDraft(
+    draftId,
+    body => {
+      const html = setSubjectEdit(body, subject)
+      if (html == null)
+        throw new FieldError(
+          'this email’s subject isn’t made from its highlights, so it can’t be edited here'
+        )
+      made.edit = subjectEditOf(html)
+      return { html, text: null }
+    },
+    subject === null ? 'subject edit taken out' : 'subject edited',
+    knownMessageId
+  )
+  if (!made.edit)
+    throw new Error('the subject marker is missing after the edit')
+  return { subject: out.subject, subjectEdit: made.edit }
+}
+
 /** Move the cards of a draft into `order` ({ groupId: keys }) inside
  *  ActiveCampaign: verify the draft first (same checks as approval), rewrite
  *  the message HTML + text, re-stamp the content marker, write it back, and
@@ -4947,9 +4992,12 @@ export async function editDraftFit(
  *  answers with. Two round trips when the page passes the message id. */
 async function rewriteDraft(
   draftId: string,
+  /** `text` null: the plain-text version stays as it is. */
   change: (
     body: string
-  ) => { html: string; text: string } | Promise<{ html: string; text: string }>,
+  ) =>
+    | { html: string; text: string | null }
+    | Promise<{ html: string; text: string | null }>,
   logLine: string,
   knownMessageId?: string
 ): Promise<DraftCards> {
@@ -4987,7 +5035,7 @@ async function rewriteDraft(
   if (approving) throw new DraftProblemError([approving])
   const body = (await cardsHtml(msg.html ?? '')).replace(MARKER_RE, '')
   const changed = await change(body)
-  const text = changed.text
+  const text = changed.text ?? msg.text ?? ''
   // A draft built before 16 Nov 2026 (card data inline) moves to the stored
   // form on its first edit.
   const html = await storedCardsHtml(changed.html)
