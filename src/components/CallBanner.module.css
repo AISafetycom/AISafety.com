@@ -1,12 +1,3 @@
-/* The callcongress.ai bar above the menu (CallBanner.tsx): a teal-850
-   card floating 8px inside the window's edges, with a teal-700 outline
-   (Figma "banners", node 11830:44735). */
-.bar {
-  position: relative;
-  border: 1px solid var(--teal-700);
-  border-radius: 16px;
-}
-
 /* The real bar is in every page's HTML with the .hidden utility, until the
    script that runs before the page is first drawn marks <html> for a
    visitor who should see it (bootCallBanner in src/lib/call-banner.ts).
@@ -14,27 +5,4 @@
    /design-system copy has neither, so it always shows. */
 :global(html[data-call-banner]) .gated {
   display: block;
-}
-
-/* Centered, so it stays balanced when it wraps onto two lines. */
-.message {
-  text-align: center;
-}
-
-/* The × sits at the right end of the bar, clear of the centered text. */
-.close {
-  position: absolute;
-  top: 50%;
-  right: 16px;
-  transform: translateY(-50%);
-}
-
-@media (max-width: 991px) {
-  /* Text and button stack on phones, making the bar taller: the × moves up
-     to the top corner. */
-  .close {
-    top: 8px;
-    right: 8px;
-    transform: none;
-  }
 }

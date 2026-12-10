@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useSyncExternalStore } from 'react'
+import Banner from './Banner'
 import Button from './Button'
 import { trackCallBanner } from '@/lib/analytics'
 import { withUtm } from '@/lib/utm'
@@ -130,16 +131,11 @@ export default function CallBanner({ demo = false }: { demo?: boolean }) {
       // copy sits mid-page, so it has none.
       id={demo ? undefined : 'call-banner'}
       aria-label="Contact your representatives"
-      className={`${demo ? '' : `hidden ${styles.gated} `}padding-top-8px padding-bottom-8px padding-left-8px padding-right-8px`}
+      className={`${demo ? '' : `hidden ${styles.gated} `}padding-top-8px padding-left-8px padding-right-8px`}
     >
-      <div
-        className={`${styles.bar} bg-teal-850 drop-shadow-dark padding-top-12px padding-bottom-12px padding-left-56px padding-right-56px`}
-      >
-        <div className="flex items-center justify-center gap-16px flex-col-mobile">
-          <p className={`${styles.message} paragraph-small`}>
-            Live in the USA? Contact your representatives and ask for action on
-            AI risks.
-          </p>
+      <Banner
+        onClose={close}
+        action={
           <Button
             as="a"
             href={HREF}
@@ -153,20 +149,11 @@ export default function CallBanner({ demo = false }: { demo?: boolean }) {
           >
             callcongress.ai
           </Button>
-        </div>
-        <div className={styles.close}>
-          {/* An X plainly means close, so no tooltip (Melissa, 23 November
-              2026). */}
-          <Button
-            variant="clear"
-            icon="/images/icons/x-large.svg"
-            iconPosition="only"
-            aria-label="Close"
-            tooltip={false}
-            onClick={close}
-          />
-        </div>
-      </div>
+        }
+      >
+        Live in the USA? Contact your representatives and ask for action on AI
+        risks.
+      </Banner>
       {!demo && fromServer && (
         <script
           dangerouslySetInnerHTML={{ __html: callBannerHeightScript() }}

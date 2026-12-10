@@ -1,0 +1,36 @@
+/* A 64px card (Banner.tsx): the 40px button centered inside, so no padding
+   above or below on desktop. The outline is part of the 64px. */
+.banner {
+  position: relative;
+  min-height: 64px;
+  border: 1px solid var(--teal-700);
+  border-radius: 16px;
+}
+
+/* Centered, so it stays balanced when it wraps onto two lines. */
+.message {
+  text-align: center;
+}
+
+/* The × sits at the right end of the card, clear of the centered text. */
+.close {
+  position: absolute;
+  top: 50%;
+  right: 16px;
+  transform: translateY(-50%);
+}
+
+@media (max-width: 991px) {
+  /* Text and action stack on phones, so the card grows and needs room
+     above and below; the × moves up to the top corner. */
+  .banner {
+    padding-top: 12px;
+    padding-bottom: 12px;
+  }
+
+  .close {
+    top: 8px;
+    right: 8px;
+    transform: none;
+  }
+}

@@ -238,10 +238,10 @@ export default function DesignSystemPage() {
 
       <h2 className="padding-top-40px padding-bottom-12px">Call banner</h2>
       <p className="paragraph-small color-teal-grey-300 padding-bottom-24px">
-        A bar above the menu asking visitors in the USA to call their
-        representatives, until 15 January 2027. Only the USA sees it, and
-        closing it hides it for good in that browser. On the site it spans the
-        whole window.
+        The shared &lt;Banner&gt; card, as the callcongress.ai banner uses it
+        above the menu for visitors in the USA, until 15 January 2027. Closing
+        it hides it for good in that browser. On the site it spans the window,
+        8px in from its edges.
       </p>
       <CallBanner demo />
     </main>
