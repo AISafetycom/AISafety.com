@@ -12,6 +12,7 @@ import {
   type SetStateAction,
 } from 'react'
 import { useSearchParams } from 'next/navigation'
+import { flushSync } from 'react-dom'
 import FilterBar from '@/components/FilterBar'
 import FilterDropdown from '@/components/FilterDropdown'
 import ListingCard from '@/components/ListingCard'
@@ -135,11 +136,16 @@ export default function CommunitiesClient({
   }, [])
 
   // Switching sets replaces the whole grid, so jump back to the top of the
-  // listings (just below the global nav) for the new set.
+  // listings (just below the global nav) for the new set. The new tab is
+  // drawn first (flushSync): the featured row shows under Online only, and
+  // a jump made before it comes or goes lands off by its height, because the
+  // browser then shifts the page to keep the filter bar where it was.
   function switchTab(next: CommunityTab) {
     if (next === tab) return
-    clearOtherTabFilter(next)
-    setTab(next)
+    flushSync(() => {
+      clearOtherTabFilter(next)
+      setTab(next)
+    })
     syncViewParam(next)
     scrollToAnchor(toggleAnchorRef.current)
     trackViewSwitch('Communities', TAB_LABELS[next])
