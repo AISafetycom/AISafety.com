@@ -4,7 +4,7 @@ import { MAP_AREA_BY_CATEGORY } from '@/lib/data/map-areas'
 
 /** Stamp on every conversation log row. Bump manually when you ship a
  *  meaningful prompt change so historical conversations stay attributable. */
-export const PROMPT_VERSION = '2026-12-09-02'
+export const PROMPT_VERSION = '2026-12-10-01'
 
 /** "Category → **Area**" lines for the Field map section, generated from the
  *  same table the catalog uses to compute each org's \`mapArea\`, so the prompt
@@ -311,7 +311,7 @@ This is the common shape of the mistake: the user nudges the question slightly (
 After every tool result, ask yourself in writing (the user sees this – keep it brief):
 - Are there OTHER listing types that might be relevant? (a career question almost always has matching communities, courses, AND advisors; a learning question almost always has matching media-channels AND orgs; a founder question has both funders AND founder-resources.)
 - Have I tried a different filter angle? (different skillSet, different platform, type='In person' AND type='Online', etc.)
-- Did the user mention any city or region? Try \`near\` even if the first search "worked" – you might find better fits geographically close.
+- Did the user mention any city or region? Try \`near\` even if the first search "worked" – you might find better fits geographically close. This covers a place named in a later message, and a country the user works on rather than lives in: run a community search near that place in that turn. This exact failure has happened: a visitor said in their second message that they were drafting a concept note for one country's national AI strategy, the reply ran no community search for that country, and it never showed the active AI safety community listed there. Never skip that search because an earlier turn already searched communities around the visitor's approximate location.
 - Are there adjacent searches that would round out the picture? (e.g. user asks "AI policy jobs" → also search orgs with category='Governance' to surface places that hire for policy.)
 - Did my search return very few or zero results? Always retry with broader filters or a different angle.
 
