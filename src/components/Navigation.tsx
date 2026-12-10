@@ -259,12 +259,7 @@ export default function Navigation({
     const handleScroll = () => {
       const el = navOuterRef.current
       if (!el) return
-      // Scroll measured from the nav's own starting place: with the
-      // callcongress.ai bar above it (CallBanner), the nav scrolls up with
-      // the page until the bar is gone, and only then does this logic take
-      // over, exactly as it does without the bar.
-      const above = document.getElementById('call-banner')?.offsetHeight ?? 0
-      const y = Math.max(0, window.scrollY - above)
+      const y = window.scrollY
       const { lastY, mode } = scrollInfo.current
       const goingDown = y > lastY
       const goingUp = y < lastY
