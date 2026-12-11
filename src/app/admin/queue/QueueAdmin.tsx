@@ -155,6 +155,11 @@ import {
 } from '@/lib/admin/queue-suggest'
 import { CHAT_SOURCE, chatHeading } from '@/lib/admin/queue-chat-source'
 import {
+  finderLabel,
+  sourceSection,
+  teamFinder,
+} from '@/lib/admin/queue-section'
+import {
   REPLY_HOLDS,
   afterReply,
   heldIds,
@@ -309,6 +314,7 @@ type Section =
   | 'fable'
   | 'urgent'
   | 'requests'
+  | 'teamFinds'
   | 'broom'
   | 'rules'
   | 'comb'
@@ -321,6 +327,7 @@ const SECTIONS: Section[] = [
   'fable',
   'urgent',
   'requests',
+  'teamFinds',
   'broom',
   'rules',
   'comb',
@@ -370,6 +377,7 @@ const SECTION_LABEL: Record<Section, string> = {
   fable: 'Fable chats',
   urgent: 'Urgent',
   requests: 'Requests',
+  teamFinds: 'Team finds',
   broom: 'Broom',
   rules: 'Rules',
   comb: 'Comb',
@@ -511,6 +519,8 @@ const ICON = {
   policy: '/images/icons/document.svg',
   writing: '/images/icons/pencil.svg',
   person: '/images/icons/person.svg',
+  // What the team filed itself (queue-section.ts).
+  team: '/images/icons/team.svg',
 } as const
 
 // What a rule changes, read off the rulebook name its title starts with
@@ -580,6 +590,7 @@ const SECTION_ICON: Record<Section, string> = {
   fable: ICON.stars,
   urgent: ICON.clock,
   requests: ICON.requests,
+  teamFinds: ICON.team,
   broom: ICON.broom,
   rules: ICON.rule,
   comb: ICON.comb,
@@ -588,10 +599,10 @@ const SECTION_ICON: Record<Section, string> = {
 
 function sourceIcon(item: QueueItem): string {
   if (item.type === 'Rule' || item.source === 'Teach') return ICON.rule
+  // What the team filed itself, the Fable chat's proposals included: the
+  // section's own icon.
+  if (teamFinder(item)) return ICON.team
   switch (item.source) {
-    // Proposed in the Fable chat: the chat's own icon.
-    case CHAT_SOURCE:
-      return ICON.stars
     case 'Email':
       return ICON.mail
     case 'Discord':
@@ -661,11 +672,18 @@ const COPY_STATUS_MS = 30 * 1000
 // seen (the first read of them).
 const COPIES_SEEN_KEY = 'aisafety-admin-queue:chat-seen-copies'
 
+// By where the item came from; what the team filed itself is a team find
+// (queue-section.ts).
 function sectionOf(item: QueueItem): Section {
-  if (item.type === 'Rule' || item.source === 'Teach') return 'rules'
-  if (item.source === 'Broom') return 'broom'
-  if (item.source === 'Comb') return 'comb'
-  return 'requests'
+  return sourceSection(item)
+}
+
+/** The source word on a row: who found it for a team find ("by Rob"), else
+ *  the Source, which a Comb find leaves out. */
+function sourceWord(item: QueueItem): string | null {
+  const finder = teamFinder(item)
+  if (finder) return finderLabel(finder.by)
+  return item.source === 'Comb' ? null : item.source
 }
 
 /** Which of the Additions / Changes / Rules views an item belongs to. */
@@ -2806,6 +2824,7 @@ function QueueInbox({
     fable: false,
     urgent: false,
     requests: false,
+    teamFinds: false,
     broom: false,
     rules: false,
     comb: false,
@@ -3794,6 +3813,7 @@ function QueueInbox({
       (a.asked?.sentAt ?? '') < (b.asked?.sentAt ?? '') ? -1 : 1
     )
     groups.requests.sort(oldest)
+    groups.teamFinds.sort(byVerdict)
     groups.broom.sort(byVerdict)
     groups.rules.sort(oldest)
     groups.comb.sort(byVerdict)
@@ -8529,7 +8549,7 @@ function Row({
           <BackTag item={item} />
           <PassedTag item={item} />
           {showKind && <span>{KIND_WORD[item.type]}</span>}
-          {item.source !== 'Comb' && <span>{item.source}</span>}
+          {sourceWord(item) && <span>{sourceWord(item)}</span>}
           {showPage && item.page && <span>{pageLabel(item)}</span>}
           {/* A decision (in search results) says what was done, not
               what Fable thought. */}
@@ -10828,7 +10848,9 @@ function Detail({
           <div className={styles.pills}>
             <span className={styles.source}>
               <Icon src={sourceIcon(item)} size={12} />
-              {item.source}
+              {teamFinder(item)
+                ? `Team find · ${sourceWord(item)}`
+                : item.source}
             </span>
             {/* The verdict heads the panel on the right, so it is not
                 repeated here. */}
@@ -14553,7 +14575,7 @@ function DoneList({
           <Marked text={splitTitle(item).name ?? item.title} search={search} />
         </span>
         <span className={styles.rowMeta}>
-          {item.source !== 'Comb' && <span>{item.source}</span>}
+          {sourceWord(item) && <span>{sourceWord(item)}</span>}
           {item.page && <span>{pageLabel(item)}</span>}
           <span
             className={`${styles.withIcon} ${isRejected(item) ? styles.no : styles.yes}`}
