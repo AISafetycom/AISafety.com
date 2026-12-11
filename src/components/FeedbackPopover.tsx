@@ -203,7 +203,6 @@ function FeedbackForm({
   const [draft, setDraft] = useState(opened.draft)
   const [status, setStatus] = useState<Status>('editing')
   const correction = opened.kind === 'correction'
-  // A message to the team is for a reply, so its email isn't optional.
   const contact = opened.kind === 'contact'
   const title = TITLES[opened.kind]
   // A correction names its listing. From a card it's known; from a button,
@@ -335,7 +334,9 @@ function FeedbackForm({
         {header}
         <p className="paragraph-small">Thanks, it&apos;s been sent.</p>
         <p className="paragraph-small color-teal-grey-300">
-          {contact ? "We'll reply by email." : 'The team reads every message.'}
+          {contact && draft.email.trim()
+            ? "We'll reply by email."
+            : 'The team reads every message.'}
         </p>
       </div>
     )
@@ -426,12 +427,11 @@ function FeedbackForm({
         <TextField
           type="email"
           label="Your email"
-          optional={contact ? undefined : '(optional, for a reply)'}
+          optional="(optional, for a reply)"
           autoComplete="email"
           value={draft.email}
           onChange={set('email')}
           maxLength={320}
-          required={contact}
         />
 
         <div className="visually-hidden" aria-hidden="true">

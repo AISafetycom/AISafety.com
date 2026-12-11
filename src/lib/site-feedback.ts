@@ -153,8 +153,6 @@ export function parseSubmission(body: unknown): ParseResult {
   if (email && (email.length > LIMITS.email || !EMAIL_RE.test(email))) {
     return { ok: false, error: 'bad email' }
   }
-  // The point of a message is the reply.
-  if (contact && !email) return { ok: false, error: 'missing email' }
 
   return {
     ok: true,

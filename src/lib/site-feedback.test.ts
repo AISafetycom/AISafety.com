@@ -87,10 +87,10 @@ describe('parseSubmission', () => {
     })
   })
 
-  it('refuses a message to the team with no email to reply to', () => {
+  it('takes a message to the team with no email', () => {
     expect(
-      parseSubmission({ kind: 'contact', text: 'Hello', path: '/about' })
-    ).toEqual({ ok: false, error: 'missing email' })
+      parseSubmission({ kind: 'contact', text: 'Hello', path: '/about' }).ok
+    ).toBe(true)
   })
 
   it('refuses something that is not an object', () => {
