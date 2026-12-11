@@ -136,6 +136,7 @@ import {
   fromRank,
   isWaiting,
   openSuggestion,
+  standingBack,
   overrode,
   plainConfirm,
   publicSeed,
@@ -148,6 +149,7 @@ import {
   type Decided as DecidedRecord,
   type DecidedChange,
   type ForBryce,
+  type Question,
   type Print,
   type SuggestDid,
   type Suggestion,
@@ -3619,7 +3621,9 @@ function QueueInbox({
               fb.by === me &&
               !(fb.kind === 'decided' && plainConfirm(fb))
             ? 'answered'
-            : mode === 'edit' && fb.kind === 'back' && isOpen(item)
+            : // Sent back, or an answered question about the send-back:
+              // still with its author.
+              mode === 'edit' && standingBack(fb) && isOpen(item)
               ? 'withTeam'
               : null
       if (placed) {
@@ -9103,23 +9107,35 @@ function ForBryceCard({
       </div>
     </>
   )
-  if (!fb) {
-    if (!asking || mode !== 'suggest') return null
-    return (
+  // The Ask box: on an item with nothing on it, and under a send-back, an
+  // answer or a decision too, where the question is a reply to it (Rob, 11
+  // Dec 2026: "clicking 'Ask Bryce' now does nothing"). The server keeps
+  // their own send-back and earlier questions with it (exchangeBefore).
+  const replying =
+    fb !== null && fb.by !== null && fb.by === me && fb.kind !== 'decided'
+  const askBox =
+    asking && mode === 'suggest' && !isWaiting(fb) ? (
       <section className={`${styles.panel} ${styles.forBryce}`}>
         <h3 className={`${styles.forBryceHead} ${styles.withIcon}`}>
           <Icon src={ICON.question} size={12} />
-          Ask {CHECKER_NAME}
+          {replying ? 'Reply to' : 'Ask'} {CHECKER_NAME}
         </h3>
         <p className={styles.note}>
-          It waits in {CHECKER_NAME}&apos;s list until it is answered, and the
-          answer comes back here.
+          {replying
+            ? `It goes to ${CHECKER_NAME} with what came before, and the answer comes back here.`
+            : `It waits in ${CHECKER_NAME}'s list until it is answered, and the answer comes back here.`}
         </p>
-        {box(`Your question for ${CHECKER_NAME}`, 'Ask', 'ask')}
+        {box(
+          replying
+            ? `Your reply to ${CHECKER_NAME}`
+            : `Your question for ${CHECKER_NAME}`,
+          replying ? 'Reply' : 'Ask',
+          'ask'
+        )}
         {error && <p className={`${styles.note} ${styles.no}`}>{error}</p>}
       </section>
-    )
-  }
+    ) : null
+  if (!fb) return askBox
   const mine = fb.by !== null && fb.by === me
   const who = mine ? 'You' : firstName(fb.by)
   const closed = !isOpen(item)
@@ -9293,6 +9309,7 @@ function ForBryceCard({
           {who} asked {mine ? CHECKER_NAME : ''}
           <span className={styles.when}>{ago(fb.at)}</span>
         </h3>
+        <ExchangeBefore fb={fb} item={item} />
         <p className={styles.quote}>{fb.question}</p>
         {mode === 'edit' ? (
           <>
@@ -9318,10 +9335,19 @@ function ForBryceCard({
             <span className={styles.when}>{ago(fb.answeredAt)}</span>
           )}
         </h3>
+        <ExchangeBefore fb={fb} item={item} />
         <p className={styles.note}>
           {mine ? 'You' : firstName(fb.by)} asked &ldquo;{fb.question}&rdquo;
         </p>
         <p className={styles.quote}>{fb.answer}</p>
+        {/* About a send-back, which still stands: theirs to change. */}
+        {fb.back && !closed && (
+          <p className={styles.note}>
+            {mine
+              ? 'Change what the note asks, then suggest again. Your edits are still on it.'
+              : `With ${firstName(fb.by)} until they suggest again. Nothing has changed on the site.`}
+          </p>
+        )}
       </>
     )
   }
@@ -9331,37 +9357,93 @@ function ForBryceCard({
   // own buttons decide the suggestion (Bryce, 9 Dec 2026: "Please remove
   // the dismiss button").
   // Sent back and still open: theirs to answer with a new suggestion, so
-  // no Got it.
+  // no Got it, on the send-back or on an answer to a question about it.
   const button =
     mode === 'suggest' && mine
       ? isWaiting(fb)
         ? 'Take back'
-        : fb.kind === 'back' && !closed
+        : standingBack(fb) && !closed
           ? null
           : 'Got it'
       : mode === 'edit' && isWaiting(fb) && closed
         ? 'Dismiss'
         : null
+  // A reply to what is theirs to read: the note that sent it back, or an
+  // answer. The same box as Ask Bryce (Z) opens.
+  const reply =
+    mode === 'suggest' &&
+    mine &&
+    !asking &&
+    (fb.kind === 'back' || (fb.kind === 'ask' && !isWaiting(fb)))
+      ? `Reply to ${CHECKER_NAME}`
+      : null
   const tone =
     fb.kind === 'suggest' || fb.kind === 'decided'
       ? TONE_CLASS[suggestTone(fb.did)]
       : styles.toneAsk
   return (
-    <section className={`${styles.panel} ${styles.forBryce} ${tone}`}>
-      {body}
-      {button && (
-        <div className={styles.buttons}>
-          <button
-            className={styles.ghost}
-            disabled={busy}
-            onClick={() => void send('withdraw')}
-          >
-            {busy ? 'Sending…' : button}
-          </button>
-        </div>
+    <>
+      <section className={`${styles.panel} ${styles.forBryce} ${tone}`}>
+        {body}
+        {(button || reply) && (
+          <div className={styles.buttons}>
+            {reply && (
+              <button
+                className={`${styles.ghost} ${styles.withIcon}`}
+                disabled={busy}
+                onClick={() => onAsking(true)}
+              >
+                <Icon src={ICON.question} size={12} />
+                {reply}
+              </button>
+            )}
+            {button && (
+              <button
+                className={styles.ghost}
+                disabled={busy}
+                onClick={() => void send('withdraw')}
+              >
+                {busy ? 'Sending…' : button}
+              </button>
+            )}
+          </div>
+        )}
+        {/* With the Ask box open, a failed send says so there. */}
+        {error && !askBox && (
+          <p className={`${styles.note} ${styles.no}`}>{error}</p>
+        )}
+      </section>
+      {askBox}
+    </>
+  )
+}
+
+/** What came before a question in its exchange (queue-suggest.ts): the
+ *  note that sent the suggestion back, then the earlier questions with
+ *  their answers, oldest first. Nothing on a first question. */
+function ExchangeBefore({ fb, item }: { fb: Question; item: QueueItem }) {
+  const me = useContext(MeContext)
+  const name = (by: string | null) =>
+    by !== null && by === me ? 'You' : firstName(by)
+  const back = fb.back ?? null
+  const earlier = fb.earlier ?? []
+  if (!back && earlier.length === 0) return null
+  return (
+    <>
+      {back && (
+        <p className={styles.note}>
+          {name(back.sentBy)} sent it back &ldquo;{back.note}&rdquo; ·{' '}
+          {name(fb.by)} had suggested {suggestWord(back.suggested, item.type)}
+          {back.reason ? ` \u201c${back.reason}\u201d` : ''}
+        </p>
       )}
-      {error && <p className={`${styles.note} ${styles.no}`}>{error}</p>}
-    </section>
+      {earlier.map((turn, i) => (
+        <p key={i} className={styles.note}>
+          {name(fb.by)} asked &ldquo;{turn.question}&rdquo; · {name(turn.by)}{' '}
+          answered &ldquo;{turn.answer}&rdquo;
+        </p>
+      ))}
+    </>
   )
 }
 
