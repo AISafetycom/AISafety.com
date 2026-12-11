@@ -108,10 +108,10 @@ describe('a change filed with "Change a listing"', () => {
 })
 
 describe('finderLabel', () => {
-  it('gives the first name, or says it was made by hand', () => {
+  it('gives the first name, or says a Claude session made it', () => {
     expect(finderLabel('Rob Grayson')).toBe('by Rob')
     expect(finderLabel('Bryce')).toBe('by Bryce')
-    expect(finderLabel(null)).toBe('by hand')
-    expect(finderLabel('  ')).toBe('by hand')
+    expect(finderLabel(null)).toBe('by Claude')
+    expect(finderLabel('  ')).toBe('by Claude')
   })
 })

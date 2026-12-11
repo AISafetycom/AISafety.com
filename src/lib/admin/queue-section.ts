@@ -84,9 +84,11 @@ export function sourceSection(item: SectionItem): SourceSection {
   return 'requests'
 }
 
-/** What a team find's row says about who found it: "by Rob", or "by hand"
- *  when the row names nobody. */
+/** What a team find's row says about who found it: "by Rob", or "by
+ *  Claude" when the row names nobody, which is a listing a Claude session
+ *  made (Bryce, 11 Dec 2026: "by hand" read like a person's name beside
+ *  "by Rob" and "by Bryce"). */
 export function finderLabel(by: string | null): string {
   const first = (by ?? '').trim().split(/\s+/)[0]
-  return first ? `by ${first}` : 'by hand'
+  return first ? `by ${first}` : 'by Claude'
 }
