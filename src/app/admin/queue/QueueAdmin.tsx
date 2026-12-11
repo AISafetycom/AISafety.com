@@ -9068,7 +9068,12 @@ function ForBryceCard({
   const box = (label: string, button: string, action: 'ask' | 'answer') => (
     <>
       <textarea
-        ref={action === 'answer' ? answerRef : undefined}
+        // Grows with what is typed, as the reply boxes do (Bryce, 11 Dec
+        // 2026: "make boxes like this expand automatically while typing").
+        ref={el => {
+          if (action === 'answer') answerRef.current = el
+          fitToText(el)
+        }}
         className={styles.input}
         rows={3}
         value={text}
@@ -9206,7 +9211,12 @@ function ForBryceCard({
           // because he needs to learn from my decisions").
           <>
             <textarea
-              ref={noteRef}
+              // Grows with the note, on every render, so a note kept from
+              // before shows whole too (Bryce, 11 Dec 2026).
+              ref={el => {
+                noteRef.current = el
+                fitToText(el)
+              }}
               className={`${styles.input} ${styles.noteForThem}`}
               rows={2}
               value={note}
