@@ -171,6 +171,27 @@ describe('who may use it', () => {
   })
 })
 
+describe('the check before the pill shows', () => {
+  async function check() {
+    const res = await GET(new NextRequest(`${URL}?check=1`))
+    return { status: res.status, body: (await res.json()) as unknown }
+  }
+
+  it('says ok to someone who works the Queue, reading nothing', async () => {
+    h.mode = 'suggest'
+    vi.stubEnv('AIRTABLE_TOKEN', '')
+    expect(await check()).toEqual({ status: 200, body: { ok: true } })
+  })
+
+  it('answers 401 signed out and 403 to a viewer', async () => {
+    h.me = null
+    expect((await check()).status).toBe(401)
+    h.me = ROB
+    h.mode = 'view'
+    expect((await check()).status).toBe(403)
+  })
+})
+
 describe('GET', () => {
   it('says what the listing is and what is open on it', async () => {
     h.rows = [

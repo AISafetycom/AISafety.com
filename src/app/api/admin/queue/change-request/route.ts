@@ -5,6 +5,13 @@
   401, a viewer 403. Both calls must come from the site's own pages
   (own-page.ts).
 
+  GET  /api/admin/queue/change-request?check=1
+       → { ok: true }
+       Asked once by the tool before it shows its pill, so a browser that
+       carries the Queue page's mark but no sign-in that may use the tool
+       (signed out, a sign-in that ran out, a mark set by hand) shows
+       nothing and drops the mark.
+
   GET  /api/admin/queue/change-request?record=<rec>
        → { name, page, blocked, open: [{ id, title, source }], saves }
        The listing as Airtable has it now, why nothing can be filed for it
@@ -157,6 +164,7 @@ async function filedListing(found: {
 export async function GET(req: NextRequest) {
   const who = await asker(req, false)
   if (who instanceof Response) return who
+  if (req.nextUrl.searchParams.get('check') === '1') return json({ ok: true })
   if (!airtableConfigured()) {
     return json({ error: 'Airtable is not set up on this server.' }, 503)
   }

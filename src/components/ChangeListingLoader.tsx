@@ -10,8 +10,8 @@ import { CHANGE_PAGES, hasChangeToolCookie } from '@/lib/admin/change-tool'
 // nothing, on the server and in the browser, and fetches nothing. Only a
 // browser carrying the cookie the Queue page sets for people who work the
 // Queue fetches the tool's code, as a file of its own. The cookie only
-// decides that fetch: every request the tool makes is checked against the
-// signed-in session on the server.
+// decides that fetch: the tool shows nothing until the server says the
+// signed-in session may use it, and checks the session on every request.
 const ChangeListing = dynamic(
   () => import('@/app/admin/change-listing/ChangeListing'),
   { ssr: false }
