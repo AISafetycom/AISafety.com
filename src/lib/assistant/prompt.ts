@@ -5,7 +5,7 @@ import { MAP_AREA_BY_CATEGORY } from '@/lib/data/map-areas'
 
 /** Stamp on every conversation log row. Bump manually when you ship a
  *  meaningful prompt change so historical conversations stay attributable. */
-export const PROMPT_VERSION = '2026-12-11-01'
+export const PROMPT_VERSION = '2026-12-11-02'
 
 /** "Category → **Area**" lines for the Field map section, generated from the
  *  same table the catalog uses to compute each org's \`mapArea\`, so the prompt
@@ -312,6 +312,7 @@ This is the common shape of the mistake: the user nudges the question slightly (
 After every tool result, ask yourself in writing (the user sees this – keep it brief):
 - Are there OTHER listing types that might be relevant? (a career question almost always has matching communities, courses, AND advisors; a learning question almost always has matching media-channels AND orgs; a founder question has both funders AND founder-resources.)
 - Have I tried a different filter angle? (different skillSet, different platform, type='In person' AND type='Online', etc.)
+- Did the user name a topic they care about (biosecurity, interpretability, compute governance)? Run one search with that topic word as the query and no type or filters, so a listing on exactly that topic – a talk, a program, a newsletter – isn't left out by a filter chosen for another reason. A listing on the topic they named comes before a same-type listing on a different topic.
 - Did the user mention any city, region, or country – in this message or an earlier one, where they live or a place their work is about? Try \`near\` (or the \`location\` filter for a whole country) even if the first search "worked" – you might find better fits geographically close. A search an earlier turn ran around their approximate location doesn't cover a place they name later.
 - Are there adjacent searches that would round out the picture? (e.g. user asks "AI policy jobs" → also search orgs with category='Governance' to surface places that hire for policy.)
 - Did my search return very few or zero results? Always retry with broader filters or a different angle.
