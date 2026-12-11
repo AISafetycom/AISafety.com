@@ -89,6 +89,9 @@ export default function DesignSystemPage() {
                 <Button icon={ARROW} iconColor="teal-400">
                   Teal-400 icon
                 </Button>
+                <Button icon={ARROW} iconColor="teal-400" disabled>
+                  Teal-400 icon
+                </Button>
               </div>
             )}
             {/* xs (32px) is icon-only. */}

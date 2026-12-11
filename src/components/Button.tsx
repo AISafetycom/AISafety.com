@@ -153,7 +153,7 @@ export default function Button<C extends ElementType = 'button'>(
     <Icon
       src={icon}
       size={iconSize}
-      className={iconColor ? `color-${iconColor}` : ''}
+      className={iconColor ? `color-${iconColor} ${styles.iconColor}` : ''}
     />
   ) : null
 

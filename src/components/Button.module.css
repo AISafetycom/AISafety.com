@@ -54,6 +54,11 @@
 .white:disabled {
   background-color: var(--teal-grey-500);
 }
+/* iconColor (a .color-* class on the icon): back to the label's color
+   when the button is disabled. */
+.white:disabled .iconColor {
+  color: inherit;
+}
 
 .teal {
   background-color: var(--teal-850);
