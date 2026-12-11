@@ -13,6 +13,7 @@ import {
   type AccessFlags,
   type QueueMode,
 } from './access'
+import { CHANGE_TOOL_COOKIE } from './change-tool'
 import { openToken, sealToken } from './session'
 import { findAdminUser, isRootAdmin } from './users'
 
@@ -421,4 +422,5 @@ export async function clearAdminCookie(): Promise<void> {
   c.delete(SESSION_COOKIE_NAME)
   c.delete(LEGACY_COOKIE) // left over from the password era; harmless if absent
   c.delete(PREVIEW_PILLS_COOKIE)
+  c.delete(CHANGE_TOOL_COOKIE) // set by the Queue page (ChangeToolMark)
 }
