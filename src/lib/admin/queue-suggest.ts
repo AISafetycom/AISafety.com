@@ -23,7 +23,10 @@
   and carries the row's fingerprint now; the page reads the item again and
   sends that fingerprint back with the next press, which then goes unless
   the item changed once more (unseenParts). So a Mac duty rewriting the
-  reply draft or a picture link stops one press, never the item for good.
+  reply draft stops one press, never the item for good. A copied
+  picture's link, which the Mac renews every two hours or so, is no part
+  of it at all (11 Dec 2026: every logo fix Rob suggested was refused
+  once with "The proposed changes changed after Rob suggested Apply").
   The Proposal's other keys are left out on purpose: the Mac's duties
   rewrite them all day.
 
@@ -44,11 +47,23 @@
   (the Mac's FOR_BRYCE_DONE_KINDS, ~/Queue queue_lib.py, and
   airtable_wall.py).
 
+  Someone with full edit can also send a suggestion back to its author
+  instead of deciding it, with a note on what to change (`back`, SentBack;
+  Bryce, 11 Dec 2026: "What's the best way to send this back to Rob to
+  change it?"). Nothing is decided and nothing changes on the site: the
+  item stays open with the author's edits on it and is theirs again. It
+  heads their list ("From Bryce") with the note until they suggest again or
+  ask, and either takes its place (a new suggestion keeps the note, as
+  `sentBack`, so the one deciding it sees what they had asked for). On the
+  sender's list it waits folded at the foot ("With Rob"). Like `decided`
+  it is settled for the Mac: nothing waits for Bryce on the row.
+
   Dependency-free, so the page and the server share it.
 */
 
 import { CHECKER_NAME } from './access'
 import { LEFT_OUT_KEY } from './queue-left-out'
+import { copiedPicture } from './queue-prepared'
 
 export { CHECKER_NAME }
 
@@ -106,6 +121,9 @@ export interface Suggestion {
   sentEdits?: Record<string, unknown> | null
   /** The reply draft as they sent it; absent or null as sentEdits. */
   sentReply?: string | null
+  /** The send-back this suggestion answers: the note that came with it,
+   *  and who sent it. Absent or null when it answers none. */
+  sentBack?: { note: string; by: string | null } | null
 }
 
 export interface Question {
@@ -156,7 +174,23 @@ export interface Decided {
   changes: DecidedChange[]
 }
 
-export type ForBryce = Suggestion | Question | Decided
+/** A suggestion sent back to its author to change, with a note (see the
+ *  top of this file): the item is theirs again. */
+export interface SentBack {
+  kind: 'back'
+  /** Whose suggestion it was: who it is for. */
+  by: string | null
+  /** When it was sent back, ISO. */
+  at: string
+  sentBy: string | null
+  /** What to change. */
+  note: string
+  /** Their suggestion as it was: its call and their reason. */
+  suggested: SuggestDid
+  reason: string | null
+}
+
+export type ForBryce = Suggestion | Question | Decided | SentBack
 
 export const MAX_TEXT = 5000
 const MAX_NAME = 100
@@ -262,6 +296,21 @@ export function forBryceOf(raw: unknown): ForBryce | null {
           }
         : {}),
       ...('sentReply' in r ? { sentReply: text(r.sentReply) } : {}),
+      ...('sentBack' in r ? { sentBack: sentBackOf(r.sentBack) } : {}),
+    }
+  }
+  if (r.kind === 'back') {
+    const note = text(r.note)
+    const suggested = r.suggested as SuggestDid
+    if (!note || !SUGGEST_DIDS.includes(suggested)) return null
+    return {
+      kind: 'back',
+      by,
+      at,
+      sentBy: text(r.sentBy, MAX_NAME),
+      note,
+      suggested,
+      reason: text(r.reason),
     }
   }
   if (r.kind === 'decided') {
@@ -300,8 +349,17 @@ export function forBryceOf(raw: unknown): ForBryce | null {
   return null
 }
 
+/** A suggestion's `sentBack` as stored; null when it is not one. */
+function sentBackOf(v: unknown): { note: string; by: string | null } | null {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null
+  const o = v as Record<string, unknown>
+  const note = text(o.note)
+  return note ? { note, by: text(o.by, MAX_NAME) } : null
+}
+
 /** Still waiting for someone with full edit: any suggestion, or a question
- *  with no answer yet. An answered question is the asker's again. */
+ *  with no answer yet. An answered question is the asker's again, and so
+ *  is a suggestion sent back. */
 export function isWaiting(fb: ForBryce | null | undefined): boolean {
   if (!fb) return false
   return fb.kind === 'suggest' || (fb.kind === 'ask' && fb.answer === null)
@@ -391,10 +449,22 @@ export function replyPrint(reply: unknown): string {
   return hashOf(typeof reply === 'string' ? reply.trim() || null : null)
 }
 
+/** The Changes part of a fingerprint: the Proposal's changes, each as it
+ *  is except a picture copied from a record, taken with its `to` as null
+ *  (copiedPicture: its link is renewed while the item waits, and
+ *  `copy_from` says which picture it is). A list with no such change
+ *  hashes as it always did. */
+function changesValue(changes: unknown): unknown {
+  if (!Array.isArray(changes)) return changes
+  return changes.map(c =>
+    copiedPicture(c) ? { ...(c as object), to: null } : c
+  )
+}
+
 /** The fingerprint from the row's own values: the verdict, the proposed
  *  changes as the Proposal holds them (not the prepared pictures, whose
- *  links Airtable renews on every read), the target, the Edits and the
- *  Reply draft. */
+ *  links Airtable renews on every read, nor a copied picture's link:
+ *  changesValue), the target, the Edits and the Reply draft. */
 export function makePrint(parts: {
   verdict: unknown
   changes: unknown
@@ -405,7 +475,7 @@ export function makePrint(parts: {
 }): Print {
   return {
     verdict: hashOf(blank(parts.verdict)),
-    changes: hashOf(blank(parts.changes)),
+    changes: hashOf(blank(changesValue(parts.changes))),
     target: hashOf(`${parts.table ?? ''}/${parts.record ?? ''}`),
     edits: editsPrint(parts.edits),
     reply: replyPrint(parts.reply),
@@ -486,16 +556,21 @@ export function firstName(name: string | null | undefined): string {
 
 /** The From section's label, from whoever is waiting in it: "From Rob",
  *  "From Rob and Sam", "From Rob, Sam, and Ana". */
-export function fromLabel(by: (string | null)[]): string {
+export function fromLabel(by: (string | null)[], lead = 'From'): string {
   const first: string[] = []
   for (const b of by) {
     const n = firstName(b)
     if (!first.includes(n)) first.push(n)
   }
-  if (first.length === 0) return 'From the team'
-  if (first.length === 1) return `From ${first[0]}`
-  if (first.length === 2) return `From ${first[0]} and ${first[1]}`
-  return `From ${first.slice(0, -1).join(', ')}, and ${first[first.length - 1]}`
+  if (first.length === 0) return `${lead} the team`
+  if (first.length === 1) return `${lead} ${first[0]}`
+  if (first.length === 2) return `${lead} ${first[0]} and ${first[1]}`
+  return `${lead} ${first.slice(0, -1).join(', ')}, and ${first[first.length - 1]}`
+}
+
+/** The section of what was sent back, by whom it is with: "With Rob". */
+export function withLabel(by: (string | null)[]): string {
+  return fromLabel(by, 'With')
 }
 
 /** Where an item sits inside its page in From Rob, lowest first: a
@@ -511,17 +586,18 @@ const FROM_RANK: Record<SuggestDid | 'ask', number> = {
   delete: 4,
 }
 export function fromRank(fb: ForBryce | null | undefined): number {
-  if (!fb || fb.kind === 'decided') return 5
+  if (!fb || fb.kind === 'decided' || fb.kind === 'back') return 5
   return FROM_RANK[fb.kind === 'suggest' ? fb.did : 'ask'] ?? 5
 }
 
 /** A short line for the list row: "Rob suggests Publish", "Rob asked",
- *  "Bryce answered". */
+ *  "Bryce answered", "Bryce sent it back". */
 export function rowNote(fb: ForBryce, type: 'Add' | 'Change' | 'Rule'): string {
   if (fb.kind === 'suggest') {
     return `${firstName(fb.by)} suggests ${suggestWord(fb.did, type)}`
   }
   if (fb.kind === 'decided') return decidedNote(fb, type)
+  if (fb.kind === 'back') return `${firstName(fb.sentBy)} sent it back`
   if (fb.answer) return `${firstName(fb.answeredBy)} answered`
   return `${firstName(fb.by)} asked`
 }

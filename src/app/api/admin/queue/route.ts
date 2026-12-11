@@ -187,6 +187,7 @@ import {
   savePublicWording,
   saveRuleWording,
   seePosition,
+  sendBackItem,
   suggestItem,
   undoItem,
   unflagItem,
@@ -375,6 +376,7 @@ const ACTIONS = new Set([
   'withdraw',
   'ask',
   'answer',
+  'sendBack',
 ])
 
 /** The actions that decide an item. With the 'suggest' grant they arrive as
@@ -446,14 +448,18 @@ async function decide(
     const ownRule = checkFirst && ownChatRule(item, me?.email)
     if (
       checkFirst &&
-      ((DECISIONS.has(action) && !ownRule) || action === 'answer')
+      ((DECISIONS.has(action) && !ownRule) ||
+        action === 'answer' ||
+        action === 'sendBack')
     ) {
       return json(
         {
           error:
             action === 'answer'
               ? `Answers come from ${CHECKER_NAME} or someone else with full Queue edit.`
-              : `${CHECKER_NAME} checks your decisions first, so nothing was decided. Reload the page, then send it as a suggestion.`,
+              : action === 'sendBack'
+                ? `Only ${CHECKER_NAME} or someone else with full Queue edit sends a suggestion back.`
+                : `${CHECKER_NAME} checks your decisions first, so nothing was decided. Reload the page, then send it as a suggestion.`,
         },
         403
       )
@@ -527,6 +533,13 @@ async function decide(
       await answerItem(
         item,
         typeof body.answer === 'string' ? body.answer : '',
+        by
+      )
+    } else if (action === 'sendBack') {
+      await sendBackItem(
+        item,
+        typeof body.note === 'string' ? body.note : '',
+        typeof body.suggested === 'string' ? body.suggested : null,
         by
       )
     } else if (action === 'accept') {
