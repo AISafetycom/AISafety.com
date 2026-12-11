@@ -108,6 +108,7 @@ import {
   type RuleInstant,
   type RulePublic,
 } from './queue-rule-instant'
+import { ruleOriginOf, type RuleOrigin } from './queue-rule-story'
 import { rewritePublic } from './queue-rule-public'
 import { alreadyRepliedOf, type AlreadyReplied } from './queue-already'
 import {
@@ -331,6 +332,10 @@ export interface QueueItem {
    *  writes it only on "apply". */
   rulePublic: RulePublic | null
   rulePublicChoice: PublicChoice | null
+  /** Rule: how it came about, in a few plain words (proposal `story`, the
+   *  Mac's stories duty), and the Queue item it came from, for the top of
+   *  its card (queue-rule-story.ts). */
+  ruleOrigin?: RuleOrigin | null
   /** Rule: it goes in only on the owner's own Apply (proposal
    *  `bryce_applies`: proposed in a teammate's chat, or drafted from a
    *  decision a teammate made). Its card is drawn from its edits, below,
@@ -1057,6 +1062,7 @@ function rowToItem(
     rulePublicChoice,
     ...(kind === 'Rule'
       ? {
+          ruleOrigin: ruleOriginOf(proposal),
           ruleEdits: isRecord(proposal) ? ruleEditsOf(proposal.edits) : null,
           ruleHand: isRecord(proposal) ? handEditOf(proposal[HAND_EDIT]) : null,
         }

@@ -180,6 +180,10 @@ import {
   type RuleEdit,
   type RuleMark,
 } from '@/lib/admin/queue-rule-edits'
+import {
+  originButtonLabel,
+  type RuleOrigin,
+} from '@/lib/admin/queue-rule-story'
 import { readable } from '@/lib/admin/queue-rule-public'
 import type { ChatKind } from '@/lib/admin/queue-team-chat'
 import { teamChatFetch } from '@/lib/admin/queue-team-chat-transport'
@@ -206,8 +210,10 @@ import Chat, {
   AnsweredReviewCard,
   CharCount,
   descriptionCap,
+  drawInline,
   type Decided,
 } from './Chat'
+import { parseInline } from '@/lib/admin/queue-markdown'
 import RejectReason, { type RejectReasonControl } from './RejectReason'
 import FieldPicker from './FieldPicker'
 import FieldFlags, { type PictureHeld } from './FieldFlags'
@@ -215,7 +221,6 @@ import {
   FLAG_VERDICTS,
   shownFlags,
   shownPictures,
-  withFlags,
   wordDiff,
 } from '@/lib/admin/queue-field-flags'
 import type { FableChange } from '@/lib/admin/queue-fable'
@@ -493,6 +498,8 @@ const ICON = {
   copy: '/images/icons/copy.svg',
   table: '/images/icons/table.svg',
   arrow: '/images/icons/arrow-right.svg',
+  chat: '/images/icons/speech-bubble-sparkle.svg',
+  picture: '/images/icons/pic.svg',
   timer: '/images/icons/timer.svg',
   download: '/images/icons/download.svg',
   done: '/images/icons/check-in-circle.svg',
@@ -534,6 +541,12 @@ const RULEBOOKS: ReadonlyArray<{
   { name: 'Broom review', icon: ICON.stars, heading: 'Change Review' },
   { name: 'Broom', icon: ICON.broom },
   { name: 'Discord intake', icon: ICON.discord },
+  // The two the Mac added since (rulebook.py: chat-lessons.md, 27 Nov 2026;
+  // logo_prep.py, 8 Dec 2026): their rules sat under Other with their name
+  // left in the heading (Bryce, 11 Dec 2026: "Shouldn't logo prep or queue
+  // chat also not be inside this header with a colon?").
+  { name: 'Queue chat', icon: ICON.chat },
+  { name: 'Logo Prep', icon: ICON.picture },
 ]
 const NO_RULEBOOK_LABEL = 'Other'
 
@@ -562,8 +575,24 @@ function bareRuleTitle(item: QueueItem): string {
   return title.slice(book.name.length + 1).trimStart() || item.title
 }
 
+/** The rulebook a rule changes, beside its source in the item's top row:
+ *  the heading under it is the rule alone (Bryce, 11 Dec 2026, on "Fable
+ *  Review: A rejection about …": "Instead of a colon, let's have the Fable
+ *  review or whatever thing it is separate"); it stands in for the
+ *  source, which on a rule is always Teach. Nothing for other items. */
+function RuleBookTag({ item }: { item: QueueItem }) {
+  const book = isRule(item) ? ruleBookOf(item) : null
+  if (!book) return null
+  return (
+    <span className={styles.source}>
+      <Icon src={book.icon} size={12} />
+      {book.name}
+    </span>
+  )
+}
+
 /** The icon in an item's row: what a rule changes, else where the item
- *  came from. The source pill keeps the book for a rule ("Teach"). */
+ *  came from. */
 function rowIcon(item: QueueItem): string {
   if (!isRule(item)) return sourceIcon(item)
   return ruleBookOf(item)?.icon ?? ICON.rule
@@ -3082,9 +3111,10 @@ function QueueInbox({
   }, [load])
 
   // A "#rec…" in the address (the Secretary note's "Queued:" link, or one
-  // Bryce copied from his own address bar) opens that item; one already
-  // decided shows in the done list. The same happens when the hash changes
-  // while the page is open.
+  // Bryce copied from his own address bar, or a rule's button to the item
+  // it came from) opens that item; one already decided opens among the
+  // decisions. The same happens when the hash changes while the page is
+  // open.
   useEffect(() => {
     if (!items || !wantedRef.current) return
     const id = wantedRef.current
@@ -3109,9 +3139,20 @@ function QueueInbox({
       return
     }
     setSelectedId(id)
-    if (!isOpen(hit)) setShowDone(true)
-    // The list shows one kind at a time; the linked item's kind wins.
-    else setKind(kindOf(hit))
+    if (!isOpen(hit)) {
+      // Opened among the decisions, as a click on it there would (a rule's
+      // "Open … in the Queue" button, 11 Dec 2026: the item itself, not
+      // just its row in the list).
+      setShowDone(true)
+      setDoneOpen(true)
+    } else {
+      // Back from a decision opened that way lands on the open item, not
+      // on the done list.
+      setShowDone(false)
+      setDoneOpen(false)
+      // The list shows one kind at a time; the linked item's kind wins.
+      setKind(kindOf(hit))
+    }
     // The focus-keeping effect below runs in this same pass, before the
     // selection above has landed; it clears the ref and stands aside.
   }, [items])
@@ -6786,67 +6827,15 @@ function QueueInbox({
           break
         }
         case 'c': {
-          // Use the fields Fable would change, all at once (Bryce, 16 Nov
-          // 2026). They go into the edits, like anything typed by hand.
-          if (
-            !canEdit ||
-            !item ||
-            !item.fieldFlags ||
-            item.type !== 'Add' ||
-            !FLAG_VERDICTS.has(item.verdict ?? '') ||
-            item.status === 'Revising' ||
-            !(isOpen(item) || setAsideUntil(item))
-          ) {
-            break
-          }
-          const next = withFlags(
-            item.fieldFlags.flags,
-            live[item.id]?.fields ?? item.fields ?? {},
-            d.edits
-          )
-          if (Object.keys(next).some(k => next[k] !== d.edits[k])) {
+          // On a rule, the Queue item it came from, in a new tab, as the
+          // card's button opens it (Bryce, 11 Dec 2026: "let's make C open
+          // the listing which caused the rule"). Until then C used all of
+          // Fable's field fixes at once, which since 19 Nov 2026 go straight
+          // onto the record: none were left waiting for it.
+          const row = item?.type === 'Rule' ? item.ruleOrigin?.row : null
+          if (row) {
             e.preventDefault()
-            setDraft(item.id, { edits: next })
-          }
-          // A proposed logo goes onto the record, as its Use does. Only
-          // once the record has been read: the flag must still be open.
-          const held = live[item.id]?.fields
-          if (held) {
-            const nowOf = (k: string): PictureHeld => {
-              const v = held[k]
-              const url =
-                Array.isArray(v) && typeof v[0] === 'string' ? v[0] : null
-              if (!url) return null
-              const meta = attachmentMeta.get(url)
-              return {
-                url,
-                filename: meta?.filename ?? null,
-                size: meta?.size ?? null,
-              }
-            }
-            const id = item.id
-            for (const { flag } of shownPictures(
-              item.fieldFlags.pictures,
-              nowOf,
-              item.preparedLogos ?? []
-            ).filter(x => x.state === 'open')) {
-              e.preventDefault()
-              void writePicture(
-                id,
-                flag.field,
-                { prepared: flag.to.file },
-                'upload'
-              )
-                .then(urls => {
-                  setLiveField(id, flag.field, urls)
-                  forgetCard(item)
-                })
-                .catch((err: unknown) =>
-                  setDraft(id, {
-                    error: `${flag.field}: ${err instanceof Error ? err.message : String(err)}`,
-                  })
-                )
-            }
+            window.open(originHref(row), '_blank', 'noopener')
           }
           break
         }
@@ -6949,7 +6938,7 @@ function QueueInbox({
           // The page tag's link: the live page at this record's card, the
           // name copied on the way, as a click on the tag does (Bryce, 19
           // Sept 2026: "Make D open this link").
-          if (item?.page) {
+          if (item?.page && !isRule(item)) {
             e.preventDefault()
             copyListingName(item)
             window.open(livePageUrl(item), '_blank', 'noopener')
@@ -7572,7 +7561,9 @@ function QueueInbox({
                                         Boolean(draft(item.id).error)
                                       }
                                       fable={fableMarks[item.id]}
-                                      showPage={section === 'rules'}
+                                      // Grouped by page (or rulebook): no page
+                                      // on the row.
+                                      showPage={false}
                                       bareRule={section === 'rules'}
                                       onClick={() => select(item.id)}
                                       onLogoError={() => logoDied(item)}
@@ -7640,6 +7631,7 @@ function QueueInbox({
             ) : pane === 'done' ? (
               <DoneList
                 items={ordered.doneHits}
+                kind={kind}
                 activeId={selectedId}
                 search={search}
                 busyFor={id => draft(id).busy}
@@ -8110,10 +8102,7 @@ function QueueInbox({
               <dt>
                 <kbd>C</kbd>
               </dt>
-              <dd>
-                use the fields Fable would change on an addition it said to
-                publish; they go out with Publish, and each has its own Undo
-              </dd>
+              <dd>on a rule, open the item it came from in a new tab</dd>
               <dt>
                 <kbd>P</kbd>
               </dt>
@@ -8575,8 +8564,14 @@ function Row({
           <BackTag item={item} />
           <PassedTag item={item} />
           {showKind && <span>{KIND_WORD[item.type]}</span>}
-          {item.source !== 'Comb' && <span>{item.source}</span>}
-          {showPage && item.page && <span>{pageLabel(item)}</span>}
+          {/* Not "Teach" on a rule: every rule is one (11 Dec 2026). */}
+          {item.source !== 'Comb' && !isRule(item) && (
+            <span>{item.source}</span>
+          )}
+          {/* A rule's page is only where it was taught (see Detail). */}
+          {showPage && item.page && !isRule(item) && (
+            <span>{pageLabel(item)}</span>
+          )}
           {/* A decision (in search results) says what was done, not
               what Fable thought. */}
           {!isOpen(item) ? (
@@ -10872,13 +10867,24 @@ function Detail({
         )}
         <div className={styles.detailHead}>
           <div className={styles.pills}>
-            <span className={styles.source}>
-              <Icon src={sourceIcon(item)} size={12} />
-              {item.source}
-            </span>
+            {/* Every rule's source is Teach (all 210 rule rows by
+                11 Dec 2026), so a rule shows its rulebook in its place
+                (Bryce: "Is the teach part redundant?"). */}
+            {isRule(item) ? (
+              <RuleBookTag item={item} />
+            ) : (
+              <span className={styles.source}>
+                <Icon src={sourceIcon(item)} size={12} />
+                {item.source}
+              </span>
+            )}
             {/* The verdict heads the panel on the right, so it is not
                 repeated here. */}
-            {item.page && (
+            {/* Not on a rule: its page is only where the decision that
+                taught it was made, and most rules apply on every page
+                (Bryce, 11 Dec 2026: "surely some rules apply to multiple
+                resource pages"). How it came about names that page. */}
+            {item.page && !isRule(item) && (
               // The live page, landing on this record's card (every card
               // carries its record id as an anchor) so the change can be
               // checked on the site.
@@ -10989,7 +10995,9 @@ function Detail({
           {/* With a card on show the heading only repeats what Broom found
               (or the record's name), so it is left out. */}
           {!showsCard && (
-            <h2 className={styles.title}>{splitTitle(item).heading}</h2>
+            <h2 className={styles.title}>
+              {isRule(item) ? bareRuleTitle(item) : splitTitle(item).heading}
+            </h2>
           )}
         </div>
 
@@ -13602,13 +13610,8 @@ function RuleCard({
   if (item.ruleMark) {
     return (
       <section className={styles.block}>
+        <RuleOriginBlock origin={item.ruleOrigin} />
         <p className={styles.note}>{ruleMarkLine(item.ruleMark)}</p>
-        <RuleEdits
-          edits={item.ruleEdits}
-          hand={item.ruleHand}
-          edit={wordingEdit}
-          disabled={disabled}
-        />
         {!policy &&
           (test ? (
             <RuleTestStat test={test} />
@@ -13616,6 +13619,34 @@ function RuleCard({
             <p className={styles.note}>Not tested on your past decisions.</p>
           ))}
         <RuleNeedsYou test={test} />
+        {/* The words Apply writes, folded: the box above says what the rule
+            is for, and the wording is long (Bryce, 11 Dec 2026: "let's move
+            this under a drop-down"). The test line stays above it. */}
+        {item.ruleEdits ? (
+          <details className={styles.findingMore}>
+            <summary>
+              Exact wording
+              <WordingMark
+                hand={item.ruleHand}
+                edit={wordingEdit}
+                indexes={item.ruleEdits.map((_, i) => i)}
+              />
+            </summary>
+            <div className={styles.block}>
+              <p className={styles.note}>
+                This is what Apply writes, read from the rule’s own edits.
+              </p>
+              <RuleEdits
+                edits={item.ruleEdits}
+                edit={wordingEdit}
+                disabled={disabled}
+                heads={false}
+              />
+            </div>
+          </details>
+        ) : (
+          <RuleEdits edits={item.ruleEdits} />
+        )}
         {item.rulePublic && (
           <PublicWording
             wording={item.rulePublic}
@@ -13626,19 +13657,21 @@ function RuleCard({
           />
         )}
         <RulePublicEdits edits={item.rulePublicEdits} />
-        <RuleDescribed item={item} />
       </section>
     )
   }
   return (
     <section className={styles.block}>
-      {from?.listing && (
-        // Drafted minutes after one decision: the listing it came from.
-        <p className={styles.note}>
-          From your decision on {from.listing}
-          {from.page ? ` (${from.page})` : ''}
-        </p>
-      )}
+      <RuleOriginBlock
+        origin={item.ruleOrigin}
+        // Drafted minutes after one decision: until the Mac has written how
+        // it came about, the listing it came from.
+        fallback={
+          from?.listing
+            ? `From your decision on ${from.listing}${from.page ? ` (${from.page})` : ''}.`
+            : null
+        }
+      />
       <p className={styles.summary}>{lead}</p>
       {policy ? (
         // The policy check's rows change aisafety.com/listing-policy only;
@@ -13688,15 +13721,62 @@ function RuleCard({
   )
 }
 
+/** How a rule came about, and a button to the Queue item it came from
+ *  (Bryce, 11 Dec 2026, on a rule Rob proposed: "I don't want to read the
+ *  massive box of text. Maybe we should have a paragraph explaining how the
+ *  rule came about. Also, it would be good to have a button which goes to
+ *  the listing … in queue"). The words are the Mac's summary of the rows
+ *  (queue-rule-story.ts), never what Apply writes. The button is the
+ *  Queue's "#rec…" address, which the page opens like any other: the item
+ *  under Additions or Changes, or opened among the decisions. It opens in a
+ *  new browser tab, so the rule and the listing are a tab apart (Bryce,
+ *  11 Dec 2026: "so I can easily flick between the listing and the
+ *  rule"). */
+function RuleOriginBlock({
+  origin,
+  fallback = null,
+}: {
+  origin: RuleOrigin | null | undefined
+  fallback?: string | null
+}) {
+  const text = origin?.text ?? fallback
+  if (!text && !origin?.row) return null
+  return (
+    <div className={styles.ruleOrigin}>
+      <h3 className={styles.h3}>How it came about</h3>
+      {text && <p className={styles.summary}>{text}</p>}
+      {origin?.row && (
+        <a
+          className={`${styles.button} ${styles.ruleOriginOpen}`}
+          href={originHref(origin.row)}
+          target="_blank"
+          rel="noopener"
+        >
+          {originButtonLabel(origin)}
+          <Icon src={ICON.arrow} size={12} />
+          {/* C opens it too, from anywhere on the rule (the key handler). */}
+          <kbd>C</kbd>
+        </a>
+      )}
+    </div>
+  )
+}
+
+/** The Queue page opened on one item: what the rule card's button and C
+ *  open in a new tab. */
+function originHref(row: string): string {
+  return `/admin/queue#${row}`
+}
+
 /** Where a marked rule came from, in a line over its edits. */
 function ruleMarkLine(mark: RuleMark): string {
   const whose = mark.name ? `${firstName(mark.name)}’s` : 'a teammate’s'
   if (mark.own) {
-    return 'Proposed in your Fable chat, so it’s yours to apply. This is what Apply writes, read from the rule’s own edits.'
+    return 'Proposed in your Fable chat, so it’s yours to apply.'
   }
   return mark.chat
-    ? `Proposed in ${whose} Fable chat. This is what Apply writes, read from the rule’s own edits.`
-    : `Drafted from ${mark.name ? `a decision ${firstName(mark.name)} made` : 'a teammate’s decision'}. This is what Apply writes, read from the rule’s own edits.`
+    ? `Proposed in ${whose} Fable chat.`
+    : `Drafted from ${mark.name ? `a decision ${firstName(mark.name)} made` : 'a teammate’s decision'}.`
 }
 
 /** What Apply writes for a rule, read off its edits (queue-rule-edits.ts):
@@ -13708,11 +13788,15 @@ function RuleEdits({
   hand = null,
   edit = null,
   disabled = false,
+  heads = true,
 }: {
   edits: RuleEdit[] | null | undefined
   hand?: HandEdit | null
   edit?: WordingEdit | null
   disabled?: boolean
+  /** Each edit under its own "Exact wording" heading; off inside the
+   *  card's fold, whose summary is that heading. */
+  heads?: boolean
 }) {
   if (!edits) {
     return (
@@ -13729,7 +13813,7 @@ function RuleEdits({
         const shown = shownEdit(e)
         return (
           <Fragment key={i}>
-            <WordingHead hand={hand} edit={edit} indexes={[i]} />
+            {heads && <WordingHead hand={hand} edit={edit} indexes={[i]} />}
             <p className={styles.note}>In {shown.file}</p>
             {!editChanges(e) ? (
               <p className={styles.note}>This edit changes nothing.</p>
@@ -13750,7 +13834,7 @@ function RuleEdits({
               <>
                 <h3 className={styles.h3}>Replaces</h3>
                 <blockquote className={`${styles.quote} ${styles.from}`}>
-                  {shown.out}
+                  <RuleText text={shown.out} />
                 </blockquote>
               </>
             )}
@@ -13803,24 +13887,45 @@ function WordingHead({
   edit: WordingEdit | null
   indexes: number[]
 }) {
+  return (
+    <h3 className={styles.h3}>
+      Exact wording
+      <WordingMark hand={hand} edit={edit} indexes={indexes} />
+    </h3>
+  )
+}
+
+/** Beside "Exact wording": "saving" while words for one of `indexes` are
+ *  on their way, else who typed them when someone did. */
+function WordingMark({
+  hand,
+  edit,
+  indexes,
+}: {
+  hand: HandEdit | null | undefined
+  edit: WordingEdit | null
+  indexes: number[]
+}) {
   const saving =
     edit?.text != null &&
     edit.editing !== edit.text.index &&
     indexes.includes(edit.text.index)
+  if (saving) return <em className={styles.edited}>saving</em>
+  if (!hand) return null
   return (
-    <h3 className={styles.h3}>
-      Exact wording
-      {saving ? (
-        <em className={styles.edited}>saving</em>
-      ) : (
-        hand && (
-          <em className={styles.edited}>
-            edited by {hand.by ? firstName(hand.by) : 'hand'}
-          </em>
-        )
-      )}
-    </h3>
+    <em className={styles.edited}>
+      edited by {hand.by ? firstName(hand.by) : 'hand'}
+    </em>
   )
+}
+
+/** A rule's words as its rulebook (Markdown) reads them: **bold**,
+ *  *italic* and `code` drawn, line breaks kept, never a link (the box is
+ *  a click target for editing). The edit box itself keeps the marks as
+ *  typed, since those are what the file holds. */
+function RuleText({ text }: { text: string }) {
+  const kids = useMemo(() => parseInline(text, false), [text])
+  return <>{drawInline(kids)}</>
 }
 
 /** The words one of a rule's edits puts in its file (`text`, as the card
@@ -13902,13 +14007,15 @@ function Wording({
             }
           }}
         >
-          {shown}
+          <RuleText text={shown} />
           <span className={styles.draftHint}>
             <Icon src={ICON.pencil} size={12} />
           </span>
         </blockquote>
       ) : (
-        <blockquote className={styles.quote}>{shown}</blockquote>
+        <blockquote className={styles.quote}>
+          <RuleText text={shown} />
+        </blockquote>
       )}
       {edit?.error && edit.editing === index && (
         <p className={styles.error}>{edit.error}</p>
@@ -13928,46 +14035,6 @@ function RulePublicEdits({ edits }: { edits: RuleEdit[] | null | undefined }) {
       </p>
       <RuleEdits edits={edits} />
     </>
-  )
-}
-
-/** What the row says about a marked rule, in its own words: never what
- *  Apply writes, so it is folded away and says whose words they are. */
-function RuleDescribed({ item }: { item: QueueItem }) {
-  if (!item.summary && !item.ruleWording && !item.ruleWas && !item.appliesTo) {
-    return null
-  }
-  return (
-    <details className={styles.findingMore}>
-      <summary>
-        {item.ruleMark?.chat
-          ? 'The chat’s own description'
-          : 'The row’s own description'}
-      </summary>
-      <div className={styles.block}>
-        <p className={styles.note}>
-          Written about the rule, not by it: Apply writes only the edits above.
-        </p>
-        {item.summary && <p className={styles.ruleMore}>{item.summary}</p>}
-        {item.appliesTo && (
-          <p className={styles.note}>Applies to {item.appliesTo}</p>
-        )}
-        {item.ruleWording && (
-          <>
-            <h3 className={styles.h3}>Described wording</h3>
-            <blockquote className={styles.quote}>{item.ruleWording}</blockquote>
-          </>
-        )}
-        {item.ruleWas && (
-          <>
-            <h3 className={styles.h3}>Described as replacing</h3>
-            <blockquote className={`${styles.quote} ${styles.from}`}>
-              {item.ruleWas}
-            </blockquote>
-          </>
-        )}
-      </div>
-    </details>
   )
 }
 
@@ -14033,7 +14100,7 @@ function RuleWording({
         <>
           <h3 className={styles.h3}>Replaces</h3>
           <blockquote className={`${styles.quote} ${styles.from}`}>
-            {item.ruleWas}
+            <RuleText text={item.ruleWas} />
           </blockquote>
         </>
       )}
@@ -14140,12 +14207,19 @@ function RulePopUp({
       {/* Only the middle scrolls, so a long wording never pushes the
           buttons out of reach. */}
       <div className={styles.rulePopBody}>
-        <p className={styles.rulePopLead}>{item.title}</p>
+        {/* The rulebook right over the rule, as a kicker. */}
+        <div>
+          <RuleBookTag item={item} />
+          <p className={styles.rulePopLead}>{bareRuleTitle(item)}</p>
+        </div>
         {item.ruleMark ? (
           // A rule that came by way of a teammate: what Apply writes, read
           // off its edits, never the words written about them.
           <>
-            <p className={styles.note}>{ruleMarkLine(item.ruleMark)}</p>
+            <p className={styles.note}>
+              {ruleMarkLine(item.ruleMark)} This is what Apply writes, read from
+              the rule’s own edits.
+            </p>
             <RuleEdits
               edits={item.ruleEdits}
               hand={item.ruleHand}
@@ -14338,7 +14412,7 @@ function PublicWording({
             }
           }}
         >
-          {shown}
+          <RuleText text={shown} />
           <span className={styles.draftHint}>
             <Icon src={ICON.pencil} size={12} />
           </span>
@@ -14429,9 +14503,18 @@ function Checked({ claims }: { claims: CheckedClaim[] }) {
 }
 
 /** A rule's lessons as the panel lists them: the line saying where Accept
- *  puts it is left out. */
+ *  puts it is left out, and so is the team chat's note that the rule waits
+ *  for an Apply, which every rule from a chat does (Bryce, 11 Dec 2026, on
+ *  "It is never applied by itself": "That's kind of redundant"). */
 function ruleReasonsShown(reasons: string[]): string[] {
-  return reasons.filter(r => !/^Accept puts it on /i.test(r))
+  return reasons
+    .filter(r => !/^Accept puts it on /i.test(r))
+    .map(r =>
+      r.replace(
+        /\s*It (?:is never applied by itself|goes in only when someone presses Apply)\./,
+        ''
+      )
+    )
 }
 
 function RuleReasons({ reasons }: { reasons: string[] }) {
@@ -14528,6 +14611,7 @@ function TabDone({
 
 function DoneList({
   items,
+  kind,
   activeId,
   search,
   busyFor,
@@ -14538,6 +14622,8 @@ function DoneList({
   fable,
 }: {
   items: QueueItem[]
+  /** The tab it was opened from: its section comes first. */
+  kind: Kind
   /** The decision picked in the search results: marked and scrolled to. */
   activeId: string | null
   /** The search in the box: `items` are its matches only. */
@@ -14566,6 +14652,21 @@ function DoneList({
   }, [activeId])
   const chats = items.filter(i => fable[i.id])
   const rest = items.filter(i => !fable[i.id])
+  // Additions, Changes and Rules apart, the tab it was opened from first
+  // (Bryce, 11 Dec 2026: "we should have a rules section in done today …
+  // additions and changes should be split into their own sections as
+  // well … maybe the done today should differ depending on where it's
+  // clicked from"). Every decision of the day stays in reach.
+  const groups = [
+    ...KINDS.filter(k => k.key === kind),
+    ...KINDS.filter(k => k.key !== kind),
+  ]
+    .map(k => ({
+      key: k.key,
+      label: k.label,
+      items: rest.filter(i => kindOf(i) === k.key),
+    }))
+    .filter(g => g.items.length > 0)
   const row = (item: QueueItem) => (
     <div
       key={item.id}
@@ -14596,11 +14697,26 @@ function DoneList({
       )}
       <span className={styles.rowBody}>
         <span className={styles.rowTitle}>
-          <Marked text={splitTitle(item).name ?? item.title} search={search} />
+          <Marked
+            text={
+              isRule(item)
+                ? bareRuleTitle(item)
+                : (splitTitle(item).name ?? item.title)
+            }
+            search={search}
+          />
         </span>
         <span className={styles.rowMeta}>
-          {item.source !== 'Comb' && <span>{item.source}</span>}
-          {item.page && <span>{pageLabel(item)}</span>}
+          {/* A rule: its rulebook, never "Teach" (every rule is one) or
+              the page it was taught on (11 Dec 2026). */}
+          {isRule(item) ? (
+            ruleBookOf(item) && <span>{ruleBookOf(item)?.name}</span>
+          ) : (
+            <>
+              {item.source !== 'Comb' && <span>{item.source}</span>}
+              {item.page && <span>{pageLabel(item)}</span>}
+            </>
+          )}
           <span
             className={`${styles.withIcon} ${isRejected(item) ? styles.no : styles.yes}`}
           >
@@ -14686,15 +14802,17 @@ function DoneList({
               <span className={styles.groupCount}>{chats.length}</span>
             </div>
             {chats.map(row)}
-            {rest.length > 0 && (
-              <div className={styles.doneGroupHead}>
-                Everything else
-                <span className={styles.groupCount}>{rest.length}</span>
-              </div>
-            )}
           </>
         )}
-        {rest.map(row)}
+        {groups.map(g => (
+          <Fragment key={g.key}>
+            <div className={styles.doneGroupHead}>
+              {g.label}
+              <span className={styles.groupCount}>{g.items.length}</span>
+            </div>
+            {g.items.map(row)}
+          </Fragment>
+        ))}
       </div>
     </div>
   )
