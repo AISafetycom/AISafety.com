@@ -182,6 +182,7 @@ import {
   type ForBryce,
   type Print,
   type Question,
+  type SentBack,
   type SuggestDid,
   type Suggestion,
 } from './queue-suggest'
@@ -2438,7 +2439,14 @@ async function decidedFor(
     at,
     decidedBy: by,
     did,
-    suggested: fb.kind === 'suggest' ? fb.did : 'ask',
+    // A suggestion sent back and decided before its author suggested
+    // again: what they had suggested.
+    suggested:
+      fb.kind === 'suggest' || fb.kind === 'back'
+        ? fb.kind === 'suggest'
+          ? fb.did
+          : fb.suggested
+        : 'ask',
     question: fb.kind === 'ask' ? fb.question : null,
     answer: fb.kind === 'ask' ? fb.answer : null,
     note,
@@ -4224,6 +4232,9 @@ export async function suggestItem(
         : null,
     sentEdits,
     sentReply: sentReply ?? null,
+    // The send-back it answers, so whoever decides it sees what they had
+    // asked for.
+    sentBack: fb?.kind === 'back' ? { note: fb.note, by: fb.sentBy } : null,
   }
   await patchQueueRow(item.id, {
     ...fields,
@@ -4270,6 +4281,67 @@ export async function withdrawItem(
     })
   }
   await patchQueueRow(item.id, fields)
+}
+
+/** A teammate's suggestion sent back to them by someone with full edit,
+ *  with a note on what to change, instead of a decision (queue-suggest.ts,
+ *  SentBack). Nothing is decided and nothing changes on the listing: the
+ *  row stays open with their edits and reply draft on it, and is theirs
+ *  again. `seen` is the time of the suggestion the page showed, so a newer
+ *  one is never sent back unread. */
+export async function sendBackItem(
+  item: QueueItem,
+  note: string,
+  seen: string | null,
+  by: string | null
+): Promise<void> {
+  requireOpen(item)
+  const s = openSuggestion(item.forBryce)
+  if (!s) {
+    throw new QueueError(
+      'No suggestion on it is waiting to send back. Reload the page.',
+      409
+    )
+  }
+  if (s.by === by) {
+    throw new QueueError(
+      'That is your own suggestion: take it back instead.',
+      409
+    )
+  }
+  if (seen !== s.at) {
+    throw new QueueError(
+      `${firstName(s.by)} changed the suggestion after your page loaded it. Here it is now. Look again, then send it back.`,
+      409
+    )
+  }
+  const n = note.trim().slice(0, FOR_BRYCE_MAX_TEXT)
+  if (!n) {
+    throw new QueueError(
+      `Write what ${firstName(s.by)} should change first.`,
+      400
+    )
+  }
+  const at = now()
+  const back: SentBack = {
+    kind: 'back',
+    by: s.by,
+    at,
+    sentBy: by,
+    note: n,
+    suggested: s.did,
+    reason: s.reason,
+  }
+  await patchQueueRow(item.id, {
+    [F.forBryce]: JSON.stringify(back),
+    [F.history]: historyWith(item, {
+      at,
+      by,
+      did: 'back',
+      suggested: { by: s.by, did: s.did },
+      note: n,
+    }),
+  })
 }
 
 /** "Ask Bryce": a question on any item, decided ones included. It waits in
