@@ -137,17 +137,18 @@ export default function CommunitiesClient({
 
   // Switching sets replaces the whole grid, so jump back to the top of the
   // listings (just below the global nav) for the new set. The new tab is
-  // drawn first (flushSync): the featured row shows under Online only, and
-  // a jump made before it comes or goes lands off by its height, because the
-  // browser then shifts the page to keep the filter bar where it was.
+  // drawn inside the jump (flushSync): the featured row shows under Online
+  // only, and as it comes or goes the browser moves the page by its height,
+  // so scrollToAnchor reads where the page was before it draws the new tab.
   function switchTab(next: CommunityTab) {
     if (next === tab) return
-    flushSync(() => {
-      clearOtherTabFilter(next)
-      setTab(next)
-    })
+    scrollToAnchor(toggleAnchorRef.current, () =>
+      flushSync(() => {
+        clearOtherTabFilter(next)
+        setTab(next)
+      })
+    )
     syncViewParam(next)
-    scrollToAnchor(toggleAnchorRef.current)
     trackViewSwitch('Communities', TAB_LABELS[next])
   }
 
