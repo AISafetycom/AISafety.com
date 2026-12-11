@@ -248,55 +248,6 @@ export function cleanStatusRows(raw: unknown): ChatStatusRows {
   return out
 }
 
-/** The copies' rows for someone else's list (Bryce, 2 December 2026: Rob's
- *  list should show his chats too): per Queue row, when Fable last replied
- *  in the owner's chat there. The asker's own copy, if they have one, is
- *  left out (their page has the thread itself); so is a record whose row
- *  id or time isn't the right shape. */
-export function copyStatusRows(
-  records: { fields?: Record<string, unknown> }[],
-  mine: string
-): ChatStatusRows {
-  const me = mine.trim().toLowerCase()
-  const out: ChatStatusRows = {}
-  for (const r of records) {
-    const f = r.fields ?? {}
-    const row = f[COPY_FIELD.row]
-    const last = f[COPY_FIELD.last]
-    const mail = f[COPY_FIELD.email]
-    if (typeof row !== 'string' || !/^rec[A-Za-z0-9]{14}$/.test(row)) continue
-    if (typeof last !== 'string' || !/^\d{4}-\d\d-\d\dT/.test(last)) continue
-    if (typeof mail === 'string' && mail.trim().toLowerCase() === me) continue
-    if ((out[row]?.last ?? '') < last) out[row] = { last }
-  }
-  return out
-}
-
-/** The owner's rows and the teammates' together, so an item Rob asked
- *  Fable about goes up under "Fable chats" too (Bryce, 30 November 2026:
- *  "it should go up in Fable chats"): the newer reply wins, and either one
- *  answering counts. */
-export function mergeStatusRows(
-  mine: ChatStatusRows,
-  theirs: ChatStatusRows
-): ChatStatusRows {
-  const out: ChatStatusRows = { ...mine }
-  for (const [id, t] of Object.entries(theirs)) {
-    const m = out[id]
-    if (!m) {
-      out[id] = t
-      continue
-    }
-    const last = (m.last ?? '') >= (t.last ?? '') ? m.last : t.last
-    const answering = m.answering || t.answering
-    out[id] = {
-      ...(last ? { last } : {}),
-      ...(answering ? { answering: true } : {}),
-    }
-  }
-  return out
-}
-
 /** Where moving on goes first (Tab, the down arrow, auto-advance): of
  *  `walk`, an item that the person's OWN chat with Fable has a finished
  *  reply on, not read yet, the one whose reply came first (Bryce, 13 Oct
@@ -305,9 +256,9 @@ export function mergeStatusRows(
  *  chat on an item does not count: nobody here is waiting on that reply,
  *  so jumping to it took the walk to what looked like a random listing
  *  (Bryce, 11 Dec 2026: "sometimes it jumps to a random listing in the
- *  list instead of the very next one"). Its row keeps its bar and its
- *  place under Fable chats, and the walk reaches it in list order. A
- *  reply still being written waits its turn. */
+ *  list instead of the very next one"). The page now passes only its own
+ *  chat's rows; the walk reaches anyone else's chatted item in list
+ *  order. A reply still being written waits its turn. */
 export function ownReplyFirst<T extends { id: string }>(
   walk: readonly T[],
   own: ChatStatusRows,

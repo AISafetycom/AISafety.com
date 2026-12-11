@@ -6,12 +6,10 @@ import {
   cleanTeamOthers,
   cleanThreads,
   copyEmail,
-  copyStatusRows,
   copyThread,
   COPY_FIELD,
   firstName,
   interleave,
-  mergeStatusRows,
   otherMessages,
   othersSince,
   OTHERS_SENT_MAX,
@@ -153,67 +151,6 @@ describe('cleanStatusRows', () => {
     for (const raw of [null, undefined, 'x', 3, ['recAAAAAAAAAAAAAA']]) {
       expect(cleanStatusRows(raw)).toEqual({})
     }
-  })
-})
-
-describe('mergeStatusRows', () => {
-  it('adds the teammates’ rows, the newer reply winning', () => {
-    expect(
-      mergeStatusRows(
-        {
-          recAAAAAAAAAAAAAA: { last: '2026-11-30T10:00:00Z' },
-          recBBBBBBBBBBBBBB: { last: '2026-11-30T12:00:00Z' },
-        },
-        {
-          recAAAAAAAAAAAAAA: { last: '2026-11-30T11:00:00Z' },
-          recBBBBBBBBBBBBBB: { last: '2026-11-30T09:00:00Z', answering: true },
-          recCCCCCCCCCCCCCC: { last: '2026-11-29T09:00:00Z' },
-        }
-      )
-    ).toEqual({
-      recAAAAAAAAAAAAAA: { last: '2026-11-30T11:00:00Z' },
-      recBBBBBBBBBBBBBB: { last: '2026-11-30T12:00:00Z', answering: true },
-      recCCCCCCCCCCCCCC: { last: '2026-11-29T09:00:00Z' },
-    })
-  })
-})
-
-describe('copyStatusRows', () => {
-  const copy = (row: unknown, last: unknown, email = 'bryce@example.org') => ({
-    fields: {
-      [COPY_FIELD.row]: row,
-      [COPY_FIELD.last]: last,
-      [COPY_FIELD.email]: email,
-    },
-  })
-  it('gives each copied chat’s last reply, by Queue row', () => {
-    expect(
-      copyStatusRows(
-        [
-          copy('recAAAAAAAAAAAAAA', '2026-12-02T05:00:00Z'),
-          copy('recBBBBBBBBBBBBBB', '2026-12-01T09:00:00Z'),
-        ],
-        'rob@example.org'
-      )
-    ).toEqual({
-      recAAAAAAAAAAAAAA: { last: '2026-12-02T05:00:00Z' },
-      recBBBBBBBBBBBBBB: { last: '2026-12-01T09:00:00Z' },
-    })
-  })
-  it('leaves out the asker’s own copy and anything misshapen', () => {
-    expect(
-      copyStatusRows(
-        [
-          copy('recAAAAAAAAAAAAAA', '2026-12-02T05:00:00Z', 'Rob@Example.org'),
-          copy('not-a-row', '2026-12-02T05:00:00Z'),
-          copy('recBBBBBBBBBBBBBB', ''),
-          copy('recCCCCCCCCCCCCCC', 'yesterday'),
-          copy('recDDDDDDDDDDDDDD', 12),
-          { fields: undefined },
-        ],
-        'rob@example.org'
-      )
-    ).toEqual({})
   })
 })
 
