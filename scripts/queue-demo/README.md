@@ -116,6 +116,12 @@ with the "Mac" dot at the top right.
    is under **From Bryce** with the note on top and no Got it; suggest again
    and Bryce's card shows "You sent it back first" with the old note.
 
+   To reply to the note instead: as Rob, press **Reply to Bryce** on that
+   card (or Z, or Ask Bryce in the bar). The question goes to Bryce's From
+   Rob with the note above it. Bryce answers; Rob's card shows the note,
+   the question and the answer, still with no Got it, and Reply to Bryce
+   asks a follow-up that keeps the first question too.
+
 7. Start again from the seed at any time by deleting
    `.admin-dev/queue-demo.json` (the next request writes a fresh one), or by
    running `start.sh` with `--reset`. The server's log names every write

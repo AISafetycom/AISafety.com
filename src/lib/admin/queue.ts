@@ -167,6 +167,7 @@ import {
   editsApart,
   editsPrint,
   effectiveEdits,
+  exchangeBefore,
   firstName,
   forBryceOf,
   isWaiting,
@@ -176,6 +177,7 @@ import {
   openSuggestion,
   partWords,
   replyPrint,
+  standingBack,
   suggestWord,
   textChange,
   unseenParts,
@@ -4266,6 +4268,7 @@ export async function suggestItem(
     JSON.stringify(sent).length <= MAX_SENT_EDITS ? { ...sent } : null
   const text = (v: string | null) =>
     (v ?? '').trim().slice(0, FOR_BRYCE_MAX_TEXT) || null
+  const stood = fb?.by === by ? standingBack(fb) : null
   const suggestion: Suggestion = {
     kind: 'suggest',
     by,
@@ -4289,8 +4292,8 @@ export async function suggestItem(
     sentEdits,
     sentReply: sentReply ?? null,
     // The send-back it answers, so whoever decides it sees what they had
-    // asked for.
-    sentBack: fb?.kind === 'back' ? { note: fb.note, by: fb.sentBy } : null,
+    // asked for. A question about the send-back came between, maybe.
+    sentBack: stood ? { note: stood.note, by: stood.sentBy } : null,
   }
   await patchQueueRow(item.id, {
     ...fields,
@@ -4327,7 +4330,13 @@ export async function withdrawItem(
       403
     )
   }
-  const fields: Record<string, unknown> = { [F.forBryce]: null }
+  // Their question about a send-back, taken back: the send-back stands
+  // again, so the item stays theirs to change.
+  const stood =
+    fb.kind === 'ask' && isWaiting(fb) && fb.by === by ? standingBack(fb) : null
+  const fields: Record<string, unknown> = {
+    [F.forBryce]: stood ? JSON.stringify(stood) : null,
+  }
   if (isWaiting(fb)) {
     fields[F.history] = historyWith(item, {
       at: now(),
@@ -4402,7 +4411,8 @@ export async function sendBackItem(
 
 /** "Ask Bryce": a question on any item, decided ones included. It waits in
  *  the From section of everyone with full edit until one of them answers
- *  it on the card or decides the item. */
+ *  it on the card or decides the item. Asked on their own sent-back item
+ *  or answered question, it keeps what came before (exchangeBefore). */
 export async function askItem(
   item: QueueItem,
   question: string,
@@ -4428,6 +4438,7 @@ export async function askItem(
     answer: null,
     answeredBy: null,
     answeredAt: null,
+    ...exchangeBefore(fb, by),
   }
   await patchQueueRow(item.id, {
     [F.forBryce]: JSON.stringify(asked),
