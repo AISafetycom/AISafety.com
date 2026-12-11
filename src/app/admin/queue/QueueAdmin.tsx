@@ -177,6 +177,10 @@ import {
   type RuleEdit,
   type RuleMark,
 } from '@/lib/admin/queue-rule-edits'
+import {
+  originButtonLabel,
+  type RuleOrigin,
+} from '@/lib/admin/queue-rule-story'
 import { readable } from '@/lib/admin/queue-rule-public'
 import type { ChatKind } from '@/lib/admin/queue-team-chat'
 import { teamChatFetch } from '@/lib/admin/queue-team-chat-transport'
@@ -3040,9 +3044,10 @@ function QueueInbox({
   }, [load])
 
   // A "#rec…" in the address (the Secretary note's "Queued:" link, or one
-  // Bryce copied from his own address bar) opens that item; one already
-  // decided shows in the done list. The same happens when the hash changes
-  // while the page is open.
+  // Bryce copied from his own address bar, or a rule's button to the item
+  // it came from) opens that item; one already decided opens among the
+  // decisions. The same happens when the hash changes while the page is
+  // open.
   useEffect(() => {
     if (!items || !wantedRef.current) return
     const id = wantedRef.current
@@ -3067,9 +3072,20 @@ function QueueInbox({
       return
     }
     setSelectedId(id)
-    if (!isOpen(hit)) setShowDone(true)
-    // The list shows one kind at a time; the linked item's kind wins.
-    else setKind(kindOf(hit))
+    if (!isOpen(hit)) {
+      // Opened among the decisions, as a click on it there would (a rule's
+      // "Open … in the Queue" button, 11 Dec 2026: the item itself, not
+      // just its row in the list).
+      setShowDone(true)
+      setDoneOpen(true)
+    } else {
+      // Back from a decision opened that way lands on the open item, not
+      // on the done list.
+      setShowDone(false)
+      setDoneOpen(false)
+      // The list shows one kind at a time; the linked item's kind wins.
+      setKind(kindOf(hit))
+    }
     // The focus-keeping effect below runs in this same pass, before the
     // selection above has landed; it clears the ref and stands aside.
   }, [items])
@@ -13285,6 +13301,7 @@ function RuleCard({
   if (item.ruleMark) {
     return (
       <section className={styles.block}>
+        <RuleOriginBlock origin={item.ruleOrigin} />
         <p className={styles.note}>{ruleMarkLine(item.ruleMark)}</p>
         <RuleEdits
           edits={item.ruleEdits}
@@ -13315,13 +13332,16 @@ function RuleCard({
   }
   return (
     <section className={styles.block}>
-      {from?.listing && (
-        // Drafted minutes after one decision: the listing it came from.
-        <p className={styles.note}>
-          From your decision on {from.listing}
-          {from.page ? ` (${from.page})` : ''}
-        </p>
-      )}
+      <RuleOriginBlock
+        origin={item.ruleOrigin}
+        // Drafted minutes after one decision: until the Mac has written how
+        // it came about, the listing it came from.
+        fallback={
+          from?.listing
+            ? `From your decision on ${from.listing}${from.page ? ` (${from.page})` : ''}.`
+            : null
+        }
+      />
       <p className={styles.summary}>{lead}</p>
       {policy ? (
         // The policy check's rows change aisafety.com/listing-policy only;
@@ -13368,6 +13388,40 @@ function RuleCard({
         </details>
       )}
     </section>
+  )
+}
+
+/** How a rule came about, and a button to the Queue item it came from
+ *  (Bryce, 11 Dec 2026, on a rule Rob proposed: "I don't want to read the
+ *  massive box of text. Maybe we should have a paragraph explaining how the
+ *  rule came about. Also, it would be good to have a button which goes to
+ *  the listing … in queue"). The words are the Mac's summary of the rows
+ *  (queue-rule-story.ts), never what Apply writes. The button is a "#rec…"
+ *  address, which the page opens like any other: the item in its own tab,
+ *  or opened among the decisions, and Back returns to the rule. */
+function RuleOriginBlock({
+  origin,
+  fallback = null,
+}: {
+  origin: RuleOrigin | null | undefined
+  fallback?: string | null
+}) {
+  const text = origin?.text ?? fallback
+  if (!text && !origin?.row) return null
+  return (
+    <div className={styles.ruleOrigin}>
+      <h3 className={styles.h3}>How it came about</h3>
+      {text && <p className={styles.summary}>{text}</p>}
+      {origin?.row && (
+        <a
+          className={`${styles.button} ${styles.ruleOriginOpen}`}
+          href={`#${origin.row}`}
+        >
+          {originButtonLabel(origin)}
+          <Icon src={ICON.arrow} size={12} />
+        </a>
+      )}
+    </div>
   )
 }
 

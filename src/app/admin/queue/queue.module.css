@@ -1686,6 +1686,23 @@ a.pageNav:hover {
   color: var(--q-text);
 }
 
+/* How a rule came about, at the top of its card, and the button to the
+   item it came from (RuleOriginBlock, 11 Dec 2026): read before the rule's
+   own words, so it sits in a box of its own like Fable's verdict. */
+.ruleOrigin {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--q-border-strong);
+  border-radius: 8px;
+  background: var(--q-panel-2);
+}
+
+.ruleOriginOpen {
+  justify-self: start;
+  text-decoration: none;
+}
+
 /* A rule's one line on its test (RuleCard): how many past decisions, then
    each outcome's count as its small coloured label. */
 .ruleStat {
