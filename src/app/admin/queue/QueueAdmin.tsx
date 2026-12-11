@@ -193,11 +193,7 @@ import {
 import { readable } from '@/lib/admin/queue-rule-public'
 import type { ChatKind } from '@/lib/admin/queue-team-chat'
 import { teamChatFetch } from '@/lib/admin/queue-team-chat-transport'
-import {
-  cleanStatusRows,
-  mergeStatusRows,
-  ownReplyFirst,
-} from '@/lib/admin/queue-chat-shared'
+import { cleanStatusRows, ownReplyFirst } from '@/lib/admin/queue-chat-shared'
 import {
   askedMark,
   pastChatJoins,
@@ -695,16 +691,8 @@ const CHAT_SEEN_KEY = 'aisafety-admin-queue:chat-seen'
 // counts as after it.
 const CHAT_HELD_KEY = 'aisafety-admin-queue:chat-held-decisions'
 const CHAT_STATUS_MS = 3000
-// The teammates' chats, asked of the team's server through the relay.
-const TEAM_STATUS_MS = 20 * 1000
-// A teammate's own chats, asked the same way, more often.
-const OWN_TEAM_STATUS_MS = 10 * 1000
-// The owner's chats in a teammate's list, from his Mac's copies (the site
-// reads those at most every 30 seconds anyway).
-const COPY_STATUS_MS = 30 * 1000
-// Set once a teammate's browser has counted the owner's chats so far as
-// seen (the first read of them).
-const COPIES_SEEN_KEY = 'aisafety-admin-queue:chat-seen-copies'
+// A teammate's own chats, asked of the team's server through the relay.
+const TEAM_STATUS_MS = 10 * 1000
 
 // By where the item came from; what the team filed itself is a team find
 // (queue-section.ts).
@@ -2651,8 +2639,8 @@ function QueueInbox({
   const [teamTick, setTeamTick] = useState(0)
   // The chat threads on the Mac, and per row the newest reply already seen
   // in this browser (null until read), for the rows' teal bars.
-  // The rows of the owner's own chat (from the Mac) and of the teammates'
-  // chats (from the team's server): together they make `chatRows` below.
+  // The rows of the owner's own chat (from the Mac) and of a teammate's own
+  // chat (from the team's server): one of them is `chatRows` below.
   const [macChatRows, setChatRows] = useState<ChatRows>({})
   const [teamChatRows, setTeamChatRows] = useState<ChatRows>({})
   const [chatSeen, setChatSeen] = useState<Record<string, string> | null>(null)
@@ -3255,17 +3243,11 @@ function QueueInbox({
     }
   }, [macChatOn, agent])
 
-  // The team's server: for the owner, the teammates' chats, so an item Rob
-  // asked Fable about goes up under "Fable chats" like one of his own
-  // (Bryce, 30 Nov 2026: "it should go up in Fable chats"); for a teammate,
-  // their own chats (the owner's come from his copies, below). Asked less often than
-  // the Mac, since each ask goes through the relay. A failed ask keeps the
-  // last rows.
-  const teamOwn = chatKindNow === 'team'
-  const teamRowsOn =
-    teamOnline && (teamOwn ? teamChatOn : macChatOn && chatKindNow === 'mac')
+  // A teammate's own chats, from the team's server, which answers each
+  // person with their own. Asked less often than the Mac, since each ask
+  // goes through the relay. A failed ask keeps the last rows.
   useEffect(() => {
-    if (!teamRowsOn) {
+    if (!teamChatOn) {
       setTeamChatRows({})
       return
     }
@@ -3279,61 +3261,16 @@ function QueueInbox({
         if (!alive) return
         const rows = cleanStatusRows(data.rows)
         setTeamChatRows(rows)
-        if (teamOwn) setChatSeen(prev => prev ?? firstSeen(rows))
+        setChatSeen(prev => prev ?? firstSeen(rows))
       } catch (e) {
         console.warn(
-          teamOwn
-            ? '[queue] your Fable chats could not be read:'
-            : "[queue] the teammates' chats could not be read:",
+          '[queue] your Fable chats could not be read:',
           e instanceof Error ? e.message : e
         )
       }
     }
     void poll()
-    const t = setInterval(
-      () => void poll(),
-      teamOwn ? OWN_TEAM_STATUS_MS : TEAM_STATUS_MS
-    )
-    document.addEventListener('visibilitychange', poll)
-    return () => {
-      alive = false
-      clearInterval(t)
-      document.removeEventListener('visibilitychange', poll)
-    }
-  }, [teamRowsOn, teamOwn])
-
-  // The owner's chats too, for a teammate, from the copies his Mac keeps:
-  // an item Bryce asked Fable about goes up under "Fable chats" in Rob's
-  // list, as Rob's do in his (Bryce, 2 Dec 2026). The first read in a
-  // browser counts every reply so far as seen, like the first read of
-  // one's own chats; until it is done they stay out of the list, so none
-  // flashes up as new.
-  const [copyRows, setCopyRows] = useState<ChatRows | null>(null)
-  const [copiesShown, setCopiesShown] = useState(false)
-  useEffect(() => {
-    if (!teamChatOn) {
-      setCopyRows(null)
-      return
-    }
-    let alive = true
-    const poll = async () => {
-      if (document.visibilityState !== 'visible') return
-      try {
-        const res = await fetch(`${API}/chat/shared?status=1`, {
-          cache: 'no-store',
-        })
-        const data = (await res.json()) as { rows?: unknown; error?: string }
-        if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`)
-        if (alive) setCopyRows(cleanStatusRows(data.rows))
-      } catch (e) {
-        console.warn(
-          "[queue] the owner's Fable chats could not be read:",
-          e instanceof Error ? e.message : e
-        )
-      }
-    }
-    void poll()
-    const t = setInterval(() => void poll(), COPY_STATUS_MS)
+    const t = setInterval(() => void poll(), TEAM_STATUS_MS)
     document.addEventListener('visibilitychange', poll)
     return () => {
       alive = false
@@ -3341,37 +3278,16 @@ function QueueInbox({
       document.removeEventListener('visibilitychange', poll)
     }
   }, [teamChatOn])
-  useEffect(() => {
-    if (copiesShown || !copyRows || !chatSeen) return
-    let before = false
-    try {
-      before = localStorage.getItem(COPIES_SEEN_KEY) === '1'
-    } catch {
-      // storage refused: counted as seen again on each load
-    }
-    if (!before) {
-      const seen = { ...chatSeen }
-      for (const [id, r] of Object.entries(copyRows)) {
-        if (r.last && (seen[id] ?? '') < r.last) seen[id] = r.last
-      }
-      setChatSeen(seen)
-      try {
-        localStorage.setItem(COPIES_SEEN_KEY, '1')
-      } catch {
-        // as above
-      }
-    }
-    setCopiesShown(true)
-  }, [copiesShown, copyRows, chatSeen])
 
-  const chatRows = useMemo(
-    () =>
-      mergeStatusRows(
-        mergeStatusRows(macChatRows, teamChatRows),
-        copiesShown && copyRows ? copyRows : {}
-      ),
-    [macChatRows, teamChatRows, copiesShown, copyRows]
-  )
+  // The rows of one's OWN chat with Fable: the Mac's for the owner, the
+  // team server's for everyone else. Only these go up under "Fable chats"
+  // and get the teal bars. An item someone else asked Fable about stays
+  // where it would be anyway, and their chat shows on it when it is open
+  // (Bryce, 11 Dec 2026: "The Fable chat section feels a bit confusing now
+  // that Rob and I are both in queue … Rob's Fable chats should just stay
+  // in whatever section it would otherwise be in"). From 30 Nov to 11 Dec
+  // 2026 each list merged in the other person's chats too.
+  const chatRows = chatKindNow === 'team' ? teamChatRows : macChatRows
 
   // The items a chat reply is under way on (queue-chat-replying.ts): as
   // this page's chat panels say, and, for the owner, as the Mac says of
@@ -3463,7 +3379,7 @@ function QueueInbox({
   }, [chatOn, chatRows, chatSeen, openId])
 
   // The items in the "Fable chats" section, newest arrival first: every
-  // open item Bryce has chatted with Fable on, until it is decided. Reading
+  // open item you have chatted with Fable on, until it is decided. Reading
   // the reply no longer sends it back to its place (13 Oct 2026: "a listing
   // shouldn't leave Fable Replying when I read the message"; the section
   // was renamed from "Fable replying" the same day to match). One joins
@@ -4550,12 +4466,10 @@ function QueueInbox({
    *  chat, not read yet, comes first, the one waiting longest of them
    *  (Bryce, 13 Oct 2026: "when fable has finished replying, when I go to
    *  the next listing it should move to the one that has finished
-   *  replying"); a teammate's chat is not jumped to (ownReplyFirst,
-   *  queue-chat-shared.ts). With none left, the walk carries on from
+   *  replying"). With none left, the walk carries on from
    *  where it was. `inOrder` is the item list order gives; `free` passes
    *  over items that can't be gone to. A reply Fable is still writing
    *  waits its turn. */
-  const ownChatRows = chatKindNow === 'team' ? teamChatRows : macChatRows
   const fableFirst = useCallback(
     (
       fromId: string | null,
@@ -4565,7 +4479,7 @@ function QueueInbox({
       const ok = (x: QueueItem) => x.id !== fromId && free(x)
       const ready = ownReplyFirst(
         ordered.walk,
-        ownChatRows,
+        chatOn ? chatRows : {},
         chatSeen ?? {},
         x => fableMarks[x.id] === 'new' && ok(x)
       )
@@ -4584,7 +4498,7 @@ function QueueInbox({
       const back = resume && ordered.walk.find(x => x.id === resume.next)
       return back && ok(back) ? back : inOrder
     },
-    [ordered.walk, fableMarks, ownChatRows, chatSeen]
+    [ordered.walk, fableMarks, chatOn, chatRows, chatSeen]
   )
 
   const move = useCallback(
