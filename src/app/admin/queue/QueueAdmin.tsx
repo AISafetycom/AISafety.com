@@ -193,7 +193,11 @@ import {
 import { readable } from '@/lib/admin/queue-rule-public'
 import type { ChatKind } from '@/lib/admin/queue-team-chat'
 import { teamChatFetch } from '@/lib/admin/queue-team-chat-transport'
-import { cleanStatusRows, mergeStatusRows } from '@/lib/admin/queue-chat-shared'
+import {
+  cleanStatusRows,
+  mergeStatusRows,
+  ownReplyFirst,
+} from '@/lib/admin/queue-chat-shared'
 import {
   askedMark,
   pastChatJoins,
@@ -4542,13 +4546,16 @@ function QueueInbox({
   const resumeRef = useRef<{ at: string; next: string | null } | null>(null)
 
   /** Where moving on from `fromId` goes (Tab, the down arrow and
-   *  auto-advance). A listing Fable has finished replying on, not read
-   *  yet, comes first, the one waiting longest of them (Bryce, 13 Oct
-   *  2026: "when fable has finished replying, when I go to the next
-   *  listing it should move to the one that has finished replying"); with
-   *  none left, the walk carries on from where it was. `inOrder` is the
-   *  item list order gives; `free` passes over items that can't be gone
-   *  to. A reply Fable is still writing waits its turn. */
+   *  auto-advance). A listing Fable has finished replying on in your own
+   *  chat, not read yet, comes first, the one waiting longest of them
+   *  (Bryce, 13 Oct 2026: "when fable has finished replying, when I go to
+   *  the next listing it should move to the one that has finished
+   *  replying"); a teammate's chat is not jumped to (ownReplyFirst,
+   *  queue-chat-shared.ts). With none left, the walk carries on from
+   *  where it was. `inOrder` is the item list order gives; `free` passes
+   *  over items that can't be gone to. A reply Fable is still writing
+   *  waits its turn. */
+  const ownChatRows = chatKindNow === 'team' ? teamChatRows : macChatRows
   const fableFirst = useCallback(
     (
       fromId: string | null,
@@ -4556,10 +4563,12 @@ function QueueInbox({
       free: (x: QueueItem) => boolean
     ) => {
       const ok = (x: QueueItem) => x.id !== fromId && free(x)
-      const finished = (x: QueueItem) => chatRows[x.id]?.last ?? ''
-      const ready = ordered.walk
-        .filter(x => fableMarks[x.id] === 'new' && ok(x))
-        .sort((a, b) => (finished(a) < finished(b) ? -1 : 1))[0]
+      const ready = ownReplyFirst(
+        ordered.walk,
+        ownChatRows,
+        chatSeen ?? {},
+        x => fableMarks[x.id] === 'new' && ok(x)
+      )
       const resume =
         resumeRef.current && resumeRef.current.at === fromId
           ? resumeRef.current
@@ -4575,7 +4584,7 @@ function QueueInbox({
       const back = resume && ordered.walk.find(x => x.id === resume.next)
       return back && ok(back) ? back : inOrder
     },
-    [ordered.walk, fableMarks, chatRows]
+    [ordered.walk, fableMarks, ownChatRows, chatSeen]
   )
 
   const move = useCallback(

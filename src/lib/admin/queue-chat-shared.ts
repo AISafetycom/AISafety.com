@@ -296,3 +296,30 @@ export function mergeStatusRows(
   }
   return out
 }
+
+/** Where moving on goes first (Tab, the down arrow, auto-advance): of
+ *  `walk`, an item that the person's OWN chat with Fable has a finished
+ *  reply on, not read yet, the one whose reply came first (Bryce, 13 Oct
+ *  2026: "when fable has finished replying, when I go to the next listing
+ *  it should move to the one that has finished replying"). A teammate's
+ *  chat on an item does not count: nobody here is waiting on that reply,
+ *  so jumping to it took the walk to what looked like a random listing
+ *  (Bryce, 11 Dec 2026: "sometimes it jumps to a random listing in the
+ *  list instead of the very next one"). Its row keeps its bar and its
+ *  place under Fable chats, and the walk reaches it in list order. A
+ *  reply still being written waits its turn. */
+export function ownReplyFirst<T extends { id: string }>(
+  walk: readonly T[],
+  own: ChatStatusRows,
+  seen: Readonly<Record<string, string>>,
+  ok: (item: T) => boolean
+): T | undefined {
+  const lastOf = (x: T) => own[x.id]?.last ?? ''
+  const unread = (x: T) => {
+    const r = own[x.id]
+    return !!r?.last && !r.answering && r.last > (seen[x.id] ?? '')
+  }
+  return walk
+    .filter(x => unread(x) && ok(x))
+    .sort((a, b) => (lastOf(a) < lastOf(b) ? -1 : 1))[0]
+}

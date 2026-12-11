@@ -15,6 +15,7 @@ import {
   otherMessages,
   othersSince,
   OTHERS_SENT_MAX,
+  ownReplyFirst,
 } from './queue-chat-shared'
 
 const rob = {
@@ -213,5 +214,43 @@ describe('copyStatusRows', () => {
         'rob@example.org'
       )
     ).toEqual({})
+  })
+})
+
+describe('ownReplyFirst', () => {
+  const walk = [{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'd' }]
+  const all = () => true
+
+  it("goes to one's own finished reply not read yet, the earliest first", () => {
+    const own = {
+      c: { last: '2026-12-11T05:00:00Z' },
+      d: { last: '2026-12-11T04:00:00Z' },
+    }
+    expect(ownReplyFirst(walk, own, {}, all)?.id).toBe('d')
+  })
+
+  it('passes over a reply already read and one still being written', () => {
+    const own = {
+      b: { last: '2026-12-11T04:00:00Z' },
+      c: { last: '2026-12-11T03:00:00Z', answering: true },
+      d: { last: '2026-12-11T05:00:00Z' },
+    }
+    const seen = { b: '2026-12-11T04:00:00Z' }
+    expect(ownReplyFirst(walk, own, seen, all)?.id).toBe('d')
+  })
+
+  it("leaves a teammate's chat to list order (Bryce, 11 Dec 2026)", () => {
+    // Rob's chats are in the list's rows, not in one's own: none is a
+    // reply to go to first, so the walk takes the next item.
+    const own = {}
+    expect(ownReplyFirst(walk, own, {}, all)).toBeUndefined()
+  })
+
+  it('passes over what the caller rules out', () => {
+    const own = {
+      a: { last: '2026-12-11T03:00:00Z' },
+      b: { last: '2026-12-11T04:00:00Z' },
+    }
+    expect(ownReplyFirst(walk, own, {}, x => x.id !== 'a')?.id).toBe('b')
   })
 })
