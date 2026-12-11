@@ -6782,7 +6782,7 @@ function QueueInbox({
           // The page tag's link: the live page at this record's card, the
           // name copied on the way, as a click on the tag does (Bryce, 19
           // Sept 2026: "Make D open this link").
-          if (item?.page) {
+          if (item?.page && !isRule(item)) {
             e.preventDefault()
             copyListingName(item)
             window.open(livePageUrl(item), '_blank', 'noopener')
@@ -7393,7 +7393,9 @@ function QueueInbox({
                                         Boolean(draft(item.id).error)
                                       }
                                       fable={fableMarks[item.id]}
-                                      showPage={section === 'rules'}
+                                      // Grouped by page (or rulebook): no page
+                                      // on the row.
+                                      showPage={false}
                                       bareRule={section === 'rules'}
                                       onClick={() => select(item.id)}
                                       onLogoError={() => logoDied(item)}
@@ -7461,6 +7463,7 @@ function QueueInbox({
             ) : pane === 'done' ? (
               <DoneList
                 items={ordered.doneHits}
+                kind={kind}
                 activeId={selectedId}
                 search={search}
                 busyFor={id => draft(id).busy}
@@ -8366,7 +8369,10 @@ function Row({
           {item.source !== 'Comb' && !isRule(item) && (
             <span>{item.source}</span>
           )}
-          {showPage && item.page && <span>{pageLabel(item)}</span>}
+          {/* A rule's page is only where it was taught (see Detail). */}
+          {showPage && item.page && !isRule(item) && (
+            <span>{pageLabel(item)}</span>
+          )}
           {/* A decision (in search results) says what was done, not
               what Fable thought. */}
           {!isOpen(item) ? (
@@ -10567,7 +10573,11 @@ function Detail({
             )}
             {/* The verdict heads the panel on the right, so it is not
                 repeated here. */}
-            {item.page && (
+            {/* Not on a rule: its page is only where the decision that
+                taught it was made, and most rules apply on every page
+                (Bryce, 11 Dec 2026: "surely some rules apply to multiple
+                resource pages"). How it came about names that page. */}
+            {item.page && !isRule(item) && (
               // The live page, landing on this record's card (every card
               // carries its record id as an anchor) so the change can be
               // checked on the site.
@@ -14317,6 +14327,7 @@ function TabDone({
 
 function DoneList({
   items,
+  kind,
   activeId,
   search,
   busyFor,
@@ -14327,6 +14338,8 @@ function DoneList({
   fable,
 }: {
   items: QueueItem[]
+  /** The tab it was opened from: its section comes first. */
+  kind: Kind
   /** The decision picked in the search results: marked and scrolled to. */
   activeId: string | null
   /** The search in the box: `items` are its matches only. */
@@ -14355,6 +14368,21 @@ function DoneList({
   }, [activeId])
   const chats = items.filter(i => fable[i.id])
   const rest = items.filter(i => !fable[i.id])
+  // Additions, Changes and Rules apart, the tab it was opened from first
+  // (Bryce, 11 Dec 2026: "we should have a rules section in done today …
+  // additions and changes should be split into their own sections as
+  // well … maybe the done today should differ depending on where it's
+  // clicked from"). Every decision of the day stays in reach.
+  const groups = [
+    ...KINDS.filter(k => k.key === kind),
+    ...KINDS.filter(k => k.key !== kind),
+  ]
+    .map(k => ({
+      key: k.key,
+      label: k.label,
+      items: rest.filter(i => kindOf(i) === k.key),
+    }))
+    .filter(g => g.items.length > 0)
   const row = (item: QueueItem) => (
     <div
       key={item.id}
@@ -14385,14 +14413,26 @@ function DoneList({
       )}
       <span className={styles.rowBody}>
         <span className={styles.rowTitle}>
-          <Marked text={splitTitle(item).name ?? item.title} search={search} />
+          <Marked
+            text={
+              isRule(item)
+                ? bareRuleTitle(item)
+                : (splitTitle(item).name ?? item.title)
+            }
+            search={search}
+          />
         </span>
         <span className={styles.rowMeta}>
-          {/* Not "Teach" on a rule: every rule is one (11 Dec 2026). */}
-          {item.source !== 'Comb' && !isRule(item) && (
-            <span>{item.source}</span>
+          {/* A rule: its rulebook, never "Teach" (every rule is one) or
+              the page it was taught on (11 Dec 2026). */}
+          {isRule(item) ? (
+            ruleBookOf(item) && <span>{ruleBookOf(item)?.name}</span>
+          ) : (
+            <>
+              {item.source !== 'Comb' && <span>{item.source}</span>}
+              {item.page && <span>{pageLabel(item)}</span>}
+            </>
           )}
-          {item.page && <span>{pageLabel(item)}</span>}
           <span
             className={`${styles.withIcon} ${isRejected(item) ? styles.no : styles.yes}`}
           >
@@ -14478,15 +14518,17 @@ function DoneList({
               <span className={styles.groupCount}>{chats.length}</span>
             </div>
             {chats.map(row)}
-            {rest.length > 0 && (
-              <div className={styles.doneGroupHead}>
-                Everything else
-                <span className={styles.groupCount}>{rest.length}</span>
-              </div>
-            )}
           </>
         )}
-        {rest.map(row)}
+        {groups.map(g => (
+          <Fragment key={g.key}>
+            <div className={styles.doneGroupHead}>
+              {g.label}
+              <span className={styles.groupCount}>{g.items.length}</span>
+            </div>
+            {g.items.map(row)}
+          </Fragment>
+        ))}
       </div>
     </div>
   )
