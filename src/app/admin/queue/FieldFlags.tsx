@@ -140,7 +140,7 @@ export default function FieldFlags({
               for (const p of openPictures) void write(p, 'use')
             }}
           >
-            Use all <kbd>C</kbd>
+            Use all
           </button>
         )}
       </div>
@@ -214,7 +214,6 @@ export default function FieldFlags({
                       onClick={() => void write(flag, 'use')}
                     >
                       {busy === flag.field ? 'Using…' : 'Use'}
-                      {openCount === 1 && busy !== flag.field && <kbd>C</kbd>}
                     </button>
                   )
                 )}
@@ -252,7 +251,6 @@ export default function FieldFlags({
                   onClick={() => onSetEdits(withFlags([flag], live, edits))}
                 >
                   Use
-                  {openCount === 1 && <kbd>C</kbd>}
                 </button>
               )
             )}
