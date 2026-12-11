@@ -25,9 +25,9 @@ export default async function QueueAdminPage() {
   return (
     <>
       {/* The listing pages load "Change a listing" for a browser that has
-          been here as someone with edit access to the Queue (Bryce, 11
-          December 2026: Queue edit access, not a 'suggest' grant). */}
-      <ChangeToolMark on={mode === 'edit'} />
+          been here as someone who works the Queue: "can edit" ticked, with
+          or without "Bryce checks first" (Bryce, 11 December 2026). */}
+      <ChangeToolMark on={mode === 'edit' || mode === 'suggest'} />
       <QueueAdmin
         mode={mode}
         canMoveMap={await canEditMap()}

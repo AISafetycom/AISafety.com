@@ -3,7 +3,7 @@
 import { useEffect } from 'react'
 import { CHANGE_TOOL_COOKIE } from '@/lib/admin/change-tool'
 
-/** Marks this browser as one with Queue edit access, so the listing pages
+/** Marks this browser as one that works the Queue, so the listing pages
  *  load "Change a listing" for it (src/components/ChangeListingLoader.tsx),
  *  or takes the mark off for someone who can only look. The cookie is
  *  readable by the page's script on purpose and grants nothing: the tool's

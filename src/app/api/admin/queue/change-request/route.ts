@@ -1,9 +1,10 @@
 /*
   "Change a listing" (src/lib/admin/change-request.ts has the picture): the
   popup a Queue worker opens from a listing's card on a public page. For
-  people with edit access to the Queue ('edit'; Bryce, 11 December 2026:
-  not a 'suggest' grant); signed out answers 401, anyone else 403. Both
-  calls must come from the site's own pages (own-page.ts).
+  anyone with the Queue's "can edit" ticked, with or without "Bryce checks
+  first" ('edit' or 'suggest'; Bryce, 11 December 2026); signed out answers
+  401, a viewer 403. Both calls must come from the site's own pages
+  (own-page.ts).
 
   GET  /api/admin/queue/change-request?check=1
        → { ok: true }
@@ -123,11 +124,8 @@ async function asker(
   const me = await currentAdmin()
   if (!me) return json({ error: 'unauthorized' }, 401)
   const mode = await queueMode()
-  if (mode !== 'edit') {
-    return json(
-      { error: 'This is for people with edit access to the Queue.' },
-      403
-    )
+  if (mode !== 'edit' && mode !== 'suggest') {
+    return json({ error: 'This is for people who work the Queue.' }, 403)
   }
   return { email: me.email, name: cleanName(me.name, me.email) }
 }

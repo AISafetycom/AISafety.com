@@ -12,7 +12,7 @@ import {
 import { CHANGE_TOOL_COOKIE, CHANGE_TOOL_ON_KEY } from '@/lib/admin/change-tool'
 import styles from './ChangeListing.module.css'
 
-// "Change a listing" on the listing pages, for people with Queue edit access
+// "Change a listing" on the listing pages, for people who work the Queue
 // (src/lib/admin/change-request.ts has the picture). Fetched only by a
 // browser the Queue page has marked (ChangeListingLoader), so none of this
 // reaches a visitor. The mark grants nothing: the pill shows only once the
@@ -230,7 +230,7 @@ export default function ChangeListing() {
 
   const close = useCallback(() => setOpen(false), [])
 
-  // Signed out, or no longer someone with Queue edit access: the mark comes
+  // Signed out, or no longer someone who works the Queue: the mark comes
   // off this browser and the tool goes.
   const signedOut = useCallback(() => {
     document.cookie = `${CHANGE_TOOL_COOKIE}=; Path=/; Max-Age=0; SameSite=Lax`
