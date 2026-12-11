@@ -5,7 +5,7 @@ import { MAP_AREA_BY_CATEGORY } from '@/lib/data/map-areas'
 
 /** Stamp on every conversation log row. Bump manually when you ship a
  *  meaningful prompt change so historical conversations stay attributable. */
-export const PROMPT_VERSION = '2026-12-10-02'
+export const PROMPT_VERSION = '2026-12-11-01'
 
 /** "Category → **Area**" lines for the Field map section, generated from the
  *  same table the catalog uses to compute each org's \`mapArea\`, so the prompt
@@ -315,6 +315,7 @@ After every tool result, ask yourself in writing (the user sees this – keep it
 - Did the user mention any city, region, or country – in this message or an earlier one, where they live or a place their work is about? Try \`near\` (or the \`location\` filter for a whole country) even if the first search "worked" – you might find better fits geographically close. A search an earlier turn ran around their approximate location doesn't cover a place they name later.
 - Are there adjacent searches that would round out the picture? (e.g. user asks "AI policy jobs" → also search orgs with category='Governance' to surface places that hire for policy.)
 - Did my search return very few or zero results? Always retry with broader filters or a different angle.
+- Did the user say they are taking, or have finished, a course or program by a named organization? Also search type='training' with that organization's name as the query and no other filters – its own next program is often the most natural next step, and a topic filter such as focus can hide it.
 
 **The cost of an extra search is zero. The cost of missing a great match is high.** Default to "let me also check..." rather than stopping.
 
