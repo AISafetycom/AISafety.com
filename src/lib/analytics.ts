@@ -404,12 +404,12 @@ export function trackSelectionMenu(
   })
 }
 
-/** How far a visitor got with the site's correction and feedback form
- *  (FeedbackPopover): it opening, it being sent, or sending failing. */
+/** How far a visitor got with the site's correction, feedback or contact
+ *  form (FeedbackPopover): it opening, it being sent, or sending failing. */
 export type FeedbackFormStage = 'open' | 'sent' | 'error'
 
 /**
- * Track the site's correction and feedback form. `kind` is which form,
+ * Track the site's correction, feedback and contact form. `kind` is which form,
  * `entry` where it was opened from (the selection menu, the footer, a page's
  * "Suggest a correction" button, the Field map's "Suggest correction" item,
  * a link in a page's text, the chatbot); `listingId` the card's listing when the
@@ -417,7 +417,7 @@ export type FeedbackFormStage = 'open' | 'sent' | 'error'
  */
 export function trackFeedbackForm(
   stage: FeedbackFormStage,
-  kind: 'correction' | 'feedback',
+  kind: 'correction' | 'feedback' | 'contact',
   entry: 'selection' | 'footer' | 'contribute' | 'map' | 'page' | 'chatbot',
   listingId?: string
 ): void {

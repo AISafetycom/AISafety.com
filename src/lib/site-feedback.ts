@@ -1,8 +1,8 @@
-// The site's own correction and feedback form (FeedbackPopover): what a
-// visitor may send, and what it becomes. /api/site-feedback checks a
+// The site's own correction, feedback and contact form (FeedbackPopover):
+// what a visitor may send, and what it becomes. /api/site-feedback checks a
 // submission with parseSubmission, saves airtableFields() as a row in the
-// same Airtable table the old Airtable forms filled (Site corrections or
-// Site feedback), and emails the team ownerMail(), because Airtable only
+// same Airtable table the old Airtable forms filled (Site corrections, Site
+// feedback or Contact), and emails the team ownerMail(), because Airtable only
 // sends its "someone responded" email for its own forms. The admin mail
 // script's "team" kind decides who that is: the team's work addresses, with
 // the owner's Gmail on Bcc so the Mac's tools still find it there.
@@ -12,7 +12,7 @@
 
 import { SITE_PAGES } from './site-pages'
 
-export type FeedbackKind = 'correction' | 'feedback'
+export type FeedbackKind = 'correction' | 'feedback' | 'contact'
 
 /** The Airtable tables and fields (by permanent id, so a rename in Airtable
  *  can't break the form). */
@@ -30,6 +30,14 @@ export const SITE_FEEDBACK = {
   feedback: 'fldWHcUnzZARMJFg3', // Feedback
   email: 'fldz6XExBZiU9Cyvc', // Submitter's email
   page: 'fldJQYQx6QRAOZX5t', // Page
+} as const
+
+/** "Contact us": a message to the team that wants a reply, so the email is
+ *  required. The table has no Page field; the team's email gives the page. */
+export const SITE_CONTACT = {
+  table: 'tblHxEuvRUlQ5e3KQ',
+  message: 'fldEYHgz1BTx1jUwy', // Message
+  email: 'fld9ovfRDfOD4WOEi', // Submitter's email
 } as const
 
 /** The corrections table's "Resource" choices a visitor can pick, in the
@@ -62,7 +70,8 @@ export const LIMITS = {
 
 export interface Submission {
   kind: FeedbackKind
-  /** What the visitor wrote: what's wrong, or their feedback. */
+  /** What the visitor wrote: what's wrong, their feedback, or their
+   *  message. */
   text: string
   /** The text they had selected on the page, when they came from the
    *  selection menu. */
@@ -104,9 +113,11 @@ export function parseSubmission(body: unknown): ParseResult {
   }
   const b = body as Record<string, unknown>
   const kind = b.kind
-  if (kind !== 'correction' && kind !== 'feedback') {
+  if (kind !== 'correction' && kind !== 'feedback' && kind !== 'contact') {
     return { ok: false, error: 'unknown kind' }
   }
+  // A message to the team stands alone: no quote, listing or page choice.
+  const contact = kind === 'contact'
 
   const text = str(b.text)
   if (!text) return { ok: false, error: 'missing text' }
@@ -142,6 +153,8 @@ export function parseSubmission(body: unknown): ParseResult {
   if (email && (email.length > LIMITS.email || !EMAIL_RE.test(email))) {
     return { ok: false, error: 'bad email' }
   }
+  // The point of a message is the reply.
+  if (contact && !email) return { ok: false, error: 'missing email' }
 
   return {
     ok: true,
@@ -149,10 +162,10 @@ export function parseSubmission(body: unknown): ParseResult {
       kind,
       text,
       path,
-      ...(quote && { quote }),
+      ...(!contact && quote && { quote }),
       ...(view && { view }),
-      ...(listingName && { listingName }),
-      ...(listingId && { listingId }),
+      ...(!contact && listingName && { listingName }),
+      ...(!contact && listingId && { listingId }),
       ...(kind === 'correction' && resource && { resource }),
       ...(email && { email }),
     },
@@ -170,7 +183,7 @@ export function pageLink(s: Submission): string {
   )
 }
 
-/** The text that goes into the Correction or Feedback field. From the
+/** The text that goes into the Correction, Feedback or Message field. From the
  *  selection menu it starts with the quote and the link back, as the
  *  prefilled Airtable form did, so the Queue reads it the same way. */
 export function messageText(s: Submission): string {
@@ -178,7 +191,7 @@ export function messageText(s: Submission): string {
   return `"${s.quote}"\n${pageLink(s)}\n\n${s.text}`
 }
 
-/** The page as both tables' Page field records it ('events', 'home'), the
+/** The page as the Page field records it ('events', 'home'), the
  *  same as the footer's feedback link always did. */
 export function pageValue(path: string): string {
   return path.replace(/^\//, '') || 'home'
@@ -198,6 +211,16 @@ export function airtableFields(s: Submission): {
         [f.page]: pageValue(s.path),
         ...(s.resource && { [f.resource]: s.resource }),
         ...(s.listingName && { [f.listingName]: s.listingName }),
+        ...(s.email && { [f.email]: s.email }),
+      },
+    }
+  }
+  if (s.kind === 'contact') {
+    const f = SITE_CONTACT
+    return {
+      table: f.table,
+      fields: {
+        [f.message]: messageText(s),
         ...(s.email && { [f.email]: s.email }),
       },
     }
@@ -222,6 +245,7 @@ export function airtableFields(s: Submission): {
 export const OWNER_MAIL_SUBJECTS = {
   correction: 'AISafety.com correction',
   feedback: 'AISafety.com feedback',
+  contact: 'AISafety.com message',
 } as const
 
 /** Pages outside SITE_PAGES whose name isn't just their path in words. */
@@ -281,14 +305,22 @@ export function ownerMail(
   ]
   const heading = correction
     ? 'Someone suggested a correction on the site.'
-    : 'Someone sent feedback on the site.'
+    : s.kind === 'contact'
+      ? 'Someone sent a message through the site.'
+      : 'Someone sent feedback on the site.'
+  const label =
+    s.kind === 'correction'
+      ? "What's wrong"
+      : s.kind === 'contact'
+        ? 'Message'
+        : 'Feedback'
   const text = [
     heading,
     '',
     ...rows.map(([k, v]) => `${k}: ${v}`),
     '',
     ...(s.quote ? [`Selected text: "${s.quote}"`, ''] : []),
-    correction ? "What's wrong:" : 'Feedback:',
+    `${label}:`,
     s.text,
     '',
     `Airtable: ${recordUrl}`,
@@ -299,7 +331,7 @@ export function ownerMail(
     ...(s.quote
       ? [`<p><b>Selected text</b>: &ldquo;${escapeHtml(s.quote)}&rdquo;</p>`]
       : []),
-    `<p><b>${correction ? 'What&rsquo;s wrong' : 'Feedback'}</b>:<br>${escapeHtml(s.text).replace(/\n/g, '<br>')}</p>`,
+    `<p><b>${escapeHtml(label)}</b>:<br>${escapeHtml(s.text).replace(/\n/g, '<br>')}</p>`,
     `<p><a href="${escapeHtml(recordUrl)}">Open it in Airtable</a></p>`,
   ].join('\n')
   return { subject, text, html }

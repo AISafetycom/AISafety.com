@@ -263,9 +263,12 @@ export default function Assistant() {
         currentPage,
         sessionId: getSessionId(),
       })
-      // A correction or feedback opens the site's own form by the button;
-      // the other forms (suggest a listing, contact) are still Airtable's.
-      if (trigger && (type === 'correction' || type === 'feedback')) {
+      // A correction, feedback or message to the team opens the site's own
+      // form by the button; the suggest-a-listing forms are still Airtable's.
+      if (
+        trigger &&
+        (type === 'correction' || type === 'feedback' || type === 'contact')
+      ) {
         openFeedbackForm({
           kind: type,
           entry: 'chatbot',

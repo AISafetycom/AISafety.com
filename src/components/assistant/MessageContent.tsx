@@ -300,8 +300,8 @@ export function SuggestInline({
 }) {
   const handleClick = (e: React.MouseEvent<HTMLElement>) => {
     e.preventDefault()
-    // The button goes along so the site's own correction or feedback form
-    // can open by it.
+    // The button goes along so the site's own correction, feedback or contact
+    // form can open by it.
     onSuggest?.(query, type, e.currentTarget)
   }
   const label =
@@ -316,9 +316,9 @@ export function SuggestInline({
     <span className={styles.suggest}>
       <a href="#" className={styles.suggestButton} onClick={handleClick}>
         {label}
-        {/* The arrow says it opens elsewhere: a correction or feedback opens
-            the site's own form right here instead. */}
-        {type !== 'correction' && type !== 'feedback' && (
+        {/* The arrow says it opens elsewhere: a correction, feedback or
+            message to the team opens the site's own form right here instead. */}
+        {type !== 'correction' && type !== 'feedback' && type !== 'contact' && (
           <Icon src="/images/icons/arrow-up-right.svg" size={16} />
         )}
         {badge}

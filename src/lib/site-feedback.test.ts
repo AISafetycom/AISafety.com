@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  SITE_CONTACT,
   SITE_CORRECTIONS,
   SITE_FEEDBACK,
   airtableFields,
@@ -64,6 +65,32 @@ describe('parseSubmission', () => {
     ['a quote over 600 characters', { quote: 'x'.repeat(601) }],
   ])('refuses %s', (_why, change) => {
     expect(parseSubmission({ ...fromCard, ...change }).ok).toBe(false)
+  })
+
+  it('accepts a message to the team, without a quote, listing or page choice', () => {
+    expect(
+      parsed({
+        kind: 'contact',
+        text: 'Could you add an online group?',
+        path: '/about',
+        email: 'ada@example.org',
+        quote: 'Get in touch',
+        listingName: 'AI Safety Camp',
+        listingId: 'recAbCdEfGhIjKlMn',
+        resource: 'Events',
+      })
+    ).toEqual({
+      kind: 'contact',
+      text: 'Could you add an online group?',
+      path: '/about',
+      email: 'ada@example.org',
+    })
+  })
+
+  it('refuses a message to the team with no email to reply to', () => {
+    expect(
+      parseSubmission({ kind: 'contact', text: 'Hello', path: '/about' })
+    ).toEqual({ ok: false, error: 'missing email' })
   })
 
   it('refuses something that is not an object', () => {
@@ -151,6 +178,40 @@ describe('what a submission becomes', () => {
       'https://airtable.com/x'
     )
     expect(mail.subject).toBe('AISafety.com correction: Founder toolkit')
+  })
+
+  it('fills the Contact fields by id', () => {
+    const message = parsed({
+      kind: 'contact',
+      text: 'Hello',
+      path: '/privacy',
+      email: 'ada@example.org',
+    })
+    expect(airtableFields(message)).toEqual({
+      table: SITE_CONTACT.table,
+      fields: {
+        [SITE_CONTACT.message]: 'Hello',
+        [SITE_CONTACT.email]: 'ada@example.org',
+      },
+    })
+  })
+
+  it('emails the team a message with the page it was sent from', () => {
+    const mail = ownerMail(
+      parsed({
+        kind: 'contact',
+        text: 'Could you add an online group?',
+        path: '/about',
+        email: 'ada@example.org',
+      }),
+      'https://airtable.com/x'
+    )
+    expect(mail.subject).toBe('AISafety.com message: About')
+    expect(mail.text).toContain('Someone sent a message through the site.')
+    expect(mail.text).toContain('Page: https://aisafety.com/about')
+    expect(mail.text).toContain('Email: ada@example.org')
+    expect(mail.text).toContain('Message:\nCould you add an online group?')
+    expect(mail.html).toContain('<b>Message</b>')
   })
 
   it('escapes what the visitor typed in the HTML email', () => {

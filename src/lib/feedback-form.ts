@@ -1,8 +1,8 @@
-// Opens the site's correction and feedback form (FeedbackPopover, mounted
-// once in the root layout) from anywhere: the selection menu, the footer's
-// links, a page's "Suggest a correction" button, the Field map's "Suggest
-// correction" item, links in a page's text (FeedbackFormLink), the chatbot's
-// correction and feedback buttons. Each sends a window event
+// Opens the site's correction, feedback and contact form (FeedbackPopover,
+// mounted once in the root layout) from anywhere: the selection menu, the
+// footer's links, a page's "Suggest a correction" button, the Field map's
+// "Suggest correction" item, links and buttons in a page's text
+// (FeedbackFormLink), the chatbot's correction, feedback and contact buttons. Each sends a window event
 // with what it knows, so none of them has to hold the form itself.
 
 import type { PageBox } from '@/components/Popover'
