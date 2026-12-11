@@ -207,8 +207,10 @@ import Chat, {
   AnsweredReviewCard,
   CharCount,
   descriptionCap,
+  drawInline,
   type Decided,
 } from './Chat'
+import { parseInline } from '@/lib/admin/queue-markdown'
 import RejectReason, { type RejectReasonControl } from './RejectReason'
 import FieldPicker from './FieldPicker'
 import FieldFlags, { type PictureHeld } from './FieldFlags'
@@ -216,7 +218,6 @@ import {
   FLAG_VERDICTS,
   shownFlags,
   shownPictures,
-  withFlags,
   wordDiff,
 } from '@/lib/admin/queue-field-flags'
 import type { FableChange } from '@/lib/admin/queue-fable'
@@ -6654,67 +6655,15 @@ function QueueInbox({
           break
         }
         case 'c': {
-          // Use the fields Fable would change, all at once (Bryce, 16 Nov
-          // 2026). They go into the edits, like anything typed by hand.
-          if (
-            !canEdit ||
-            !item ||
-            !item.fieldFlags ||
-            item.type !== 'Add' ||
-            !FLAG_VERDICTS.has(item.verdict ?? '') ||
-            item.status === 'Revising' ||
-            !(isOpen(item) || setAsideUntil(item))
-          ) {
-            break
-          }
-          const next = withFlags(
-            item.fieldFlags.flags,
-            live[item.id]?.fields ?? item.fields ?? {},
-            d.edits
-          )
-          if (Object.keys(next).some(k => next[k] !== d.edits[k])) {
+          // On a rule, the Queue item it came from, as the card's button
+          // opens it (Bryce, 11 Dec 2026: "let's make C open the listing
+          // which caused the rule"). Until then C used all of Fable's field
+          // fixes at once, which since 19 Nov 2026 go straight onto the
+          // record: none were left waiting for it.
+          const row = item?.type === 'Rule' ? item.ruleOrigin?.row : null
+          if (row) {
             e.preventDefault()
-            setDraft(item.id, { edits: next })
-          }
-          // A proposed logo goes onto the record, as its Use does. Only
-          // once the record has been read: the flag must still be open.
-          const held = live[item.id]?.fields
-          if (held) {
-            const nowOf = (k: string): PictureHeld => {
-              const v = held[k]
-              const url =
-                Array.isArray(v) && typeof v[0] === 'string' ? v[0] : null
-              if (!url) return null
-              const meta = attachmentMeta.get(url)
-              return {
-                url,
-                filename: meta?.filename ?? null,
-                size: meta?.size ?? null,
-              }
-            }
-            const id = item.id
-            for (const { flag } of shownPictures(
-              item.fieldFlags.pictures,
-              nowOf,
-              item.preparedLogos ?? []
-            ).filter(x => x.state === 'open')) {
-              e.preventDefault()
-              void writePicture(
-                id,
-                flag.field,
-                { prepared: flag.to.file },
-                'upload'
-              )
-                .then(urls => {
-                  setLiveField(id, flag.field, urls)
-                  forgetCard(item)
-                })
-                .catch((err: unknown) =>
-                  setDraft(id, {
-                    error: `${flag.field}: ${err instanceof Error ? err.message : String(err)}`,
-                  })
-                )
-            }
+            window.location.hash = row
           }
           break
         }
@@ -7951,8 +7900,7 @@ function QueueInbox({
                 <kbd>C</kbd>
               </dt>
               <dd>
-                use the fields Fable would change on an addition it said to
-                publish; they go out with Publish, and each has its own Undo
+                on a rule, open the item it came from; Back returns to the rule
               </dd>
               <dt>
                 <kbd>P</kbd>
@@ -13303,12 +13251,6 @@ function RuleCard({
       <section className={styles.block}>
         <RuleOriginBlock origin={item.ruleOrigin} />
         <p className={styles.note}>{ruleMarkLine(item.ruleMark)}</p>
-        <RuleEdits
-          edits={item.ruleEdits}
-          hand={item.ruleHand}
-          edit={wordingEdit}
-          disabled={disabled}
-        />
         {!policy &&
           (test ? (
             <RuleTestStat test={test} />
@@ -13316,6 +13258,34 @@ function RuleCard({
             <p className={styles.note}>Not tested on your past decisions.</p>
           ))}
         <RuleNeedsYou test={test} />
+        {/* The words Apply writes, folded: the box above says what the rule
+            is for, and the wording is long (Bryce, 11 Dec 2026: "let's move
+            this under a drop-down"). The test line stays above it. */}
+        {item.ruleEdits ? (
+          <details className={styles.findingMore}>
+            <summary>
+              Exact wording
+              <WordingMark
+                hand={item.ruleHand}
+                edit={wordingEdit}
+                indexes={item.ruleEdits.map((_, i) => i)}
+              />
+            </summary>
+            <div className={styles.block}>
+              <p className={styles.note}>
+                This is what Apply writes, read from the rule’s own edits.
+              </p>
+              <RuleEdits
+                edits={item.ruleEdits}
+                edit={wordingEdit}
+                disabled={disabled}
+                heads={false}
+              />
+            </div>
+          </details>
+        ) : (
+          <RuleEdits edits={item.ruleEdits} />
+        )}
         {item.rulePublic && (
           <PublicWording
             wording={item.rulePublic}
@@ -13429,11 +13399,11 @@ function RuleOriginBlock({
 function ruleMarkLine(mark: RuleMark): string {
   const whose = mark.name ? `${firstName(mark.name)}’s` : 'a teammate’s'
   if (mark.own) {
-    return 'Proposed in your Fable chat, so it’s yours to apply. This is what Apply writes, read from the rule’s own edits.'
+    return 'Proposed in your Fable chat, so it’s yours to apply.'
   }
   return mark.chat
-    ? `Proposed in ${whose} Fable chat. This is what Apply writes, read from the rule’s own edits.`
-    : `Drafted from ${mark.name ? `a decision ${firstName(mark.name)} made` : 'a teammate’s decision'}. This is what Apply writes, read from the rule’s own edits.`
+    ? `Proposed in ${whose} Fable chat.`
+    : `Drafted from ${mark.name ? `a decision ${firstName(mark.name)} made` : 'a teammate’s decision'}.`
 }
 
 /** What Apply writes for a rule, read off its edits (queue-rule-edits.ts):
@@ -13445,11 +13415,15 @@ function RuleEdits({
   hand = null,
   edit = null,
   disabled = false,
+  heads = true,
 }: {
   edits: RuleEdit[] | null | undefined
   hand?: HandEdit | null
   edit?: WordingEdit | null
   disabled?: boolean
+  /** Each edit under its own "Exact wording" heading; off inside the
+   *  card's fold, whose summary is that heading. */
+  heads?: boolean
 }) {
   if (!edits) {
     return (
@@ -13466,7 +13440,7 @@ function RuleEdits({
         const shown = shownEdit(e)
         return (
           <Fragment key={i}>
-            <WordingHead hand={hand} edit={edit} indexes={[i]} />
+            {heads && <WordingHead hand={hand} edit={edit} indexes={[i]} />}
             <p className={styles.note}>In {shown.file}</p>
             {!editChanges(e) ? (
               <p className={styles.note}>This edit changes nothing.</p>
@@ -13487,7 +13461,7 @@ function RuleEdits({
               <>
                 <h3 className={styles.h3}>Replaces</h3>
                 <blockquote className={`${styles.quote} ${styles.from}`}>
-                  {shown.out}
+                  <RuleText text={shown.out} />
                 </blockquote>
               </>
             )}
@@ -13540,24 +13514,45 @@ function WordingHead({
   edit: WordingEdit | null
   indexes: number[]
 }) {
+  return (
+    <h3 className={styles.h3}>
+      Exact wording
+      <WordingMark hand={hand} edit={edit} indexes={indexes} />
+    </h3>
+  )
+}
+
+/** Beside "Exact wording": "saving" while words for one of `indexes` are
+ *  on their way, else who typed them when someone did. */
+function WordingMark({
+  hand,
+  edit,
+  indexes,
+}: {
+  hand: HandEdit | null | undefined
+  edit: WordingEdit | null
+  indexes: number[]
+}) {
   const saving =
     edit?.text != null &&
     edit.editing !== edit.text.index &&
     indexes.includes(edit.text.index)
+  if (saving) return <em className={styles.edited}>saving</em>
+  if (!hand) return null
   return (
-    <h3 className={styles.h3}>
-      Exact wording
-      {saving ? (
-        <em className={styles.edited}>saving</em>
-      ) : (
-        hand && (
-          <em className={styles.edited}>
-            edited by {hand.by ? firstName(hand.by) : 'hand'}
-          </em>
-        )
-      )}
-    </h3>
+    <em className={styles.edited}>
+      edited by {hand.by ? firstName(hand.by) : 'hand'}
+    </em>
   )
+}
+
+/** A rule's words as its rulebook (Markdown) reads them: **bold**,
+ *  *italic* and `code` drawn, line breaks kept, never a link (the box is
+ *  a click target for editing). The edit box itself keeps the marks as
+ *  typed, since those are what the file holds. */
+function RuleText({ text }: { text: string }) {
+  const kids = useMemo(() => parseInline(text, false), [text])
+  return <>{drawInline(kids)}</>
 }
 
 /** The words one of a rule's edits puts in its file (`text`, as the card
@@ -13639,13 +13634,15 @@ function Wording({
             }
           }}
         >
-          {shown}
+          <RuleText text={shown} />
           <span className={styles.draftHint}>
             <Icon src={ICON.pencil} size={12} />
           </span>
         </blockquote>
       ) : (
-        <blockquote className={styles.quote}>{shown}</blockquote>
+        <blockquote className={styles.quote}>
+          <RuleText text={shown} />
+        </blockquote>
       )}
       {edit?.error && edit.editing === index && (
         <p className={styles.error}>{edit.error}</p>
@@ -13770,7 +13767,7 @@ function RuleWording({
         <>
           <h3 className={styles.h3}>Replaces</h3>
           <blockquote className={`${styles.quote} ${styles.from}`}>
-            {item.ruleWas}
+            <RuleText text={item.ruleWas} />
           </blockquote>
         </>
       )}
@@ -13882,7 +13879,10 @@ function RulePopUp({
           // A rule that came by way of a teammate: what Apply writes, read
           // off its edits, never the words written about them.
           <>
-            <p className={styles.note}>{ruleMarkLine(item.ruleMark)}</p>
+            <p className={styles.note}>
+              {ruleMarkLine(item.ruleMark)} This is what Apply writes, read from
+              the rule’s own edits.
+            </p>
             <RuleEdits
               edits={item.ruleEdits}
               hand={item.ruleHand}
@@ -14075,7 +14075,7 @@ function PublicWording({
             }
           }}
         >
-          {shown}
+          <RuleText text={shown} />
           <span className={styles.draftHint}>
             <Icon src={ICON.pencil} size={12} />
           </span>
@@ -14166,9 +14166,18 @@ function Checked({ claims }: { claims: CheckedClaim[] }) {
 }
 
 /** A rule's lessons as the panel lists them: the line saying where Accept
- *  puts it is left out. */
+ *  puts it is left out, and the team chat's older "It is never applied by
+ *  itself." reads as what it means (Bryce, 11 Dec 2026: "What does 'it is
+ *  never applied by itself' mean?"; the team chat writes the new words since). */
 function ruleReasonsShown(reasons: string[]): string[] {
-  return reasons.filter(r => !/^Accept puts it on /i.test(r))
+  return reasons
+    .filter(r => !/^Accept puts it on /i.test(r))
+    .map(r =>
+      r.replace(
+        /It is never applied by itself\./,
+        'It goes in only when someone presses Apply.'
+      )
+    )
 }
 
 function RuleReasons({ reasons }: { reasons: string[] }) {

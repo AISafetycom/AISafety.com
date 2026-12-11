@@ -1700,7 +1700,22 @@ a.pageNav:hover {
 
 .ruleOriginOpen {
   justify-self: start;
+}
+
+/* A link drawn as a button: the page's teal link colour and hover
+   underline must not reach it, so it hovers like every other button (its
+   border brightens). */
+.queue .ruleOriginOpen,
+.queue .ruleOriginOpen:hover {
+  color: var(--q-text);
   text-decoration: none;
+}
+
+/* "Exact wording" in a fold's summary: the saving / edited-by mark keeps
+   its own case. */
+.findingMore summary .edited {
+  text-transform: none;
+  letter-spacing: 0;
 }
 
 /* A rule's one line on its test (RuleCard): how many past decisions, then
