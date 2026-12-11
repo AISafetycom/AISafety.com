@@ -1193,6 +1193,10 @@ select.text-field {
   display: grid;
   grid-template-columns: 369px 369px;
   gap: 40px;
+  /* Rows keep their cards' height. Beside a page's sidebar the list is as
+     tall as the sidebar, and without this a filter that leaves one row of
+     cards stretched them to fill it. */
+  align-content: start;
 }
 
 /* ===============================

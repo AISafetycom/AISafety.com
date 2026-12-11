@@ -47,7 +47,8 @@ export interface Community {
   logo: string | null
   platform: string[]
   platformText: string
-  /** What the page shows as Type. */
+  /** Which of the page's tabs shows it (src/lib/community-tabs.ts): Local
+   *  under Local, Global under Online. */
   scope: CommunityScope
   /** Deprecated in Data API v1: "Online" and/or "In person", worked out from
    *  platform since the Airtable field it came from was retired. */
@@ -64,7 +65,8 @@ export interface Community {
 }
 
 /** Local: tied to a place (a city, a country, or a region), which the
- *  location names. Global: open to anyone, anywhere. The page's Type. */
+ *  location names. Global: open to anyone, anywhere. The page's tabs read
+ *  it as Local and Online. */
 export type CommunityScope = 'Local' | 'Global'
 
 /** The Platform option for groups that meet in person. */
