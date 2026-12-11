@@ -25,7 +25,9 @@ interface FilterDropdownProps {
    *  lib/filter-tracking, so history stays in one line. */
   trackingPage?: string
   /** Show a search box above the options that narrows them as you type.
-   *  For long lists; off by default. */
+   *  For long lists; off by default. With a mouse, the box is ready to
+   *  type in as the list opens; on a touch screen the visitor taps it
+   *  first, so the keyboard doesn't cover the list. */
   searchable?: boolean
   /** Cap the option list at this many pixels tall and scroll inside it.
    *  For long lists; off by default. */
@@ -88,6 +90,8 @@ export default function FilterDropdown({
           placeholder="Search"
           aria-label={`Search ${title.toLowerCase()} options`}
           wrapperClassName="margin-bottom-16px"
+          // <Popover> focuses it once the list is in place, mouse only.
+          data-autofocus
         />
       )}
       <div
