@@ -6655,15 +6655,15 @@ function QueueInbox({
           break
         }
         case 'c': {
-          // On a rule, the Queue item it came from, as the card's button
-          // opens it (Bryce, 11 Dec 2026: "let's make C open the listing
-          // which caused the rule"). Until then C used all of Fable's field
-          // fixes at once, which since 19 Nov 2026 go straight onto the
-          // record: none were left waiting for it.
+          // On a rule, the Queue item it came from, in a new tab, as the
+          // card's button opens it (Bryce, 11 Dec 2026: "let's make C open
+          // the listing which caused the rule"). Until then C used all of
+          // Fable's field fixes at once, which since 19 Nov 2026 go straight
+          // onto the record: none were left waiting for it.
           const row = item?.type === 'Rule' ? item.ruleOrigin?.row : null
           if (row) {
             e.preventDefault()
-            window.location.hash = row
+            window.open(originHref(row), '_blank', 'noopener')
           }
           break
         }
@@ -7899,9 +7899,7 @@ function QueueInbox({
               <dt>
                 <kbd>C</kbd>
               </dt>
-              <dd>
-                on a rule, open the item it came from; Back returns to the rule
-              </dd>
+              <dd>on a rule, open the item it came from in a new tab</dd>
               <dt>
                 <kbd>P</kbd>
               </dt>
@@ -13366,9 +13364,12 @@ function RuleCard({
  *  massive box of text. Maybe we should have a paragraph explaining how the
  *  rule came about. Also, it would be good to have a button which goes to
  *  the listing … in queue"). The words are the Mac's summary of the rows
- *  (queue-rule-story.ts), never what Apply writes. The button is a "#rec…"
- *  address, which the page opens like any other: the item in its own tab,
- *  or opened among the decisions, and Back returns to the rule. */
+ *  (queue-rule-story.ts), never what Apply writes. The button is the
+ *  Queue's "#rec…" address, which the page opens like any other: the item
+ *  under Additions or Changes, or opened among the decisions. It opens in a
+ *  new browser tab, so the rule and the listing are a tab apart (Bryce,
+ *  11 Dec 2026: "so I can easily flick between the listing and the
+ *  rule"). */
 function RuleOriginBlock({
   origin,
   fallback = null,
@@ -13385,7 +13386,9 @@ function RuleOriginBlock({
       {origin?.row && (
         <a
           className={`${styles.button} ${styles.ruleOriginOpen}`}
-          href={`#${origin.row}`}
+          href={originHref(origin.row)}
+          target="_blank"
+          rel="noopener"
         >
           {originButtonLabel(origin)}
           <Icon src={ICON.arrow} size={12} />
@@ -13395,6 +13398,12 @@ function RuleOriginBlock({
       )}
     </div>
   )
+}
+
+/** The Queue page opened on one item: what the rule card's button and C
+ *  open in a new tab. */
+function originHref(row: string): string {
+  return `/admin/queue#${row}`
 }
 
 /** Where a marked rule came from, in a line over its edits. */
@@ -14168,16 +14177,16 @@ function Checked({ claims }: { claims: CheckedClaim[] }) {
 }
 
 /** A rule's lessons as the panel lists them: the line saying where Accept
- *  puts it is left out, and the team chat's older "It is never applied by
- *  itself." reads as what it means (Bryce, 11 Dec 2026: "What does 'it is
- *  never applied by itself' mean?"; the team chat writes the new words since). */
+ *  puts it is left out, and so is the team chat's note that the rule waits
+ *  for an Apply, which every rule from a chat does (Bryce, 11 Dec 2026, on
+ *  "It is never applied by itself": "That's kind of redundant"). */
 function ruleReasonsShown(reasons: string[]): string[] {
   return reasons
     .filter(r => !/^Accept puts it on /i.test(r))
     .map(r =>
       r.replace(
-        /It is never applied by itself\./,
-        'It goes in only when someone presses Apply.'
+        /\s*It (?:is never applied by itself|goes in only when someone presses Apply)\./,
+        ''
       )
     )
 }
