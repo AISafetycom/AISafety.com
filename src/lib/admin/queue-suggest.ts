@@ -23,7 +23,10 @@
   and carries the row's fingerprint now; the page reads the item again and
   sends that fingerprint back with the next press, which then goes unless
   the item changed once more (unseenParts). So a Mac duty rewriting the
-  reply draft or a picture link stops one press, never the item for good.
+  reply draft stops one press, never the item for good. A copied
+  picture's link, which the Mac renews every two hours or so, is no part
+  of it at all (11 Dec 2026: every logo fix Rob suggested was refused
+  once with "The proposed changes changed after Rob suggested Apply").
   The Proposal's other keys are left out on purpose: the Mac's duties
   rewrite them all day.
 
@@ -49,6 +52,7 @@
 
 import { CHECKER_NAME } from './access'
 import { LEFT_OUT_KEY } from './queue-left-out'
+import { copiedPicture } from './queue-prepared'
 
 export { CHECKER_NAME }
 
@@ -391,10 +395,22 @@ export function replyPrint(reply: unknown): string {
   return hashOf(typeof reply === 'string' ? reply.trim() || null : null)
 }
 
+/** The Changes part of a fingerprint: the Proposal's changes, each as it
+ *  is except a picture copied from a record, taken with its `to` as null
+ *  (copiedPicture: its link is renewed while the item waits, and
+ *  `copy_from` says which picture it is). A list with no such change
+ *  hashes as it always did. */
+function changesValue(changes: unknown): unknown {
+  if (!Array.isArray(changes)) return changes
+  return changes.map(c =>
+    copiedPicture(c) ? { ...(c as object), to: null } : c
+  )
+}
+
 /** The fingerprint from the row's own values: the verdict, the proposed
  *  changes as the Proposal holds them (not the prepared pictures, whose
- *  links Airtable renews on every read), the target, the Edits and the
- *  Reply draft. */
+ *  links Airtable renews on every read, nor a copied picture's link:
+ *  changesValue), the target, the Edits and the Reply draft. */
 export function makePrint(parts: {
   verdict: unknown
   changes: unknown
@@ -405,7 +421,7 @@ export function makePrint(parts: {
 }): Print {
   return {
     verdict: hashOf(blank(parts.verdict)),
-    changes: hashOf(blank(parts.changes)),
+    changes: hashOf(blank(changesValue(parts.changes))),
     target: hashOf(`${parts.table ?? ''}/${parts.record ?? ''}`),
     edits: editsPrint(parts.edits),
     reply: replyPrint(parts.reply),

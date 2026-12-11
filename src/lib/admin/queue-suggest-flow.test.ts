@@ -668,6 +668,53 @@ describe('the check before a confirm (412)', () => {
     expect(await refusal(at)).toBeNull()
   })
 
+  it('ignores the Mac renewing a copied logo’s link on a Change', async () => {
+    // A logo fix, as Broom files one (The Midas Project, 11 Dec 2026).
+    const logoFix = (url: string) => ({
+      kind: 'change',
+      table: EVENTS,
+      record: RECORD,
+      changes: [
+        {
+          table: EVENTS,
+          record: RECORD,
+          field: 'Logo',
+          from: 'old.svg',
+          to: [{ url, filename: 'forum.webp' }],
+          copy_from: {
+            table: QUEUE,
+            record: ID,
+            filename: 'forum.webp',
+            field: 'Logo',
+          },
+        },
+      ],
+    })
+    row[F.type] = 'Change'
+    row[F.source] = 'Broom'
+    row[F.verdict] = 'Fix'
+    row[F.proposal] = JSON.stringify(
+      logoFix(
+        'https://v5.airtableusercontent.com/v3/u/60/60/1/first/forum.webp'
+      )
+    )
+    const at = await suggested()
+    // Two hours on, the pictures duty writes the same picture's new link.
+    row[F.proposal] = JSON.stringify(
+      logoFix(
+        'https://v5.airtableusercontent.com/v3/u/60/60/2/second/forum.webp'
+      )
+    )
+    expect(await refusal(at)).toBeNull()
+    // A different picture is still a change.
+    const other = logoFix('https://v5.airtableusercontent.com/x/other.webp')
+    other.changes[0].copy_from.filename = 'other.webp'
+    row[F.proposal] = JSON.stringify(other)
+    expect((await refusal(at))?.message).toContain(
+      'The proposed changes changed after Rob suggested Apply'
+    )
+  })
+
   it('follows the decider’s own edits, so their confirm still goes', async () => {
     const at = await suggested()
     await saveEdits(
