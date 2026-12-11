@@ -3289,7 +3289,7 @@ function drawBlocks(blocks: Block[]): React.ReactNode[] {
   })
 }
 
-function drawInline(kids: Inline[]): React.ReactNode[] {
+export function drawInline(kids: Inline[]): React.ReactNode[] {
   return kids.map((k, i) => {
     switch (k.t) {
       case 'text':

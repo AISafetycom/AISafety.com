@@ -97,6 +97,40 @@ describe('parseQuery', () => {
     expect(parseQuery('   ')).toBeNull()
     expect(parseQuery('  Zürich  zurich AI ')?.words).toEqual(['zurich', 'ai'])
   })
+
+  it('drops a lone hyphen, which is no word', () => {
+    expect(parseQuery('co - founding')?.words).toEqual(['co', 'founding'])
+    expect(parseQuery(' - ')).toBeNull()
+  })
+})
+
+describe('hyphens', () => {
+  const sprint = item({
+    name: 'AI Safety Co-founding Sprint',
+    title: 'AI Safety Co-founding Sprint',
+    fields: { Description: 'Meet a cofounder in San Francisco.' },
+  })
+
+  it('finds a hyphenated word typed without its hyphen, and back', () => {
+    expect(hit(sprint, 'cofounding')?.inName).toBe(true)
+    expect(hit(sprint, 'co-founding')?.inName).toBe(true)
+    expect(hit(sprint, 'co-founder')).not.toBeNull()
+    expect(hit(sprint, 'cof')?.inName).toBe(true)
+  })
+
+  it('still finds the part after a hyphen as a word of its own', () => {
+    expect(hit(sprint, 'founding')?.inName).toBe(true)
+    // A hyphen typed where none can sit finds nothing new.
+    expect(hit(sprint, 'sprin-t')?.inName).toBe(true)
+    expect(hit(sprint, 'ounding')).toBeNull()
+  })
+
+  it('marks the whole stretch, hyphen and all', () => {
+    expect(markRanges('AI Safety Co-founding Sprint', ['cofounding'])).toEqual([
+      [10, 21],
+    ])
+    expect(markRanges('Cofounder', ['co-founder'])).toEqual([[0, 9]])
+  })
 })
 
 describe('matchDoc', () => {
@@ -310,5 +344,17 @@ describe('a change proposed in the Queue chat', () => {
     ).not.toBeNull()
     // And an item nobody proposed in the chat has no such part.
     expect(hit(item({}), 'grayson')).toBeNull()
+  })
+})
+
+describe('a change filed with "Change a listing"', () => {
+  it('is found by who filed it', () => {
+    const filed = item({
+      type: 'Change',
+      source: 'Form',
+      filedBy: 'Rob Grayson',
+    })
+    expect(hit(filed, 'grayson')?.excerpt?.label).toBe('Filed by')
+    expect(hit(item({ type: 'Change', source: 'Form' }), 'grayson')).toBeNull()
   })
 })

@@ -5,6 +5,7 @@ import {
   editsApart,
   editsPrint,
   effectiveEdits,
+  exchangeBefore,
   firstName,
   forBryceOf,
   fromRank,
@@ -24,12 +25,14 @@ import {
   rowNote,
   stableJson,
   staleDrafts,
+  standingBack,
   suggestionAt,
   suggestTone,
   suggestWord,
   textChange,
   unseenParts,
   withAfter,
+  withLabel,
   type Decided,
   type ForBryce,
 } from './queue-suggest'
@@ -151,6 +154,70 @@ describe('the fingerprint', () => {
       'the proposed changes, the listing it is about, and the reply draft'
     )
   })
+
+  // 11 Dec 2026, The Midas Project: Rob suggested Apply on a logo fix, the
+  // Mac renewed the logo's Airtable link 18 minutes later, and Bryce's
+  // Apply was refused with "The proposed changes changed after Rob
+  // suggested Apply". Every logo fix Rob suggested went the same way.
+  describe('a picture copied from a record', () => {
+    const link = (sig: string) =>
+      `https://v5.airtableusercontent.com/v3/u/60/60/1796968800000/${sig}/the-midas-project.webp`
+    const logo = (over: Record<string, unknown> = {}) => ({
+      table: 'tblvzbGL9q9dOO9Nc',
+      record: 'recb9jVMZ0NrOFOWb',
+      field: 'Logo (for cards)',
+      from: '1 (1).svg',
+      to: [{ url: link('aaa'), filename: 'the-midas-project.webp' }],
+      copy_from: {
+        table: 'tblonlKwIFJ7Aa8QN',
+        record: 'reciZ0UFTeY5acgI4',
+        filename: 'the-midas-project.webp',
+        field: 'Logo (for cards)',
+      },
+      ...over,
+    })
+    const printOf = (changes: unknown) =>
+      makePrint({ ...base, changes }).changes
+    const base = {
+      verdict: 'Fix',
+      table: 'tblvzbGL9q9dOO9Nc',
+      record: 'recb9jVMZ0NrOFOWb',
+      edits: null,
+      reply: null,
+    }
+
+    it('is the same picture when only its link was renewed', () => {
+      const renewed = logo({
+        to: [{ url: link('bbb'), filename: 'the-midas-project.webp' }],
+      })
+      expect(printOf([renewed])).toBe(printOf([logo()]))
+    })
+
+    it('is a new picture when it comes from another record or file', () => {
+      const other = logo({
+        copy_from: { ...logo().copy_from, record: 'recOTHER000000001' },
+      })
+      expect(printOf([other])).not.toBe(printOf([logo()]))
+      const file = logo({
+        copy_from: { ...logo().copy_from, filename: 'another.webp' },
+      })
+      expect(printOf([file])).not.toBe(printOf([logo()]))
+    })
+
+    it('keeps the link of a picture that names no record, and every other change', () => {
+      const fromSite = logo({ copy_from: undefined })
+      const moved = {
+        ...fromSite,
+        to: [{ url: link('bbb'), filename: 'the-midas-project.webp' }],
+      }
+      expect(printOf([moved])).not.toBe(printOf([fromSite]))
+      const name = { field: 'Name', from: 'Midas', to: 'The Midas Project' }
+      // A list with no copied picture hashes as it did before 11 Dec 2026,
+      // so suggestions made before then still match.
+      expect(printOf([name])).toBe(hashOf([name]))
+      expect(printOf(null)).toBe(hashOf(null))
+    })
+  })
 })
 
 describe('words for the page', () => {
@@ -175,6 +242,8 @@ describe('words for the page', () => {
     expect(fromLabel(['Rob Grayson', 'Sam Lee'])).toBe('From Rob and Sam')
     expect(fromLabel(['Rob', 'Sam', 'Ana'])).toBe('From Rob, Sam, and Ana')
     expect(fromLabel([])).toBe('From the team')
+    expect(withLabel(['Rob Grayson'])).toBe('With Rob')
+    expect(withLabel([])).toBe('With the team')
   })
 
   it('says on a row who suggested or asked what', () => {
@@ -226,6 +295,147 @@ describe('words for the page', () => {
         chips
       )
     ).toBeNull()
+  })
+})
+
+describe('a suggestion sent back', () => {
+  const back = {
+    kind: 'back',
+    by: 'Rob Grayson',
+    at: AT,
+    sentBy: 'Bryce',
+    note: '  Use the green text logo ',
+    suggested: 'accept',
+    reason: 'Matches their site',
+  }
+
+  it('is read with its note, and is Rob’s again, not waiting', () => {
+    const fb = forBryceOf(JSON.stringify(back))
+    expect(fb).toEqual({ ...back, note: 'Use the green text logo' })
+    expect(isWaiting(fb)).toBe(false)
+    expect(openSuggestion(fb)).toBeNull()
+    expect(fromRank(fb)).toBe(5)
+    expect(rowNote(fb!, 'Change')).toBe('Bryce sent it back')
+  })
+
+  it('needs a note and a call it was made on', () => {
+    expect(forBryceOf({ ...back, note: '  ' })).toBeNull()
+    expect(forBryceOf({ ...back, suggested: 'publish' })).toBeNull()
+  })
+
+  it('a new suggestion keeps the note it answers', () => {
+    const s = forBryceOf({
+      kind: 'suggest',
+      by: 'Rob Grayson',
+      at: AT,
+      did: 'accept',
+      print,
+      sentBack: { note: 'Use the green text logo', by: 'Bryce' },
+    })
+    expect(s).toMatchObject({
+      sentBack: { note: 'Use the green text logo', by: 'Bryce' },
+    })
+    const none = forBryceOf({
+      kind: 'suggest',
+      at: AT,
+      did: 'accept',
+      print,
+      sentBack: { note: ' ' },
+    })
+    expect(none).toMatchObject({ sentBack: null })
+  })
+
+  describe('and asked about', () => {
+    const fb = forBryceOf(back)
+    const ROB = 'Rob Grayson'
+
+    it('a question from its author keeps the send-back', () => {
+      expect(exchangeBefore(fb, ROB)).toEqual({ back: fb })
+      // Someone else's question continues nothing of Rob's.
+      expect(exchangeBefore(fb, 'Sam')).toEqual({})
+      expect(exchangeBefore(null, ROB)).toEqual({})
+    })
+
+    it('is read back on the question, and still stands', () => {
+      const q = forBryceOf({
+        kind: 'ask',
+        by: ROB,
+        at: AT,
+        question: 'The icon or the lockup?',
+        back,
+        earlier: [
+          { question: ' First? ', answer: 'Yes', by: 'Bryce' },
+          { question: 'No answer' },
+          'not a turn',
+        ],
+      })
+      expect(q).toMatchObject({
+        kind: 'ask',
+        answer: null,
+        back: {
+          kind: 'back',
+          note: 'Use the green text logo',
+          sentBy: 'Bryce',
+        },
+        earlier: [{ question: 'First?', answer: 'Yes', by: 'Bryce' }],
+      })
+      expect(isWaiting(q)).toBe(true)
+      expect(standingBack(q)).toMatchObject({ note: 'Use the green text logo' })
+      expect(rowNote(q!, 'Change')).toBe('Rob asked')
+    })
+
+    it('a `back` that is no send-back reads as none', () => {
+      const q = forBryceOf({
+        kind: 'ask',
+        by: ROB,
+        at: AT,
+        question: 'Why?',
+        back: { kind: 'back', at: AT, note: ' ' },
+      })
+      expect(q).toMatchObject({ back: null })
+      expect(standingBack(q)).toBeNull()
+    })
+
+    it('a follow-up keeps the answered question, newest six at most', () => {
+      const answered = forBryceOf({
+        kind: 'ask',
+        by: ROB,
+        at: AT,
+        question: 'Q7',
+        answer: 'A7',
+        answeredBy: 'Bryce',
+        answeredAt: AT,
+        back,
+        earlier: [1, 2, 3, 4, 5, 6].map(n => ({
+          question: `Q${n}`,
+          answer: `A${n}`,
+          by: 'Bryce',
+        })),
+      })
+      const kept = exchangeBefore(answered, ROB)
+      expect(kept.back).toMatchObject({ note: 'Use the green text logo' })
+      expect(kept.earlier?.map(t => t.question)).toEqual([
+        'Q2',
+        'Q3',
+        'Q4',
+        'Q5',
+        'Q6',
+        'Q7',
+      ])
+      expect(kept.earlier?.[5]).toEqual({
+        question: 'Q7',
+        answer: 'A7',
+        by: 'Bryce',
+      })
+    })
+
+    it('a plain question has nothing before it', () => {
+      const q = forBryceOf({ kind: 'ask', by: ROB, at: AT, question: 'Why?' })
+      expect(q).not.toHaveProperty('back')
+      expect(q).not.toHaveProperty('earlier')
+      expect(exchangeBefore(q, ROB)).toEqual({})
+      expect(standingBack(q)).toBeNull()
+    })
   })
 })
 

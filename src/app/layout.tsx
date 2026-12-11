@@ -4,6 +4,7 @@ import Script from 'next/script'
 import { Suspense } from 'react'
 import './globals.css'
 import CardClicks from '@/components/CardClicks'
+import ChangeListingLoader from '@/components/ChangeListingLoader'
 import LayoutShell from '@/components/LayoutShell'
 import { callBannerScript } from '@/lib/call-banner'
 import MatomoRouteTracker from '@/components/MatomoRouteTracker'
@@ -117,6 +118,7 @@ export default async function RootLayout({
           <CardClicks />
           <SelectionMenu />
           <FeedbackPopover />
+          <ChangeListingLoader />
           {children}
         </LayoutShell>
         <PreviewBanner />

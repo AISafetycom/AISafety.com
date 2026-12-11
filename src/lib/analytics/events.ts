@@ -131,6 +131,10 @@ export const ALLOWED_EVENT_TYPES = new Set<string>([
   // the upper half of the screen, however they got there.
   'cards_button_click',
   'cards_view',
+  // A visitor clicking one of a page's tabs (Communities' Online and Local):
+  // `label` is the tab switched to. A tab opened from a shared link isn't
+  // recorded.
+  'view_switch',
   // A submit of the newsletter signup box (Events, Training, Funding, and
   // the newsletters' own pages, Updates' among them). Counts the attempt. Never carries the email address.
   'newsletter_signup',
@@ -901,6 +905,12 @@ export interface DashboardData {
   cardsViewShare: VisitorShare | null
   cardsButtonClicks: number
   cardsButtonShare: VisitorShare | null
+  /** Pages with tabs that record switches (Communities): switches per tab
+   *  switched to (view_switch; the count follows the unique/total mode), and
+   *  distinct visitors who switched to each vs the page's distinct visitors.
+   *  Empty elsewhere. */
+  viewSwitches: Counted[]
+  viewSwitchShare: VisitorShare[]
   /** Newsletter signup-box submits per page (the box lives on Events,
    *  Training, and Funding). Submits, not completed signups. */
   newsletterByPage: Counted[]
@@ -1084,6 +1094,8 @@ const EMPTY: Omit<DashboardData, 'source'> = {
   cardsViewShare: null,
   cardsButtonClicks: 0,
   cardsButtonShare: null,
+  viewSwitches: [],
+  viewSwitchShare: [],
   newsletterByPage: [],
   newsletterShareByPage: [],
   siteClickShare: null,
@@ -1453,6 +1465,8 @@ type PageFields = Pick<
   | 'cardsViewShare'
   | 'cardsButtonClicks'
   | 'cardsButtonShare'
+  | 'viewSwitches'
+  | 'viewSwitchShare'
   | 'topHovered'
   | 'hoverShare'
   | 'anyHoverShare'
@@ -2237,6 +2251,23 @@ function aggregatePage(
     cardsButtonShare = anyOnPage(cardsButtonHits, 'Cards button')
   }
 
+  // Tab switches on the selected page, per tab switched to. The label is the
+  // tab, so uniqueClicks' page+label dedupe makes unique mode one per
+  // visitor per tab per day.
+  const viewSwitchHits =
+    selectedPage != null
+      ? inRange.filter(e => e.type === 'view_switch' && e.page === selectedPage)
+      : []
+  const viewSwitches = tally(
+    (unique ? uniqueClicks(viewSwitchHits) : viewSwitchHits).map(
+      e => e.label ?? '(unknown)'
+    )
+  )
+  const viewSwitchShare = shareOnPage(
+    viewSwitchHits,
+    e => e.label ?? '(unknown)'
+  )
+
   // The Map tab's by-area rollup compares clicks against hovers per area, and
   // topHovered is never source-narrowed — so its click side must ignore the
   // ?source filter too, or the two columns quietly stop sharing a basis the
@@ -2326,6 +2357,8 @@ function aggregatePage(
     cardsViewShare,
     cardsButtonClicks,
     cardsButtonShare,
+    viewSwitches,
+    viewSwitchShare,
     topHovered,
     hoverShare,
     anyHoverShare,

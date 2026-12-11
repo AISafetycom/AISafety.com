@@ -81,6 +81,7 @@ export function labelFor(e: {
     const value = e.label ?? '?'
     return `Removed filter ${displayFilterGroup(page, group)}: ${displayFilterValue(page, group, value)}`
   }
+  if (e.type === 'view_switch') return `Switched to ${e.label ?? '?'}`
   // A newsletter signup error's reason is a short code; spell it out.
   if (e.type === 'newsletter_signup_error')
     return `Newsletter signup error: ${newsletterErrorLabel(e.source)}`

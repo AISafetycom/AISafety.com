@@ -5,7 +5,9 @@ import { CHAT_SOURCE } from './queue-chat-source'
 // feature"). Everything the page has loaded is searched in the browser: the
 // open items of every kind and today's decisions. Each word typed has to
 // start a word somewhere in the item ("pause" finds PauseAI, "ai" does not
-// find "email"), case and accents aside, as the site's own search does.
+// find "email"), case, accents and hyphens aside, as the site's own search
+// does: "cofounding" finds "Co-founding" and "co-founder" finds "Cofounder"
+// (Bryce, 11 Dec 2026: a search for a co-founding sprint missed it).
 
 /** One piece of an item's text, with the name shown beside an excerpt of
  *  it. `shown` parts are already on the item's row (its name, page,
@@ -55,6 +57,9 @@ const RECORD_ID_IN_WORD_RE = /(?<![a-z0-9])rec[a-z0-9]{14}(?![a-z0-9])/
 const RECORD_ID_IN_TEXT_RE =
   /(?<![A-Za-z0-9])rec[A-Za-z0-9]{14}(?![A-Za-z0-9])/g
 const COMBINING_RE = /[\u0300-\u036f]/g
+/** The hyphens a word may hold: the keyboard's, and Unicode's hyphen and
+ *  non-breaking hyphen. Never the dashes that stand between words. */
+export const HYPHEN_RE = /[-\u2010\u2011]/g
 
 /** The record id a folded search word holds, if it holds one. */
 function recordIdOf(word: string): string | null {
@@ -97,14 +102,26 @@ function escapeRegex(s: string): string {
 }
 
 /** A word matches where it starts a word: not straight after a letter or
- *  digit, so "/events" and "events" both find "/events". */
+ *  digit, so "/events" and "events" both find "/events". A hyphen may sit
+ *  between any two of its letters, or be left out, on either side. */
 function wordRe(word: string, flags = ''): RegExp {
-  return new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegex(word)}`, `u${flags}`)
+  const chars = [...word.replace(HYPHEN_RE, '')].map(escapeRegex)
+  return new RegExp(
+    `(?<![\\p{L}\\p{N}])${chars.join('[-\\u2010\\u2011]?')}`,
+    `u${flags}`
+  )
 }
 
-/** The words of a search, folded, each once; null for an empty box. */
+/** The words of a search, folded, each once; null for an empty box. A
+ *  lone hyphen is no word. */
 export function parseQuery(query: string): SearchQuery | null {
-  const words = [...new Set(fold(query).split(/\s+/).filter(Boolean))]
+  const words = [
+    ...new Set(
+      fold(query)
+        .split(/\s+/)
+        .filter(w => w.replace(HYPHEN_RE, ''))
+    ),
+  ]
   if (!words.length) return null
   return { words, res: words.map(w => wordRe(w)) }
 }
@@ -165,6 +182,7 @@ export function itemParts(
     add('From', item.saidBy.handle)
   }
   add('Proposed by', item.chatBy)
+  add('Filed by', item.filedBy)
   add('Reply to', item.replyTo)
   for (const who of item.replyAlso) add('Reply to', who)
   add(
@@ -257,7 +275,9 @@ export function markRanges(
   for (const word of words) {
     for (const m of folded.matchAll(wordRe(word, 'g'))) {
       const from = m.index
-      const last = from + word.length - 1
+      // Hyphens matched or left out make the stretch longer or shorter
+      // than the word typed.
+      const last = from + m[0].length - 1
       // The end is the next original character after the last one matched.
       let end = last + 1
       while (end < at.length - 1 && at[end] === at[last]) end++

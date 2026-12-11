@@ -661,3 +661,15 @@ export function trackCardsView(page: string): void {
   if (typeof window === 'undefined') return
   sendTrackEvent({ type: 'cards_view', page, label: 'Cards section' })
 }
+
+/**
+ * Track a visitor switching a page's tabs by clicking one (Communities'
+ * Online and Local). `label` is the tab switched to, as visitors see it. A
+ * tab opened from a shared link isn't a switch and isn't recorded.
+ */
+export function trackViewSwitch(page: string, label: string): void {
+  if (typeof window === 'undefined') return
+  if (isTrackingOptedOut()) return
+  window._paq?.push(['trackEvent', `Tabs - ${page}`, 'Switch', label])
+  sendTrackEvent({ type: 'view_switch', page, label })
+}

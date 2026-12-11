@@ -2,6 +2,7 @@ import Anthropic from '@anthropic-ai/sdk'
 import { NextRequest, after } from 'next/server'
 import { isAdmin } from '@/lib/admin/auth'
 import { getCatalog } from '@/lib/assistant/catalog'
+import { placesWithCommunities } from '@/lib/assistant/named-places'
 import {
   PRODUCTION_PROMPT,
   PROMPT_VERSION,
@@ -159,6 +160,14 @@ export async function POST(req: NextRequest) {
     geo: readGeo(req, body.geoFallback),
     utm: body.utm ?? null,
     pageDates,
+    // Only the visitor's typed words in this message: not their approximate
+    // location, and not attached documents (a CV names every past city).
+    namedPlaces: placesWithCommunities(
+      catalog,
+      messages[messages.length - 1]?.role === 'user'
+        ? messages[messages.length - 1].content
+        : ''
+    ),
   }
   const apiMessages = buildApiMessages(messages, buildContextLine(ctx))
   const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY })

@@ -50,6 +50,9 @@ import {
 import { sealToken } from './session'
 import { actorEmail } from './queue-actor'
 import { CHAT_SOURCE, chatProposed } from './queue-chat-source'
+import { filedChanges } from './change-filed'
+import { tidyName } from './queue-team-chat'
+import { SITE_CORRECTIONS } from '../site-feedback'
 import {
   editBoxText,
   HAND_EDIT,
@@ -65,7 +68,26 @@ import {
 } from './queue-rule-edits'
 import { shownOf, shownOfRecord } from './queue-shown'
 import { parseRejectDrafts } from './queue-decline'
-import { listingState, type FoundListing } from './queue-listing'
+import {
+  listingState,
+  type FoundListing,
+  type ListingMatch,
+  type ListingSearch,
+} from './queue-listing'
+import {
+  LISTING_TEXT_TYPES,
+  listingFormula,
+  rankListings,
+} from './queue-listing-search'
+import {
+  matchDoc,
+  parseQuery,
+  recordIdsIn,
+  searchDoc,
+  textsOf,
+  type SearchPart,
+  type SearchQuery,
+} from './queue-search'
 import { isExpiredAttachment } from './attachment-url'
 import { isSpent, keepPictures } from './queue-before-picture'
 import {
@@ -108,6 +130,7 @@ import {
   type RuleInstant,
   type RulePublic,
 } from './queue-rule-instant'
+import { ruleOriginOf, type RuleOrigin } from './queue-rule-story'
 import { rewritePublic } from './queue-rule-public'
 import { alreadyRepliedOf, type AlreadyReplied } from './queue-already'
 import {
@@ -163,6 +186,7 @@ import {
   editsApart,
   editsPrint,
   effectiveEdits,
+  exchangeBefore,
   firstName,
   forBryceOf,
   isWaiting,
@@ -172,6 +196,7 @@ import {
   openSuggestion,
   partWords,
   replyPrint,
+  standingBack,
   suggestWord,
   textChange,
   unseenParts,
@@ -181,6 +206,7 @@ import {
   type ForBryce,
   type Print,
   type Question,
+  type SentBack,
   type SuggestDid,
   type Suggestion,
 } from './queue-suggest'
@@ -295,6 +321,12 @@ export interface QueueItem {
   /** Source "Queue chat": the teammate who asked the chat, when the row
    *  names one (the proposal's `chat.by`, written by the Mac). */
   chatBy?: string | null
+  /** A Site corrections row filed with "Change a listing": the teammate
+   *  who filed it, as the site noted when it saved the row
+   *  (change-filed.ts), matched by the submission the Mac wrote on the
+   *  proposal. Never read from the row's words, which anyone can type into
+   *  the public form. */
+  filedBy?: string | null
   /** The record's logo as the site shows it (from the site's own listing
    *  catalog for published records, else the Add snapshot), for the list. */
   logo: string | null
@@ -330,6 +362,10 @@ export interface QueueItem {
    *  writes it only on "apply". */
   rulePublic: RulePublic | null
   rulePublicChoice: PublicChoice | null
+  /** Rule: how it came about, in a few plain words (proposal `story`, the
+   *  Mac's stories duty), and the Queue item it came from, for the top of
+   *  its card (queue-rule-story.ts). */
+  ruleOrigin?: RuleOrigin | null
   /** Rule: it goes in only on the owner's own Apply (proposal
    *  `bryce_applies`: proposed in a teammate's chat, or drafted from a
    *  decision a teammate made). Its card is drawn from its edits, below,
@@ -831,17 +867,48 @@ export function emailLinkOf(proposal: Record<string, unknown>): string | null {
   }
 }
 
+/** Who filed each "Change a listing" row (change-filed.ts), or nothing
+ *  when the note cannot be read: the items then show as before. */
+async function filedNotes(): Promise<Record<string, string>> {
+  try {
+    return await filedChanges()
+  } catch (e) {
+    console.warn(
+      `[queue] who filed "Change a listing" rows could not be read: ${e instanceof Error ? e.message : String(e)}`
+    )
+    return {}
+  }
+}
+
+/** The teammate who filed a Form row with "Change a listing", or null.
+ *  The Mac writes the Site corrections record a row came from on its
+ *  proposal (`submission`); the site's note says who filed that record. */
+export function filedByOf(
+  source: string | null,
+  proposal: unknown,
+  filed: Record<string, string>
+): string | null {
+  if (source !== 'Form' || !isRecord(proposal)) return null
+  const sub = proposal.submission
+  if (!isRecord(sub) || sub.table !== SITE_CORRECTIONS.table) return null
+  const record = typeof sub.record === 'string' ? sub.record : ''
+  if (!Object.hasOwn(filed, record)) return null
+  return tidyName(filed[record]) || null
+}
+
 function rowToItem(
   row: {
     id: string
     createdTime: string
     fields: RawFields
   },
-  logos: Map<string, string> = new Map()
+  logos: Map<string, string> = new Map(),
+  filed: Record<string, string> = {}
 ): QueueItem {
   const f = row.fields
   const proposal = parseJson(f[F.proposal])
   const inChat = chatProposed(str(f[F.source]), proposal)
+  const filedBy = filedByOf(str(f[F.source]), proposal, filed)
   const kind = str(f[F.type]) ?? 'Add'
   // What a decision on a change or a rule is made on (queue-shown.ts).
   const shown = shownOf({
@@ -1037,6 +1104,7 @@ function rowToItem(
     sourceExcerpt: str(f[F.sourceExcerpt]),
     sourceText: str(f[F.sourceText]),
     ...(inChat ? { chatBy: inChat.by } : {}),
+    ...(filedBy ? { filedBy } : {}),
     logo:
       (str(f[F.targetRecord]) && logos.get(str(f[F.targetRecord]) ?? '')) ||
       snapshotLogo(fields),
@@ -1056,6 +1124,7 @@ function rowToItem(
     rulePublicChoice,
     ...(kind === 'Rule'
       ? {
+          ruleOrigin: ruleOriginOf(proposal),
           ruleEdits: isRecord(proposal) ? ruleEditsOf(proposal.edits) : null,
           ruleHand: isRecord(proposal) ? handEditOf(proposal[HAND_EDIT]) : null,
         }
@@ -1185,8 +1254,11 @@ export async function listQueue(): Promise<QueueItem[]> {
   const params = new URLSearchParams()
   params.set('returnFieldsByFieldId', 'true')
   params.set('filterByFormula', LIST_FORMULA)
-  const rows = await listAll<RawFields>(QUEUE_TABLE_ID, params)
-  return rows.map(r => rowToItem(r))
+  const [rows, filed] = await Promise.all([
+    listAll<RawFields>(QUEUE_TABLE_ID, params),
+    filedNotes(),
+  ])
+  return rows.map(r => rowToItem(r, undefined, filed))
 }
 
 // Every decision ever made, newest first, for the search's "Earlier" group
@@ -1202,11 +1274,14 @@ export async function listDecided(): Promise<QueueItem[]> {
   params.set('filterByFormula', DECIDED_FORMULA)
   params.set('sort[0][field]', F.decidedAt)
   params.set('sort[0][direction]', 'desc')
-  const rows = await listAll<RawFields>(QUEUE_TABLE_ID, params)
+  const [rows, filed] = await Promise.all([
+    listAll<RawFields>(QUEUE_TABLE_ID, params),
+    filedNotes(),
+  ])
   return rows.map(r => {
     const fields = { ...r.fields }
     delete fields[F.rejectDrafts]
-    return rowToItem({ ...r, fields })
+    return rowToItem({ ...r, fields }, undefined, filed)
   })
 }
 
@@ -1220,11 +1295,14 @@ export async function listForListing(record: string): Promise<QueueItem[]> {
   params.set('returnFieldsByFieldId', 'true')
   // isRecordId has checked the id is letters and digits only.
   params.set('filterByFormula', `{${F.targetRecord}}='${record}'`)
-  const rows = await listAll<RawFields>(QUEUE_TABLE_ID, params)
+  const [rows, filed] = await Promise.all([
+    listAll<RawFields>(QUEUE_TABLE_ID, params),
+    filedNotes(),
+  ])
   return rows.map(r => {
     const fields = { ...r.fields }
     delete fields[F.rejectDrafts]
-    return rowToItem({ ...r, fields })
+    return rowToItem({ ...r, fields }, undefined, filed)
   })
 }
 
@@ -1287,11 +1365,14 @@ export async function getQueueItems(ids: string[]): Promise<QueueItem[]> {
     'filterByFormula',
     `OR(${wanted.map(id => `RECORD_ID()='${id}'`).join(',')})`
   )
-  const rows = await listAll<RawFields>(QUEUE_TABLE_ID, params)
+  const [rows, filed] = await Promise.all([
+    listAll<RawFields>(QUEUE_TABLE_ID, params),
+    filedNotes(),
+  ])
   return rows.map(r => {
     const fields = { ...r.fields }
     delete fields[F.rejectDrafts]
-    return rowToItem({ ...r, fields })
+    return rowToItem({ ...r, fields }, undefined, filed)
   })
 }
 
@@ -1315,7 +1396,10 @@ export async function getQueueItem(id: string): Promise<QueueItem | null> {
     fields: RawFields
   }
   // With its fingerprint, for the checks on a suggestion (queue-suggest.ts).
-  return { ...rowToItem(row), print: printOfRow(row.fields) }
+  return {
+    ...rowToItem(row, undefined, await filedNotes()),
+    print: printOfRow(row.fields),
+  }
 }
 
 // ─── The target record, live ────────────────────────────────────────────────
@@ -2432,7 +2516,14 @@ async function decidedFor(
     at,
     decidedBy: by,
     did,
-    suggested: fb.kind === 'suggest' ? fb.did : 'ask',
+    // A suggestion sent back and decided before its author suggested
+    // again: what they had suggested.
+    suggested:
+      fb.kind === 'suggest' || fb.kind === 'back'
+        ? fb.kind === 'suggest'
+          ? fb.did
+          : fb.suggested
+        : 'ask',
     question: fb.kind === 'ask' ? fb.question : null,
     answer: fb.kind === 'ask' ? fb.answer : null,
     note,
@@ -2693,6 +2784,117 @@ export async function findListing(
     }
   }
   return null
+}
+
+/** The most listings one table gives a search; past it the search says
+ *  more were left out. */
+const LISTING_SEARCH_MAX = 100
+/** Tables read at once by a listing search: Airtable allows five requests
+ *  a second per base, and the page makes its own besides. */
+const LISTING_SEARCH_AT_ONCE = 3
+/** How long one search's answer is kept, so typing back over the same
+ *  words asks Airtable nothing new. */
+const LISTING_SEARCH_TTL_MS = 60 * 1000
+const listingSearchCache = new Map<
+  string,
+  { at: number; answer: ListingSearch }
+>()
+
+/** Every listing in every resource table whose text holds the search's
+ *  words, whatever its state: published, hidden, or never published
+ *  (Bryce, 11 Dec 2026: "search our entire site, including listings that
+ *  aren't currently active"). A word must start a word in the listing, as
+ *  in the rest of the search (queue-search.ts); a record id is the id
+ *  lookup's (findListing), so a search holding one finds nothing here. */
+export async function searchListings(query: string): Promise<ListingSearch> {
+  const q = parseQuery(query.slice(0, 200))
+  if (!q || recordIdsIn(query).length) return { listings: [], more: false }
+  const key = q.words.join(' ')
+  const hit = listingSearchCache.get(key)
+  if (hit && Date.now() - hit.at < LISTING_SEARCH_TTL_MS) return hit.answer
+  const tables = [...new Map(LISTING_TABLES)]
+  const found: ListingMatch[] = []
+  let more = false
+  for (let i = 0; i < tables.length; i += LISTING_SEARCH_AT_ONCE) {
+    const batch = tables.slice(i, i + LISTING_SEARCH_AT_ONCE)
+    for (const one of await Promise.all(
+      batch.map(([table, page]) => searchListingTable(table, page, q))
+    )) {
+      found.push(...one.matches)
+      if (one.full) more = true
+    }
+  }
+  const ranked = rankListings(found)
+  if (ranked.length > LISTING_SEARCH_MAX) more = true
+  const answer = { listings: ranked.slice(0, LISTING_SEARCH_MAX), more }
+  listingSearchCache.set(key, { at: Date.now(), answer })
+  return answer
+}
+
+/** One table's listings holding the search's words: Airtable lets through
+ *  what might match (queue-listing-search.ts), the words are matched here. */
+async function searchListingTable(
+  table: string,
+  page: string,
+  q: SearchQuery
+): Promise<{ matches: ListingMatch[]; full: boolean }> {
+  const schema = await getTableSchema(table)
+  const primary = primaryNames.get(table) ?? 'Name'
+  const text = schema.filter(f => LISTING_TEXT_TYPES.has(f.type))
+  if (!text.length) {
+    throw new QueueError(`No text fields found in ${page}'s table`, 502)
+  }
+  const params = new URLSearchParams()
+  params.set(
+    'filterByFormula',
+    listingFormula(
+      text.map(f => f.id),
+      q.words
+    )
+  )
+  params.set('maxRecords', String(LISTING_SEARCH_MAX))
+  params.set('pageSize', String(LISTING_SEARCH_MAX))
+  for (const f of text) params.append('fields[]', f.id)
+  for (const name of new Set([primary, 'Publish?', 'Hide?'])) {
+    params.append('fields[]', name)
+  }
+  const path = `${table}?${params.toString()}`
+  let res = await airtableRequest(path)
+  // Over Airtable's five a second: wait the second it asks for, once.
+  if (res.status === 429) {
+    await new Promise(r => setTimeout(r, 1000))
+    res = await airtableRequest(path)
+  }
+  if (!res.ok) {
+    throw new QueueError(
+      `Airtable search of ${page} failed: ${res.status} ${await res.text()}`,
+      502
+    )
+  }
+  const data = (await res.json()) as { records: AirtableRow<RawFields>[] }
+  const matches: ListingMatch[] = []
+  for (const r of data.records) {
+    const name =
+      typeof r.fields[primary] === 'string' ? r.fields[primary].trim() : ''
+    const parts: SearchPart[] = [{ label: primary, text: name, shown: true }]
+    for (const f of text) {
+      if (f.name === primary) continue
+      for (const t of textsOf(r.fields[f.name]))
+        parts.push({ label: f.name, text: t })
+    }
+    const hit = matchDoc(searchDoc(parts, [r.id]), q)
+    if (!hit) continue
+    matches.push({
+      table,
+      record: r.id,
+      page,
+      name,
+      state: listingState(r.fields),
+      inName: hit.inName,
+      excerpt: hit.excerpt,
+    })
+  }
+  return { matches, full: data.records.length >= LISTING_SEARCH_MAX }
 }
 
 /** Why an open Add row is done with, read off its target record as it is
@@ -4196,6 +4398,7 @@ export async function suggestItem(
     JSON.stringify(sent).length <= MAX_SENT_EDITS ? { ...sent } : null
   const text = (v: string | null) =>
     (v ?? '').trim().slice(0, FOR_BRYCE_MAX_TEXT) || null
+  const stood = fb?.by === by ? standingBack(fb) : null
   const suggestion: Suggestion = {
     kind: 'suggest',
     by,
@@ -4218,6 +4421,9 @@ export async function suggestItem(
         : null,
     sentEdits,
     sentReply: sentReply ?? null,
+    // The send-back it answers, so whoever decides it sees what they had
+    // asked for. A question about the send-back came between, maybe.
+    sentBack: stood ? { note: stood.note, by: stood.sentBy } : null,
   }
   await patchQueueRow(item.id, {
     ...fields,
@@ -4254,7 +4460,13 @@ export async function withdrawItem(
       403
     )
   }
-  const fields: Record<string, unknown> = { [F.forBryce]: null }
+  // Their question about a send-back, taken back: the send-back stands
+  // again, so the item stays theirs to change.
+  const stood =
+    fb.kind === 'ask' && isWaiting(fb) && fb.by === by ? standingBack(fb) : null
+  const fields: Record<string, unknown> = {
+    [F.forBryce]: stood ? JSON.stringify(stood) : null,
+  }
   if (isWaiting(fb)) {
     fields[F.history] = historyWith(item, {
       at: now(),
@@ -4266,9 +4478,71 @@ export async function withdrawItem(
   await patchQueueRow(item.id, fields)
 }
 
+/** A teammate's suggestion sent back to them by someone with full edit,
+ *  with a note on what to change, instead of a decision (queue-suggest.ts,
+ *  SentBack). Nothing is decided and nothing changes on the listing: the
+ *  row stays open with their edits and reply draft on it, and is theirs
+ *  again. `seen` is the time of the suggestion the page showed, so a newer
+ *  one is never sent back unread. */
+export async function sendBackItem(
+  item: QueueItem,
+  note: string,
+  seen: string | null,
+  by: string | null
+): Promise<void> {
+  requireOpen(item)
+  const s = openSuggestion(item.forBryce)
+  if (!s) {
+    throw new QueueError(
+      'No suggestion on it is waiting to send back. Reload the page.',
+      409
+    )
+  }
+  if (s.by === by) {
+    throw new QueueError(
+      'That is your own suggestion: take it back instead.',
+      409
+    )
+  }
+  if (seen !== s.at) {
+    throw new QueueError(
+      `${firstName(s.by)} changed the suggestion after your page loaded it. Here it is now. Look again, then send it back.`,
+      409
+    )
+  }
+  const n = note.trim().slice(0, FOR_BRYCE_MAX_TEXT)
+  if (!n) {
+    throw new QueueError(
+      `Write what ${firstName(s.by)} should change first.`,
+      400
+    )
+  }
+  const at = now()
+  const back: SentBack = {
+    kind: 'back',
+    by: s.by,
+    at,
+    sentBy: by,
+    note: n,
+    suggested: s.did,
+    reason: s.reason,
+  }
+  await patchQueueRow(item.id, {
+    [F.forBryce]: JSON.stringify(back),
+    [F.history]: historyWith(item, {
+      at,
+      by,
+      did: 'back',
+      suggested: { by: s.by, did: s.did },
+      note: n,
+    }),
+  })
+}
+
 /** "Ask Bryce": a question on any item, decided ones included. It waits in
  *  the From section of everyone with full edit until one of them answers
- *  it on the card or decides the item. */
+ *  it on the card or decides the item. Asked on their own sent-back item
+ *  or answered question, it keeps what came before (exchangeBefore). */
 export async function askItem(
   item: QueueItem,
   question: string,
@@ -4294,6 +4568,7 @@ export async function askItem(
     answer: null,
     answeredBy: null,
     answeredAt: null,
+    ...exchangeBefore(fb, by),
   }
   await patchQueueRow(item.id, {
     [F.forBryce]: JSON.stringify(asked),
