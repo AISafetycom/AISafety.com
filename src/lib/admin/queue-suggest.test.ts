@@ -151,6 +151,70 @@ describe('the fingerprint', () => {
       'the proposed changes, the listing it is about, and the reply draft'
     )
   })
+
+  // 11 Dec 2026, The Midas Project: Rob suggested Apply on a logo fix, the
+  // Mac renewed the logo's Airtable link 18 minutes later, and Bryce's
+  // Apply was refused with "The proposed changes changed after Rob
+  // suggested Apply". Every logo fix Rob suggested went the same way.
+  describe('a picture copied from a record', () => {
+    const link = (sig: string) =>
+      `https://v5.airtableusercontent.com/v3/u/60/60/1796968800000/${sig}/the-midas-project.webp`
+    const logo = (over: Record<string, unknown> = {}) => ({
+      table: 'tblvzbGL9q9dOO9Nc',
+      record: 'recb9jVMZ0NrOFOWb',
+      field: 'Logo (for cards)',
+      from: '1 (1).svg',
+      to: [{ url: link('aaa'), filename: 'the-midas-project.webp' }],
+      copy_from: {
+        table: 'tblonlKwIFJ7Aa8QN',
+        record: 'reciZ0UFTeY5acgI4',
+        filename: 'the-midas-project.webp',
+        field: 'Logo (for cards)',
+      },
+      ...over,
+    })
+    const printOf = (changes: unknown) =>
+      makePrint({ ...base, changes }).changes
+    const base = {
+      verdict: 'Fix',
+      table: 'tblvzbGL9q9dOO9Nc',
+      record: 'recb9jVMZ0NrOFOWb',
+      edits: null,
+      reply: null,
+    }
+
+    it('is the same picture when only its link was renewed', () => {
+      const renewed = logo({
+        to: [{ url: link('bbb'), filename: 'the-midas-project.webp' }],
+      })
+      expect(printOf([renewed])).toBe(printOf([logo()]))
+    })
+
+    it('is a new picture when it comes from another record or file', () => {
+      const other = logo({
+        copy_from: { ...logo().copy_from, record: 'recOTHER000000001' },
+      })
+      expect(printOf([other])).not.toBe(printOf([logo()]))
+      const file = logo({
+        copy_from: { ...logo().copy_from, filename: 'another.webp' },
+      })
+      expect(printOf([file])).not.toBe(printOf([logo()]))
+    })
+
+    it('keeps the link of a picture that names no record, and every other change', () => {
+      const fromSite = logo({ copy_from: undefined })
+      const moved = {
+        ...fromSite,
+        to: [{ url: link('bbb'), filename: 'the-midas-project.webp' }],
+      }
+      expect(printOf([moved])).not.toBe(printOf([fromSite]))
+      const name = { field: 'Name', from: 'Midas', to: 'The Midas Project' }
+      // A list with no copied picture hashes as it did before 11 Dec 2026,
+      // so suggestions made before then still match.
+      expect(printOf([name])).toBe(hashOf([name]))
+      expect(printOf(null)).toBe(hashOf(null))
+    })
+  })
 })
 
 describe('words for the page', () => {
