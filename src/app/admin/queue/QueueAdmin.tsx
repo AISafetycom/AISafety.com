@@ -13389,6 +13389,8 @@ function RuleOriginBlock({
         >
           {originButtonLabel(origin)}
           <Icon src={ICON.arrow} size={12} />
+          {/* C opens it too, from anywhere on the rule (the key handler). */}
+          <kbd>C</kbd>
         </a>
       )}
     </div>
