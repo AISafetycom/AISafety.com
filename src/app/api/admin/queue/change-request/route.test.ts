@@ -156,6 +156,14 @@ describe('who may use it', () => {
     expect(h.posts).toEqual([])
   })
 
+  it('is for anyone with "can edit" ticked, "Bryce checks first" or not', async () => {
+    for (const mode of ['edit', 'suggest'] as const) {
+      h.mode = mode
+      expect((await read()).status).toBe(200)
+      expect((await send(REQUEST)).status).toBe(200)
+    }
+  })
+
   it('refuses a write that is not JSON, or from another site', async () => {
     expect((await send(REQUEST, { 'Content-Type': 'text/plain' })).status).toBe(
       403
@@ -168,6 +176,27 @@ describe('who may use it', () => {
       403
     )
     expect(h.posts).toEqual([])
+  })
+})
+
+describe('the check before the pill shows', () => {
+  async function check() {
+    const res = await GET(new NextRequest(`${URL}?check=1`))
+    return { status: res.status, body: (await res.json()) as unknown }
+  }
+
+  it('says ok to someone who works the Queue, reading nothing', async () => {
+    h.mode = 'suggest'
+    vi.stubEnv('AIRTABLE_TOKEN', '')
+    expect(await check()).toEqual({ status: 200, body: { ok: true } })
+  })
+
+  it('answers 401 signed out and 403 to a viewer', async () => {
+    h.me = null
+    expect((await check()).status).toBe(401)
+    h.me = ROB
+    h.mode = 'view'
+    expect((await check()).status).toBe(403)
   })
 })
 

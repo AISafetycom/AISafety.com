@@ -1,10 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import {
-  finderLabel,
-  markFiled,
-  sourceSection,
-  teamFinder,
-} from './queue-section'
+import { finderLabel, sourceSection, teamFinder } from './queue-section'
 
 // Source lines as the Queue table holds them (11 Dec 2026).
 const ROB_DROP =
@@ -86,35 +81,29 @@ describe('sourceSection', () => {
 })
 
 describe('a change filed with "Change a listing"', () => {
-  // Site corrections row id → who filed it (change-filed.ts filedChanges).
-  const NAMES = { recCORRECTION0001: 'Rob Grayson' }
-  const form = (correction: string | null) => ({
+  // queue.ts filedByOf sets filedBy from the site's own note of who filed
+  // the Site corrections row (change-filed.ts), never from the row's words.
+  const form = (filedBy?: string | null) => ({
     type: 'Change',
     source: 'Form',
     sourceExcerpt: 'Filed by Rob Grayson with "Change a listing" …',
-    correction,
+    filedBy,
   })
 
-  it('is a team find, by whoever the popup noted', () => {
-    const [item] = markFiled([form('recCORRECTION0001')], NAMES)
-    expect(item.filedBy).toBe('Rob Grayson')
-    expect(teamFinder(item)).toEqual({ by: 'Rob Grayson' })
-    expect(sourceSection(item)).toBe('teamFinds')
+  it('is a team find, by whoever the site noted', () => {
+    expect(teamFinder(form('Rob Grayson'))).toEqual({ by: 'Rob Grayson' })
+    expect(sourceSection(form('Rob Grayson'))).toBe('teamFinds')
   })
-  it('stays a request when the popup noted nothing for its row', () => {
+  it('stays a request when the site noted nobody', () => {
     // A visitor who types "Filed by Rob" into the public form gets no note.
-    const [visitor] = markFiled([form('recSOMEONEELSE001')], NAMES)
-    expect(visitor.filedBy).toBeUndefined()
-    expect(sourceSection(visitor)).toBe('requests')
-    const [noRow] = markFiled([form(null)], NAMES)
-    expect(sourceSection(noRow)).toBe('requests')
-    expect(sourceSection(markFiled([form('constructor')], NAMES)[0])).toBe(
+    expect(sourceSection(form())).toBe('requests')
+    expect(sourceSection(form(null))).toBe('requests')
+    expect(sourceSection(form('  '))).toBe('requests')
+  })
+  it('counts only for Form items', () => {
+    expect(sourceSection({ ...form('Rob Grayson'), source: 'Email' })).toBe(
       'requests'
     )
-  })
-  it('marks only Form items', () => {
-    const email = { ...form('recCORRECTION0001'), source: 'Email' }
-    expect(markFiled([email], NAMES)[0]).toBe(email)
   })
 })
 

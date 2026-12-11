@@ -15,7 +15,9 @@ import styles from './ChangeListing.module.css'
 // "Change a listing" on the listing pages, for people who work the Queue
 // (src/lib/admin/change-request.ts has the picture). Fetched only by a
 // browser the Queue page has marked (ChangeListingLoader), so none of this
-// reaches a visitor.
+// reaches a visitor. The mark grants nothing: the pill shows only once the
+// route says this browser's sign-in may use the tool, and every request
+// is checked again there.
 //
 // A pill at the bottom of the page turns it on. While it is on, a
 // right-click on a listing's card opens the form in place of the browser's
@@ -154,6 +156,9 @@ export default function ChangeListing() {
   const [target, setTarget] = useState<Target | null>(null)
   const [open, setOpen] = useState(false)
   const [gone, setGone] = useState(false)
+  // The mark only says this browser once opened the Queue: the pill waits
+  // until the server says the sign-in may still use the tool.
+  const [allowed, setAllowed] = useState(false)
   const cardRef = useRef<HTMLElement | null>(null)
 
   const toggle = () => {
@@ -170,7 +175,7 @@ export default function ChangeListing() {
   }
 
   useEffect(() => {
-    if (!on) return
+    if (!on || !allowed) return
     const openFor = (
       { el: card, record }: { el: HTMLElement; record: string },
       x: number,
@@ -211,7 +216,7 @@ export default function ChangeListing() {
       window.removeEventListener('contextmenu', onContextMenu, true)
       window.removeEventListener('click', onClick, true)
     }
-  }, [on, mouse])
+  }, [on, mouse, allowed])
 
   // Drafts and their thumbnails' links are let go when the tool leaves the
   // page.
@@ -233,7 +238,20 @@ export default function ChangeListing() {
     setGone(true)
   }, [])
 
-  if (gone) return null
+  useEffect(() => {
+    const stop = new AbortController()
+    fetch(`${API}?check=1`, { signal: stop.signal, cache: 'no-store' })
+      .then(res => {
+        if (res.status === 401 || res.status === 403) signedOut()
+        else if (res.ok) setAllowed(true)
+      })
+      .catch(() => {
+        // Offline or the check failed: the pill stays hidden this time.
+      })
+    return () => stop.abort()
+  }, [signedOut])
+
+  if (gone || !allowed) return null
 
   return (
     <>

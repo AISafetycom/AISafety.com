@@ -207,8 +207,6 @@ import {
 } from '@/lib/admin/queue-owner-only'
 import { chatKind } from '@/lib/admin/queue-team-chat'
 import { workMailbox } from '@/lib/admin/queue-source'
-import { markFiled } from '@/lib/admin/queue-section'
-import { filedChanges } from '@/lib/admin/change-filed'
 import {
   relayErrorText,
   teamAgentSecret,
@@ -217,26 +215,6 @@ import {
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
-
-/** The items with who filed each "Change a listing" request marked on it,
- *  so it shows as a team find (queue-section.ts markFiled). One read of the
- *  popup's notes, and only when a Form item came from a Site corrections
- *  row. Notes that cannot be read leave the items as they are, under
- *  Requests, with a warning: the list must still load. */
-async function withFiled<
-  T extends { source: string; correction?: string | null },
->(items: T[]): Promise<T[]> {
-  if (!items.some(i => i.source === 'Form' && i.correction)) return items
-  try {
-    return markFiled(items, await filedChanges())
-  } catch (e) {
-    console.warn(
-      '[admin-queue] could not read who filed "Change a listing" requests:',
-      e instanceof Error ? e.message : String(e)
-    )
-    return items
-  }
-}
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -291,18 +269,13 @@ export async function GET(req: NextRequest) {
     // of Queue rows below leaves them out for anyone else.
     const owner = isQueueOwner(me?.email)
     if (req.nextUrl.searchParams.get('decided') === '1') {
-      return json({
-        items: seenBy(await withFiled(await listDecided()), owner),
-      })
+      return json({ items: seenBy(await listDecided(), owner) })
     }
     const several = req.nextUrl.searchParams.get('ids')
     if (several !== null) {
       return json({
         items: withOwnRules(
-          seenBy(
-            await withFiled(await getQueueItems(several.split(','))),
-            owner
-          ),
+          seenBy(await getQueueItems(several.split(',')), owner),
           me?.email
         ),
       })
@@ -313,7 +286,7 @@ export async function GET(req: NextRequest) {
       if (!item || (!owner && ownerOnly(item))) {
         return json({ error: 'That item no longer exists.' }, 404)
       }
-      return json({ item: withOwnRules(await withFiled([item]), me?.email)[0] })
+      return json({ item: withOwnRules([item], me?.email)[0] })
     }
     // The Field map as it stands, for the map strip on a /map addition:
     // every listing with its place, the ones not yet published included.
@@ -324,9 +297,7 @@ export async function GET(req: NextRequest) {
     if (listing) return json({ listing: await findListing(listing) })
     const history = req.nextUrl.searchParams.get('history')
     if (history) {
-      return json({
-        items: seenBy(await withFiled(await listForListing(history)), owner),
-      })
+      return json({ items: seenBy(await listForListing(history), owner) })
     }
     const orderOf = req.nextUrl.searchParams.get('order')
     if (orderOf) return json({ order: await getPageOrder(orderOf) })
@@ -347,7 +318,7 @@ export async function GET(req: NextRequest) {
         shown: read.shown,
       })
     }
-    let items = await withFiled(await listQueue())
+    let items = await listQueue()
     if (
       req.nextUrl.searchParams.get('sync') === '1' &&
       (await canWorkQueue())
@@ -450,7 +421,7 @@ async function readBack(
   me: Awaited<ReturnType<typeof currentAdmin>>
 ) {
   const item = await getQueueItem(id)
-  return item ? withOwnRules(await withFiled([item]), me?.email)[0] : item
+  return item ? withOwnRules([item], me?.email)[0] : item
 }
 
 /** One action on one item, by the signed-in admin. */
