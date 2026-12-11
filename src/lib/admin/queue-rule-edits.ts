@@ -8,8 +8,9 @@
 // their Fable chat, or drafted from a decision they made), and there the
 // text is only somebody's account of the edits: it could say one thing
 // while the edits do another. So for a marked rule the card is drawn from
-// the edits themselves, here, and the free text is shown only as the row's
-// own description.
+// the edits themselves, here. Its free text is no longer shown at all (11 Dec
+// 2026): the team's wall drops it and the Mac writes it from the edits, so
+// it only repeated the exact wording (Bryce agreed to take it off).
 //
 // Dependency-free but for two pure helpers, so the page and the server
 // share it.

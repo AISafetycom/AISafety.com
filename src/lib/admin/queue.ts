@@ -50,6 +50,9 @@ import {
 import { sealToken } from './session'
 import { actorEmail } from './queue-actor'
 import { CHAT_SOURCE, chatProposed } from './queue-chat-source'
+import { filedChanges } from './change-filed'
+import { tidyName } from './queue-team-chat'
+import { SITE_CORRECTIONS } from '../site-feedback'
 import {
   editBoxText,
   HAND_EDIT,
@@ -108,6 +111,7 @@ import {
   type RuleInstant,
   type RulePublic,
 } from './queue-rule-instant'
+import { ruleOriginOf, type RuleOrigin } from './queue-rule-story'
 import { rewritePublic } from './queue-rule-public'
 import { alreadyRepliedOf, type AlreadyReplied } from './queue-already'
 import {
@@ -296,6 +300,12 @@ export interface QueueItem {
   /** Source "Queue chat": the teammate who asked the chat, when the row
    *  names one (the proposal's `chat.by`, written by the Mac). */
   chatBy?: string | null
+  /** A Site corrections row filed with "Change a listing": the teammate
+   *  who filed it, as the site noted when it saved the row
+   *  (change-filed.ts), matched by the submission the Mac wrote on the
+   *  proposal. Never read from the row's words, which anyone can type into
+   *  the public form. */
+  filedBy?: string | null
   /** The record's logo as the site shows it (from the site's own listing
    *  catalog for published records, else the Add snapshot), for the list. */
   logo: string | null
@@ -331,6 +341,10 @@ export interface QueueItem {
    *  writes it only on "apply". */
   rulePublic: RulePublic | null
   rulePublicChoice: PublicChoice | null
+  /** Rule: how it came about, in a few plain words (proposal `story`, the
+   *  Mac's stories duty), and the Queue item it came from, for the top of
+   *  its card (queue-rule-story.ts). */
+  ruleOrigin?: RuleOrigin | null
   /** Rule: it goes in only on the owner's own Apply (proposal
    *  `bryce_applies`: proposed in a teammate's chat, or drafted from a
    *  decision a teammate made). Its card is drawn from its edits, below,
@@ -832,17 +846,48 @@ export function emailLinkOf(proposal: Record<string, unknown>): string | null {
   }
 }
 
+/** Who filed each "Change a listing" row (change-filed.ts), or nothing
+ *  when the note cannot be read: the items then show as before. */
+async function filedNotes(): Promise<Record<string, string>> {
+  try {
+    return await filedChanges()
+  } catch (e) {
+    console.warn(
+      `[queue] who filed "Change a listing" rows could not be read: ${e instanceof Error ? e.message : String(e)}`
+    )
+    return {}
+  }
+}
+
+/** The teammate who filed a Form row with "Change a listing", or null.
+ *  The Mac writes the Site corrections record a row came from on its
+ *  proposal (`submission`); the site's note says who filed that record. */
+export function filedByOf(
+  source: string | null,
+  proposal: unknown,
+  filed: Record<string, string>
+): string | null {
+  if (source !== 'Form' || !isRecord(proposal)) return null
+  const sub = proposal.submission
+  if (!isRecord(sub) || sub.table !== SITE_CORRECTIONS.table) return null
+  const record = typeof sub.record === 'string' ? sub.record : ''
+  if (!Object.hasOwn(filed, record)) return null
+  return tidyName(filed[record]) || null
+}
+
 function rowToItem(
   row: {
     id: string
     createdTime: string
     fields: RawFields
   },
-  logos: Map<string, string> = new Map()
+  logos: Map<string, string> = new Map(),
+  filed: Record<string, string> = {}
 ): QueueItem {
   const f = row.fields
   const proposal = parseJson(f[F.proposal])
   const inChat = chatProposed(str(f[F.source]), proposal)
+  const filedBy = filedByOf(str(f[F.source]), proposal, filed)
   const kind = str(f[F.type]) ?? 'Add'
   // What a decision on a change or a rule is made on (queue-shown.ts).
   const shown = shownOf({
@@ -1038,6 +1083,7 @@ function rowToItem(
     sourceExcerpt: str(f[F.sourceExcerpt]),
     sourceText: str(f[F.sourceText]),
     ...(inChat ? { chatBy: inChat.by } : {}),
+    ...(filedBy ? { filedBy } : {}),
     logo:
       (str(f[F.targetRecord]) && logos.get(str(f[F.targetRecord]) ?? '')) ||
       snapshotLogo(fields),
@@ -1057,6 +1103,7 @@ function rowToItem(
     rulePublicChoice,
     ...(kind === 'Rule'
       ? {
+          ruleOrigin: ruleOriginOf(proposal),
           ruleEdits: isRecord(proposal) ? ruleEditsOf(proposal.edits) : null,
           ruleHand: isRecord(proposal) ? handEditOf(proposal[HAND_EDIT]) : null,
         }
@@ -1186,8 +1233,11 @@ export async function listQueue(): Promise<QueueItem[]> {
   const params = new URLSearchParams()
   params.set('returnFieldsByFieldId', 'true')
   params.set('filterByFormula', LIST_FORMULA)
-  const rows = await listAll<RawFields>(QUEUE_TABLE_ID, params)
-  return rows.map(r => rowToItem(r))
+  const [rows, filed] = await Promise.all([
+    listAll<RawFields>(QUEUE_TABLE_ID, params),
+    filedNotes(),
+  ])
+  return rows.map(r => rowToItem(r, undefined, filed))
 }
 
 // Every decision ever made, newest first, for the search's "Earlier" group
@@ -1203,11 +1253,14 @@ export async function listDecided(): Promise<QueueItem[]> {
   params.set('filterByFormula', DECIDED_FORMULA)
   params.set('sort[0][field]', F.decidedAt)
   params.set('sort[0][direction]', 'desc')
-  const rows = await listAll<RawFields>(QUEUE_TABLE_ID, params)
+  const [rows, filed] = await Promise.all([
+    listAll<RawFields>(QUEUE_TABLE_ID, params),
+    filedNotes(),
+  ])
   return rows.map(r => {
     const fields = { ...r.fields }
     delete fields[F.rejectDrafts]
-    return rowToItem({ ...r, fields })
+    return rowToItem({ ...r, fields }, undefined, filed)
   })
 }
 
@@ -1221,11 +1274,14 @@ export async function listForListing(record: string): Promise<QueueItem[]> {
   params.set('returnFieldsByFieldId', 'true')
   // isRecordId has checked the id is letters and digits only.
   params.set('filterByFormula', `{${F.targetRecord}}='${record}'`)
-  const rows = await listAll<RawFields>(QUEUE_TABLE_ID, params)
+  const [rows, filed] = await Promise.all([
+    listAll<RawFields>(QUEUE_TABLE_ID, params),
+    filedNotes(),
+  ])
   return rows.map(r => {
     const fields = { ...r.fields }
     delete fields[F.rejectDrafts]
-    return rowToItem({ ...r, fields })
+    return rowToItem({ ...r, fields }, undefined, filed)
   })
 }
 
@@ -1288,11 +1344,14 @@ export async function getQueueItems(ids: string[]): Promise<QueueItem[]> {
     'filterByFormula',
     `OR(${wanted.map(id => `RECORD_ID()='${id}'`).join(',')})`
   )
-  const rows = await listAll<RawFields>(QUEUE_TABLE_ID, params)
+  const [rows, filed] = await Promise.all([
+    listAll<RawFields>(QUEUE_TABLE_ID, params),
+    filedNotes(),
+  ])
   return rows.map(r => {
     const fields = { ...r.fields }
     delete fields[F.rejectDrafts]
-    return rowToItem({ ...r, fields })
+    return rowToItem({ ...r, fields }, undefined, filed)
   })
 }
 
@@ -1316,7 +1375,10 @@ export async function getQueueItem(id: string): Promise<QueueItem | null> {
     fields: RawFields
   }
   // With its fingerprint, for the checks on a suggestion (queue-suggest.ts).
-  return { ...rowToItem(row), print: printOfRow(row.fields) }
+  return {
+    ...rowToItem(row, undefined, await filedNotes()),
+    print: printOfRow(row.fields),
+  }
 }
 
 // ─── The target record, live ────────────────────────────────────────────────

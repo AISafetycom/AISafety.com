@@ -4,6 +4,7 @@ import {
   queueMode,
   requireAccess,
 } from '@/lib/admin/auth'
+import ChangeToolMark from './ChangeToolMark'
 import QueueAdmin from './QueueAdmin'
 
 // Nothing here is prerendered: the page reads the queue live in the browser
@@ -20,11 +21,18 @@ export default async function QueueAdminPage() {
   // The name this person's decisions are kept under (queue-history.ts), so
   // the page can tell their own from someone else's.
   const me = await currentAdmin()
+  const mode = (await queueMode()) ?? 'view'
   return (
-    <QueueAdmin
-      mode={(await queueMode()) ?? 'view'}
-      canMoveMap={await canEditMap()}
-      me={me?.name || me?.email || null}
-    />
+    <>
+      {/* The listing pages load "Change a listing" for a browser that has
+          been here as someone who works the Queue: "can edit" ticked, with
+          or without "Bryce checks first" (Bryce, 11 December 2026). */}
+      <ChangeToolMark on={mode === 'edit' || mode === 'suggest'} />
+      <QueueAdmin
+        mode={mode}
+        canMoveMap={await canEditMap()}
+        me={me?.name || me?.email || null}
+      />
+    </>
   )
 }

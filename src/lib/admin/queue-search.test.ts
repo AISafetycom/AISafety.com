@@ -312,3 +312,15 @@ describe('a change proposed in the Queue chat', () => {
     expect(hit(item({}), 'grayson')).toBeNull()
   })
 })
+
+describe('a change filed with "Change a listing"', () => {
+  it('is found by who filed it', () => {
+    const filed = item({
+      type: 'Change',
+      source: 'Form',
+      filedBy: 'Rob Grayson',
+    })
+    expect(hit(filed, 'grayson')?.excerpt?.label).toBe('Filed by')
+    expect(hit(item({ type: 'Change', source: 'Form' }), 'grayson')).toBeNull()
+  })
+})

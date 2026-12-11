@@ -878,6 +878,12 @@ a.checkedSource:hover {
   grid-column: 1 / -1;
 }
 
+/* The bar's text-only buttons sit a little closer, so a decision's buttons
+   keep to one line on a laptop (Bryce, 11 Dec 2026). */
+.actions .ghost {
+  padding: 0 10px;
+}
+
 @media (max-width: 1180px) {
   .detailTwoCol {
     grid-template-columns: minmax(0, 760px);
@@ -1684,6 +1690,49 @@ a.pageNav:hover {
   font-size: 15px;
   line-height: 1.55;
   color: var(--q-text);
+}
+
+/* How a rule came about, at the top of its card, and the button to the
+   item it came from (RuleOriginBlock, 11 Dec 2026): read before the rule's
+   own words, so it sits in a box of its own like Fable's verdict. */
+.ruleOrigin {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--q-border-strong);
+  border-radius: 8px;
+  background: var(--q-panel-2);
+}
+
+.ruleOriginOpen {
+  justify-self: start;
+}
+
+/* A long listing name wraps onto a second line inside the button, which
+   grows with it instead of spilling over its border (Bryce, 11 Dec 2026:
+   "bug", on IntelliSym2027's long name). With .queue, to outweigh .button's
+   fixed height, which comes later in this file. */
+.queue .ruleOriginOpen {
+  height: auto;
+  min-height: 36px;
+  padding-block: 8px;
+  line-height: 1.35;
+}
+
+/* A link drawn as a button: the page's teal link colour and hover
+   underline must not reach it, so it hovers like every other button (its
+   border brightens). */
+.queue .ruleOriginOpen,
+.queue .ruleOriginOpen:hover {
+  color: var(--q-text);
+  text-decoration: none;
+}
+
+/* "Exact wording" in a fold's summary: the saving / edited-by mark keeps
+   its own case. */
+.findingMore summary .edited {
+  text-transform: none;
+  letter-spacing: 0;
 }
 
 /* A rule's one line on its test (RuleCard): how many past decisions, then

@@ -1,0 +1,78 @@
+/* "Change a listing": the admin's pill and form on the listing pages. The
+   form is the site's <Popover> with <TextField>s and <Button>s, laid out
+   like the correction form (FeedbackPopover); only what those cannot say
+   lives here. */
+
+/* The switch: a small pill fixed at the bottom middle, one row above the
+   preview pill (PreviewBanner.module.css) so the two never overlap, and
+   clear of the scroll-to-top arrow (bottom left) and the chatbot (bottom
+   right). Under the form (Popover's 101), over the page. */
+.pill {
+  position: fixed;
+  bottom: 60px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 90;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100vw - 32px);
+  padding: 8px 14px;
+  border: 1px solid var(--teal-700);
+  border-radius: 999px;
+  background: var(--teal-900);
+  color: var(--white);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.pill:hover {
+  border-color: var(--teal-400);
+}
+
+/* Lit while the tool is on. */
+.dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--teal-grey-500);
+}
+
+.dot[data-on] {
+  background: var(--teal-300);
+}
+
+/* As wide as the correction form, never wider than the screen. */
+.body {
+  width: 360px;
+  max-width: calc(100vw - 82px);
+}
+
+@media (max-width: 991px) {
+  .body {
+    max-width: calc(100vw - 66px);
+  }
+}
+
+/* A screenshot's thumbnail, with its remove button on the corner. */
+.thumb {
+  position: relative;
+  width: 76px;
+  height: 76px;
+  border: 1px solid var(--teal-800);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.remove {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+}

@@ -313,11 +313,22 @@ export function seed(now = Date.now()) {
               '## Replies\n- One line, no greeting.\n- Write dates as 4 February 2026, never "Feb 4".\n- Give times with their time zone.\n',
           },
         ],
+        based_on: ['recDEMOQUEUE00005'],
         bryce_applies: {
           why: 'Proposed in the Queue chat',
-          rows: [],
+          rows: ['recDEMOQUEUE00005'],
           chat: 'rob.demo@example.org',
           name: 'Rob Demo',
+          at: iso(now - 2 * 3_600_000),
+        },
+        // How it came about, as the Mac's stories duty writes it
+        // (~/Queue/rule_story.py): the card shows it at its top, with a
+        // button that opens the item it came from (here a decided one).
+        story: {
+          text: 'The reply drafted for Demo: Safety Careers Evening on /events gave its date as "Feb 4". In the Queue chat it was pointed out that we write dates as 4 February 2026. From now on the chat writes dates that way in every reply, and gives times with their time zone.',
+          row: 'recDEMOQUEUE00005',
+          listing: 'Demo: Safety Careers Evening',
+          page: '/events',
           at: iso(now - 2 * 3_600_000),
         },
       }),

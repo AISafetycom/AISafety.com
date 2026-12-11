@@ -165,6 +165,7 @@ export function itemParts(
     add('From', item.saidBy.handle)
   }
   add('Proposed by', item.chatBy)
+  add('Filed by', item.filedBy)
   add('Reply to', item.replyTo)
   for (const who of item.replyAlso) add('Reply to', who)
   add(
