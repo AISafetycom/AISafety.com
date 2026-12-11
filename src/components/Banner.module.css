@@ -1,5 +1,5 @@
 /* A 64px card (Banner.tsx): the 40px button centered inside, so no padding
-   above or below on desktop. The outline is part of the 64px. */
+   above or below on desktop. The outline (.border-plus-fill) is part of the 64px. */
 .banner {
   position: relative;
   /* 56px at the sides on phones too (the padding classes shrink there), so
@@ -7,7 +7,6 @@
   padding-left: 56px;
   padding-right: 56px;
   min-height: 64px;
-  border: 1px solid var(--teal-700);
   border-radius: 16px;
 }
 

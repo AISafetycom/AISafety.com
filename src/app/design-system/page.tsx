@@ -80,6 +80,17 @@ export default function DesignSystemPage() {
                 ))}
               </div>
             ))}
+            {variant === 'white' && (
+              <div className="flex items-center gap-24px">
+                {/* White only: iconColor="teal-400". */}
+                <Button size="small" icon={ARROW} iconColor="teal-400">
+                  Teal-400 icon
+                </Button>
+                <Button icon={ARROW} iconColor="teal-400">
+                  Teal-400 icon
+                </Button>
+              </div>
+            )}
             {/* xs (32px) is icon-only. */}
             <div className="flex items-center gap-24px">
               <Button

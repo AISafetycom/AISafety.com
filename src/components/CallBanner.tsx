@@ -143,6 +143,7 @@ export default function CallBanner({ demo = false }: { demo?: boolean }) {
             rel="noopener noreferrer"
             size="small"
             icon="/images/icons/arrow-up-right.svg"
+            iconColor="teal-400"
             onClick={() => {
               if (!demo) trackCallBanner('click', CALL_BANNER_URL)
             }}

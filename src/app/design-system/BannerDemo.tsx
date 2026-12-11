@@ -19,6 +19,7 @@ export default function BannerDemo() {
             href="#"
             size="small"
             icon="/images/icons/arrow-up-right.svg"
+            iconColor="teal-400"
           >
             Example link
           </Button>

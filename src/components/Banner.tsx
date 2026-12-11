@@ -3,7 +3,7 @@ import Button from './Button'
 import styles from './Banner.module.css'
 
 /**
- * A site-wide notice card: a 64px teal-850 card with a teal-700 outline, a
+ * A site-wide notice card: a 64px teal-850 card with a teal-800 outline, a
  * centered message, an optional action (usually a small white <Button>) and
  * an optional × at the right end (Figma "banners", file
  * xQcFkuYX4dACj17xRVfDYD, node 11830:44735). On phones the message and the
@@ -28,7 +28,7 @@ export default function Banner({
 }) {
   return (
     <div
-      className={`${styles.banner} bg-teal-850 drop-shadow-dark flex items-center justify-center`}
+      className={`${styles.banner} border-plus-fill flex items-center justify-center`}
     >
       <div className="flex items-center justify-center gap-16px flex-col-mobile">
         <p className={`${styles.message} paragraph-small`}>{children}</p>
