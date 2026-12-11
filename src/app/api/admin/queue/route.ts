@@ -28,6 +28,10 @@
        that record id as it is in Airtable now, whichever resource table
        holds it and whether or not the Queue ever did (null when none has
        it): what the search shows for a pasted id – queue-listing.ts
+  GET  /api/admin/queue?find=<words>           → { listings, more } – every
+       listing in a resource table whose text holds the words, published,
+       hidden or never published, for the search's Listings group
+       (queue-listing-search.ts)
   GET  /api/admin/queue?history=<rec>          → { items } – every Queue row
        about the listing with that record id, for its history on the page:
        who published it and who changed what since – queue-history.ts
@@ -166,6 +170,7 @@ import {
   closeHandledRows,
   deleteItem,
   findListing,
+  searchListings,
   fixItem,
   flagItem,
   getPageOrder,
@@ -295,6 +300,9 @@ export async function GET(req: NextRequest) {
     }
     const listing = req.nextUrl.searchParams.get('listing')
     if (listing) return json({ listing: await findListing(listing) })
+    // Every listing in Airtable holding the search's words, in any state.
+    const find = req.nextUrl.searchParams.get('find')
+    if (find !== null) return json(await searchListings(find))
     const history = req.nextUrl.searchParams.get('history')
     if (history) {
       return json({ items: seenBy(await listForListing(history), owner) })
