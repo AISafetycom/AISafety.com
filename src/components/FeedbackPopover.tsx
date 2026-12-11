@@ -427,7 +427,9 @@ function FeedbackForm({
         <TextField
           type="email"
           label="Your email"
-          optional="(optional, for a reply)"
+          // Optional on every form, but a message to the team wants a reply,
+          // so its box doesn't say so.
+          optional={contact ? undefined : '(optional, for a reply)'}
           autoComplete="email"
           value={draft.email}
           onChange={set('email')}
