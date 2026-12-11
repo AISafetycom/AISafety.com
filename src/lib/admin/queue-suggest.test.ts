@@ -5,6 +5,7 @@ import {
   editsApart,
   editsPrint,
   effectiveEdits,
+  exchangeBefore,
   firstName,
   forBryceOf,
   fromRank,
@@ -24,6 +25,7 @@ import {
   rowNote,
   stableJson,
   staleDrafts,
+  standingBack,
   suggestionAt,
   suggestTone,
   suggestWord,
@@ -341,6 +343,99 @@ describe('a suggestion sent back', () => {
       sentBack: { note: ' ' },
     })
     expect(none).toMatchObject({ sentBack: null })
+  })
+
+  describe('and asked about', () => {
+    const fb = forBryceOf(back)
+    const ROB = 'Rob Grayson'
+
+    it('a question from its author keeps the send-back', () => {
+      expect(exchangeBefore(fb, ROB)).toEqual({ back: fb })
+      // Someone else's question continues nothing of Rob's.
+      expect(exchangeBefore(fb, 'Sam')).toEqual({})
+      expect(exchangeBefore(null, ROB)).toEqual({})
+    })
+
+    it('is read back on the question, and still stands', () => {
+      const q = forBryceOf({
+        kind: 'ask',
+        by: ROB,
+        at: AT,
+        question: 'The icon or the lockup?',
+        back,
+        earlier: [
+          { question: ' First? ', answer: 'Yes', by: 'Bryce' },
+          { question: 'No answer' },
+          'not a turn',
+        ],
+      })
+      expect(q).toMatchObject({
+        kind: 'ask',
+        answer: null,
+        back: {
+          kind: 'back',
+          note: 'Use the green text logo',
+          sentBy: 'Bryce',
+        },
+        earlier: [{ question: 'First?', answer: 'Yes', by: 'Bryce' }],
+      })
+      expect(isWaiting(q)).toBe(true)
+      expect(standingBack(q)).toMatchObject({ note: 'Use the green text logo' })
+      expect(rowNote(q!, 'Change')).toBe('Rob asked')
+    })
+
+    it('a `back` that is no send-back reads as none', () => {
+      const q = forBryceOf({
+        kind: 'ask',
+        by: ROB,
+        at: AT,
+        question: 'Why?',
+        back: { kind: 'back', at: AT, note: ' ' },
+      })
+      expect(q).toMatchObject({ back: null })
+      expect(standingBack(q)).toBeNull()
+    })
+
+    it('a follow-up keeps the answered question, newest six at most', () => {
+      const answered = forBryceOf({
+        kind: 'ask',
+        by: ROB,
+        at: AT,
+        question: 'Q7',
+        answer: 'A7',
+        answeredBy: 'Bryce',
+        answeredAt: AT,
+        back,
+        earlier: [1, 2, 3, 4, 5, 6].map(n => ({
+          question: `Q${n}`,
+          answer: `A${n}`,
+          by: 'Bryce',
+        })),
+      })
+      const kept = exchangeBefore(answered, ROB)
+      expect(kept.back).toMatchObject({ note: 'Use the green text logo' })
+      expect(kept.earlier?.map(t => t.question)).toEqual([
+        'Q2',
+        'Q3',
+        'Q4',
+        'Q5',
+        'Q6',
+        'Q7',
+      ])
+      expect(kept.earlier?.[5]).toEqual({
+        question: 'Q7',
+        answer: 'A7',
+        by: 'Bryce',
+      })
+    })
+
+    it('a plain question has nothing before it', () => {
+      const q = forBryceOf({ kind: 'ask', by: ROB, at: AT, question: 'Why?' })
+      expect(q).not.toHaveProperty('back')
+      expect(q).not.toHaveProperty('earlier')
+      expect(exchangeBefore(q, ROB)).toEqual({})
+      expect(standingBack(q)).toBeNull()
+    })
   })
 })
 

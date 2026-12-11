@@ -58,6 +58,16 @@
   sender's list it waits folded at the foot ("With Rob"). Like `decided`
   it is settled for the Mac: nothing waits for Bryce on the row.
 
+  A question asked on a sent-back item is a reply to the note, and one
+  asked on an answered question is a follow-up (Rob, 11 Dec 2026: "I
+  cannot respond to his message … can we make it so we can continue the
+  conversation?"). Either keeps what came before it: the send-back whole
+  (`back`) and the earlier questions with their answers (`earlier`), so
+  both sides read the exchange on the card. The send-back still stands
+  through all of it (standingBack): the answered question stays in "From
+  Bryce" with no Got it, taking the question back puts the send-back in
+  its place again, and the suggestion that ends it keeps the note.
+
   Dependency-free, so the page and the server share it.
 */
 
@@ -135,6 +145,20 @@ export interface Question {
   answer: string | null
   answeredBy: string | null
   answeredAt: string | null
+  /** The send-back this question replies to, as it was (see the top of
+   *  this file). Absent or null when it replies to none. */
+  back?: SentBack | null
+  /** The earlier questions of the same exchange with their answers,
+   *  oldest first. Absent when this is the first. */
+  earlier?: QuestionTurn[]
+}
+
+/** An earlier question of an exchange, and the answer it got. */
+export interface QuestionTurn {
+  question: string
+  answer: string
+  /** Who answered. */
+  by: string | null
 }
 
 /** One thing the decider changed from what the teammate sent: a field of
@@ -201,6 +225,10 @@ const MAX_FIELDS = 50
 export const MAX_SHOWN = 2000
 const MAX_CHANGES = 20
 export const MAX_SENT_EDITS = 30000
+/** An exchange's limits: the earlier questions kept, and the characters
+ *  they may hold between them. The oldest go first. */
+const MAX_EARLIER = 6
+const MAX_EARLIER_TEXT = 30000
 
 function text(v: unknown, cap = MAX_TEXT): string | null {
   if (typeof v !== 'string') return null
@@ -299,20 +327,7 @@ export function forBryceOf(raw: unknown): ForBryce | null {
       ...('sentBack' in r ? { sentBack: sentBackOf(r.sentBack) } : {}),
     }
   }
-  if (r.kind === 'back') {
-    const note = text(r.note)
-    const suggested = r.suggested as SuggestDid
-    if (!note || !SUGGEST_DIDS.includes(suggested)) return null
-    return {
-      kind: 'back',
-      by,
-      at,
-      sentBy: text(r.sentBy, MAX_NAME),
-      note,
-      suggested,
-      reason: text(r.reason),
-    }
-  }
+  if (r.kind === 'back') return backOf(r, by, at)
   if (r.kind === 'decided') {
     const did = r.did as SuggestDid
     const suggested = r.suggested as SuggestDid | 'ask'
@@ -344,8 +359,98 @@ export function forBryceOf(raw: unknown): ForBryce | null {
       answer,
       answeredBy: answer ? text(r.answeredBy, MAX_NAME) : null,
       answeredAt: answer ? when(r.answeredAt) : null,
+      ...('back' in r ? { back: questionBackOf(r.back) } : {}),
+      ...('earlier' in r ? { earlier: earlierOf(r.earlier) } : {}),
     }
   }
+  return null
+}
+
+/** A send-back as stored, its author and time read already. */
+function backOf(
+  r: Record<string, unknown>,
+  by: string | null,
+  at: string
+): SentBack | null {
+  const note = text(r.note)
+  const suggested = r.suggested as SuggestDid
+  if (!note || !SUGGEST_DIDS.includes(suggested)) return null
+  return {
+    kind: 'back',
+    by,
+    at,
+    sentBy: text(r.sentBy, MAX_NAME),
+    note,
+    suggested,
+    reason: text(r.reason),
+  }
+}
+
+/** A question's `back` as stored; null when it is not a send-back. */
+function questionBackOf(v: unknown): SentBack | null {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null
+  const o = v as Record<string, unknown>
+  const at = when(o.at)
+  if (o.kind !== 'back' || !at) return null
+  return backOf(o, text(o.by, MAX_NAME), at)
+}
+
+/** A question's `earlier` as stored: the turns that read, inside the
+ *  limits. */
+function earlierOf(v: unknown): QuestionTurn[] {
+  if (!Array.isArray(v)) return []
+  const out: QuestionTurn[] = []
+  for (const x of v) {
+    if (!x || typeof x !== 'object' || Array.isArray(x)) continue
+    const o = x as Record<string, unknown>
+    const question = text(o.question)
+    const answer = text(o.answer)
+    if (question && answer) {
+      out.push({ question, answer, by: text(o.by, MAX_NAME) })
+    }
+  }
+  return trimEarlier(out)
+}
+
+/** The newest turns that fit the limits. */
+function trimEarlier(turns: QuestionTurn[]): QuestionTurn[] {
+  let kept = turns.slice(-MAX_EARLIER)
+  const size = (t: QuestionTurn[]) =>
+    t.reduce((n, x) => n + x.question.length + x.answer.length, 0)
+  while (kept.length > 1 && size(kept) > MAX_EARLIER_TEXT) kept = kept.slice(1)
+  return kept
+}
+
+/** What a new question from `by` keeps of what is on the item (see the top
+ *  of this file): the send-back it replies to, and the earlier questions
+ *  of the exchange with their answers. Only their own exchange is
+ *  continued; anything else on the item gives nothing. */
+export function exchangeBefore(
+  fb: ForBryce | null | undefined,
+  by: string | null
+): { back?: SentBack; earlier?: QuestionTurn[] } {
+  if (!fb || fb.by === null || fb.by !== by) return {}
+  if (fb.kind === 'back') return { back: fb }
+  if (fb.kind !== 'ask') return {}
+  const earlier = trimEarlier([
+    ...(fb.earlier ?? []),
+    ...(fb.answer
+      ? [{ question: fb.question, answer: fb.answer, by: fb.answeredBy }]
+      : []),
+  ])
+  return {
+    ...(fb.back ? { back: fb.back } : {}),
+    ...(earlier.length ? { earlier } : {}),
+  }
+}
+
+/** The send-back that still stands on an item: the record itself, or the
+ *  one a question about it replies to. It is with its author while this
+ *  is set and nothing waits (isWaiting); a question waiting on it is with
+ *  Bryce. */
+export function standingBack(fb: ForBryce | null | undefined): SentBack | null {
+  if (fb?.kind === 'back') return fb
+  if (fb?.kind === 'ask') return fb.back ?? null
   return null
 }
 

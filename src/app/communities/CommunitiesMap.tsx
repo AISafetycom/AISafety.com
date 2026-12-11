@@ -15,6 +15,7 @@ import {
 } from '@/lib/analytics'
 import { withUtm } from '@/lib/utm'
 import { MAPBOX_GL_CSS_URL, MAPBOX_GL_JS_URL } from '@/lib/communities-map'
+import { SHOW_ONLINE_EVENT } from '@/lib/community-tabs'
 
 interface CommunitiesMapProps {
   communities: Community[]
@@ -954,6 +955,9 @@ export default function CommunitiesMap({ communities }: CommunitiesMapProps) {
 
   function handleViewOnline() {
     trackCardsButtonClick('Communities', 'View online communities')
+    // The button promises the online ones, so the list below switches back
+    // to its Online tab if it's on Local (CommunitiesClient listens).
+    window.dispatchEvent(new Event(SHOW_ONLINE_EVENT))
     if (mapContainerRef.current) {
       const mapRect = mapContainerRef.current.getBoundingClientRect()
       window.scrollTo({

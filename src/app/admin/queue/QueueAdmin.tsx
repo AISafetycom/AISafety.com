@@ -109,6 +109,8 @@ import {
   listingPageLabel,
   listingSiteUrl,
   type FoundListing,
+  type ListingMatch,
+  type ListingSearch,
 } from '@/lib/admin/queue-listing'
 import type {
   SearchDoc,
@@ -136,6 +138,7 @@ import {
   fromRank,
   isWaiting,
   openSuggestion,
+  standingBack,
   overrode,
   plainConfirm,
   publicSeed,
@@ -148,6 +151,7 @@ import {
   type Decided as DecidedRecord,
   type DecidedChange,
   type ForBryce,
+  type Question,
   type Print,
   type SuggestDid,
   type Suggestion,
@@ -2807,6 +2811,25 @@ function QueueInbox({
   // The found listing whose row was clicked: it takes the pane back from a
   // decision opened out of the same results.
   const [listingOpenFor, setListingOpenFor] = useState<string | null>(null)
+  // Every listing in Airtable the search's words find, whatever its state
+  // (Bryce, 11 Dec 2026: "search our entire site, including listings that
+  // aren't currently active, to see if we've ever added this program"): a
+  // declined suggestion is only in Earlier, a listing hidden before the
+  // Queue began only here. By the search's words; 'failed' when the read
+  // did not work. Emptied when the search is left.
+  const [listingFinds, setListingFinds] = useState<
+    Record<string, ListingSearch | 'failed'>
+  >({})
+  const findAskedRef = useRef<Set<string>>(new Set())
+  // The search whose Listings group was opened past its first few rows.
+  const [listingsMoreFor, setListingsMoreFor] = useState<string | null>(null)
+  // A listing picked from the Listings group, with the search it was
+  // picked in: read in full by its id, as a pasted id is, while that
+  // search stays.
+  const [picked, setPicked] = useState<{
+    record: string
+    query: string
+  } | null>(null)
   // The open item in focus when the search began: where leaving a search
   // that picked nothing waiting goes back to, so a look at another listing
   // does not lose the place.
@@ -3619,7 +3642,9 @@ function QueueInbox({
               fb.by === me &&
               !(fb.kind === 'decided' && plainConfirm(fb))
             ? 'answered'
-            : mode === 'edit' && fb.kind === 'back' && isOpen(item)
+            : // Sent back, or an answered question about the send-back:
+              // still with its author.
+              mode === 'edit' && standingBack(fb) && isOpen(item)
               ? 'withTeam'
               : null
       if (placed) {
@@ -3950,6 +3975,10 @@ function QueueInbox({
     }
     return null
   }, [query, items, earlier])
+  // The listing picked from the Listings group, while its search stays.
+  const pickedId = picked && picked.query === query ? picked.record : null
+  // The listing to read in full: the one picked, else a pasted id's.
+  const wantId = pickedId ?? lookupId
   useEffect(() => {
     if (!searching) {
       listingAskedRef.current.clear()
@@ -3957,8 +3986,8 @@ function QueueInbox({
       setListingOpenFor(null)
       return
     }
-    if (!lookupId || listingAskedRef.current.has(lookupId)) return
-    const id = lookupId
+    if (!wantId || listingAskedRef.current.has(wantId)) return
+    const id = wantId
     // A moment's pause, so an id still being typed over is not read.
     const t = setTimeout(() => {
       listingAskedRef.current.add(id)
@@ -3977,17 +4006,66 @@ function QueueInbox({
         })
     }, 150)
     return () => clearTimeout(t)
-  }, [searching, lookupId])
-  const lookup = searching && lookupId ? listings[lookupId] : undefined
+  }, [searching, wantId])
+  const lookup = searching && wantId ? listings[wantId] : undefined
   const foundListing = lookup && lookup !== 'failed' ? lookup : null
-  const lookingUp = searching && lookupId !== null && lookup === undefined
+  const lookingUp = searching && wantId !== null && lookup === undefined
+
+  // The search's words, to look for in every listing; none while the box
+  // holds a record id (the lookup above has it).
+  const findKey =
+    search && !recordIdsIn(query).length ? search.words.join(' ') : null
+  useEffect(() => {
+    if (!searching) {
+      findAskedRef.current.clear()
+      setListingFinds(prev => (Object.keys(prev).length ? {} : prev))
+      return
+    }
+    if (!findKey || findAskedRef.current.has(findKey)) return
+    const key = findKey
+    // A pause, so the words still being typed are not each sent off.
+    const t = setTimeout(() => {
+      findAskedRef.current.add(key)
+      fetch(`${API}?find=${encodeURIComponent(key)}`, { cache: 'no-store' })
+        .then(async res => {
+          const data = (await res.json()) as Partial<ListingSearch> & {
+            error?: string
+          }
+          if (!res.ok || !data.listings) {
+            throw new Error(data.error ?? `HTTP ${res.status}`)
+          }
+          const found = { listings: data.listings, more: Boolean(data.more) }
+          setListingFinds(prev => ({ ...prev, [key]: found }))
+        })
+        .catch(e => {
+          console.warn('[queue] listings not searched', e)
+          setListingFinds(prev => ({ ...prev, [key]: 'failed' }))
+        })
+    }, 400)
+    return () => clearTimeout(t)
+  }, [searching, findKey])
+  const listingFind = searching && findKey ? listingFinds[findKey] : undefined
+  const findingListings =
+    searching && findKey !== null && listingFind === undefined
+  // What the Listings group shows: a listing an open item is about is that
+  // item, in the groups above.
+  const listingMatches = useMemo(() => {
+    if (!listingFind || listingFind === 'failed') return []
+    return listingFind.listings.filter(
+      m => !(items ?? []).some(i => isOpen(i) && i.targetRecord === m.record)
+    )
+  }, [listingFind, items])
+  const listingsCapped =
+    listingFind !== undefined && listingFind !== 'failed' && listingFind.more
+
   // The found listing has the pane when its row was clicked, or when the
   // search leaves the pane with nothing else to show: no waiting match, no
   // decision of today's, none opened.
   const listingShown =
     foundListing !== null &&
     (listingOpenFor === foundListing.record ||
-      (!selected &&
+      (!pickedId &&
+        !selected &&
         !showDone &&
         !(ordered.flat.length === 0 && ordered.doneHits.length > 0)))
   // What the pane on the right shows, worked out once for the page and for
@@ -5374,6 +5452,17 @@ function QueueInbox({
       }
     },
     [agent, forgetLive, select]
+  )
+
+  /** Open a listing from the search's Listings group in the pane: read in
+   *  full by its record id, as a pasted id's listing is. */
+  const openMatch = useCallback(
+    (m: ListingMatch) => {
+      setPicked({ record: m.record, query })
+      setListingOpenFor(m.record)
+      if (detailRef.current) detailRef.current.scrollTop = 0
+    },
+    [query]
   )
 
   /** Open a decision from the search's Earlier group: into the list the
@@ -6980,6 +7069,7 @@ function QueueInbox({
     const first = ordered.flat[0]
     if (first) select(first.id)
     else if (ordered.found.done[0]) showDecided(ordered.found.done[0].id)
+    else if (listingMatches[0]) openMatch(listingMatches[0])
     else if (ordered.found.earlier[0]) openEarlier(ordered.found.earlier[0])
   }
 
@@ -7289,7 +7379,15 @@ function QueueInbox({
                     ' · earlier decisions could not be read'}
                   {ordered.earlierCount > 0 &&
                     ` · ${ordered.earlierCount} earlier`}
-                  {lookingUp && ' · looking up the listing…'}
+                  {findingListings && ' · looking through every listing…'}
+                  {listingFind === 'failed' &&
+                    ' · the listings could not be searched'}
+                  {listingMatches.length > 0 &&
+                    ` · ${listingMatches.length}${listingsCapped ? '+' : ''} ${listingMatches.length === 1 ? 'listing' : 'listings'}`}
+                  {lookingUp &&
+                    (pickedId
+                      ? ' · opening the listing…'
+                      : ' · looking up the listing…')}
                   {lookup === 'failed' && ' · the listing could not be read'}
                 </div>
               )}
@@ -7309,7 +7407,7 @@ function QueueInbox({
               {!searching && takenOut.length > 0 && (
                 <TakenOutLine items={takenOut} onClose={closeTakenOut} />
               )}
-              {searching && foundListing && (
+              {searching && foundListing && !pickedId && (
                 // The listing a pasted record id belongs to, whatever the
                 // Queue holds on it.
                 <div className={styles.group}>
@@ -7332,7 +7430,8 @@ function QueueInbox({
                 !foundListing &&
                 ordered.flat.length === 0 &&
                 ordered.doneHits.length === 0 &&
-                ordered.earlierCount === 0 && (
+                ordered.earlierCount === 0 &&
+                listingMatches.length === 0 && (
                   <p className={styles.searchEmpty}>
                     {lookingUp
                       ? 'Looking up the listing with that record ID… '
@@ -7342,52 +7441,103 @@ function QueueInbox({
                     {earlierState === 'loading'
                       ? 'Nothing waiting or done today matches. Looking through the earlier decisions… '
                       : ''}
+                    {findingListings ? 'Looking through every listing… ' : ''}
                     Search looks through every open item, whatever its kind,
-                    today&apos;s decisions and every one before: names, links,
-                    fields, messages and Fable&apos;s notes. Each word you type
-                    has to start a word there.
+                    today&apos;s decisions and every one before, and every
+                    listing in Airtable, hidden ones and ones never published
+                    too. It reads names, links, fields, messages and
+                    Fable&apos;s notes. Each word you type has to start a word
+                    there; hyphens don&apos;t matter.
                   </p>
                 )}
               {searching &&
                 SEARCH_GROUPS.map(g => {
                   const list = ordered.found[g.key]
-                  if (!list.length) return null
                   if (g.key === 'earlier') {
-                    // Past decisions, quietly: one muted line each, a few
-                    // at first.
+                    // Every listing the words find, then past decisions:
+                    // quietly, one muted line each, a few at first.
+                    const listingsMore = listingsMoreFor === query
+                    const listingsShown = listingsMore
+                      ? listingMatches
+                      : listingMatches.slice(0, EARLIER_FEW)
+                    const listingsRest =
+                      listingMatches.length - listingsShown.length
+                    const listingsGroup = listingMatches.length > 0 && (
+                      <div className={styles.earlierGroup}>
+                        <div
+                          className={styles.earlierHead}
+                          title="Every listing in Airtable, on every page: published, hidden, or never published"
+                        >
+                          Listings · {listingMatches.length}
+                          {listingsCapped ? '+' : ''}
+                        </div>
+                        {listingsShown.map(m => (
+                          <ListingMatchRow
+                            key={m.record}
+                            match={m}
+                            active={listingShown && pickedId === m.record}
+                            search={search}
+                            onClick={() => openMatch(m)}
+                          />
+                        ))}
+                        {listingsRest > 0 && !listingsMore && (
+                          <button
+                            className={`${styles.linkButton} ${styles.earlierMore}`}
+                            onClick={() => setListingsMoreFor(query)}
+                          >
+                            Show {listingsRest} more
+                          </button>
+                        )}
+                        {listingsCapped &&
+                          (listingsMore || listingsRest === 0) && (
+                            <div className={styles.earlierMore}>
+                              More left out · add a word to narrow it
+                            </div>
+                          )}
+                      </div>
+                    )
+                    if (!list.length) {
+                      return listingsGroup ? (
+                        <Fragment key={g.key}>{listingsGroup}</Fragment>
+                      ) : null
+                    }
                     const more = earlierMoreFor === query
                     const shown = more ? list : list.slice(0, EARLIER_FEW)
                     const rest = ordered.earlierCount - shown.length
                     return (
-                      <div key={g.key} className={styles.earlierGroup}>
-                        <div className={styles.earlierHead}>
-                          Earlier decisions · {ordered.earlierCount}
-                        </div>
-                        {shown.map(item => (
-                          <EarlierRow
-                            key={item.id}
-                            item={item}
-                            active={item.id === selectedId && showDone}
-                            search={search}
-                            onClick={() => openEarlier(item)}
-                          />
-                        ))}
-                        {rest > 0 &&
-                          (more ? (
-                            <div className={styles.earlierMore}>
-                              {rest} more · add a word to narrow it
-                            </div>
-                          ) : (
-                            <button
-                              className={`${styles.linkButton} ${styles.earlierMore}`}
-                              onClick={() => setEarlierMoreFor(query)}
-                            >
-                              Show {rest} more
-                            </button>
+                      <Fragment key={g.key}>
+                        {listingsGroup}
+                        <div className={styles.earlierGroup}>
+                          <div className={styles.earlierHead}>
+                            Earlier decisions · {ordered.earlierCount}
+                          </div>
+                          {shown.map(item => (
+                            <EarlierRow
+                              key={item.id}
+                              item={item}
+                              active={item.id === selectedId && showDone}
+                              search={search}
+                              onClick={() => openEarlier(item)}
+                            />
                           ))}
-                      </div>
+                          {rest > 0 &&
+                            (more ? (
+                              <div className={styles.earlierMore}>
+                                {rest} more · add a word to narrow it
+                              </div>
+                            ) : (
+                              <button
+                                className={`${styles.linkButton} ${styles.earlierMore}`}
+                                onClick={() => setEarlierMoreFor(query)}
+                              >
+                                Show {rest} more
+                              </button>
+                            ))}
+                        </div>
+                      </Fragment>
                     )
                   }
+                  if (!list.length) return null
                   const decided = g.key === 'done'
                   const total = list.length
                   return (
@@ -7569,7 +7719,8 @@ function QueueInbox({
               <ListingFound
                 key={foundListing.record}
                 listing={foundListing}
-                earlier={ordered.earlierCount}
+                byId={!pickedId}
+                earlier={pickedId ? 0 : ordered.earlierCount}
                 onOpen={openRow}
               />
             ) : pane === 'done' ? (
@@ -7708,10 +7859,16 @@ function QueueInbox({
               <div className={styles.emptyDetail}>
                 {searching && ordered.flat.length === 0
                   ? lookingUp
-                    ? 'Looking up the listing with that record ID…'
-                    : ordered.earlierCount > 0
-                      ? 'Nothing waiting matches the search. Earlier decisions that do are on the left.'
-                      : 'Nothing waiting matches the search.'
+                    ? pickedId
+                      ? 'Opening the listing…'
+                      : 'Looking up the listing with that record ID…'
+                    : ordered.earlierCount > 0 && listingMatches.length > 0
+                      ? 'Nothing waiting matches the search. Listings and earlier decisions that do are on the left.'
+                      : ordered.earlierCount > 0
+                        ? 'Nothing waiting matches the search. Earlier decisions that do are on the left.'
+                        : listingMatches.length > 0
+                          ? 'Nothing waiting matches the search. Listings that do are on the left.'
+                          : 'Nothing waiting matches the search.'
                   : 'Pick an item on the left.'}
               </div>
             )}
@@ -7965,8 +8122,9 @@ function QueueInbox({
               </dt>
               <dd>
                 search every open item, whatever its kind, today&apos;s
-                decisions and every earlier one; <kbd>Enter</kbd> goes to the
-                first match, <kbd>Esc</kbd> leaves the search
+                decisions, every earlier one and every listing in Airtable,
+                hidden ones too; <kbd>Enter</kbd> goes to the first match,{' '}
+                <kbd>Esc</kbd> leaves the search
               </dd>
               <dt>
                 <kbd>A</kbd>
@@ -8604,6 +8762,43 @@ function EarlierRow({
   )
 }
 
+/** A listing the search's words found, in the Listings group: one quiet
+ *  line like a past decision's – its name, page and state – and, when some
+ *  words are not in its name, where they are. */
+function ListingMatchRow({
+  match,
+  active,
+  search,
+  onClick,
+}: {
+  match: ListingMatch
+  active: boolean
+  search: SearchQuery | null
+  onClick: () => void
+}) {
+  return (
+    <button
+      data-id={match.record}
+      className={`${styles.earlierRow} ${styles.earlierRowWrap} ${active ? styles.earlierRowActive : ''}`}
+      onClick={onClick}
+      title={LISTING_STATE_NOTE[match.state]}
+    >
+      <span className={styles.earlierName}>
+        <Marked text={match.name || 'No name'} search={search} />
+      </span>
+      <span className={styles.earlierWhat}>
+        {listingPageLabel(match)} · {LISTING_STATE_LABEL[match.state]}
+      </span>
+      {match.excerpt && (
+        <span className={styles.earlierExcerpt}>
+          <span className={styles.rowExcerptLabel}>{match.excerpt.label}</span>
+          <Marked text={match.excerpt.text} marks={match.excerpt.marks} />
+        </span>
+      )}
+    </button>
+  )
+}
+
 /** Where a found listing stands, in the words and mark the list uses for
  *  a decision: teal with a tick only when it is on the site. */
 function ListingStateTag({ listing }: { listing: FoundListing }) {
@@ -8680,10 +8875,14 @@ function ListingRow({
  *  the link its record in Airtable. */
 function ListingFound({
   listing,
+  byId,
   earlier,
   onOpen,
 }: {
   listing: FoundListing
+  /** Found by a record id typed or pasted, not picked from the Listings
+   *  group of a search for words. */
+  byId: boolean
   /** How many earlier decisions the same search lists on the left. */
   earlier: number
   /** Opens a Queue item about this listing, from a line of its history. */
@@ -8767,8 +8966,10 @@ function ListingFound({
             </div>
           </div>
           <p className={styles.found}>
-            Found by its record ID, as it is in Airtable now. Nothing in the
-            Queue is waiting on it
+            {byId
+              ? 'Found by its record ID, as it is in Airtable now.'
+              : 'Found by the search, as it is in Airtable now.'}{' '}
+            Nothing in the Queue is waiting on it
             {earlier > 0
               ? `; the ${earlier === 1 ? 'earlier decision' : `${earlier} earlier decisions`} on it ${earlier === 1 ? 'is' : 'are'} on the left`
               : ''}
@@ -9103,23 +9304,35 @@ function ForBryceCard({
       </div>
     </>
   )
-  if (!fb) {
-    if (!asking || mode !== 'suggest') return null
-    return (
+  // The Ask box: on an item with nothing on it, and under a send-back, an
+  // answer or a decision too, where the question is a reply to it (Rob, 11
+  // Dec 2026: "clicking 'Ask Bryce' now does nothing"). The server keeps
+  // their own send-back and earlier questions with it (exchangeBefore).
+  const replying =
+    fb !== null && fb.by !== null && fb.by === me && fb.kind !== 'decided'
+  const askBox =
+    asking && mode === 'suggest' && !isWaiting(fb) ? (
       <section className={`${styles.panel} ${styles.forBryce}`}>
         <h3 className={`${styles.forBryceHead} ${styles.withIcon}`}>
           <Icon src={ICON.question} size={12} />
-          Ask {CHECKER_NAME}
+          {replying ? 'Reply to' : 'Ask'} {CHECKER_NAME}
         </h3>
         <p className={styles.note}>
-          It waits in {CHECKER_NAME}&apos;s list until it is answered, and the
-          answer comes back here.
+          {replying
+            ? `It goes to ${CHECKER_NAME} with what came before, and the answer comes back here.`
+            : `It waits in ${CHECKER_NAME}'s list until it is answered, and the answer comes back here.`}
         </p>
-        {box(`Your question for ${CHECKER_NAME}`, 'Ask', 'ask')}
+        {box(
+          replying
+            ? `Your reply to ${CHECKER_NAME}`
+            : `Your question for ${CHECKER_NAME}`,
+          replying ? 'Reply' : 'Ask',
+          'ask'
+        )}
         {error && <p className={`${styles.note} ${styles.no}`}>{error}</p>}
       </section>
-    )
-  }
+    ) : null
+  if (!fb) return askBox
   const mine = fb.by !== null && fb.by === me
   const who = mine ? 'You' : firstName(fb.by)
   const closed = !isOpen(item)
@@ -9293,6 +9506,7 @@ function ForBryceCard({
           {who} asked {mine ? CHECKER_NAME : ''}
           <span className={styles.when}>{ago(fb.at)}</span>
         </h3>
+        <ExchangeBefore fb={fb} item={item} />
         <p className={styles.quote}>{fb.question}</p>
         {mode === 'edit' ? (
           <>
@@ -9318,10 +9532,19 @@ function ForBryceCard({
             <span className={styles.when}>{ago(fb.answeredAt)}</span>
           )}
         </h3>
+        <ExchangeBefore fb={fb} item={item} />
         <p className={styles.note}>
           {mine ? 'You' : firstName(fb.by)} asked &ldquo;{fb.question}&rdquo;
         </p>
         <p className={styles.quote}>{fb.answer}</p>
+        {/* About a send-back, which still stands: theirs to change. */}
+        {fb.back && !closed && (
+          <p className={styles.note}>
+            {mine
+              ? 'Change what the note asks, then suggest again. Your edits are still on it.'
+              : `With ${firstName(fb.by)} until they suggest again. Nothing has changed on the site.`}
+          </p>
+        )}
       </>
     )
   }
@@ -9331,37 +9554,93 @@ function ForBryceCard({
   // own buttons decide the suggestion (Bryce, 9 Dec 2026: "Please remove
   // the dismiss button").
   // Sent back and still open: theirs to answer with a new suggestion, so
-  // no Got it.
+  // no Got it, on the send-back or on an answer to a question about it.
   const button =
     mode === 'suggest' && mine
       ? isWaiting(fb)
         ? 'Take back'
-        : fb.kind === 'back' && !closed
+        : standingBack(fb) && !closed
           ? null
           : 'Got it'
       : mode === 'edit' && isWaiting(fb) && closed
         ? 'Dismiss'
         : null
+  // A reply to what is theirs to read: the note that sent it back, or an
+  // answer. The same box as Ask Bryce (Z) opens.
+  const reply =
+    mode === 'suggest' &&
+    mine &&
+    !asking &&
+    (fb.kind === 'back' || (fb.kind === 'ask' && !isWaiting(fb)))
+      ? `Reply to ${CHECKER_NAME}`
+      : null
   const tone =
     fb.kind === 'suggest' || fb.kind === 'decided'
       ? TONE_CLASS[suggestTone(fb.did)]
       : styles.toneAsk
   return (
-    <section className={`${styles.panel} ${styles.forBryce} ${tone}`}>
-      {body}
-      {button && (
-        <div className={styles.buttons}>
-          <button
-            className={styles.ghost}
-            disabled={busy}
-            onClick={() => void send('withdraw')}
-          >
-            {busy ? 'Sending…' : button}
-          </button>
-        </div>
+    <>
+      <section className={`${styles.panel} ${styles.forBryce} ${tone}`}>
+        {body}
+        {(button || reply) && (
+          <div className={styles.buttons}>
+            {reply && (
+              <button
+                className={`${styles.ghost} ${styles.withIcon}`}
+                disabled={busy}
+                onClick={() => onAsking(true)}
+              >
+                <Icon src={ICON.question} size={12} />
+                {reply}
+              </button>
+            )}
+            {button && (
+              <button
+                className={styles.ghost}
+                disabled={busy}
+                onClick={() => void send('withdraw')}
+              >
+                {busy ? 'Sending…' : button}
+              </button>
+            )}
+          </div>
+        )}
+        {/* With the Ask box open, a failed send says so there. */}
+        {error && !askBox && (
+          <p className={`${styles.note} ${styles.no}`}>{error}</p>
+        )}
+      </section>
+      {askBox}
+    </>
+  )
+}
+
+/** What came before a question in its exchange (queue-suggest.ts): the
+ *  note that sent the suggestion back, then the earlier questions with
+ *  their answers, oldest first. Nothing on a first question. */
+function ExchangeBefore({ fb, item }: { fb: Question; item: QueueItem }) {
+  const me = useContext(MeContext)
+  const name = (by: string | null) =>
+    by !== null && by === me ? 'You' : firstName(by)
+  const back = fb.back ?? null
+  const earlier = fb.earlier ?? []
+  if (!back && earlier.length === 0) return null
+  return (
+    <>
+      {back && (
+        <p className={styles.note}>
+          {name(back.sentBy)} sent it back &ldquo;{back.note}&rdquo; ·{' '}
+          {name(fb.by)} had suggested {suggestWord(back.suggested, item.type)}
+          {back.reason ? ` \u201c${back.reason}\u201d` : ''}
+        </p>
       )}
-      {error && <p className={`${styles.note} ${styles.no}`}>{error}</p>}
-    </section>
+      {earlier.map((turn, i) => (
+        <p key={i} className={styles.note}>
+          {name(fb.by)} asked &ldquo;{turn.question}&rdquo; · {name(turn.by)}{' '}
+          answered &ldquo;{turn.answer}&rdquo;
+        </p>
+      ))}
+    </>
   )
 }
 
