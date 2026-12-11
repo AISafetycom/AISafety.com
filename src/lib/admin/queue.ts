@@ -296,6 +296,12 @@ export interface QueueItem {
   /** Source "Queue chat": the teammate who asked the chat, when the row
    *  names one (the proposal's `chat.by`, written by the Mac). */
   chatBy?: string | null
+  /** The Site corrections row the item was made from (the proposal's
+   *  `submission.record`, written by the Mac's corrections duty). */
+  correction?: string | null
+  /** Who on the team filed that row with "Change a listing", when they did
+   *  (change-filed.ts); set by the API, never read off the row. */
+  filedBy?: string | null
   /** The record's logo as the site shows it (from the site's own listing
    *  catalog for published records, else the Add snapshot), for the list. */
   logo: string | null
@@ -843,6 +849,10 @@ function rowToItem(
   const f = row.fields
   const proposal = parseJson(f[F.proposal])
   const inChat = chatProposed(str(f[F.source]), proposal)
+  const correction =
+    isRecord(proposal) && isRecord(proposal.submission)
+      ? str(proposal.submission.record)
+      : null
   const kind = str(f[F.type]) ?? 'Add'
   // What a decision on a change or a rule is made on (queue-shown.ts).
   const shown = shownOf({
@@ -1038,6 +1048,7 @@ function rowToItem(
     sourceExcerpt: str(f[F.sourceExcerpt]),
     sourceText: str(f[F.sourceText]),
     ...(inChat ? { chatBy: inChat.by } : {}),
+    ...(correction ? { correction } : {}),
     logo:
       (str(f[F.targetRecord]) && logos.get(str(f[F.targetRecord]) ?? '')) ||
       snapshotLogo(fields),

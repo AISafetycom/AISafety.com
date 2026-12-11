@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { finderLabel, sourceSection, teamFinder } from './queue-section'
+import {
+  finderLabel,
+  markFiled,
+  sourceSection,
+  teamFinder,
+} from './queue-section'
 
 // Source lines as the Queue table holds them (11 Dec 2026).
 const ROB_DROP =
@@ -77,6 +82,39 @@ describe('sourceSection', () => {
     expect(sourceSection(add('Form', null))).toBe('requests')
     expect(sourceSection(add('Email', null))).toBe('requests')
     expect(sourceSection(add('Discord', DISCORD_ASK))).toBe('requests')
+  })
+})
+
+describe('a change filed with "Change a listing"', () => {
+  // Site corrections row id → who filed it (change-filed.ts filedChanges).
+  const NAMES = { recCORRECTION0001: 'Rob Grayson' }
+  const form = (correction: string | null) => ({
+    type: 'Change',
+    source: 'Form',
+    sourceExcerpt: 'Filed by Rob Grayson with "Change a listing" …',
+    correction,
+  })
+
+  it('is a team find, by whoever the popup noted', () => {
+    const [item] = markFiled([form('recCORRECTION0001')], NAMES)
+    expect(item.filedBy).toBe('Rob Grayson')
+    expect(teamFinder(item)).toEqual({ by: 'Rob Grayson' })
+    expect(sourceSection(item)).toBe('teamFinds')
+  })
+  it('stays a request when the popup noted nothing for its row', () => {
+    // A visitor who types "Filed by Rob" into the public form gets no note.
+    const [visitor] = markFiled([form('recSOMEONEELSE001')], NAMES)
+    expect(visitor.filedBy).toBeUndefined()
+    expect(sourceSection(visitor)).toBe('requests')
+    const [noRow] = markFiled([form(null)], NAMES)
+    expect(sourceSection(noRow)).toBe('requests')
+    expect(sourceSection(markFiled([form('constructor')], NAMES)[0])).toBe(
+      'requests'
+    )
+  })
+  it('marks only Form items', () => {
+    const email = { ...form('recCORRECTION0001'), source: 'Email' }
+    expect(markFiled([email], NAMES)[0]).toBe(email)
   })
 })
 

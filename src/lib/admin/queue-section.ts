@@ -21,6 +21,14 @@
  * - A listing a Claude session made by hand: Source "Comb", and the line is
  *   the record's "Record created …" comment (~/Queue/queue_lib.py
  *   comb_source). It names no person.
+ * - A change filed with "Change a listing", the card popup: Source "Form",
+ *   like a visitor's correction, since it goes in through the same Site
+ *   corrections table. Its words ("Filed by Rob with …") prove nothing, as
+ *   anyone can type them into the public form. What does is a note only the
+ *   popup's admin route writes, Site corrections row id → who filed it
+ *   (change-filed.ts), matched against the row id the Mac's corrections
+ *   duty puts on the item (the proposal's `submission.record`). The API sets
+ *   `filedBy` from that match (markFiled); a visitor reaches neither.
  *
  * Pure: no React, no fetch. Tested in queue-section.test.ts.
  */
@@ -41,6 +49,8 @@ export interface SectionItem {
   sourceExcerpt?: string | null
   /** Source "Queue chat": the teammate who asked, as the row names them. */
   chatBy?: string | null
+  /** Source "Form": who filed it with "Change a listing" (markFiled). */
+  filedBy?: string | null
 }
 
 // "Rob via /drop in the Claude app, posted 3 December 2026 12:08 UTC+09:00";
@@ -53,6 +63,8 @@ const HAND_MADE = /^\s*Record created\b/
  *  Claude session made by hand). Null for an item the team did not file. */
 export function teamFinder(item: SectionItem): { by: string | null } | null {
   if (item.source === CHAT_SOURCE) return { by: item.chatBy?.trim() || null }
+  const filedBy = item.filedBy?.trim()
+  if (item.source === 'Form' && filedBy) return { by: filedBy }
   if (item.source !== 'Comb' || item.type !== 'Add') return null
   const line = (item.sourceExcerpt ?? '').split('\n')[0]
   const drop = DROP_LINE.exec(line)
@@ -76,4 +88,19 @@ export function sourceSection(item: SectionItem): SourceSection {
 export function finderLabel(by: string | null): string {
   const first = (by ?? '').trim().split(/\s+/)[0]
   return first ? `by ${first}` : 'by hand'
+}
+
+/** The items with `filedBy` set on each Form item whose Site corrections
+ *  row is in `names` (change-filed.ts filedChanges: row id → who filed it
+ *  with "Change a listing"). Every other item comes back as it was. */
+export function markFiled<
+  T extends { source: string; correction?: string | null },
+>(items: T[], names: Record<string, string>): (T & { filedBy?: string })[] {
+  return items.map(item => {
+    const by =
+      item.correction && Object.hasOwn(names, item.correction)
+        ? names[item.correction]
+        : undefined
+    return item.source === 'Form' && by ? { ...item, filedBy: by } : item
+  })
 }
