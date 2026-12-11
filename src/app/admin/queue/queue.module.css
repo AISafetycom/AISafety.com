@@ -1702,6 +1702,17 @@ a.pageNav:hover {
   justify-self: start;
 }
 
+/* A long listing name wraps onto a second line inside the button, which
+   grows with it instead of spilling over its border (Bryce, 11 Dec 2026:
+   "bug", on IntelliSym2027's long name). With .queue, to outweigh .button's
+   fixed height, which comes later in this file. */
+.queue .ruleOriginOpen {
+  height: auto;
+  min-height: 36px;
+  padding-block: 8px;
+  line-height: 1.35;
+}
+
 /* A link drawn as a button: the page's teal link colour and hover
    underline must not reach it, so it hovers like every other button (its
    border brightens). */

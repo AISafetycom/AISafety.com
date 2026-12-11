@@ -488,6 +488,8 @@ const ICON = {
   copy: '/images/icons/copy.svg',
   table: '/images/icons/table.svg',
   arrow: '/images/icons/arrow-right.svg',
+  chat: '/images/icons/speech-bubble-sparkle.svg',
+  picture: '/images/icons/pic.svg',
   timer: '/images/icons/timer.svg',
   download: '/images/icons/download.svg',
   done: '/images/icons/check-in-circle.svg',
@@ -527,6 +529,12 @@ const RULEBOOKS: ReadonlyArray<{
   { name: 'Broom review', icon: ICON.stars, heading: 'Change Review' },
   { name: 'Broom', icon: ICON.broom },
   { name: 'Discord intake', icon: ICON.discord },
+  // The two the Mac added since (rulebook.py: chat-lessons.md, 27 Nov 2026;
+  // logo_prep.py, 8 Dec 2026): their rules sat under Other with their name
+  // left in the heading (Bryce, 11 Dec 2026: "Shouldn't logo prep or queue
+  // chat also not be inside this header with a colon?").
+  { name: 'Queue chat', icon: ICON.chat },
+  { name: 'Logo Prep', icon: ICON.picture },
 ]
 const NO_RULEBOOK_LABEL = 'Other'
 
