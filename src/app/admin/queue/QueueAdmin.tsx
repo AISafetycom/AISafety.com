@@ -13332,7 +13332,6 @@ function RuleCard({
           />
         )}
         <RulePublicEdits edits={item.rulePublicEdits} />
-        <RuleDescribed item={item} />
       </section>
     )
   }
@@ -13711,46 +13710,6 @@ function RulePublicEdits({ edits }: { edits: RuleEdit[] | null | undefined }) {
       </p>
       <RuleEdits edits={edits} />
     </>
-  )
-}
-
-/** What the row says about a marked rule, in its own words: never what
- *  Apply writes, so it is folded away and says whose words they are. */
-function RuleDescribed({ item }: { item: QueueItem }) {
-  if (!item.summary && !item.ruleWording && !item.ruleWas && !item.appliesTo) {
-    return null
-  }
-  return (
-    <details className={styles.findingMore}>
-      <summary>
-        {item.ruleMark?.chat
-          ? 'The chat’s own description'
-          : 'The row’s own description'}
-      </summary>
-      <div className={styles.block}>
-        <p className={styles.note}>
-          Written about the rule, not by it: Apply writes only the edits above.
-        </p>
-        {item.summary && <p className={styles.ruleMore}>{item.summary}</p>}
-        {item.appliesTo && (
-          <p className={styles.note}>Applies to {item.appliesTo}</p>
-        )}
-        {item.ruleWording && (
-          <>
-            <h3 className={styles.h3}>Described wording</h3>
-            <blockquote className={styles.quote}>{item.ruleWording}</blockquote>
-          </>
-        )}
-        {item.ruleWas && (
-          <>
-            <h3 className={styles.h3}>Described as replacing</h3>
-            <blockquote className={`${styles.quote} ${styles.from}`}>
-              {item.ruleWas}
-            </blockquote>
-          </>
-        )}
-      </div>
-    </details>
   )
 }
 
