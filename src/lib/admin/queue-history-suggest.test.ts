@@ -142,6 +142,27 @@ describe('history lines for suggestions and questions', () => {
       ])
     ).toEqual(['Rob asked a question', "Answered Rob's question"])
   })
+
+  it('reads a suggestion sent back, with the note kept', () => {
+    const raw = withEntry([], {
+      at: LATER,
+      by: 'Bryce',
+      did: 'back',
+      suggested: { by: 'Rob Grayson', did: 'accept' },
+      note: ' Use the green text logo ',
+    })
+    const [entry] = historyOf(raw)
+    expect(entry).toMatchObject({
+      did: 'back',
+      suggested: { by: 'Rob Grayson', did: 'accept' },
+      note: 'Use the green text logo',
+    })
+    expect(text([entry], { type: 'Change' })).toEqual([
+      "Sent Rob's suggestion (Apply) back",
+    ])
+    // The sender is named after it, as on a decision.
+    expect(namesItself(entry)).toBe(false)
+  })
 })
 
 describe('the decider’s note to whoever suggested it', () => {

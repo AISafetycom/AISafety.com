@@ -36,7 +36,9 @@
   question for someone with full edit) and `answer`. A decision that
   confirmed or overrode a suggestion carries `suggested`, so its line keeps
   both names, and `note` when the decider wrote one for them (9 Dec 2026):
-  it stays here after they have read it on the item.
+  it stays here after they have read it on the item. `back` (11 Dec 2026)
+  is a suggestion sent back to its author to change, with `suggested` and
+  the note that went with it.
 
   The team's chat server writes two kinds itself, for the writes it
   carries out (its Airtable gateway, ~/Queue airtable_wall.py): `wait` and
@@ -88,6 +90,7 @@ export type HistoryDid =
   | 'withdraw'
   | 'ask'
   | 'answer'
+  | 'back'
   // A teammate's Fable chat changed the item's verdict and reasons, or
   // they put the earlier ones back (queue-flag.ts).
   | 'flag'
@@ -111,6 +114,7 @@ const DID: readonly string[] = [
   'withdraw',
   'ask',
   'answer',
+  'back',
   'flag',
   'unflag',
   'live',
@@ -118,8 +122,8 @@ const DID: readonly string[] = [
 
 /** Whose suggestion or question an entry is about, and what it was: on a
  *  `suggest` line, what was suggested; on a decision, the suggestion it
- *  confirmed or overrode; on `withdraw` and `answer`, what was taken back
- *  or answered (`ask` for a question). */
+ *  confirmed or overrode; on `withdraw`, `answer` and `back`, what was
+ *  taken back, answered or sent back (`ask` for a question). */
 export interface Suggested {
   by: string | null
   did: SuggestDid | 'ask'
@@ -147,7 +151,7 @@ export interface HistoryEntry {
   /** See Suggested. */
   suggested?: Suggested
   /** A decision on someone's suggestion or question: the decider's note to
-   *  them (queue-suggest.ts, Decided). */
+   *  them (queue-suggest.ts, Decided). On `back`, what to change. */
   note?: string
   /** A decision on a change or a rule: the fingerprint of what the person
    *  decided on (queue-shown.ts). Kept for the Mac; never shown. */
@@ -512,6 +516,10 @@ function decisionText(line: HistoryLine): string {
       return line.suggested
         ? `Answered ${firstName(line.suggested.by)}'s question`
         : 'Answered the question'
+    case 'back':
+      return line.suggested && line.suggested.did !== 'ask'
+        ? `Sent ${firstName(line.suggested.by)}'s suggestion (${suggestWord(line.suggested.did, line.type)}) back`
+        : 'Sent the suggestion back'
     case 'withdraw': {
       const s = line.suggested
       if (!s) return 'Took back a suggestion'
