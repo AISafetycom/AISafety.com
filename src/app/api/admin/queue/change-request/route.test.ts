@@ -4,16 +4,31 @@ import { NextRequest } from 'next/server'
 // The "Change a listing" route, with the session, Airtable and the Blob
 // store replaced. No network.
 
-const h = vi.hoisted(() => ({
-  me: null as { email: string; name: string } | null,
-  mode: null as 'edit' | 'suggest' | 'view' | null,
-  listing: null as Record<string, unknown> | null,
-  rows: [] as Record<string, unknown>[],
-  links: {} as Record<string, string>,
-  posts: [] as { path: string; body: unknown }[],
-  puts: [] as { path: string; type: string | undefined; bytes: number }[],
-  airtableOk: true,
-}))
+const h = vi.hoisted(() => {
+  // The route builds its Upstash rate limiter when it loads, from these. The
+  // Vercel build has them set, and the limiter would then count against the
+  // real store; the tests here run without a limiter (as site-feedback's).
+  for (const key of [
+    'KV_REST_API_URL',
+    'KV_REST_API_TOKEN',
+    'UPSTASH_REDIS_REST_URL',
+    'UPSTASH_REDIS_REST_TOKEN',
+  ]) {
+    delete process.env[key]
+  }
+  return {
+    me: null as { email: string; name: string } | null,
+    mode: null as 'edit' | 'suggest' | 'view' | null,
+    listing: null as Record<string, unknown> | null,
+    rows: [] as Record<string, unknown>[],
+    links: {} as Record<string, string>,
+    posts: [] as { path: string; body: unknown }[],
+    puts: [] as { path: string; type: string | undefined; bytes: number }[],
+    airtableOk: true,
+    filed: [] as { correction: string; by: string }[],
+    filedOk: true,
+  }
+})
 vi.mock('@/lib/admin/auth', () => ({
   currentAdmin: async () => h.me,
   queueMode: async () => (h.me ? h.mode : null),
@@ -41,6 +56,12 @@ vi.mock('@/lib/admin/airtable', () => ({
     return h.airtableOk
       ? new Response(JSON.stringify({ id: 'recNewCorrection1' }))
       : new Response('nope', { status: 422 })
+  },
+}))
+vi.mock('@/lib/admin/change-filed', () => ({
+  recordFiled: async (correction: string, by: string) => {
+    if (!h.filedOk) throw new Error('Redis is down')
+    h.filed.push({ correction, by })
   },
 }))
 vi.mock('@vercel/blob', () => ({
@@ -76,6 +97,8 @@ beforeEach(() => {
   h.links = { [RECORD]: 'https://aisafety.tokyo' }
   h.posts = []
   h.puts = []
+  h.filed = []
+  h.filedOk = true
   h.airtableOk = true
   vi.stubEnv('AIRTABLE_TOKEN', 'test-token')
   vi.stubEnv('AIRTABLE_BASE_ID', 'appTest')
@@ -213,6 +236,24 @@ describe('POST', () => {
     expect(text).not.toContain('rob@example.org')
   })
 
+  it('notes who filed the row, by the id Airtable gave it', async () => {
+    expect((await send(REQUEST)).body.saved).toBe(true)
+    expect(h.filed).toEqual([
+      { correction: 'recNewCorrection1', by: 'Rob Demo' },
+    ])
+  })
+
+  it('still saves the row when the note cannot be written', async () => {
+    h.filedOk = false
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    expect(await send(REQUEST)).toEqual({ status: 200, body: { saved: true } })
+    expect(h.posts).toHaveLength(1)
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining('who filed it could not be noted')
+    )
+    warn.mockRestore()
+  })
+
   it('stores the screenshots first and links them on the row', async () => {
     const res = await send({ ...REQUEST, pictures: [{ data: PNG }] })
     expect(res.body).toEqual({ saved: true })
@@ -258,6 +299,7 @@ describe('POST', () => {
     expect(res).toEqual({ status: 200, body: { saved: false } })
     expect(h.puts).toEqual([])
     expect(h.posts).toEqual([])
+    expect(h.filed).toEqual([])
     expect((await read()).body.saves).toBe(false)
     // A bad request is still refused there.
     expect((await send({ ...REQUEST, text: '' })).status).toBe(400)
@@ -268,5 +310,6 @@ describe('POST', () => {
     const res = await send(REQUEST)
     expect(res.status).toBe(502)
     expect(res.body.saved).toBeUndefined()
+    expect(h.filed).toEqual([])
   })
 })

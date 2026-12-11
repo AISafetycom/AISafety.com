@@ -17,8 +17,10 @@
        Stores the screenshots on Vercel Blob (PNG, JPEG, WebP or GIF by
        their own bytes, 1 MB each, 3 MB together, four at most) and saves
        ONE new row in Site corrections, with no email. That row is the only
-       write: nothing here touches the listing or the Queue table. The
-       Mac's corrections duty turns the row into a Queue item.
+       Airtable write: nothing here touches the listing or the Queue table.
+       The Mac's corrections duty turns the row into a Queue item. The route
+       also notes who filed the row (change-filed.ts), so the Queue can show
+       that item as the team's own find.
 
        Off the live site nothing is stored or saved (as /api/site-feedback):
        the request is checked and logged, and the answer is { saved: false }.
@@ -34,6 +36,7 @@ import { Ratelimit } from '@upstash/ratelimit'
 import { Redis } from '@upstash/redis'
 import { airtableRequest } from '@/lib/admin/airtable'
 import { currentAdmin, queueMode } from '@/lib/admin/auth'
+import { recordFiled } from '@/lib/admin/change-filed'
 import {
   correctionRow,
   correctionText,
@@ -311,6 +314,15 @@ export async function POST(req: NextRequest) {
       return json({ error: 'The request could not be saved.' }, 502)
     }
     const saved = (await res.json()) as { id: string }
+    try {
+      await recordFiled(saved.id, who.name)
+    } catch (err) {
+      // The row is saved and will reach the Queue either way. Without the
+      // note its item shows under Requests, not as a team find.
+      console.warn(
+        `[change-request] ${saved.id} is saved, but who filed it could not be noted: ${err instanceof Error ? err.message : String(err)}`
+      )
+    }
     console.log(
       `[change-request] ${saved.id} filed for ${listing.name} (${listing.record}, ${listing.page}) by ${who.name}, ${pictureUrls.length} screenshots`
     )
