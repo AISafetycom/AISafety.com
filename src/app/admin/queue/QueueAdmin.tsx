@@ -558,7 +558,8 @@ function bareRuleTitle(item: QueueItem): string {
 /** The rulebook a rule changes, beside its source in the item's top row:
  *  the heading under it is the rule alone (Bryce, 11 Dec 2026, on "Fable
  *  Review: A rejection about …": "Instead of a colon, let's have the Fable
- *  review or whatever thing it is separate"). Nothing for other items. */
+ *  review or whatever thing it is separate"); it stands in for the
+ *  source, which on a rule is always Teach. Nothing for other items. */
 function RuleBookTag({ item }: { item: QueueItem }) {
   const book = isRule(item) ? ruleBookOf(item) : null
   if (!book) return null
@@ -571,7 +572,7 @@ function RuleBookTag({ item }: { item: QueueItem }) {
 }
 
 /** The icon in an item's row: what a rule changes, else where the item
- *  came from. The source pill keeps the book for a rule ("Teach"). */
+ *  came from. */
 function rowIcon(item: QueueItem): string {
   if (!isRule(item)) return sourceIcon(item)
   return ruleBookOf(item)?.icon ?? ICON.rule
@@ -8361,7 +8362,10 @@ function Row({
           <BackTag item={item} />
           <PassedTag item={item} />
           {showKind && <span>{KIND_WORD[item.type]}</span>}
-          {item.source !== 'Comb' && <span>{item.source}</span>}
+          {/* Not "Teach" on a rule: every rule is one (11 Dec 2026). */}
+          {item.source !== 'Comb' && !isRule(item) && (
+            <span>{item.source}</span>
+          )}
           {showPage && item.page && <span>{pageLabel(item)}</span>}
           {/* A decision (in search results) says what was done, not
               what Fable thought. */}
@@ -10550,11 +10554,17 @@ function Detail({
         )}
         <div className={styles.detailHead}>
           <div className={styles.pills}>
-            <span className={styles.source}>
-              <Icon src={sourceIcon(item)} size={12} />
-              {item.source}
-            </span>
-            <RuleBookTag item={item} />
+            {/* Every rule's source is Teach (all 210 rule rows by
+                11 Dec 2026), so a rule shows its rulebook in its place
+                (Bryce: "Is the teach part redundant?"). */}
+            {isRule(item) ? (
+              <RuleBookTag item={item} />
+            ) : (
+              <span className={styles.source}>
+                <Icon src={sourceIcon(item)} size={12} />
+                {item.source}
+              </span>
+            )}
             {/* The verdict heads the panel on the right, so it is not
                 repeated here. */}
             {item.page && (
@@ -14378,7 +14388,10 @@ function DoneList({
           <Marked text={splitTitle(item).name ?? item.title} search={search} />
         </span>
         <span className={styles.rowMeta}>
-          {item.source !== 'Comb' && <span>{item.source}</span>}
+          {/* Not "Teach" on a rule: every rule is one (11 Dec 2026). */}
+          {item.source !== 'Comb' && !isRule(item) && (
+            <span>{item.source}</span>
+          )}
           {item.page && <span>{pageLabel(item)}</span>}
           <span
             className={`${styles.withIcon} ${isRejected(item) ? styles.no : styles.yes}`}
