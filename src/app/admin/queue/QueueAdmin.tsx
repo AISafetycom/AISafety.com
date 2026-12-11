@@ -8115,7 +8115,9 @@ function QueueInbox({
               <dd>
                 on a declined addition opened from the search, bring it back:
                 the listing is rebuilt if it was deleted, and the item is open
-                again
+                again. On someone else&apos;s suggestion, send it back to them
+                with your note to change; <kbd>⌘</kbd> <kbd>Enter</kbd> in the
+                note box does the same
               </dd>
               <dt>
                 <kbd>A</kbd> / <kbd>R</kbd> / <kbd>V</kbd>
@@ -9242,6 +9244,15 @@ function ForBryceCard({
             {needNote && !note.trim() && (
               <p className={`${styles.note} ${styles.no}`}>
                 Write what {who} should change, then send it back
+              </p>
+            )}
+            {/* What Cmd+Enter does here, once it would do something (Bryce,
+                11 Dec 2026: "It's not obvious in the UI that I'm going to
+                send it back to Rob when I press Command Enter"). */}
+            {onSendBack && note.trim() && (
+              <p className={styles.note}>
+                <kbd>⌘</kbd> <kbd>Enter</kbd> sends it back to {who}. Or decide
+                below, and {who} gets the note too.
               </p>
             )}
           </>
@@ -11922,7 +11933,9 @@ function Detail({
                 onClick={onSendBack}
               >
                 <Icon src={ICON.sendBack} size={12} />
-                Send back to {firstName(sendBackTo.by)} <kbd>B</kbd>
+                {/* Without "to Rob", so the bar keeps to one line (Bryce,
+                    11 Dec 2026); the card above and the tooltip name him. */}
+                Send back <kbd>B</kbd>
               </button>
             )}
             <button
