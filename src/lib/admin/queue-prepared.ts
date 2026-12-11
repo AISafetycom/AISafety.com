@@ -44,6 +44,27 @@ function isRecord(v: unknown): v is Record<string, unknown> {
   return Boolean(v) && typeof v === 'object' && !Array.isArray(v)
 }
 
+const RECORD_ID_RE = /^rec[A-Za-z0-9]{14}$/
+
+/** A change that proposes a picture copied from a record: a picture field
+ *  whose `copy_from` names the record. Its `to` is an Airtable link the
+ *  Mac renews every two hours or so while the item waits (~/Queue
+ *  worker.py, the pictures duty), and `copy_from` already says which
+ *  picture it is, so both fingerprints of a change leave that `to` out:
+ *  what the page showed (queue-shown.ts) and what a teammate's suggestion
+ *  was made on (queue-suggest.ts, makePrint). The Mac goes by the same
+ *  test (queue_lib.copied_picture). */
+export function copiedPicture(c: unknown): boolean {
+  if (!isRecord(c) || typeof c.field !== 'string') return false
+  if (!PICTURE_FIELD_RE.test(c.field)) return false
+  const from = c.copy_from
+  return (
+    isRecord(from) &&
+    typeof from.record === 'string' &&
+    RECORD_ID_RE.test(from.record)
+  )
+}
+
 function num(v: unknown): number | null {
   return typeof v === 'number' && Number.isFinite(v) ? v : null
 }

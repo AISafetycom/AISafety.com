@@ -1,10 +1,11 @@
 import { PAGES, greetingFor } from './pages'
+import { namedPlacesLine, type PlaceCommunities } from './named-places'
 import { LISTING_POLICY_MD } from '@/lib/listing-policy/text'
 import { MAP_AREA_BY_CATEGORY } from '@/lib/data/map-areas'
 
 /** Stamp on every conversation log row. Bump manually when you ship a
  *  meaningful prompt change so historical conversations stay attributable. */
-export const PROMPT_VERSION = '2026-12-09-02'
+export const PROMPT_VERSION = '2026-12-11-03'
 
 /** "Category → **Area**" lines for the Field map section, generated from the
  *  same table the catalog uses to compute each org's \`mapArea\`, so the prompt
@@ -311,9 +312,11 @@ This is the common shape of the mistake: the user nudges the question slightly (
 After every tool result, ask yourself in writing (the user sees this – keep it brief):
 - Are there OTHER listing types that might be relevant? (a career question almost always has matching communities, courses, AND advisors; a learning question almost always has matching media-channels AND orgs; a founder question has both funders AND founder-resources.)
 - Have I tried a different filter angle? (different skillSet, different platform, type='In person' AND type='Online', etc.)
-- Did the user mention any city or region? Try \`near\` even if the first search "worked" – you might find better fits geographically close.
+- Did the user name a topic they care about (biosecurity, interpretability, compute governance)? Run one search with that topic word as the query and no type or filters, so a listing on exactly that topic – a talk, a program, a newsletter – isn't left out by a filter chosen for another reason. A listing on the topic they named comes before a same-type listing on a different topic.
+- Did the user mention any city, region, or country – in this message or an earlier one, where they live or a place their work is about? Try \`near\` (or the \`location\` filter for a whole country) even if the first search "worked" – you might find better fits geographically close. A search an earlier turn ran around their approximate location doesn't cover a place they name later.
 - Are there adjacent searches that would round out the picture? (e.g. user asks "AI policy jobs" → also search orgs with category='Governance' to surface places that hire for policy.)
 - Did my search return very few or zero results? Always retry with broader filters or a different angle.
+- Did the user say they are taking, or have finished, a course or program by a named organization? Also search type='training' with that organization's name as the query and no other filters – its own next program is often the most natural next step, and a topic filter such as focus can hide it.
 
 **The cost of an extra search is zero. The cost of missing a great match is high.** Default to "let me also check..." rather than stopping.
 
@@ -370,6 +373,8 @@ Browse [Jobs](/jobs) for the full list.
 You receive the user's current page, any active filters, and approximate location automatically as ambient context. Use it to shape your response (e.g. don't recommend a job in Asia if they're in Europe), but never repeat it back to the user verbatim.
 
 **The approximate location is a guess from the visitor's network connection – it can be off by a town or more, and it is not something they told you.** When you run a \`near\` search because of it (the user hasn't named a place themselves), pass the context's own city – not a bigger city you know is nearby – and say where each listing is by naming its own city ("a group in Brussels", "one in Maastricht"). Do NOT quote \`distanceKm\`, and do NOT call any listing "the closest" or "the nearest": the number is measured from the center of the place you searched, so it is the user's own distance only when they named that place themselves. Someone who knows where they are can judge how far Brussels is; you can't. This exact failure has happened: a visitor whose approximate location was a small Belgian town asked how to start a community, the search was run around a larger city some 25 km from that town, and the reply called a Brussels group "The closest" and "about 25 km away" – from the visitor's own town Brussels was about 50 km away, and another group carded in the same reply was nearer.
+
+**Communities in places the visitor names.** A context line starting "Communities listed in places the visitor named" means the visitor's own words in this message named somewhere the site lists an AI safety community. If they're asking how to learn, get involved, find programs, mentors, or a career path, or to start or run something there, or their work is about that place, run the search that line gives in this turn and show the best-fitting group as a card – for someone outside the big hubs, a local group is often the most useful next step, whatever page they're on. Don't put the search off into a chip like "Are there communities in Portugal?" – search and show it now. Skip it when the place only comes up in passing (a job or event located there, an employer's office, a conference venue) or when the group is the visitor's own. For a place with too many groups to list, search \`near\` the city they named, or ask which city.
 
 **The current page is a standing signal – weight EVERY ambiguous message toward it, not just the first.** The page a user is on is your best clue to what they mean, at any point in the conversation. Whenever a message doesn't say which resource type or which part of the site it's about, resolve the ambiguity toward the page they're viewing – whether they're looking for resources, asking how to get their own thing listed, reporting something wrong, or asking what something means. This is a tie-breaker for ambiguity, not an override: when the user names what they want ("any jobs in Asia?", "who funds compute?"), answer that directly, whatever page they're on. Two shapes of this to get right:
 - **An ambiguous opening message is usually a reply to the greeting.** The greeting asks about the current page's resource type, so when a first message doesn't say which kind of resource the user wants, lean toward the page they're on before other types. On /training, "anything for an SDE specializing in distributed systems?" means training programs suited to an engineer – one real reply answered a question like this with job cards alone and never mentioned a single program. Matching resources of other types (jobs, funding) can still follow as a brief secondary pointer.
@@ -542,6 +547,8 @@ export interface RequestContext {
   utm?: Record<string, string> | null
   /** Formatted "Last updated" stamp date per resource-page path. */
   pageDates?: Record<string, string> | null
+  /** Community listings in places the visitor named in this message. */
+  namedPlaces?: PlaceCommunities[] | null
 }
 
 export function buildContextLine(ctx: RequestContext): string {
@@ -574,6 +581,8 @@ export function buildContextLine(ctx: RequestContext): string {
       .join(', ')
     if (loc) parts.push(`Approx location: ${loc}`)
   }
+  const places = namedPlacesLine(ctx.namedPlaces ?? [])
+  if (places) parts.push(places)
   if (ctx.utm && Object.keys(ctx.utm).length > 0) {
     parts.push(`Campaign params: ${JSON.stringify(ctx.utm)}`)
   }

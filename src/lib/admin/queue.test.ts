@@ -8,7 +8,10 @@ const mocks = vi.hoisted(() => ({
   listAll: vi.fn(),
   airtableRequest: vi.fn(),
   put: vi.fn(),
+  filedChanges: vi.fn(async (): Promise<Record<string, string>> => ({})),
 }))
+// Who filed each "Change a listing" row, kept in Upstash (change-filed.ts).
+vi.mock('./change-filed', () => ({ filedChanges: mocks.filedChanges }))
 // The Blob store that keeps the old side of a picture for Undo.
 vi.mock('@vercel/blob', () => ({ put: mocks.put, list: vi.fn() }))
 vi.mock('./airtable', () => ({
@@ -1598,6 +1601,80 @@ describe('a change proposed in the Queue chat', () => {
     expect(comb?.source).toBe('Comb')
     expect(comb && 'chatBy' in comb).toBe(false)
     expect((await row('Email'))?.source).toBe('Email')
+  })
+})
+
+describe('a change filed with "Change a listing"', () => {
+  const ID = rid('filedrow')
+  const SUB = rid('submission')
+  let fields: Record<string, unknown> = {}
+
+  beforeEach(() => {
+    mocks.filedChanges.mockReset()
+    mocks.filedChanges.mockResolvedValue({ [SUB]: 'Rob Grayson' })
+    mocks.airtableRequest.mockReset()
+    mocks.airtableRequest.mockImplementation(async (path: string) =>
+      path.startsWith(`${QUEUE}/${ID}`)
+        ? new Response(
+            JSON.stringify({
+              id: ID,
+              createdTime: '2026-12-11T09:00:00.000Z',
+              fields,
+            }),
+            { status: 200 }
+          )
+        : new Response('not here', { status: 404 })
+    )
+  })
+
+  const row = (source: string, submission?: unknown) => {
+    fields = {
+      fldeRsOE3DM3R2vbX: 'Careers Evening: link',
+      fldBc9YIDhjmu58f3: 'Change',
+      flddKkVy62MAZ8M0J: source,
+      fldTXGYOoXcUApaI2: 'Pending',
+      fld9VtbNjLpodrtA7:
+        'Change a listing, 11 December 2026:\nThe link is dead.',
+      fldgl9Ny2jnu8T0Da: JSON.stringify({
+        kind: 'change',
+        table: 'tblXbN9swwldwq8f7',
+        record: rid('event'),
+        page: '/events',
+        changes: [],
+        ...(submission === undefined ? {} : { submission }),
+      }),
+    }
+    return getQueueItem(ID)
+  }
+  const corrections = (record: string) => ({
+    table: 'tblKm44KngUDniaDR',
+    record,
+  })
+
+  it('names who filed it, from the site’s own note', async () => {
+    const item = await row('Form', corrections(SUB))
+    expect(item?.filedBy).toBe('Rob Grayson')
+    expect(item?.source).toBe('Form')
+  })
+
+  it('names nobody for a visitor’s correction', async () => {
+    const item = await row('Form', corrections(rid('visitor')))
+    expect(item && 'filedBy' in item).toBe(false)
+  })
+
+  it('never trusts a submission in another table or another source', async () => {
+    expect(
+      (await row('Form', { table: 'tblXbN9swwldwq8f7', record: SUB }))?.filedBy
+    ).toBeUndefined()
+    expect((await row('Email', corrections(SUB)))?.filedBy).toBeUndefined()
+    expect((await row('Form'))?.filedBy).toBeUndefined()
+  })
+
+  it('shows the item as before when the note cannot be read', async () => {
+    mocks.filedChanges.mockRejectedValue(new Error('Redis is down'))
+    const item = await row('Form', corrections(SUB))
+    expect(item?.title).toBe('Careers Evening: link')
+    expect(item?.filedBy).toBeUndefined()
   })
 })
 

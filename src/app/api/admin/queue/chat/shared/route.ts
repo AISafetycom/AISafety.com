@@ -7,14 +7,6 @@
 
   GET /api/admin/queue/chat/shared?id=<Queue row id>
     → { threads: [{ id, name, messages: [{ role, by?, at, text, files? }] }] }
-  GET /api/admin/queue/chat/shared?status=1
-    → { rows: { <Queue row id>: { last } } }
-    Every item the owner has chatted on, with the time of Fable's newest
-    reply there, so a teammate's list puts it under "Fable chats" (2
-    December 2026, Bryce: Rob's list should show his chats too). The
-    copies are read at most once every 30 seconds per server (a page asks
-    every 30 seconds); a failed read answers 502 and the page keeps what it
-    had.
 
   On one of the owner's Discord items, which only he sees
   (queue-owner-only.ts), anyone else gets no threads.
@@ -36,7 +28,6 @@ import {
   copyThread,
   COPY_FIELD,
   COPY_TABLE,
-  copyStatusRows,
   type OtherThread,
 } from '@/lib/admin/queue-chat-shared'
 
@@ -44,63 +35,6 @@ export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 const ROW_RE = /^rec[A-Za-z0-9]{14}$/
-
-// Every copy's row, address and last reply, as last read, for `?status=1`.
-const STATUS_TTL_MS = 30 * 1000
-// A safety stop: 20 pages of 100 copies (the table had 307 on 2 Dec 2026).
-const STATUS_MAX_PAGES = 20
-let statusRead: {
-  at: number
-  records: { fields?: Record<string, unknown> }[]
-} | null = null
-
-/** Every copy that has a last reply, read afresh when the last read is
- *  older than STATUS_TTL_MS. Throws with Airtable's answer on a failure. */
-async function copyRecords(
-  base: string,
-  token: string
-): Promise<{ fields?: Record<string, unknown> }[]> {
-  if (statusRead && Date.now() - statusRead.at < STATUS_TTL_MS) {
-    return statusRead.records
-  }
-  const records: { fields?: Record<string, unknown> }[] = []
-  let offset = ''
-  for (let page = 0; page < STATUS_MAX_PAGES; page++) {
-    const params = new URLSearchParams({
-      filterByFormula: `{${COPY_FIELD.last}}!=''`,
-      returnFieldsByFieldId: 'true',
-      pageSize: '100',
-    })
-    for (const f of [COPY_FIELD.row, COPY_FIELD.email, COPY_FIELD.last]) {
-      params.append('fields[]', f)
-    }
-    if (offset) params.set('offset', offset)
-    const res = await fetch(
-      `https://api.airtable.com/v0/${base}/${COPY_TABLE}?${params}`,
-      { headers: { Authorization: `Bearer ${token}` }, cache: 'no-store' }
-    )
-    if (!res.ok) {
-      throw new Error(
-        `Airtable answered ${res.status}: ${(await res.text()).slice(0, 200)}`
-      )
-    }
-    const data = (await res.json()) as {
-      records?: { fields?: Record<string, unknown> }[]
-      offset?: string
-    }
-    records.push(...(data.records ?? []))
-    if (!data.offset) {
-      statusRead = { at: Date.now(), records }
-      return records
-    }
-    offset = data.offset
-  }
-  console.warn(
-    `[queue-chat-shared] more than ${STATUS_MAX_PAGES * 100} chat copies: the rest are left out`
-  )
-  statusRead = { at: Date.now(), records }
-  return records
-}
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -127,23 +61,6 @@ export async function GET(req: NextRequest) {
   }
   const token = process.env.AIRTABLE_TOKEN
   const base = process.env.AIRTABLE_BASE_ID
-  if (req.nextUrl.searchParams.get('status') === '1') {
-    if (!token || !base) return json({ rows: {} })
-    try {
-      return json({
-        rows: copyStatusRows(await copyRecords(base, token), me.email),
-      })
-    } catch (e) {
-      console.warn(
-        '[queue-chat-shared] the copies could not be listed:',
-        e instanceof Error ? e.message : e
-      )
-      return json(
-        { error: 'The owner’s chats could not be read just now.' },
-        502
-      )
-    }
-  }
   const row = req.nextUrl.searchParams.get('id') ?? ''
   if (!ROW_RE.test(row)) return json({ error: 'unknown item' }, 400)
   if (!token || !base) return json({ threads: [] })

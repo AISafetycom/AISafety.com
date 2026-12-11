@@ -108,6 +108,20 @@ with the "Mac" dot at the top right.
    Dismiss. Dismiss shows only on an item that was closed some other way
    while the suggestion waited, to clear it from the From Rob list.
 
+   To send a suggestion back instead: as Bryce, open Rob's suggestion and
+   press **Send back to Rob** (or B) with the note box empty. Nothing is
+   sent: the box asks "What should Rob change?". Type the note and press B
+   again (or Cmd+Enter in the box). The toast says nothing changed on the
+   site, and the item moves to the folded **With Rob** section. As Rob it
+   is under **From Bryce** with the note on top and no Got it; suggest again
+   and Bryce's card shows "You sent it back first" with the old note.
+
+   To reply to the note instead: as Rob, press **Reply to Bryce** on that
+   card (or Z, or Ask Bryce in the bar). The question goes to Bryce's From
+   Rob with the note above it. Bryce answers; Rob's card shows the note,
+   the question and the answer, still with no Got it, and Reply to Bryce
+   asks a follow-up that keeps the first question too.
+
 7. Start again from the seed at any time by deleting
    `.admin-dev/queue-demo.json` (the next request writes a fresh one), or by
    running `start.sh` with `--reset`. The server's log names every write

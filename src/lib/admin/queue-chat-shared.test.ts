@@ -6,15 +6,14 @@ import {
   cleanTeamOthers,
   cleanThreads,
   copyEmail,
-  copyStatusRows,
   copyThread,
   COPY_FIELD,
   firstName,
   interleave,
-  mergeStatusRows,
   otherMessages,
   othersSince,
   OTHERS_SENT_MAX,
+  ownReplyFirst,
 } from './queue-chat-shared'
 
 const rob = {
@@ -155,63 +154,40 @@ describe('cleanStatusRows', () => {
   })
 })
 
-describe('mergeStatusRows', () => {
-  it('adds the teammates’ rows, the newer reply winning', () => {
-    expect(
-      mergeStatusRows(
-        {
-          recAAAAAAAAAAAAAA: { last: '2026-11-30T10:00:00Z' },
-          recBBBBBBBBBBBBBB: { last: '2026-11-30T12:00:00Z' },
-        },
-        {
-          recAAAAAAAAAAAAAA: { last: '2026-11-30T11:00:00Z' },
-          recBBBBBBBBBBBBBB: { last: '2026-11-30T09:00:00Z', answering: true },
-          recCCCCCCCCCCCCCC: { last: '2026-11-29T09:00:00Z' },
-        }
-      )
-    ).toEqual({
-      recAAAAAAAAAAAAAA: { last: '2026-11-30T11:00:00Z' },
-      recBBBBBBBBBBBBBB: { last: '2026-11-30T12:00:00Z', answering: true },
-      recCCCCCCCCCCCCCC: { last: '2026-11-29T09:00:00Z' },
-    })
-  })
-})
+describe('ownReplyFirst', () => {
+  const walk = [{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'd' }]
+  const all = () => true
 
-describe('copyStatusRows', () => {
-  const copy = (row: unknown, last: unknown, email = 'bryce@example.org') => ({
-    fields: {
-      [COPY_FIELD.row]: row,
-      [COPY_FIELD.last]: last,
-      [COPY_FIELD.email]: email,
-    },
+  it("goes to one's own finished reply not read yet, the earliest first", () => {
+    const own = {
+      c: { last: '2026-12-11T05:00:00Z' },
+      d: { last: '2026-12-11T04:00:00Z' },
+    }
+    expect(ownReplyFirst(walk, own, {}, all)?.id).toBe('d')
   })
-  it('gives each copied chat’s last reply, by Queue row', () => {
-    expect(
-      copyStatusRows(
-        [
-          copy('recAAAAAAAAAAAAAA', '2026-12-02T05:00:00Z'),
-          copy('recBBBBBBBBBBBBBB', '2026-12-01T09:00:00Z'),
-        ],
-        'rob@example.org'
-      )
-    ).toEqual({
-      recAAAAAAAAAAAAAA: { last: '2026-12-02T05:00:00Z' },
-      recBBBBBBBBBBBBBB: { last: '2026-12-01T09:00:00Z' },
-    })
+
+  it('passes over a reply already read and one still being written', () => {
+    const own = {
+      b: { last: '2026-12-11T04:00:00Z' },
+      c: { last: '2026-12-11T03:00:00Z', answering: true },
+      d: { last: '2026-12-11T05:00:00Z' },
+    }
+    const seen = { b: '2026-12-11T04:00:00Z' }
+    expect(ownReplyFirst(walk, own, seen, all)?.id).toBe('d')
   })
-  it('leaves out the asker’s own copy and anything misshapen', () => {
-    expect(
-      copyStatusRows(
-        [
-          copy('recAAAAAAAAAAAAAA', '2026-12-02T05:00:00Z', 'Rob@Example.org'),
-          copy('not-a-row', '2026-12-02T05:00:00Z'),
-          copy('recBBBBBBBBBBBBBB', ''),
-          copy('recCCCCCCCCCCCCCC', 'yesterday'),
-          copy('recDDDDDDDDDDDDDD', 12),
-          { fields: undefined },
-        ],
-        'rob@example.org'
-      )
-    ).toEqual({})
+
+  it("leaves a teammate's chat to list order (Bryce, 11 Dec 2026)", () => {
+    // Rob's chats are in the list's rows, not in one's own: none is a
+    // reply to go to first, so the walk takes the next item.
+    const own = {}
+    expect(ownReplyFirst(walk, own, {}, all)).toBeUndefined()
+  })
+
+  it('passes over what the caller rules out', () => {
+    const own = {
+      a: { last: '2026-12-11T03:00:00Z' },
+      b: { last: '2026-12-11T04:00:00Z' },
+    }
+    expect(ownReplyFirst(walk, own, {}, x => x.id !== 'a')?.id).toBe('b')
   })
 })

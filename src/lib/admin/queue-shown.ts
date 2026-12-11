@@ -64,7 +64,7 @@
 // turned into an int.
 import { createHash } from 'node:crypto'
 import { pageShowsField } from './queue-fields'
-import { PICTURE_FIELD_RE } from './queue-prepared'
+import { copiedPicture } from './queue-prepared'
 
 /** Unicode code point order, which is how Python sorts strings; the
  *  default sort here goes by UTF-16 units and differs past U+FFFF. */
@@ -108,21 +108,6 @@ function isRecord(v: unknown): v is Record<string, unknown> {
 const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : [])
 const text = (v: unknown): string | null =>
   typeof v === 'string' && v.trim() ? v.trim() : null
-
-const RECORD_ID_RE = /^rec[A-Za-z0-9]{14}$/
-
-/** A change that proposes a picture copied from a record (see the recipe
- *  at the top): the one kind whose `to` is left out of the fingerprint. */
-function copiedPicture(c: unknown): boolean {
-  if (!isRecord(c) || typeof c.field !== 'string') return false
-  if (!PICTURE_FIELD_RE.test(c.field)) return false
-  const from = c.copy_from
-  return (
-    isRecord(from) &&
-    typeof from.record === 'string' &&
-    RECORD_ID_RE.test(from.record)
-  )
-}
 
 /** What the fingerprint covers on a row: the parsed Proposal and, for a
  *  change, the listing it is about. */
