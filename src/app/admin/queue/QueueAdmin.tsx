@@ -56,6 +56,7 @@ import {
   takesTyping,
   type ItemView,
 } from '@/lib/admin/queue-keys'
+import { leavesDoneView } from '@/lib/admin/queue-done-view'
 import {
   flagRevisedNote,
   verdictWords,
@@ -3984,9 +3985,20 @@ function QueueInbox({
         : 'hidden'
 
   // Midnight can empty the done list while it is open; back to the queue.
+  // Not while one decision is open: one from "From Bryce" is never in that
+  // list (queue-done-view.ts).
+  const decisionOpen = doneOpen && selected !== null && !isOpen(selected)
   useEffect(() => {
-    if (showDone && items && !ordered.done.length) setShowDone(false)
-  }, [showDone, items, ordered.done])
+    if (
+      items &&
+      leavesDoneView({
+        showDone,
+        doneCount: ordered.done.length,
+        decisionOpen,
+      })
+    )
+      setShowDone(false)
+  }, [showDone, items, ordered.done, decisionOpen])
 
   // Keep something in focus: the first open item, or the next one after a
   // decision.
