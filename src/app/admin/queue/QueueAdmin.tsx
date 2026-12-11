@@ -1792,7 +1792,8 @@ function toastReply(toast: Toast): string | null {
     toast.later ||
     toast.reopen ||
     toast.suggested ||
-    toast.sentBack
+    toast.sentBack ||
+    toast.answered
   )
     return null
   if (toast.state === 'failed' || toast.state === 'undoing' || toast.undone)
@@ -2141,6 +2142,9 @@ interface Toast {
   /** A suggestion sent back to its author: nothing to undo, the mark is
    *  the arrow back. */
   sentBack?: boolean
+  /** A teammate's question answered: nothing to undo, so it offers Open
+   *  and a close button. */
+  answered?: boolean
 }
 
 /** What the page tells the Mac agent to do after a decision: save the
@@ -5036,6 +5040,44 @@ function QueueInbox({
     [forBryceAct, setDraft, ordered.walk, fableFirst, reveal]
   )
 
+  /** Answer a teammate's question from its card. Once the answer lands the
+   *  page moves on, as after a decision (Bryce, 11 Dec 2026: "When I
+   *  answer, it should automatically go to the next listing for me to look
+   *  at"), and a toast says it went, with Open to go back. The item stays
+   *  in the list under its own page, still to decide. One he moved away
+   *  from while the answer was on its way does not pull him anywhere. */
+  const answerQuestion = useCallback(
+    async (
+      item: QueueItem,
+      extra: Record<string, unknown>
+    ): Promise<string | null> => {
+      const who = firstName(item.forBryce?.by)
+      const error = await forBryceAct(item, 'answer', extra)
+      if (error) return error
+      setToast({
+        item,
+        no: false,
+        answered: true,
+        state: 'done',
+        text: `Answered ${who}`,
+      })
+      if (selectedIdRef.current !== item.id) return null
+      const walk = ordered.walk
+      const i = walk.findIndex(x => x.id === item.id)
+      const free = (x: QueueItem) =>
+        x.id !== item.id && !pendingRef.current[x.id]
+      const next = fableFirst(
+        item.id,
+        walk.slice(i + 1).find(free) ??
+          walk.slice(0, Math.max(0, i)).reverse().find(free),
+        free
+      )
+      if (next) reveal(next)
+      return null
+    },
+    [forBryceAct, ordered.walk, fableFirst, reveal]
+  )
+
   // The rule's public wording as he retyped it, on its way to the row: Apply
   // waits for it, so the words that go public are the ones on the card.
   const publicSaves = useRef<Record<string, Promise<QueueItem | null>>>({})
@@ -7704,7 +7746,9 @@ function QueueInbox({
                   suggestionLocks(selected, modeFor(selected, mode))
                 }
                 onForBryce={(action, extra) =>
-                  forBryceAct(selected, action, extra)
+                  action === 'answer'
+                    ? answerQuestion(selected, extra ?? {})
+                    : forBryceAct(selected, action, extra)
                 }
                 onSendBack={
                   canEdit &&
@@ -7823,7 +7867,8 @@ function QueueInbox({
           {toast.state === 'failed' ||
           toast.undone ||
           toast.suggested ||
-          toast.sentBack ? (
+          toast.sentBack ||
+          toast.answered ? (
             <>
               {toast.suggested && toast.state === 'done' && (
                 <button
@@ -8046,7 +8091,8 @@ function QueueInbox({
                   </dt>
                   <dd>
                     on a question waiting for an answer, write the answer;{' '}
-                    <kbd>⌘</kbd> <kbd>Enter</kbd> sends it
+                    <kbd>⌘</kbd> <kbd>Enter</kbd> sends it and moves on to
+                    the next item
                   </dd>
                 </>
               )}
