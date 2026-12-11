@@ -30,6 +30,7 @@ import {
   textChange,
   unseenParts,
   withAfter,
+  withLabel,
   type Decided,
   type ForBryce,
 } from './queue-suggest'
@@ -239,6 +240,8 @@ describe('words for the page', () => {
     expect(fromLabel(['Rob Grayson', 'Sam Lee'])).toBe('From Rob and Sam')
     expect(fromLabel(['Rob', 'Sam', 'Ana'])).toBe('From Rob, Sam, and Ana')
     expect(fromLabel([])).toBe('From the team')
+    expect(withLabel(['Rob Grayson'])).toBe('With Rob')
+    expect(withLabel([])).toBe('With the team')
   })
 
   it('says on a row who suggested or asked what', () => {
@@ -290,6 +293,54 @@ describe('words for the page', () => {
         chips
       )
     ).toBeNull()
+  })
+})
+
+describe('a suggestion sent back', () => {
+  const back = {
+    kind: 'back',
+    by: 'Rob Grayson',
+    at: AT,
+    sentBy: 'Bryce',
+    note: '  Use the green text logo ',
+    suggested: 'accept',
+    reason: 'Matches their site',
+  }
+
+  it('is read with its note, and is Rob’s again, not waiting', () => {
+    const fb = forBryceOf(JSON.stringify(back))
+    expect(fb).toEqual({ ...back, note: 'Use the green text logo' })
+    expect(isWaiting(fb)).toBe(false)
+    expect(openSuggestion(fb)).toBeNull()
+    expect(fromRank(fb)).toBe(5)
+    expect(rowNote(fb!, 'Change')).toBe('Bryce sent it back')
+  })
+
+  it('needs a note and a call it was made on', () => {
+    expect(forBryceOf({ ...back, note: '  ' })).toBeNull()
+    expect(forBryceOf({ ...back, suggested: 'publish' })).toBeNull()
+  })
+
+  it('a new suggestion keeps the note it answers', () => {
+    const s = forBryceOf({
+      kind: 'suggest',
+      by: 'Rob Grayson',
+      at: AT,
+      did: 'accept',
+      print,
+      sentBack: { note: 'Use the green text logo', by: 'Bryce' },
+    })
+    expect(s).toMatchObject({
+      sentBack: { note: 'Use the green text logo', by: 'Bryce' },
+    })
+    const none = forBryceOf({
+      kind: 'suggest',
+      at: AT,
+      did: 'accept',
+      print,
+      sentBack: { note: ' ' },
+    })
+    expect(none).toMatchObject({ sentBack: null })
   })
 })
 

@@ -78,6 +78,7 @@ vi.mock('@/lib/admin/queue', async importOriginal => {
     withdrawItem: spy('withdrawItem'),
     askItem: spy('askItem'),
     answerItem: spy('answerItem'),
+    sendBackItem: spy('sendBackItem'),
     flagItem: spy('flagItem'),
     unflagItem: spy('unflagItem'),
   }
@@ -140,7 +141,14 @@ beforeEach(() => {
 
 describe('with "Bryce checks first"', () => {
   it('refuses every decision sent as itself, and writes nothing', async () => {
-    for (const action of ['accept', 'reject', 'delete', 'later', 'answer']) {
+    for (const action of [
+      'accept',
+      'reject',
+      'delete',
+      'later',
+      'answer',
+      'sendBack',
+    ]) {
       const r = await post({ action })
       expect(r.status).toBe(403)
     }
@@ -205,6 +213,21 @@ describe('with full edit', () => {
     await post({ action: 'withdraw' })
     expect(called()).toEqual(['answerItem', 'withdrawItem'])
     expect(h.calls[1].args[2]).toBe(true)
+  })
+
+  it('sends a suggestion back with the note and the suggestion it saw', async () => {
+    const r = await post({
+      action: 'sendBack',
+      note: 'Use the green text logo',
+      suggested: AT,
+    })
+    expect(r.status).toBe(200)
+    expect(called()).toEqual(['sendBackItem'])
+    expect(h.calls[0].args.slice(1)).toEqual([
+      'Use the green text logo',
+      AT,
+      'Bryce',
+    ])
   })
 
   it('decides an item with no suggestion as before', async () => {
