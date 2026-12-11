@@ -555,6 +555,21 @@ function bareRuleTitle(item: QueueItem): string {
   return title.slice(book.name.length + 1).trimStart() || item.title
 }
 
+/** The rulebook a rule changes, beside its source in the item's top row:
+ *  the heading under it is the rule alone (Bryce, 11 Dec 2026, on "Fable
+ *  Review: A rejection about …": "Instead of a colon, let's have the Fable
+ *  review or whatever thing it is separate"). Nothing for other items. */
+function RuleBookTag({ item }: { item: QueueItem }) {
+  const book = isRule(item) ? ruleBookOf(item) : null
+  if (!book) return null
+  return (
+    <span className={styles.source}>
+      <Icon src={book.icon} size={12} />
+      {book.name}
+    </span>
+  )
+}
+
 /** The icon in an item's row: what a rule changes, else where the item
  *  came from. The source pill keeps the book for a rule ("Teach"). */
 function rowIcon(item: QueueItem): string {
@@ -10539,6 +10554,7 @@ function Detail({
               <Icon src={sourceIcon(item)} size={12} />
               {item.source}
             </span>
+            <RuleBookTag item={item} />
             {/* The verdict heads the panel on the right, so it is not
                 repeated here. */}
             {item.page && (
@@ -10652,7 +10668,9 @@ function Detail({
           {/* With a card on show the heading only repeats what Broom found
               (or the record's name), so it is left out. */}
           {!showsCard && (
-            <h2 className={styles.title}>{splitTitle(item).heading}</h2>
+            <h2 className={styles.title}>
+              {isRule(item) ? bareRuleTitle(item) : splitTitle(item).heading}
+            </h2>
           )}
         </div>
 
@@ -13885,7 +13903,11 @@ function RulePopUp({
       {/* Only the middle scrolls, so a long wording never pushes the
           buttons out of reach. */}
       <div className={styles.rulePopBody}>
-        <p className={styles.rulePopLead}>{item.title}</p>
+        {/* The rulebook right over the rule, as a kicker. */}
+        <div>
+          <RuleBookTag item={item} />
+          <p className={styles.rulePopLead}>{bareRuleTitle(item)}</p>
+        </div>
         {item.ruleMark ? (
           // A rule that came by way of a teammate: what Apply writes, read
           // off its edits, never the words written about them.
