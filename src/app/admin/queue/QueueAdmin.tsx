@@ -154,6 +154,7 @@ import {
   withLabel,
 } from '@/lib/admin/queue-suggest'
 import { CHAT_SOURCE, chatHeading } from '@/lib/admin/queue-chat-source'
+import { filedHeading } from '@/lib/admin/change-tool'
 import {
   REPLY_HOLDS,
   afterReply,
@@ -10133,7 +10134,9 @@ function Detail({
           ? 'What Broom found'
           : item.source === CHAT_SOURCE
             ? chatHeading(item.chatBy)
-            : 'What they wrote'}
+            : item.filedBy
+              ? filedHeading(item.filedBy)
+              : 'What they wrote'}
       </h3>
       {item.source === 'Broom' ? (
         <div className={styles.finding}>

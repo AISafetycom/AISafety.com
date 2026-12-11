@@ -28,3 +28,10 @@ export const CHANGE_PAGES: readonly string[] = [
 export function hasChangeToolCookie(cookie: string): boolean {
   return cookie.split('; ').includes(`${CHANGE_TOOL_COOKIE}=1`)
 }
+
+/** What the Queue page says over the words of a request filed with
+ *  "Change a listing", naming the teammate the site's own note names
+ *  (change-filed.ts), never the row's words. */
+export function filedHeading(by: string): string {
+  return `Filed with “Change a listing” · by ${by}`
+}
