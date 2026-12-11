@@ -335,7 +335,7 @@ function FeedbackForm({
         <p className="paragraph-small">Thanks, it&apos;s been sent.</p>
         <p className="paragraph-small color-teal-grey-300">
           {contact && draft.email.trim()
-            ? "We'll reply by email."
+            ? 'The team will reply by email.'
             : 'The team reads every message.'}
         </p>
       </div>

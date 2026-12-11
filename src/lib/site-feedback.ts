@@ -32,8 +32,9 @@ export const SITE_FEEDBACK = {
   page: 'fldJQYQx6QRAOZX5t', // Page
 } as const
 
-/** "Contact us": a message to the team that wants a reply, so the email is
- *  required. The table has no Page field; the team's email gives the page. */
+/** "Contact us": a message to the team. The email is optional, as on the
+ *  other two forms. The table has no Page field; the team's email gives the
+ *  page. */
 export const SITE_CONTACT = {
   table: 'tblHxEuvRUlQ5e3KQ',
   message: 'fldEYHgz1BTx1jUwy', // Message
