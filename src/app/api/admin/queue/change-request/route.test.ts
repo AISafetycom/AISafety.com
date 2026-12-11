@@ -91,7 +91,7 @@ const LISTING = {
 
 beforeEach(() => {
   h.me = ROB
-  h.mode = 'suggest'
+  h.mode = 'edit'
   h.listing = { ...LISTING }
   h.rows = []
   h.links = { [RECORD]: 'https://aisafety.tokyo' }
@@ -156,6 +156,14 @@ describe('who may use it', () => {
     expect(h.posts).toEqual([])
   })
 
+  it('is for Queue edit access only: a suggest grant gets 403', async () => {
+    h.mode = 'suggest'
+    expect((await send(REQUEST)).status).toBe(403)
+    expect((await read()).status).toBe(403)
+    expect(h.posts).toEqual([])
+    expect(h.puts).toEqual([])
+  })
+
   it('refuses a write that is not JSON, or from another site', async () => {
     expect((await send(REQUEST, { 'Content-Type': 'text/plain' })).status).toBe(
       403
@@ -177,17 +185,19 @@ describe('the check before the pill shows', () => {
     return { status: res.status, body: (await res.json()) as unknown }
   }
 
-  it('says ok to someone who works the Queue, reading nothing', async () => {
-    h.mode = 'suggest'
+  it('says ok to someone with Queue edit access, reading nothing', async () => {
+    h.mode = 'edit'
     vi.stubEnv('AIRTABLE_TOKEN', '')
     expect(await check()).toEqual({ status: 200, body: { ok: true } })
   })
 
-  it('answers 401 signed out and 403 to a viewer', async () => {
+  it('answers 401 signed out, 403 to a viewer or a suggest grant', async () => {
     h.me = null
     expect((await check()).status).toBe(401)
     h.me = ROB
     h.mode = 'view'
+    expect((await check()).status).toBe(403)
+    h.mode = 'suggest'
     expect((await check()).status).toBe(403)
   })
 })

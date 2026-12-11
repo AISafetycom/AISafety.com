@@ -1,4 +1,4 @@
-// "Change a listing" (Bryce, 11 December 2026): someone who works the Queue
+// "Change a listing" (Bryce, 11 December 2026): someone with Queue edit access
 // is looking at a public page, right-clicks a listing's card, says what
 // should change and adds screenshots. Nothing is written to the listing.
 //
