@@ -52,8 +52,12 @@ const LISTING_PAGES = RESOURCE_PAGES.filter(
 )
 
 // Every outbound listing link carries the site's UTM tags (src/lib/utm.ts),
-// so this selector finds listing cards without depending on class names.
-const LISTING_LINK = 'a[href*="utm_source=aisafety.com"]'
+// so this selector finds listing cards without depending on class names. The
+// callcongress.ai banner's link is tagged too and sits in every page's HTML,
+// hidden unless the visitor is in the USA (src/components/CallBanner.tsx), so
+// it is left out.
+const LISTING_LINK =
+  'a[href*="utm_source=aisafety.com"]:not([href*="utm_campaign=call-banner"])'
 
 // Links to the site's own forms, channels and files, and the credits the
 // communities map draws, are not visits sent to another organization, so

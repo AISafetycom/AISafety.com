@@ -1,0 +1,42 @@
+/* A 64px card (Banner.tsx): the 40px button centered inside, so no padding
+   above or below on desktop. The outline (.border-plus-fill) is part of the 64px. */
+.banner {
+  position: relative;
+  /* 56px at the sides on phones too (the padding classes shrink there), so
+     the text stays clear of the 40px × in the corner. */
+  padding-left: 56px;
+  padding-right: 56px;
+  min-height: 64px;
+  border-radius: 16px;
+}
+
+/* Centered, so it stays balanced when it wraps onto two lines. No word
+   alone on the last line (Bryce, 12 December 2026: here and in the
+   newsletter signup boxes, not site-wide). */
+.message {
+  text-align: center;
+  text-wrap: pretty;
+}
+
+/* The × sits at the right end of the card, clear of the centered text. */
+.close {
+  position: absolute;
+  top: 50%;
+  right: 16px;
+  transform: translateY(-50%);
+}
+
+@media (max-width: 991px) {
+  /* Text and action stack on phones, so the card grows and needs room
+     above and below; the × moves up to the top corner. */
+  .banner {
+    padding-top: 12px;
+    padding-bottom: 12px;
+  }
+
+  .close {
+    top: 8px;
+    right: 8px;
+    transform: none;
+  }
+}

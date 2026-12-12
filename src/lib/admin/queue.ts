@@ -68,7 +68,26 @@ import {
 } from './queue-rule-edits'
 import { shownOf, shownOfRecord } from './queue-shown'
 import { parseRejectDrafts } from './queue-decline'
-import { listingState, type FoundListing } from './queue-listing'
+import {
+  listingState,
+  type FoundListing,
+  type ListingMatch,
+  type ListingSearch,
+} from './queue-listing'
+import {
+  LISTING_TEXT_TYPES,
+  listingFormula,
+  rankListings,
+} from './queue-listing-search'
+import {
+  matchDoc,
+  parseQuery,
+  recordIdsIn,
+  searchDoc,
+  textsOf,
+  type SearchPart,
+  type SearchQuery,
+} from './queue-search'
 import { isExpiredAttachment } from './attachment-url'
 import { isSpent, keepPictures } from './queue-before-picture'
 import {
@@ -167,6 +186,7 @@ import {
   editsApart,
   editsPrint,
   effectiveEdits,
+  exchangeBefore,
   firstName,
   forBryceOf,
   isWaiting,
@@ -176,6 +196,7 @@ import {
   openSuggestion,
   partWords,
   replyPrint,
+  standingBack,
   suggestWord,
   textChange,
   unseenParts,
@@ -2765,6 +2786,117 @@ export async function findListing(
   return null
 }
 
+/** The most listings one table gives a search; past it the search says
+ *  more were left out. */
+const LISTING_SEARCH_MAX = 100
+/** Tables read at once by a listing search: Airtable allows five requests
+ *  a second per base, and the page makes its own besides. */
+const LISTING_SEARCH_AT_ONCE = 3
+/** How long one search's answer is kept, so typing back over the same
+ *  words asks Airtable nothing new. */
+const LISTING_SEARCH_TTL_MS = 60 * 1000
+const listingSearchCache = new Map<
+  string,
+  { at: number; answer: ListingSearch }
+>()
+
+/** Every listing in every resource table whose text holds the search's
+ *  words, whatever its state: published, hidden, or never published
+ *  (Bryce, 11 Dec 2026: "search our entire site, including listings that
+ *  aren't currently active"). A word must start a word in the listing, as
+ *  in the rest of the search (queue-search.ts); a record id is the id
+ *  lookup's (findListing), so a search holding one finds nothing here. */
+export async function searchListings(query: string): Promise<ListingSearch> {
+  const q = parseQuery(query.slice(0, 200))
+  if (!q || recordIdsIn(query).length) return { listings: [], more: false }
+  const key = q.words.join(' ')
+  const hit = listingSearchCache.get(key)
+  if (hit && Date.now() - hit.at < LISTING_SEARCH_TTL_MS) return hit.answer
+  const tables = [...new Map(LISTING_TABLES)]
+  const found: ListingMatch[] = []
+  let more = false
+  for (let i = 0; i < tables.length; i += LISTING_SEARCH_AT_ONCE) {
+    const batch = tables.slice(i, i + LISTING_SEARCH_AT_ONCE)
+    for (const one of await Promise.all(
+      batch.map(([table, page]) => searchListingTable(table, page, q))
+    )) {
+      found.push(...one.matches)
+      if (one.full) more = true
+    }
+  }
+  const ranked = rankListings(found)
+  if (ranked.length > LISTING_SEARCH_MAX) more = true
+  const answer = { listings: ranked.slice(0, LISTING_SEARCH_MAX), more }
+  listingSearchCache.set(key, { at: Date.now(), answer })
+  return answer
+}
+
+/** One table's listings holding the search's words: Airtable lets through
+ *  what might match (queue-listing-search.ts), the words are matched here. */
+async function searchListingTable(
+  table: string,
+  page: string,
+  q: SearchQuery
+): Promise<{ matches: ListingMatch[]; full: boolean }> {
+  const schema = await getTableSchema(table)
+  const primary = primaryNames.get(table) ?? 'Name'
+  const text = schema.filter(f => LISTING_TEXT_TYPES.has(f.type))
+  if (!text.length) {
+    throw new QueueError(`No text fields found in ${page}'s table`, 502)
+  }
+  const params = new URLSearchParams()
+  params.set(
+    'filterByFormula',
+    listingFormula(
+      text.map(f => f.id),
+      q.words
+    )
+  )
+  params.set('maxRecords', String(LISTING_SEARCH_MAX))
+  params.set('pageSize', String(LISTING_SEARCH_MAX))
+  for (const f of text) params.append('fields[]', f.id)
+  for (const name of new Set([primary, 'Publish?', 'Hide?'])) {
+    params.append('fields[]', name)
+  }
+  const path = `${table}?${params.toString()}`
+  let res = await airtableRequest(path)
+  // Over Airtable's five a second: wait the second it asks for, once.
+  if (res.status === 429) {
+    await new Promise(r => setTimeout(r, 1000))
+    res = await airtableRequest(path)
+  }
+  if (!res.ok) {
+    throw new QueueError(
+      `Airtable search of ${page} failed: ${res.status} ${await res.text()}`,
+      502
+    )
+  }
+  const data = (await res.json()) as { records: AirtableRow<RawFields>[] }
+  const matches: ListingMatch[] = []
+  for (const r of data.records) {
+    const name =
+      typeof r.fields[primary] === 'string' ? r.fields[primary].trim() : ''
+    const parts: SearchPart[] = [{ label: primary, text: name, shown: true }]
+    for (const f of text) {
+      if (f.name === primary) continue
+      for (const t of textsOf(r.fields[f.name]))
+        parts.push({ label: f.name, text: t })
+    }
+    const hit = matchDoc(searchDoc(parts, [r.id]), q)
+    if (!hit) continue
+    matches.push({
+      table,
+      record: r.id,
+      page,
+      name,
+      state: listingState(r.fields),
+      inName: hit.inName,
+      excerpt: hit.excerpt,
+    })
+  }
+  return { matches, full: data.records.length >= LISTING_SEARCH_MAX }
+}
+
 /** Why an open Add row is done with, read off its target record as it is
  *  now (null for a record that is gone): nothing while the record is still
  *  an unpublished, unhidden suggestion. The wording is the Mac worker's. */
@@ -4266,6 +4398,7 @@ export async function suggestItem(
     JSON.stringify(sent).length <= MAX_SENT_EDITS ? { ...sent } : null
   const text = (v: string | null) =>
     (v ?? '').trim().slice(0, FOR_BRYCE_MAX_TEXT) || null
+  const stood = fb?.by === by ? standingBack(fb) : null
   const suggestion: Suggestion = {
     kind: 'suggest',
     by,
@@ -4289,8 +4422,8 @@ export async function suggestItem(
     sentEdits,
     sentReply: sentReply ?? null,
     // The send-back it answers, so whoever decides it sees what they had
-    // asked for.
-    sentBack: fb?.kind === 'back' ? { note: fb.note, by: fb.sentBy } : null,
+    // asked for. A question about the send-back came between, maybe.
+    sentBack: stood ? { note: stood.note, by: stood.sentBy } : null,
   }
   await patchQueueRow(item.id, {
     ...fields,
@@ -4327,7 +4460,13 @@ export async function withdrawItem(
       403
     )
   }
-  const fields: Record<string, unknown> = { [F.forBryce]: null }
+  // Their question about a send-back, taken back: the send-back stands
+  // again, so the item stays theirs to change.
+  const stood =
+    fb.kind === 'ask' && isWaiting(fb) && fb.by === by ? standingBack(fb) : null
+  const fields: Record<string, unknown> = {
+    [F.forBryce]: stood ? JSON.stringify(stood) : null,
+  }
   if (isWaiting(fb)) {
     fields[F.history] = historyWith(item, {
       at: now(),
@@ -4402,7 +4541,8 @@ export async function sendBackItem(
 
 /** "Ask Bryce": a question on any item, decided ones included. It waits in
  *  the From section of everyone with full edit until one of them answers
- *  it on the card or decides the item. */
+ *  it on the card or decides the item. Asked on their own sent-back item
+ *  or answered question, it keeps what came before (exchangeBefore). */
 export async function askItem(
   item: QueueItem,
   question: string,
@@ -4428,6 +4568,7 @@ export async function askItem(
     answer: null,
     answeredBy: null,
     answeredAt: null,
+    ...exchangeBefore(fb, by),
   }
   await patchQueueRow(item.id, {
     [F.forBryce]: JSON.stringify(asked),

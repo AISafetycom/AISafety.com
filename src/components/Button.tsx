@@ -35,6 +35,9 @@ type Look =
       icon?: string
       /** Where the icon sits. Default 'trailing'. */
       iconPosition?: 'preceding' | 'trailing'
+      /** White buttons only: colors the icon teal-400 instead of the label's
+          dark teal (the callcongress.ai banner's outbound arrow). */
+      iconColor?: 'teal-400'
       iconSize?: never
       tooltip?: never
       tooltipPosition?: never
@@ -55,6 +58,7 @@ type Look =
       /** Which side the tooltip appears on. Default 'below'. */
       tooltipPosition?: TooltipPosition
       variant?: Variant
+      iconColor?: never
     } & (
       | { size?: 'small'; iconSize?: never }
       | {
@@ -96,6 +100,7 @@ export default function Button<C extends ElementType = 'button'>(
     icon,
     iconPosition = 'trailing',
     iconSize: iconSizeProp,
+    iconColor,
     className = '',
     loading = false,
     tooltip,
@@ -129,6 +134,11 @@ export default function Button<C extends ElementType = 'button'>(
   // The spinner keeps the base size, since its files come only at 16 and 24.
   const baseIconSize = iconOnly && size === 'small' ? 24 : 16
   const iconSize = iconSizeProp ?? baseIconSize
+  if (iconColor && variant !== 'white') {
+    throw new Error(
+      `<Button iconColor> is for white buttons only (got variant "${variant}").`
+    )
+  }
   const iconEl = loading ? (
     <Icon
       src={
@@ -140,7 +150,11 @@ export default function Button<C extends ElementType = 'button'>(
       className={styles.spinner}
     />
   ) : icon ? (
-    <Icon src={icon} size={iconSize} />
+    <Icon
+      src={icon}
+      size={iconSize}
+      className={iconColor ? `color-${iconColor} ${styles.iconColor}` : ''}
+    />
   ) : null
 
   const content = iconOnly ? (

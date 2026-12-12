@@ -48,6 +48,7 @@ import {
 import {
   isWaiting,
   plainConfirm,
+  standingBack,
   type Decided,
   type Print,
 } from './queue-suggest'
@@ -951,6 +952,125 @@ describe('sending a suggestion back', () => {
       kind: 'ask',
       question: 'The header or the footer one?',
     })
+  })
+
+  describe('a reply to the note', () => {
+    /** Sent back with a note, then Rob's question about it. */
+    const replied = async () => {
+      const { item, at } = await suggested()
+      await sendBackItem(item, 'Use the logo in their header', at, BRYCE)
+      await askItem(await current(), 'The icon or the full lockup?', ROB)
+      return current()
+    }
+
+    it('keeps the send-back with the question, and waits for Bryce', async () => {
+      const now = await replied()
+      expect(now.forBryce).toMatchObject({
+        kind: 'ask',
+        by: ROB,
+        question: 'The icon or the full lockup?',
+        answer: null,
+        back: {
+          kind: 'back',
+          by: ROB,
+          sentBy: BRYCE,
+          note: 'Use the logo in their header',
+          suggested: 'accept',
+        },
+      })
+      expect(isWaiting(now.forBryce)).toBe(true)
+      expect(standingBack(now.forBryce)?.note).toBe(
+        'Use the logo in their header'
+      )
+    })
+
+    it('the answer keeps it too, and a follow-up keeps the first question', async () => {
+      await answerItem(await replied(), 'The icon alone.', BRYCE)
+      const answered = (await current()).forBryce
+      expect(answered).toMatchObject({
+        kind: 'ask',
+        answer: 'The icon alone.',
+        back: { note: 'Use the logo in their header' },
+      })
+      // Answered, and the send-back still stands: the item is Rob's.
+      expect(isWaiting(answered)).toBe(false)
+      expect(standingBack(answered)).not.toBeNull()
+      await askItem(await current(), 'White or black on the map?', ROB)
+      expect((await current()).forBryce).toMatchObject({
+        kind: 'ask',
+        question: 'White or black on the map?',
+        answer: null,
+        back: { note: 'Use the logo in their header' },
+        earlier: [
+          {
+            question: 'The icon or the full lockup?',
+            answer: 'The icon alone.',
+            by: BRYCE,
+          },
+        ],
+      })
+    })
+
+    it('the suggestion that follows keeps the note and the last answer', async () => {
+      await answerItem(await replied(), 'The icon alone.', BRYCE)
+      await suggestItem(await current(), suggestion(), ROB)
+      expect((await current()).forBryce).toMatchObject({
+        kind: 'suggest',
+        by: ROB,
+        sentBack: { note: 'Use the logo in their header', by: BRYCE },
+        asked: {
+          question: 'The icon or the full lockup?',
+          answer: 'The icon alone.',
+          by: BRYCE,
+        },
+      })
+    })
+
+    it('taking the question back puts the send-back in its place again', async () => {
+      await withdrawItem(await replied(), ROB, false)
+      const now = await current()
+      expect(now.forBryce).toMatchObject({
+        kind: 'back',
+        by: ROB,
+        sentBy: BRYCE,
+        note: 'Use the logo in their header',
+      })
+      expect(last()).toMatchObject({
+        did: 'withdraw',
+        suggested: { by: ROB, did: 'ask' },
+      })
+    })
+
+    it('Bryce dismissing the question on a closed row clears it', async () => {
+      const now = await replied()
+      row[F.status] = 'Closed'
+      await withdrawItem({ ...now, status: 'Closed' }, BRYCE, true)
+      expect((await current()).forBryce).toBeNull()
+    })
+  })
+
+  it('a follow-up to an answered question keeps the first, with no send-back', async () => {
+    await askItem(await current(), 'Is this in scope?', ROB)
+    await answerItem(await current(), 'Yes, as a conference.', BRYCE)
+    await askItem(await current(), 'Even with no safety track?', ROB)
+    const fb = (await current()).forBryce
+    expect(fb).toMatchObject({
+      kind: 'ask',
+      question: 'Even with no safety track?',
+      answer: null,
+      earlier: [
+        {
+          question: 'Is this in scope?',
+          answer: 'Yes, as a conference.',
+          by: BRYCE,
+        },
+      ],
+    })
+    expect(standingBack(fb)).toBeNull()
+    // Got it once answered clears the lot, as for any question.
+    await answerItem(await current(), 'Yes.', BRYCE)
+    await withdrawItem(await current(), ROB, false)
+    expect((await current()).forBryce).toBeNull()
   })
 
   it('decided by Bryce meanwhile: Rob is told, against what he had suggested', async () => {

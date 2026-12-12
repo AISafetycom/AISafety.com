@@ -922,6 +922,7 @@ async function AnalyticsView({
   const listingShare = shareMap(data.listingShare)
   const positionShare = shareMap(data.positionShare)
   const filterGroupShare = shareMap(data.filterGroupShare)
+  const viewSwitchShare = shareMap(data.viewSwitchShare)
   const filterValueShare = shareMap(data.filterValueShare)
   const contributeButtonShare = shareMap(data.contributeButtonShare)
   const hoverShare = shareMap(data.hoverShare)
@@ -1677,6 +1678,25 @@ async function AnalyticsView({
                   linkFor={name => pickUrlByName.get(name)}
                 />
               )}
+              {data.viewSwitches.length > 0 && (
+                <div className={styles.grid}>
+                  <Panel title="Tab switches">
+                    <CountTable
+                      rows={data.viewSwitches}
+                      labelHead="Switched to"
+                      countHead="Switches"
+                      shareFor={name => viewSwitchShare.get(name)}
+                    />
+                    <p className={styles.caption}>
+                      Clicks on the page&apos;s tabs, by the tab switched to.
+                      The page opens on its first tab, and a tab opened from a
+                      shared link isn&apos;t counted. % of visitors = the share
+                      of this page&apos;s visitors who switched to that tab at
+                      least once. Recording since December 2026 (Communities).
+                    </p>
+                  </Panel>
+                </div>
+              )}
               {data.filterGroups.length > 0 && (
                 <div className={styles.grid}>
                   <Panel title="Filter usage">
@@ -1971,6 +1991,24 @@ async function AnalyticsView({
                   tap = touch screens. % of visitors = the share of all visitors
                   who opened it that way at least once; the Total row is the
                   share who opened it at all. Recording since 7 September 2026.
+                </p>
+              </Panel>
+              <Panel title="callcongress.ai banner">
+                {data.callBanner.length === 0 ? (
+                  <p className={styles.dim}>No banner activity yet.</p>
+                ) : (
+                  <CountTable
+                    rows={data.callBanner}
+                    labelHead="What happened"
+                    countHead={unique ? 'Users' : 'Times'}
+                  />
+                )}
+                <p className={styles.caption}>
+                  The bar above the menu that asks visitors in the USA to call
+                  their representatives, linking to callcongress.ai. Only
+                  visitors in the USA see it, until 15 January 2027; closing it
+                  hides it for good in that browser. Saw it is counted once per
+                  browser session. Recording since December 2026.
                 </p>
               </Panel>
             </div>

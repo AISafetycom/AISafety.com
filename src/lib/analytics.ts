@@ -496,6 +496,32 @@ export function trackNavOverflowOpen(method: NavOverflowOpenMethod): void {
   })
 }
 
+/** What happened to the callcongress.ai banner: shown, its button clicked,
+ *  or closed with the ×. */
+export type CallBannerAction = 'view' | 'click' | 'close'
+
+/** Track the callcongress.ai banner (CallBanner). Views go to the site's own
+ *  analytics only: as a Matomo event every US visit would stop counting as a
+ *  bounce. Clicks and closes, which the visitor did, go to Matomo too. */
+export function trackCallBanner(action: CallBannerAction, url?: string): void {
+  if (typeof window === 'undefined') return
+  if (isTrackingOptedOut()) return
+  if (action !== 'view') {
+    window._paq?.push([
+      'trackEvent',
+      'Call banner',
+      action === 'click' ? 'Click' : 'Close',
+      url ?? window.location.pathname,
+    ])
+  }
+  sendTrackEvent({
+    type: 'call_banner',
+    source: action,
+    page: window.location.pathname,
+    url,
+  })
+}
+
 /**
  * Track a settled site-search query — fired once the visitor pauses typing,
  * or immediately if they click a result / close search before the pause.
@@ -634,4 +660,16 @@ export function trackCardsButtonClick(page: string, label: string): void {
 export function trackCardsView(page: string): void {
   if (typeof window === 'undefined') return
   sendTrackEvent({ type: 'cards_view', page, label: 'Cards section' })
+}
+
+/**
+ * Track a visitor switching a page's tabs by clicking one (Communities'
+ * Online and Local). `label` is the tab switched to, as visitors see it. A
+ * tab opened from a shared link isn't a switch and isn't recorded.
+ */
+export function trackViewSwitch(page: string, label: string): void {
+  if (typeof window === 'undefined') return
+  if (isTrackingOptedOut()) return
+  window._paq?.push(['trackEvent', `Tabs - ${page}`, 'Switch', label])
+  sendTrackEvent({ type: 'view_switch', page, label })
 }

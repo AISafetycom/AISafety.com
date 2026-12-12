@@ -1,4 +1,5 @@
 import type { AttachmentInfo, FieldInfo } from './queue'
+import type { SearchExcerpt } from './queue-search'
 
 // A listing found by its record id from the Queue's search box (Bryce,
 // 16 Nov 2026: "Let's make searching Q for a record ID come up with that
@@ -26,6 +27,28 @@ export interface FoundListing {
   fields: Record<string, unknown>
   attachments: Record<string, AttachmentInfo[]>
   schema: FieldInfo[]
+}
+
+/** A listing the search's words found, in any state, as one quiet line
+ *  of the results (queue-listing-search.ts). Opened, it is read in full
+ *  by its record id, as a pasted id is. */
+export interface ListingMatch {
+  table: string
+  record: string
+  page: string
+  name: string
+  state: ListingState
+  /** Every word is in its name. */
+  inName: boolean
+  /** Where the words were found when some are not in the name. */
+  excerpt: SearchExcerpt | null
+}
+
+/** What one search through the listings answers: the best matches, and
+ *  whether more were left out (more words narrow it). */
+export interface ListingSearch {
+  listings: ListingMatch[]
+  more: boolean
 }
 
 /** Read off the record's two boxes: Hide? outranks Publish?, as on the

@@ -380,6 +380,27 @@
   font-size: 11.5px;
 }
 
+/* A listing found by the search (11 Dec 2026): its name and state on one
+   line, and, when the words are elsewhere, where, on a second. */
+.earlierRowWrap {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+
+.earlierExcerpt {
+  flex-basis: 100%;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: 11.5px;
+  mask-image: linear-gradient(to right, #000 85%, transparent);
+}
+
+.earlierExcerpt .mark {
+  background: none;
+  box-shadow: inset 0 -1px 0 var(--q-border-strong);
+}
+
 .earlierMore {
   display: block;
   padding: 4px 16px 0 17px;

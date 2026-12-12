@@ -6,6 +6,7 @@ import './globals.css'
 import CardClicks from '@/components/CardClicks'
 import ChangeListingLoader from '@/components/ChangeListingLoader'
 import LayoutShell from '@/components/LayoutShell'
+import { callBannerScript } from '@/lib/call-banner'
 import MatomoRouteTracker from '@/components/MatomoRouteTracker'
 import PreviewBanner from '@/components/PreviewBanner'
 import ScrollToHash from '@/components/ScrollToHash'
@@ -64,6 +65,9 @@ export default async function RootLayout({
             __html: `try{if(performance.getEntriesByType('navigation')[0]?.type==='reload')document.documentElement.classList.add('is-reload')}catch(e){}`,
           }}
         />
+        {/* Shows the callcongress.ai bar before the page is first drawn, so
+            nothing moves when it appears (src/lib/call-banner.ts). */}
+        <script dangerouslySetInnerHTML={{ __html: callBannerScript() }} />
         <Script id="matomo" strategy="afterInteractive">
           {`
             // Only the live site loads Matomo (LIVE_SITE_HOSTS in
