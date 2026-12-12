@@ -77,8 +77,9 @@ export function workMailbox(email: string | null | undefined): string | null {
  *  Airtable's email on under its own address), or the site's own form's
  *  email (Bryce, 9 December 2026: the team gets those too), with the
  *  submitter's address (or the listing's name) in it. The site's subjects
- *  start "AISafety.com feedback" or "AISafety.com correction"; ones sent
- *  before 9 December 2026 carry "(site form)". */
+ *  start "AISafety.com feedback", "AISafety.com correction" or (since 11
+ *  December 2026) "AISafety.com message"; ones sent before 9 December 2026
+ *  carry "(site form)". */
 export function formSearchHref(mailbox: string, words: string): string {
   const term = words.includes('@') ? words : `"${words.replace(/"/g, '')}"`
   const siteForm = Object.values(OWNER_MAIL_SUBJECTS)

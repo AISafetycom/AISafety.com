@@ -65,13 +65,12 @@ export default function AboutPage() {
           </p>
           <div className="padding-top-24px">
             <Button
-              as="a"
+              as={FeedbackFormLink}
+              kind="contact"
               variant="clear-border"
               href="https://airtable.com/appF8XfZUGXtfi40E/pagUmmzVb8OnVvTZS/form"
-              target="_blank"
-              rel="noopener noreferrer"
             >
-              Send us an email
+              Send us a message
             </Button>
           </div>
           <p className="color-teal-grey-300 padding-top-24px paragraph-small">

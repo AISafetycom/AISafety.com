@@ -10,10 +10,10 @@ import {
   type Submission,
 } from '@/lib/site-feedback'
 
-// The site's own correction and feedback form (FeedbackPopover) posts here.
-// A submission becomes a row in the same Airtable table the Airtable forms
-// filled (Site corrections or Site feedback), so the Queue picks corrections
-// up as before. Airtable only emails about its own forms, so this route
+// The site's own correction, feedback and contact form (FeedbackPopover)
+// posts here. A submission becomes a row in the same Airtable table the
+// Airtable forms filled (Site corrections, Site feedback or Contact), so the
+// Queue picks corrections up as before. Airtable only emails about its own forms, so this route
 // emails the team each new row itself.
 //
 // Same guards as the hackathon form: a hidden honeypot field and a per-IP

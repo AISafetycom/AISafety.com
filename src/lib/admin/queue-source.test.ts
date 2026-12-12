@@ -187,14 +187,14 @@ describe('a form, for a teammate with a work mailbox', () => {
     const href = formSearchHref('rob@aisafety.com', 'sam@example.org')
     expect(href).toContain('authuser=rob%40aisafety.com')
     expect(decodeURIComponent(href.split('#search/')[1])).toBe(
-      '{from:noreply@airtable.com from:forms@aisafety.com subject:"AISafety.com correction" subject:"AISafety.com feedback" subject:"site form"} sam@example.org'
+      '{from:noreply@airtable.com from:forms@aisafety.com subject:"AISafety.com correction" subject:"AISafety.com feedback" subject:"AISafety.com message" subject:"site form"} sam@example.org'
     )
   })
 
   it('searches by the listing name when there is no address', () => {
     const href = formSearchHref('rob@aisafety.com', 'Evals "Circle"')
     expect(decodeURIComponent(href.split('#search/')[1])).toBe(
-      '{from:noreply@airtable.com from:forms@aisafety.com subject:"AISafety.com correction" subject:"AISafety.com feedback" subject:"site form"} "Evals Circle"'
+      '{from:noreply@airtable.com from:forms@aisafety.com subject:"AISafety.com correction" subject:"AISafety.com feedback" subject:"AISafety.com message" subject:"site form"} "Evals Circle"'
     )
   })
 

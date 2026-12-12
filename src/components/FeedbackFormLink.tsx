@@ -12,8 +12,8 @@ type FeedbackFormLinkProps = {
   href: string
 } & Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'href'>
 
-/** A link in a page's text to the corrections or feedback form. A plain click
- *  opens the site's own form (FeedbackPopover) by the link. On its own:
+/** A link in a page's text to the corrections, feedback or contact form. A
+ *  plain click opens the site's own form (FeedbackPopover) by the link. On its own:
  *  <FeedbackFormLink kind="correction" href={…} className="link">; as a
  *  button: <Button as={FeedbackFormLink} kind="feedback" href={…}>. */
 export default function FeedbackFormLink({

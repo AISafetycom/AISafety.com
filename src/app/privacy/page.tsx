@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import FeedbackFormLink from '@/components/FeedbackFormLink'
 import AnalyticsOptOut from './AnalyticsOptOut'
 
 export const metadata = {
@@ -31,14 +32,13 @@ export default function PrivacyPage() {
             </Link>
             . Bryce Robertson, the site&apos;s project manager, is responsible
             for how visitor data is handled. For anything privacy-related,{' '}
-            <a
+            <FeedbackFormLink
+              kind="contact"
               href="https://airtable.com/appF8XfZUGXtfi40E/pagUmmzVb8OnVvTZS/form"
-              target="_blank"
-              rel="noopener noreferrer"
               className="link"
             >
               send us a message
-            </a>
+            </FeedbackFormLink>
             .
           </p>
 
@@ -149,14 +149,13 @@ export default function PrivacyPage() {
           <p className="color-teal-grey-300 padding-bottom-40px">
             You can ask us what data we hold about you, or ask us to correct or
             delete it, by{' '}
-            <a
+            <FeedbackFormLink
+              kind="contact"
               href="https://airtable.com/appF8XfZUGXtfi40E/pagUmmzVb8OnVvTZS/form"
-              target="_blank"
-              rel="noopener noreferrer"
               className="link"
             >
               sending us a message
-            </a>
+            </FeedbackFormLink>
             . Because our analytics is anonymous, the only things of yours
             we&apos;d be able to find are a chatbot conversation and, if you
             signed up for one of the newsletters, your subscription. For a

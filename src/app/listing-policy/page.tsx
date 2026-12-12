@@ -156,14 +156,13 @@ export default function ListingPolicyPage() {
           })}
 
           <p className={`paragraph-small ${styles.footer}`}>
-            <a
+            <FeedbackFormLink
+              kind="contact"
               href={CONTACT_FORM}
-              target="_blank"
-              rel="noopener noreferrer"
               className="link"
             >
-              Send us an email
-            </a>
+              Send us a message
+            </FeedbackFormLink>
             {' · '}
             <FeedbackFormLink
               kind="correction"

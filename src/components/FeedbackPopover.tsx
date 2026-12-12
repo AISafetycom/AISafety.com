@@ -10,17 +10,23 @@ import type { SearchEntry } from '@/lib/data/search-index'
 import { FEEDBACK_FORM_EVENT, type FeedbackRequest } from '@/lib/feedback-form'
 import { findListing, pickableListings } from '@/lib/listing-pick'
 import { quoteForForm, resourceForPath } from '@/lib/selection-feedback'
-import { RESOURCE_CHOICES } from '@/lib/site-feedback'
+import { RESOURCE_CHOICES, type FeedbackKind } from '@/lib/site-feedback'
 import styles from './FeedbackPopover.module.css'
 
-// The site's correction and feedback form, in a <Popover> right where the
-// visitor is, instead of an Airtable form in a new tab (the design follows
-// Vercel's docs feedback box: a text box and one Send button). Mounted once
-// in the root layout; the selection menu, the footer's links, the pages'
-// "Suggest a correction" buttons and the Field map's "Suggest correction"
-// item open it with openFeedbackForm(). It posts to
-// /api/site-feedback, which saves a row in the same Airtable table the
-// Airtable form did.
+// The site's correction, feedback and contact form, in a <Popover> right
+// where the visitor is, instead of an Airtable form in a new tab (the design
+// follows Vercel's docs feedback box: a text box and one Send button).
+// Mounted once in the root layout; the selection menu, the footer's links,
+// the pages' "Suggest a correction" buttons, the Field map's "Suggest
+// correction" item, the pages' links to contact the team and the chatbot open
+// it with openFeedbackForm(). It posts to /api/site-feedback, which saves a
+// row in the same Airtable table the Airtable form did.
+
+const TITLES: Record<FeedbackKind, string> = {
+  correction: 'Suggest a correction',
+  feedback: 'Give feedback',
+  contact: 'Contact us',
+}
 
 interface Draft {
   resource: string
@@ -156,7 +162,6 @@ export default function FeedbackPopover() {
 
   if (!opened) return null
 
-  const correction = opened.kind === 'correction'
   const key = draftKey(opened)
 
   return (
@@ -166,7 +171,7 @@ export default function FeedbackPopover() {
       triggerRef={triggerRef}
       anchor={opened.anchor}
       anchorLines={opened.anchorLines}
-      label={correction ? 'Suggest a correction' : 'Give feedback'}
+      label={TITLES[opened.kind]}
     >
       <div className="padding-top-24px padding-bottom-24px padding-left-24px padding-right-24px">
         <FeedbackForm
@@ -198,7 +203,8 @@ function FeedbackForm({
   const [draft, setDraft] = useState(opened.draft)
   const [status, setStatus] = useState<Status>('editing')
   const correction = opened.kind === 'correction'
-  const title = correction ? 'Suggest a correction' : 'Give feedback'
+  const contact = opened.kind === 'contact'
+  const title = TITLES[opened.kind]
   // A correction names its listing. From a card it's known; from a button,
   // the visitor types it, and picks the page too when this one isn't a
   // resource page.
@@ -328,7 +334,9 @@ function FeedbackForm({
         {header}
         <p className="paragraph-small">Thanks, it&apos;s been sent.</p>
         <p className="paragraph-small color-teal-grey-300">
-          The team reads every message.
+          {contact && draft.email.trim()
+            ? 'The team will reply by email.'
+            : 'The team reads every message.'}
         </p>
       </div>
     )
@@ -402,7 +410,13 @@ function FeedbackForm({
 
         <TextField
           as="textarea"
-          label={correction ? "What's wrong?" : 'Your feedback'}
+          label={
+            correction
+              ? "What's wrong?"
+              : contact
+                ? 'Your message'
+                : 'Your feedback'
+          }
           value={draft.text}
           onChange={set('text')}
           maxLength={5000}
@@ -413,7 +427,9 @@ function FeedbackForm({
         <TextField
           type="email"
           label="Your email"
-          optional="(optional, for a reply)"
+          // Optional on every form, but a message to the team wants a reply,
+          // so its box doesn't say so.
+          optional={contact ? undefined : '(optional, for a reply)'}
           autoComplete="email"
           value={draft.email}
           onChange={set('email')}
