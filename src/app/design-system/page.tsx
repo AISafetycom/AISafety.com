@@ -1,9 +1,11 @@
 import Link from 'next/link'
 import Button from '@/components/Button'
+import CallBanner from '@/components/CallBanner'
 import FeedbackFormLink from '@/components/FeedbackFormLink'
 import TextField from '@/components/TextField'
 import { CORRECTIONS_FORM, FEEDBACK_FORM } from '@/lib/selection-feedback'
 import ListingLogo from '@/components/ListingLogo'
+import BannerDemo from './BannerDemo'
 import PopoverDemo from './PopoverDemo'
 import SuggestionsDemo from './SuggestionsDemo'
 
@@ -78,6 +80,20 @@ export default function DesignSystemPage() {
                 ))}
               </div>
             ))}
+            {variant === 'white' && (
+              <div className="flex items-center gap-24px">
+                {/* White only: iconColor="teal-400". */}
+                <Button size="small" icon={ARROW} iconColor="teal-400">
+                  Teal-400 icon
+                </Button>
+                <Button icon={ARROW} iconColor="teal-400">
+                  Teal-400 icon
+                </Button>
+                <Button icon={ARROW} iconColor="teal-400" disabled>
+                  Teal-400 icon
+                </Button>
+              </div>
+            )}
             {/* xs (32px) is icon-only. */}
             <div className="flex items-center gap-24px">
               <Button
@@ -234,6 +250,21 @@ export default function DesignSystemPage() {
           Give feedback
         </FeedbackFormLink>
       </div>
+
+      <h2 className="padding-top-40px padding-bottom-12px">Banner</h2>
+      <p className="paragraph-small color-teal-grey-300 padding-bottom-24px">
+        A site-wide notice card: a message, an optional action, and an optional
+        ×. On phones the message and the action stack.
+      </p>
+      <BannerDemo />
+
+      <h2 className="padding-top-40px padding-bottom-12px">Call banner</h2>
+      <p className="paragraph-small color-teal-grey-300 padding-bottom-24px">
+        The Banner above the menu for visitors in the USA, until 15 January
+        2027. Closing it hides it for good in that browser. On the site it spans
+        the window, 8px in from its edges.
+      </p>
+      <CallBanner demo />
     </main>
   )
 }

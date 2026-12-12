@@ -1993,6 +1993,24 @@ async function AnalyticsView({
                   share who opened it at all. Recording since 7 September 2026.
                 </p>
               </Panel>
+              <Panel title="callcongress.ai banner">
+                {data.callBanner.length === 0 ? (
+                  <p className={styles.dim}>No banner activity yet.</p>
+                ) : (
+                  <CountTable
+                    rows={data.callBanner}
+                    labelHead="What happened"
+                    countHead={unique ? 'Users' : 'Times'}
+                  />
+                )}
+                <p className={styles.caption}>
+                  The bar above the menu that asks visitors in the USA to call
+                  their representatives, linking to callcongress.ai. Only
+                  visitors in the USA see it, until 15 January 2027; closing it
+                  hides it for good in that browser. Saw it is counted once per
+                  browser session. Recording since December 2026.
+                </p>
+              </Panel>
             </div>
           )}
 

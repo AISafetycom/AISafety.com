@@ -496,6 +496,32 @@ export function trackNavOverflowOpen(method: NavOverflowOpenMethod): void {
   })
 }
 
+/** What happened to the callcongress.ai banner: shown, its button clicked,
+ *  or closed with the ×. */
+export type CallBannerAction = 'view' | 'click' | 'close'
+
+/** Track the callcongress.ai banner (CallBanner). Views go to the site's own
+ *  analytics only: as a Matomo event every US visit would stop counting as a
+ *  bounce. Clicks and closes, which the visitor did, go to Matomo too. */
+export function trackCallBanner(action: CallBannerAction, url?: string): void {
+  if (typeof window === 'undefined') return
+  if (isTrackingOptedOut()) return
+  if (action !== 'view') {
+    window._paq?.push([
+      'trackEvent',
+      'Call banner',
+      action === 'click' ? 'Click' : 'Close',
+      url ?? window.location.pathname,
+    ])
+  }
+  sendTrackEvent({
+    type: 'call_banner',
+    source: action,
+    page: window.location.pathname,
+    url,
+  })
+}
+
 /**
  * Track a settled site-search query — fired once the visitor pauses typing,
  * or immediately if they click a result / close search before the pause.

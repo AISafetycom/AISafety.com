@@ -1,7 +1,8 @@
-/* D3 Map Container - full viewport minus navbar */
+/* D3 Map Container - full viewport minus navbar, and minus the
+   callcongress.ai bar while it shows (CallBanner sets its height). */
 .map-container {
   width: 100%;
-  height: calc(100vh - 88px);
+  height: calc(100vh - 88px - var(--call-banner-height, 0px));
   min-height: 600px;
   position: relative;
   background-color: transparent;
@@ -290,9 +291,10 @@
 
 @media (max-width: 991px) {
   .map-container {
-    /* Fill the visible viewport minus the 88px navbar. dvh accounts for
-       mobile browser chrome so the View cards button stays on-screen. */
-    height: calc(100dvh - 88px);
+    /* Fill the visible viewport minus the 88px navbar (and the
+       callcongress.ai bar). dvh accounts for mobile browser chrome so the
+       View cards button stays on-screen. */
+    height: calc(100dvh - 88px - var(--call-banner-height, 0px));
     min-height: 0;
   }
 }

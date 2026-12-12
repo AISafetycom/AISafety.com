@@ -9,9 +9,12 @@
   border-radius: 16px;
 }
 
+/* No word alone on the last line (Bryce, 12 December 2026: here and in
+   the Banner, not site-wide). */
 .heading,
 .status {
   text-align: center;
+  text-wrap: pretty;
 }
 
 /* A whole-pixel line height (paragraph-small's is 24.75px), so the field
