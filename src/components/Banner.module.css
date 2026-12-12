@@ -10,9 +10,12 @@
   border-radius: 16px;
 }
 
-/* Centered, so it stays balanced when it wraps onto two lines. */
+/* Centered, so it stays balanced when it wraps onto two lines. No word
+   alone on the last line (Bryce, 12 December 2026: here and in the
+   newsletter signup boxes, not site-wide). */
 .message {
   text-align: center;
+  text-wrap: pretty;
 }
 
 /* The × sits at the right end of the card, clear of the centered text. */
