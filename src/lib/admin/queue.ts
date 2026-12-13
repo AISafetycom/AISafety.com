@@ -3273,6 +3273,11 @@ export async function acceptItem(
           }
           saved[BEFORE_KEY] = was
         }
+        // A new place on the page, picked with Position on the change:
+        // the listings that hold it move down one first, as for an
+        // addition.
+        const sort = shaped.fields[SORT_FIELD]
+        if (typeof sort === 'number') await makeRoom(to.table, to.record, sort)
         if (Object.keys(shaped.fields).length > 0) {
           await patchRecord(to.table, to.record, shaped.fields)
           wrote = Object.keys(shaped.fields)
@@ -3977,12 +3982,11 @@ export async function fixItem(
       if (rest.length > 0) saved[key] = rest
       else delete saved[key]
     }
-  } else {
-    // A new place on the page moves the listings after it down one, as
-    // Accept does.
-    const sort = edits[SORT_FIELD]
-    if (typeof sort === 'number') await makeRoom(t.table, t.record, sort)
   }
+  // A new place on the page moves the listings after it down one, as
+  // Accept does: an addition's, or a change's moved with Position.
+  const sort = edits[SORT_FIELD]
+  if (typeof sort === 'number') await makeRoom(t.table, t.record, sort)
   // Published on someone's suggestion: what this changes goes to them too,
   // as changed after it went live (queue-suggest.ts, Decided).
   const after = await afterFix(item, by, t, keys, edits)

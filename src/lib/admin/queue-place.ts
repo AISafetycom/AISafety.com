@@ -53,6 +53,20 @@ export function slotOf(order: Placed[], sort: number | null): number {
   return order.filter(p => p.sort === null || p.sort < sort).length
 }
 
+/** Where a listing with this Sort sits among its page's published
+ *  listings, as the field list on a change names it (Bryce, 13 Dec 2026:
+ *  "make position appear here"): "#3 of 41". The listing is counted once,
+ *  whether or not the page shows it yet. */
+export function placeText(
+  order: Placed[],
+  record: string,
+  sort: number | null
+): string {
+  const list = order.filter(p => p.id !== record)
+  if (sort === null) return `At the top, with no Sort (of ${list.length + 1})`
+  return `#${slotOf(list, sort) + 1} of ${list.length + 1}`
+}
+
 /** The Sort that puts a new listing at `slot` (0 = top, order.length =
  *  bottom), between the listings on either side of it: ten after the one
  *  above when the gap allows (the spacing the tables use), else halfway,
