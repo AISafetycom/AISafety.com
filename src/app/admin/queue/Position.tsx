@@ -10,6 +10,10 @@
   to put it after any one of them. The choice is an edit to Sort like any
   other: kept on the row, written by Publish.
 
+  A change on one of those pages gets the same box from "Edit another
+  field" or P, to move a listing already on the page (Bryce, 13 Dec 2026:
+  "make position appear here"); Apply writes the new Sort.
+
   Until someone opens the list on an addition, the box stands out a little
   (Bryce, 9 Dec 2026: "make Position highlighted subtly until clicked by
   Rob or me – because we keep forgetting to do it"). Opening it is kept on
@@ -59,6 +63,37 @@ function readOrder(table: string): Promise<Placed[] | null> {
   return read
 }
 
+/** A page's order for the field list on a change: undefined while it is
+ *  read (or with no table), null when the page orders itself. A failed read
+ *  is logged, and the list shows no place. */
+export function usePageOrder(
+  table: string | null
+): Placed[] | null | undefined {
+  const [got, setGot] = useState<{
+    table: string
+    order: Placed[] | null
+  } | null>(null)
+  useEffect(() => {
+    if (!table) return
+    let cancelled = false
+    readOrder(table).then(
+      order => {
+        if (!cancelled) setGot({ table, order })
+      },
+      e =>
+        console.warn(
+          `[queue] The order of ${table} could not be read: ${
+            e instanceof Error ? e.message : String(e)
+          }`
+        )
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [table])
+  return table && got?.table === table ? got.order : undefined
+}
+
 type Row =
   | { kind: 'top' }
   | { kind: 'new' }
@@ -75,10 +110,13 @@ export default function Position({
   focusTick,
   onChange,
   onOpen,
+  tag = 'New',
+  verb = 'Publishing',
+  openOnMount = false,
 }: {
   table: string
   record: string
-  /** The addition's name, for its own row in the list. */
+  /** The listing's name, for its own row in the list. */
   name: string
   /** Its Sort as the page holds it: an edit's text, or the record's. */
   value: unknown
@@ -92,6 +130,13 @@ export default function Position({
   onChange: (sort: number) => void
   /** The list was opened. */
   onOpen?: () => void
+  /** The mark on the listing's own row: New for an addition. */
+  tag?: string
+  /** What makes room for it ("Publishing moves … down one"). */
+  verb?: string
+  /** Open the list as soon as the page's order is read: the box was just
+   *  asked for. */
+  openOnMount?: boolean
 }) {
   const [order, setOrder] = useState<Placed[] | null | undefined>(undefined)
   const [error, setError] = useState<string | null>(null)
@@ -125,6 +170,8 @@ export default function Position({
     () => (order ?? []).filter(p => p.id !== record),
     [order, record]
   )
+  // A listing already on the page goes by the name the page has for it.
+  const ownName = order?.find(p => p.id === record)?.name ?? name
   const sort = sortValue(value)
   const slot = slotOf(list, sort)
   // A listing with no Sort sits above every numbered one, so nothing can
@@ -171,14 +218,21 @@ export default function Position({
     onOpen?.()
   }
 
-  // P opens the list (a tick from the page; the first value is not a press).
-  const seenTick = useRef(focusTick)
+  // P opens the list (a tick from the page; the first value is not a
+  // press), once the page's order is read: a press before that waits for
+  // it, as does a box that opens with its list.
+  const [seenTick, setSeenTick] = useState(focusTick)
+  const [wantOpen, setWantOpen] = useState(openOnMount)
+  if (focusTick !== seenTick) {
+    setSeenTick(focusTick)
+    setWantOpen(true)
+  }
   useEffect(() => {
-    if (focusTick === seenTick.current) return
-    seenTick.current = focusTick
+    if (!wantOpen || order === undefined) return
+    setWantOpen(false)
     show()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [focusTick])
+  }, [wantOpen, order])
 
   useEffect(() => {
     if (!open) return
@@ -279,7 +333,7 @@ export default function Position({
       </div>
       {moves.length > 0 && (
         <p className={styles.note}>
-          Publishing moves <b>{moves[0].name}</b>
+          {verb} moves <b>{moves[0].name}</b>
           {moves.length > 1 ? ` and ${moves.length - 1} more` : ''} down one to
           make room.
         </p>
@@ -326,8 +380,8 @@ export default function Position({
                     }}
                     className={`${own.row} ${own.rowNew}`}
                   >
-                    <span className={own.tag}>New</span>
-                    <span className={own.rowName}>{name}</span>
+                    <span className={own.tag}>{tag}</span>
+                    <span className={own.rowName}>{ownName}</span>
                   </li>
                 )
               }

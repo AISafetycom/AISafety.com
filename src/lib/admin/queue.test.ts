@@ -468,6 +468,67 @@ describe('an addition needs its place and its needed fields', () => {
     expect(published()).toMatchObject({ 'Publish?': true })
   })
 
+  // A change moves its listing with Position (Bryce, 13 Dec 2026): the
+  // listings holding the new place move down one first, as for an
+  // addition, whether on Apply or as a fix from Done today.
+  const pageOrder = () =>
+    mocks.listAll.mockResolvedValue([
+      { id: rid('a'), fields: { Name: 'A', Sort: 10 } },
+      { id: rid('b'), fields: { Name: 'B', Sort: 11 } },
+      { id: rid('c'), fields: { Name: 'C', Sort: 12 } },
+      { id: rid('live'), fields: { Name: 'Tracks @ XLab', Sort: 300 } },
+    ])
+  const moved = () =>
+    mocks.airtableRequest.mock.calls
+      .filter(c => c[0] === SELF_STUDY && c[1]?.method === 'PATCH')
+      .map(c => JSON.parse(String(c[1]?.body)))
+  const moveChange = (over: Partial<QueueItem> = {}) =>
+    addition({
+      type: 'Change',
+      source: 'Broom',
+      changes: [{ field: 'Name', from: 'Tracks', to: 'Tracks @ XLab' }],
+      ...over,
+    })
+
+  it('makes room when a change moves its listing to a taken place', async () => {
+    stored = { Name: 'Tracks', Sort: 300 }
+    pageOrder()
+    await acceptItem(moveChange(), { Sort: 11 })
+    expect(moved()).toEqual([
+      {
+        records: [
+          { id: rid('b'), fields: { Sort: 12 } },
+          { id: rid('c'), fields: { Sort: 13 } },
+        ],
+      },
+    ])
+    expect(published()).toEqual({ Name: 'Tracks @ XLab', Sort: 11 })
+  })
+
+  it('moves nothing for a change that leaves its place alone', async () => {
+    stored = { Name: 'Tracks', Sort: 300 }
+    pageOrder()
+    await acceptItem(moveChange(), {})
+    expect(moved()).toEqual([])
+    expect(published()).toEqual({ Name: 'Tracks @ XLab' })
+  })
+
+  it('makes room when an applied change is moved from Done today', async () => {
+    stored = { Name: 'Tracks @ XLab', Sort: 300 }
+    pageOrder()
+    await fixItem(moveChange({ status: 'Applied' }), { Sort: 10 })
+    expect(moved()).toEqual([
+      {
+        records: [
+          { id: rid('a'), fields: { Sort: 11 } },
+          { id: rid('b'), fields: { Sort: 12 } },
+          { id: rid('c'), fields: { Sort: 13 } },
+        ],
+      },
+    ])
+    expect(published()).toEqual({ Sort: 10 })
+  })
+
   const LOGO = [{ url: 'https://dl.airtable.com/logo.png' }]
   const event = () => patches.find(p => p.path.startsWith(`${EVENTS}/`))?.fields
 

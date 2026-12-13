@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
   keepsOrder,
   needsPlace,
+  placeText,
   roomFor,
   slotOf,
   sortForSlot,
@@ -152,5 +153,23 @@ describe('needsPlace', () => {
   it('leaves pages that order themselves, and changes, alone', () => {
     expect(needsPlace('Add', unordered, null)).toBe(false)
     expect(needsPlace('Change', ordered, null)).toBe(false)
+  })
+})
+
+describe('placeText', () => {
+  it('names the slot a listing holds, counting it once', () => {
+    expect(placeText(PAGE, 'a', 10)).toBe('#1 of 7')
+    expect(placeText(PAGE, 'd', 40)).toBe('#4 of 7')
+    expect(placeText(PAGE, 'bluedot', 1100)).toBe('#7 of 7')
+  })
+
+  it('counts a listing the page does not show yet as one more', () => {
+    expect(placeText(PAGE, 'hidden', 50)).toBe('#5 of 8')
+  })
+
+  it('says when a listing has no Sort, so sits at the top', () => {
+    expect(placeText(PAGE, 'hidden', null)).toBe(
+      'At the top, with no Sort (of 8)'
+    )
   })
 })

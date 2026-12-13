@@ -234,7 +234,7 @@ import {
   wordDiff,
 } from '@/lib/admin/queue-field-flags'
 import type { FableChange } from '@/lib/admin/queue-fable'
-import Position, { forgetOrder } from './Position'
+import Position, { forgetOrder, usePageOrder } from './Position'
 import MapSpot, { forgetMap, MoveOthersContext, notePlaced } from './MapSpot'
 import { spotOf, wantsSpot, withSpot } from '@/lib/admin/queue-spot'
 import type { Spot } from '@/lib/admin/map-spot'
@@ -243,6 +243,7 @@ import {
   keepsOrder,
   needsPlace,
   NO_PLACE,
+  placeText,
   SORT_FIELD,
   sortValue,
 } from '@/lib/admin/queue-place'
@@ -6873,10 +6874,16 @@ function QueueInbox({
           break
         }
         case 'p':
-          // Where the addition goes on its page (Bryce, 30 Sept 2026).
+          // Where the addition goes on its page (Bryce, 30 Sept 2026), or
+          // where a change moves its listing to (13 Dec 2026).
           if (
             canEdit &&
-            item?.type === 'Add' &&
+            item &&
+            (item.type === 'Add' ||
+              (item.type === 'Change' &&
+                Boolean(item.targetRecord) &&
+                item.status !== 'Revising' &&
+                keepsOrder(live[item.id]?.schema ?? []))) &&
             (isOpen(item) || setAsideUntil(item) || fixable(item))
           ) {
             e.preventDefault()
@@ -8209,9 +8216,9 @@ function QueueInbox({
                 <kbd>P</kbd>
               </dt>
               <dd>
-                on an addition, choose where it goes on its page: type to find a
-                listing, <kbd>↑</kbd> <kbd>↓</kbd> and <kbd>Enter</kbd> puts it
-                after that one
+                on an addition, choose where it goes on its page, or on a
+                change, move the listing: type to find a listing, <kbd>↑</kbd>{' '}
+                <kbd>↓</kbd> and <kbd>Enter</kbd> puts it after that one
               </dd>
               <dt>
                 <kbd>E</kbd>
@@ -9942,7 +9949,8 @@ function Detail({
   /** The item whose Ask box is open, and a way to open or close it. */
   askingFor: string | null
   onAskingFor: (id: string | null) => void
-  /** Bumped by P: open the Position list on an addition. */
+  /** Bumped by P: open the Position list on an addition, or on a change
+   *  to a page kept in order. */
   placeFocus: number
   /** Someone has opened that list on this addition: it no longer stands
    *  out (seePosition). */
@@ -10249,6 +10257,30 @@ function Detail({
               Object.entries(fixText).filter(([k]) => !proposedFields.has(k))
             ),
           }
+  // A change to a listing on a page kept in a manual order moves it with
+  // the Position box, which stands in for its Sort field (Bryce, 13 Dec
+  // 2026: "make position appear here"), unless the proposal or Fable
+  // already changes Sort. The box shows once it is asked for (picked from
+  // "Edit another field", or P) or Sort is edited.
+  const placeableChange =
+    item.type === 'Change' &&
+    Boolean(item.targetTable && item.targetRecord) &&
+    keepsOrder(live?.schema ?? []) &&
+    !proposedFields.has(SORT_FIELD) &&
+    !fableFields.has(SORT_FIELD)
+  const [placing, setPlacing] = useState<{
+    id: string
+    open: boolean
+  } | null>(null)
+  const placingNow = placing?.id === item.id ? placing : null
+  const placeShown =
+    placeableChange && (SORT_FIELD in extraEdits || placingNow !== null)
+  // P on a change asks for the box; once it shows, P opens its list.
+  const [seenPlaceFocus, setSeenPlaceFocus] = useState(placeFocus)
+  if (placeFocus !== seenPlaceFocus) {
+    setSeenPlaceFocus(placeFocus)
+    if (placeableChange && !placeShown) setPlacing({ id: item.id, open: true })
+  }
   const extraFields =
     item.type !== 'Change'
       ? []
@@ -10259,7 +10291,8 @@ function Detail({
           k =>
             !proposedFields.has(k) &&
             !fableFields.has(k) &&
-            !UNPICKABLE_TYPES.has(types.get(k)?.type ?? '')
+            !UNPICKABLE_TYPES.has(types.get(k)?.type ?? '') &&
+            !(placeableChange && k === SORT_FIELD)
         )
   const extraWas = (k: string): unknown =>
     draftable || !item.before || !(k in item.before)
@@ -10305,7 +10338,23 @@ function Detail({
     )
   }
   // What the picker offers: the record's other fields that can be typed
-  // into, in the table's order.
+  // into, in the table's order. Sort, on a page kept in a manual order, is
+  // Position, with where the listing sits now once the page's order is
+  // read (only when the list is opened: it is a read of the whole page).
+  const [orderFor, setOrderFor] = useState('')
+  const pageOrder = usePageOrder(
+    placeableChange && orderFor === item.id ? item.targetTable : null
+  )
+  const placeNow = (): string =>
+    pageOrder === undefined
+      ? 'Reading the page…'
+      : pageOrder === null
+        ? friendly(show(live?.fields[SORT_FIELD]))
+        : placeText(
+            pageOrder,
+            item.targetRecord ?? '',
+            sortValue(shownFields[SORT_FIELD])
+          )
   const pickable =
     item.type !== 'Change' || !live
       ? null
@@ -10317,13 +10366,19 @@ function Detail({
               !UNPICKABLE_TYPES.has(f.type) &&
               !proposedFields.has(f.name) &&
               !fableFields.has(f.name) &&
-              !extraFields.includes(f.name)
+              !extraFields.includes(f.name) &&
+              !(placeShown && f.name === SORT_FIELD)
           )
-          .map(f => ({
-            name: f.name,
-            value: friendly(show(live.fields[f.name])),
-          }))
+          .map(f =>
+            placeableChange && f.name === SORT_FIELD
+              ? { name: f.name, label: 'Position', value: placeNow() }
+              : { name: f.name, value: friendly(show(live.fields[f.name])) }
+          )
   const pickField = (name: string) => {
+    if (placeableChange && name === SORT_FIELD) {
+      setPlacing({ id: item.id, open: true })
+      return
+    }
     // A box is ticked or unticked at once; anything else opens its editor.
     if (types.get(name)?.type === 'checkbox') {
       const was = live?.fields[name] === true
@@ -11420,7 +11475,8 @@ function Detail({
         {item.type === 'Change' &&
           (nothingToApply &&
           fableChanges.length === 0 &&
-          extraFields.length === 0 ? (
+          extraFields.length === 0 &&
+          !placeShown ? (
             <p className={styles.note}>
               {item.source === 'Broom'
                 ? 'No field change proposed. Accept says the flag was right and you have dealt with it, and clears it in Airtable; Reject clears it as wrong; edit a field yourself; or ask Fable for a change.'
@@ -11616,6 +11672,43 @@ function Detail({
             </div>
           ))}
 
+        {placeShown && item.targetTable && item.targetRecord && (
+          <Position
+            key={`place:${item.id}`}
+            table={item.targetTable}
+            record={item.targetRecord}
+            name={splitTitle(item).name ?? item.title}
+            value={
+              SORT_FIELD in extraEdits
+                ? extraEdits[SORT_FIELD]
+                : shownFields[SORT_FIELD]
+            }
+            edited={SORT_FIELD in extraEdits}
+            canEdit={canChange || canFix}
+            tag="This"
+            verb={fix ? 'Saving' : 'Applying'}
+            openOnMount={placingNow?.open ?? false}
+            onOpen={() => {
+              if (placingNow?.open) setPlacing({ id: item.id, open: false })
+            }}
+            focusTick={placeFocus}
+            onChange={sort => {
+              if (fix) {
+                if (sort !== sortValue(shownFields[SORT_FIELD])) {
+                  fix(SORT_FIELD, String(sort))
+                }
+                return
+              }
+              // Back where the listing has it is not an edit.
+              const edits = { ...d.edits }
+              if (sort === sortValue(live?.fields[SORT_FIELD])) {
+                delete edits[SORT_FIELD]
+              } else edits[SORT_FIELD] = String(sort)
+              setD({ edits })
+            }}
+          />
+        )}
+
         {gone.length > 0 && (
           <p className={styles.note}>
             {item.status === 'Applied'
@@ -11634,6 +11727,7 @@ function Detail({
             canEdit={!revising || canFix}
             focusTick={fieldFocus}
             onPick={pickField}
+            onOpen={placeableChange ? () => setOrderFor(item.id) : undefined}
           />
         )}
 
