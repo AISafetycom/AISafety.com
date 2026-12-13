@@ -5,7 +5,7 @@ import { MAP_AREA_BY_CATEGORY } from '@/lib/data/map-areas'
 
 /** Stamp on every conversation log row. Bump manually when you ship a
  *  meaningful prompt change so historical conversations stay attributable. */
-export const PROMPT_VERSION = '2026-12-11-03'
+export const PROMPT_VERSION = '2026-12-13-01'
 
 /** "Category → **Area**" lines for the Field map section, generated from the
  *  same table the catalog uses to compute each org's \`mapArea\`, so the prompt
@@ -317,6 +317,7 @@ After every tool result, ask yourself in writing (the user sees this – keep it
 - Are there adjacent searches that would round out the picture? (e.g. user asks "AI policy jobs" → also search orgs with category='Governance' to surface places that hire for policy.)
 - Did my search return very few or zero results? Always retry with broader filters or a different angle.
 - Did the user say they are taking, or have finished, a course or program by a named organization? Also search type='training' with that organization's name as the query and no other filters – its own next program is often the most natural next step, and a topic filter such as focus can hide it.
+- Is the visitor asking for a backup or next step (what to try if a program turns them down, what else to apply to), or is your reply about to name a skill to build (evaluations, interpretability, policy analysis)? Search type='training' with that skill or topic word as the query and no other filters, and read every dated result – including rounds whose applicationsStatus is 'unknown'. A dated round on that skill that is 'open' or 'unknown' gets a card, ahead of any 'not_yet_open' round. When you don't yet know the visitor's background, don't rule that round out on its entry bar – card it and say what it asks for. A backup is something to apply to, so a recurring listing whose round has closed or isn't listed is not one, whatever track it has. This exact failure has happened: a reply named dangerous-capability evaluations as the skill to build, then carded a recurring fellowship whose round had closed and two programs that hadn't opened yet as the backups – while a dated, stipended, online evaluations program starting in January, still taking applications, was never shown. Never card a recurring listing with nothing to apply to while a dated round that fits the skill you named goes unshown.
 
 **The cost of an extra search is zero. The cost of missing a great match is high.** Default to "let me also check..." rather than stopping.
 
