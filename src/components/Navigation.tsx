@@ -1,7 +1,8 @@
 'use client'
 
 import Image from 'next/image'
-import Icon from './Icon'
+import Button from './Button'
+import Pill from './Pill'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import {
@@ -13,6 +14,7 @@ import {
   useState,
 } from 'react'
 import { SearchButton, SearchProvider } from './SearchTrigger'
+import { typeForPath } from '@/lib/search'
 import {
   trackNavOverflowOpen,
   type NavOverflowOpenMethod,
@@ -42,11 +44,6 @@ const navItems = [
   },
   { href: '/advisors', label: 'Advisors', icon: 'person.svg' },
   {
-    href: '/projects',
-    label: 'Volunteer projects',
-    icon: 'clipboard.svg',
-  },
-  {
     href: '/founders',
     label: 'Founder toolkit',
     icon: 'rocket.svg',
@@ -56,7 +53,7 @@ const navItems = [
 
 // Caps the visible row at 6 items — Funding and below live in the +N menu
 // (and the mobile menu, which always lists everything).
-const MIN_OVERFLOW = 6
+const MAX_VISIBLE = 6
 
 // How long the +N panel stays mounted after closing, for its exit animation.
 // Must match the transition on .nav-dropdown-closing in the CSS.
@@ -71,9 +68,7 @@ export default function Navigation({
 }) {
   const [isMenuOpen, setIsMenuOpen] = useState(false)
   const [isDropdownOpen, setIsDropdownOpen] = useState(false)
-  const [visibleCount, setVisibleCount] = useState(
-    navItems.length - MIN_OVERFLOW
-  )
+  const [visibleCount, setVisibleCount] = useState(MAX_VISIBLE)
   const pathname = usePathname()
 
   // Close the mobile menu only once the new route is actually active.
@@ -121,7 +116,7 @@ export default function Navigation({
   )
   useEffect(() => cancelDropdownClose, [cancelDropdownClose])
   const navRef = useRef<HTMLElement>(null)
-  const navOuterRef = useRef<HTMLDivElement>(null)
+  const navOuterRef = useRef<HTMLElement>(null)
   const itemRefs = useRef<(HTMLAnchorElement | null)[]>([])
   const itemWidths = useRef<number[]>([])
   const scrollInfo = useRef({
@@ -149,8 +144,7 @@ export default function Navigation({
       count++
     }
 
-    const maxVisible = navItems.length - MIN_OVERFLOW
-    setVisibleCount(Math.min(count, maxVisible))
+    setVisibleCount(Math.min(count, MAX_VISIBLE))
   }, [])
 
   // Measure item widths and calculate before the browser paints — no jitter
@@ -265,7 +259,12 @@ export default function Navigation({
     const handleScroll = () => {
       const el = navOuterRef.current
       if (!el) return
-      const y = window.scrollY
+      // Scroll measured from the nav's own starting place: with the
+      // callcongress.ai bar above it (CallBanner), the nav scrolls up with
+      // the page until the bar is gone, and only then does this logic take
+      // over, exactly as it does without the bar.
+      const above = document.getElementById('call-banner')?.offsetHeight ?? 0
+      const y = Math.max(0, window.scrollY - above)
       const { lastY, mode } = scrollInfo.current
       const goingDown = y > lastY
       const goingUp = y < lastY
@@ -338,7 +337,10 @@ export default function Navigation({
   }, [])
   return (
     <SearchProvider counts={counts} preview={preview}>
-      <div ref={navOuterRef} className={`${styles.nav} ${styles['nav-fixed']}`}>
+      <header
+        ref={navOuterRef}
+        className={`${styles.nav} ${styles['nav-fixed']}`}
+      >
         <div className={styles['nav-container']}>
           <Link href="/" className="padding-right-24px">
             <Image
@@ -352,38 +354,24 @@ export default function Navigation({
 
           <nav ref={navRef} className={styles['nav-menu']}>
             {visibleItems.map((item, i) => (
-              <Link
+              <Pill
+                as={Link}
                 key={item.href}
                 href={item.href}
-                className={styles['nav-item']}
+                icon={`/images/icons/${item.icon}`}
+                count={counts[item.href]}
                 aria-current={pathname === item.href ? 'page' : undefined}
-                ref={el => {
+                ref={(el: HTMLAnchorElement | null) => {
                   itemRefs.current[i] = el
                 }}
               >
-                <div className={styles['nav-item-icon']}>
-                  <Icon
-                    className="color-teal-bright-800"
-                    src={`/images/icons/${item.icon}`}
-                  />
-                </div>
-                <p className="paragraph-small-bold">{item.label}</p>
-                {counts[item.href] && (
-                  <p className="paragraph-xs color-teal-300">
-                    {counts[item.href]}
-                  </p>
-                )}
-              </Link>
+                {item.label}
+              </Pill>
             ))}
 
             <div
               ref={dropdownRef}
-              className={styles['nav-item-last']}
-              data-active-inside={
-                overflowItems.some(item => item.href === pathname)
-                  ? ''
-                  : undefined
-              }
+              className={styles['nav-more']}
               data-open={isDropdownOpen ? '' : undefined}
               onPointerEnter={openDropdownOnHover}
               onPointerLeave={closeDropdownOnLeave}
@@ -398,7 +386,17 @@ export default function Navigation({
                 setIsDropdownOpen(open => (touch ? !open : true))
               }}
             >
-              <p className="paragraph-small-bold">+{overflowItems.length}</p>
+              <Pill
+                as="span"
+                className={styles['nav-more-pill']}
+                data-active-inside={
+                  overflowItems.some(item => item.href === pathname)
+                    ? ''
+                    : undefined
+                }
+              >
+                +{overflowItems.length}
+              </Pill>
               {(isDropdownOpen || isDropdownClosing) && (
                 <div
                   className={`${styles['nav-dropdown']} border-plus-fill${
@@ -406,37 +404,42 @@ export default function Navigation({
                   }`}
                 >
                   {overflowItems.map(item => (
-                    <Link
+                    <Pill
+                      as={Link}
                       key={item.href}
                       href={item.href}
-                      className={styles['nav-dropdown-item']}
+                      icon={`/images/icons/${item.icon}`}
+                      count={counts[item.href]}
+                      fullWidth
+                      variant="teal-alt"
                       aria-current={pathname === item.href ? 'page' : undefined}
                       style={{ marginBottom: '8px' }}
                       onClick={() => setIsDropdownOpen(false)}
                     >
-                      <div className={styles['nav-item-icon']}>
-                        <Icon
-                          className="color-teal-bright-800"
-                          src={`/images/icons/${item.icon}`}
-                        />
-                      </div>
-                      <p className="paragraph-small-bold">{item.label}</p>
-                      {counts[item.href] && (
-                        <p className="paragraph-xs color-teal-300">
-                          {counts[item.href]}
-                        </p>
-                      )}
-                    </Link>
+                      {item.label}
+                    </Pill>
                   ))}
                 </div>
               )}
             </div>
 
-            <SearchButton
-              className={`${styles['nav-search-button']} flex items-center justify-center color-white`}
-            >
-              <Icon src="/images/icons/search-large.svg" size={24} />
-            </SearchButton>
+            <Button
+              as={SearchButton}
+              variant="clear"
+              icon="/images/icons/search-large.svg"
+              iconPosition="only"
+              // "This page" only where search can be narrowed to the page's
+              // own listings; elsewhere (homepage, /about, /donation-guide)
+              // the visitor can still pick one of the resource pages.
+              aria-label={
+                typeForPath(pathname)
+                  ? 'Search this page or site-wide'
+                  : 'Search a page or site-wide'
+              }
+              // Below, the long label would run past the right edge of the page.
+              tooltipPosition="left"
+              className={styles['nav-search-button']}
+            />
           </nav>
 
           <button
@@ -453,7 +456,7 @@ export default function Navigation({
             </span>
           </button>
         </div>
-      </div>
+      </header>
 
       <div
         className={`${styles['mobile-menu']} ${isMenuOpen ? styles['mobile-menu-visible'] : ''}`}
@@ -482,38 +485,30 @@ export default function Navigation({
         </div>
         <nav className={styles['mobile-menu-items']}>
           {navItems.map(item => (
-            <Link
+            <Pill
+              as={Link}
               key={item.href}
               href={item.href}
-              className={styles['nav-item']}
+              icon={`/images/icons/${item.icon}`}
+              count={counts[item.href]}
+              textSize="large"
+              fullWidth
+              variant="teal-alt"
               aria-current={pathname === item.href ? 'page' : undefined}
             >
-              <div className={styles['nav-item-icon']}>
-                <Icon
-                  className="color-teal-bright-800"
-                  src={`/images/icons/${item.icon}`}
-                />
-              </div>
-              <p className="paragraph-default-bold">{item.label}</p>
-              {counts[item.href] && (
-                <p className="paragraph-small color-teal-300">
-                  {counts[item.href]}
-                </p>
-              )}
-            </Link>
+              {item.label}
+            </Pill>
           ))}
-          <SearchButton
-            className={styles['nav-item']}
+          <Pill
+            as={SearchButton}
+            icon="/images/icons/search.svg"
+            textSize="large"
+            fullWidth
+            variant="teal-alt"
             onClick={() => setIsMenuOpen(false)}
           >
-            <div className={styles['nav-item-icon']}>
-              <Icon
-                className="color-teal-bright-800"
-                src="/images/icons/search.svg"
-              />
-            </div>
-            <p className="paragraph-default-bold">Search</p>
-          </SearchButton>
+            Search
+          </Pill>
         </nav>
       </div>
     </SearchProvider>

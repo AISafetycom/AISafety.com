@@ -5,6 +5,7 @@ import { readLastMonthVisitors } from '@/lib/analytics/events'
 import { fetchAllCounts } from '@/lib/data/counts'
 import { roundToFigures } from '@/lib/round-figure'
 import { withUtm } from '@/lib/utm'
+import FeedbackFormLink from '@/components/FeedbackFormLink'
 import CopyButton from './CopyButton'
 import JumpLink from './JumpLink'
 import PressLink from './PressLink'
@@ -20,6 +21,7 @@ import {
 } from './content'
 import { NEWS } from './news'
 import styles from './page.module.css'
+import Button from '@/components/Button'
 
 export const metadata: Metadata = {
   title: 'Press and media – AISafety.com',
@@ -41,7 +43,6 @@ const DIRECTORIES = [
   { path: '/media-channels', label: 'Media channels indexed' },
   { path: '/advisors', label: 'Advisors' },
   { path: '/self-study', label: 'Self-study courses' },
-  { path: '/projects', label: 'Volunteer projects' },
   { path: '/founders', label: 'Founder resources' },
 ] as const
 
@@ -149,7 +150,7 @@ export default async function MediaPage() {
 
       <h2 className="width-9-col-narrow padding-bottom-56px">
         AISafety.com is a{' '}
-        <span className="color-light-teal">nonprofit resource hub</span> for AI
+        <span className="color-teal-300">nonprofit resource hub</span> for AI
         existential safety. This page has what you need to write about us, and
         what you need to write about the field.
       </h2>
@@ -159,7 +160,7 @@ export default async function MediaPage() {
           <p className="color-white paragraph-default-bold">
             Writing about AISafety.com?
           </p>
-          <p className="paragraph-small color-teal-300">
+          <p className="paragraph-small color-teal-grey-300">
             Boilerplate, team bios, key numbers and logos are below. Press
             contact:{' '}
             <PressLink
@@ -167,36 +168,38 @@ export default async function MediaPage() {
               action="contact"
               label="Emailed the press inbox"
               newTab
-              className={styles.inlineLink}
+              className="link"
             >
               {PRESS_EMAIL}
             </PressLink>
             .
           </p>
-          <JumpLink
+          <Button
+            as={JumpLink}
+            variant="clear-border"
             targetId="boilerplate"
             label="Jumped to the boilerplate"
-            className="button-secondary"
           >
             Start with the boilerplate
-          </JumpLink>
+          </Button>
         </div>
         <div className={styles.entryCard}>
           <p className="color-white paragraph-default-bold">
             Writing about AI risk?
           </p>
-          <p className="paragraph-small color-teal-300">
+          <p className="paragraph-small color-teal-grey-300">
             Skip to the reporter resources: the field map, plain-language
             explainers, open data, and the organizations we recommend for
             questions about AI risk itself.
           </p>
-          <JumpLink
+          <Button
+            as={JumpLink}
+            variant="clear-border"
             targetId="reporter-resources"
             label="Jumped to the reporter resources"
-            className="button-secondary"
           >
             Reporter resources
-          </JumpLink>
+          </Button>
         </div>
       </div>
 
@@ -208,16 +211,17 @@ export default async function MediaPage() {
         </p>
         <div className={styles.copyBlocks}>
           {BOILERPLATE.map(block => (
-            <div key={block.id} className={styles.copyBlock}>
+            <div
+              key={block.id}
+              className={`${styles.copyBlock} border-plus-fill`}
+            >
               <div className={`${styles.copyHead} paragraph-small-bold`}>
                 <div>
                   {block.label} <span>· {wordCount(block.text)} words</span>
                 </div>
                 <CopyButton text={block.text} label={block.trackingName} />
               </div>
-              <p className={`paragraph-small ${styles.copyText}`}>
-                {block.text}
-              </p>
+              <p className="paragraph-small">{block.text}</p>
             </div>
           ))}
         </div>
@@ -241,6 +245,7 @@ export default async function MediaPage() {
           <dd>
             Nonprofit project fiscally sponsored by{' '}
             <a
+              className="hover-white"
               href={withUtm('https://www.ashgro.org/', 'Media')}
               target="_blank"
               rel="noopener noreferrer"
@@ -256,7 +261,8 @@ export default async function MediaPage() {
           <dd>
             Grants from the{' '}
             <a
-              href="https://survivalandflourishing.fund/"
+              className="hover-white"
+              href={withUtm('https://survivalandflourishing.fund/', 'Media')}
               target="_blank"
               rel="noopener noreferrer"
             >
@@ -274,14 +280,17 @@ export default async function MediaPage() {
             if (typeof count !== 'number') return null
             return (
               <FactRow key={path} label={label}>
-                <Link href={path}>{count.toLocaleString('en-US')}</Link>
+                <Link href={path} className="hover-white">
+                  {count.toLocaleString('en-US')}
+                </Link>
               </FactRow>
             )
           })}
           <dt>Sister site</dt>
           <dd>
             <a
-              href="https://aisafety.info"
+              className="hover-white"
+              href={withUtm('https://aisafety.info', 'Media')}
               target="_blank"
               rel="noopener noreferrer"
             >
@@ -304,7 +313,7 @@ export default async function MediaPage() {
             action="contact"
             label="Emailed the press inbox"
             newTab
-            className={styles.inlineLink}
+            className="link"
           >
             {PRESS_EMAIL}
           </PressLink>
@@ -324,7 +333,7 @@ export default async function MediaPage() {
                   <p className="paragraph-default-bold padding-bottom-4px">
                     {person.name}
                   </p>
-                  <p className="paragraph-small color-teal-300">
+                  <p className="paragraph-small color-teal-grey-300">
                     {person.role}
                   </p>
                 </div>
@@ -341,7 +350,7 @@ export default async function MediaPage() {
         </div>
         <p className={`paragraph-small ${styles.afterPeople}`}>
           Learn more about the AISafety.com team on our{' '}
-          <Link href="/about#team" className={styles.inlineLink}>
+          <Link href="/about#team" className="link">
             about page
           </Link>
           .
@@ -361,7 +370,7 @@ export default async function MediaPage() {
           <div className={styles.topic}>
             <p>
               Our{' '}
-              <Link href="/map" className={styles.inlineLink}>
+              <Link href="/map" className="link">
                 field map
               </Link>{' '}
               lists organizations, programs, and projects by what they work on,
@@ -378,7 +387,7 @@ export default async function MediaPage() {
                 href={withUtm('https://aisafety.info', 'Media')}
                 target="_blank"
                 rel="noopener noreferrer"
-                className={styles.inlineLink}
+                className="link"
               >
                 AISafety.info
               </a>{' '}
@@ -388,7 +397,7 @@ export default async function MediaPage() {
             </p>
             <p>
               Our{' '}
-              <Link href="/self-study" className={styles.inlineLink}>
+              <Link href="/self-study" className="link">
                 self-study list
               </Link>{' '}
               points to the primary material.
@@ -418,7 +427,7 @@ export default async function MediaPage() {
             </p>
             <p>
               Every directory is also open data: the{' '}
-              <Link href="/developers" className={styles.inlineLink}>
+              <Link href="/developers" className="link">
                 Data API
               </Link>{' '}
               serves the same listings as JSON, free, under a CC BY license.
@@ -454,7 +463,7 @@ export default async function MediaPage() {
             <li key={org.name}>
               {'before' in org && org.before}
               {org.url.startsWith('/') ? (
-                <Link href={org.url} className={styles.inlineLink}>
+                <Link href={org.url} className="link">
                   {org.name}
                 </Link>
               ) : (
@@ -462,7 +471,7 @@ export default async function MediaPage() {
                   href={withUtm(org.url, 'Media')}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className={styles.inlineLink}
+                  className="link"
                 >
                   {org.name}
                 </a>
@@ -487,11 +496,14 @@ export default async function MediaPage() {
 
         <div className={styles.assetGrid}>
           {LOGOS.map(logo => (
-            <div key={logo.id} className={styles.assetCard}>
+            <div
+              key={logo.id}
+              className={`${styles.assetCard} border-plus-fill`}
+            >
               <div
                 className={`${styles.assetPreview} ${
                   logo.on === 'dark'
-                    ? styles.onDark
+                    ? 'bg-teal-900'
                     : logo.on === 'light'
                       ? styles.onLight
                       : styles.onTile
@@ -520,7 +532,7 @@ export default async function MediaPage() {
                 <span className={`paragraph-xs ${styles.assetNote}`}>
                   {logo.note}
                 </span>
-                <div className={`paragraph-xs ${styles.assetLinks}`}>
+                <div className={`paragraph-xs link-group ${styles.assetLinks}`}>
                   {'svg' in logo && (
                     <PressLink
                       href={logo.svg}
@@ -568,22 +580,24 @@ export default async function MediaPage() {
                   unoptimized
                 />
               </PressLink>
-              <span className="paragraph-xs color-teal-300">{shot.label}</span>
+              <span className="paragraph-xs color-teal-grey-300">
+                {shot.label}
+              </span>
             </div>
           ))}
         </div>
 
         <div className={styles.kitRow}>
-          <PressLink
+          <Button
+            as={PressLink}
             href={PRESS_KIT_ZIP}
             action="download"
             label="Downloaded press kit"
-            className="button-primary"
           >
             Download everything (zip
             {kit ? `, ${(kit.zipBytes / 1_000_000).toFixed(1)} MB` : ''})
-          </PressLink>
-          <span className="paragraph-xs color-teal-300">
+          </Button>
+          <span className="paragraph-xs color-teal-grey-300">
             All logos and screenshots above, in one file.
           </span>
         </div>
@@ -594,15 +608,11 @@ export default async function MediaPage() {
         <h2>News</h2>
         <p className={`paragraph-small ${styles.lead}`}>
           What we have launched, and where it was announced. Our{' '}
-          <a
-            href="https://aisafetycom.substack.com/"
-            target="_blank"
-            rel="noopener noreferrer"
-            className={styles.inlineLink}
-          >
+          <Link href="/newsletter/updates" className="link">
             updates newsletter
-          </a>{' '}
-          goes out when we launch something new, about every two months.
+          </Link>{' '}
+          goes out when we launch a major new feature – about a few times a
+          year.
         </p>
         {coverage.length > 0 && (
           <>
@@ -627,11 +637,11 @@ export default async function MediaPage() {
               action="contact"
               label="Emailed the press inbox"
               newTab
-              className={styles.email}
+              className={`link ${styles.email}`}
             >
               {PRESS_EMAIL}
             </PressLink>
-            <p className="paragraph-small color-teal-300">
+            <p className="paragraph-small color-teal-grey-300">
               We are a small team, so please include your deadline in the
               subject line. We aim to reply within two working days.
             </p>
@@ -660,29 +670,27 @@ export default async function MediaPage() {
             </div>
             <p>
               Not a journalist?{' '}
-              <a
+              <FeedbackFormLink
+                kind="contact"
                 href="https://airtable.com/appF8XfZUGXtfi40E/pagUmmzVb8OnVvTZS/form"
-                target="_blank"
-                rel="noopener noreferrer"
-                className={styles.inlineLink}
+                className="link"
               >
                 Suggest a listing
-              </a>
+              </FeedbackFormLink>
               ,{' '}
-              <a
+              <FeedbackFormLink
+                kind="correction"
                 href="https://airtable.com/appF8XfZUGXtfi40E/pagndDvdya1DSqoxN/form"
-                target="_blank"
-                rel="noopener noreferrer"
-                className={styles.inlineLink}
+                className="link"
               >
                 report a correction
-              </a>
+              </FeedbackFormLink>
               , or{' '}
               <a
-                href="mailto:bryceerobertson@gmail.com?subject=Volunteering%20for%20AISafety.com"
+                href="https://discord.gg/faamWzPcv8"
                 target="_blank"
                 rel="noopener noreferrer"
-                className={styles.inlineLink}
+                className="link"
               >
                 volunteer
               </a>
@@ -717,7 +725,11 @@ function NewsList({ items }: { items: typeof NEWS }) {
         <li key={item.url} className={styles.newsItem}>
           <span className={styles.newsDate}>{formatDate(item.date)}</span>
           <span className={styles.newsTitle}>
-            <a href={item.url} target="_blank" rel="noopener noreferrer">
+            <a
+              href={withUtm(item.url, 'Media')}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
               {item.title}
             </a>
             <span className={styles.newsOutlet}> · {item.outlet}</span>

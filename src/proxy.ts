@@ -1,5 +1,7 @@
 import type { NextFetchEvent, NextRequest } from 'next/server'
 import { NextResponse } from 'next/server'
+import { isLiveSiteHost } from '@/lib/live-site'
+import { countryTiming } from '@/lib/call-banner'
 
 // AI assistants (ChatGPT, Claude, Perplexity, ...) fetch pages without running
 // JavaScript, so the Matomo snippet in layout.tsx never sees them. They do
@@ -31,8 +33,7 @@ export function proxy(request: NextRequest, event: NextFetchEvent) {
 
     // Only the real site reports to Matomo — preview deploys and localhost
     // would otherwise pollute the report with test hits.
-    const host = request.nextUrl.hostname
-    if (host === 'aisafety.com' || host === 'www.aisafety.com') {
+    if (isLiveSiteHost(request.nextUrl.hostname)) {
       // waitUntil: the ping happens after the response is sent, so bots (and
       // humans, if a bot UA ever overlaps) are never slowed down. Failures are
       // swallowed — analytics must never break a page.
@@ -42,11 +43,25 @@ export function proxy(request: NextRequest, event: NextFetchEvent) {
     }
   }
 
-  return NextResponse.next()
+  const response = NextResponse.next()
+
+  // The callcongress.ai banner: the visitor's country, for the script that
+  // shows the bar before the page is first drawn (src/lib/call-banner.ts).
+  // Vercel sends the header; on localhost there is none and this does
+  // nothing. A response header, not a cookie: nothing is stored.
+  const timing = countryTiming({
+    header: request.headers.get('x-vercel-ip-country'),
+    now: Date.now(),
+  })
+  if (timing) response.headers.append('Server-Timing', timing)
+
+  return response
 }
 
 export const config = {
   // Page routes only: skip API routes, Next.js internals/assets, the internal
-  // admin area, and anything with a file extension (favicon, sitemap, images).
-  matcher: ['/((?!api|_next|admin|.*\\..*).*)'],
+  // admin area, orgs' private pages and candidates' work tests
+  // (/stats/<token>, /work-test/<token>: the token never goes to Matomo), and
+  // anything with a file extension (favicon, sitemap, images).
+  matcher: ['/((?!api|_next|admin|stats/|work-test/|.*\\..*).*)'],
 }

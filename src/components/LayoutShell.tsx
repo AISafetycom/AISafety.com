@@ -5,9 +5,10 @@ import Navigation from './Navigation'
 import Footer from './Footer'
 import Assistant from './assistant/Assistant'
 import MapPreload from './MapPreload'
+import CallBanner from './CallBanner'
 
 // Routes that render without Navigation/Footer/Assistant
-const standaloneRoutes = ['/poster-map', '/admin']
+const standaloneRoutes = ['/poster-map', '/admin', '/work-test']
 
 export default function LayoutShell({
   children,
@@ -30,8 +31,12 @@ export default function LayoutShell({
 
   return (
     <>
+      {/* Visitors in the USA only, until 15 January 2027 (CallBanner). */}
+      <CallBanner />
       <Navigation counts={counts} preview={preview} />
-      {children}
+      {/* The page's own content, marked as the main landmark so screen-reader
+          users can jump straight past the menu to it. */}
+      <main>{children}</main>
       <Footer />
       <Assistant />
       <MapPreload />

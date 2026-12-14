@@ -6,9 +6,18 @@
   Founder toolkit, Recurring training) show their cards by Sort, and an
   addition with no Sort lands at the very top (Bryce, 30 Sept 2026: "we
   need a way of setting where in the list it's sorted to"). This shows
-  where it sits now among the published listings, nudges it up or down,
-  and opens the whole list to put it after any one of them. The choice is
-  an edit to Sort like any other: kept on the row, written by Publish.
+  where it sits now among the published listings and opens the whole list
+  to put it after any one of them. The choice is an edit to Sort like any
+  other: kept on the row, written by Publish.
+
+  A change on one of those pages gets the same box from "Edit another
+  field" or P, to move a listing already on the page (Bryce, 13 Dec 2026:
+  "make position appear here"); Apply writes the new Sort.
+
+  Until someone opens the list on an addition, the box stands out a little
+  (Bryce, 9 Dec 2026: "make Position highlighted subtly until clicked by
+  Rob or me – because we keep forgetting to do it"). Opening it is kept on
+  the row (seePosition), so it stops standing out for everyone.
 */
 
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -22,6 +31,7 @@ import {
 } from '@/lib/admin/queue-place'
 import styles from './queue.module.css'
 import own from './Position.module.css'
+import motion from '../motion.module.css'
 
 const API = '/api/admin/queue'
 const ORDER_TTL_MS = 2 * 60 * 1000
@@ -53,6 +63,37 @@ function readOrder(table: string): Promise<Placed[] | null> {
   return read
 }
 
+/** A page's order for the field list on a change: undefined while it is
+ *  read (or with no table), null when the page orders itself. A failed read
+ *  is logged, and the list shows no place. */
+export function usePageOrder(
+  table: string | null
+): Placed[] | null | undefined {
+  const [got, setGot] = useState<{
+    table: string
+    order: Placed[] | null
+  } | null>(null)
+  useEffect(() => {
+    if (!table) return
+    let cancelled = false
+    readOrder(table).then(
+      order => {
+        if (!cancelled) setGot({ table, order })
+      },
+      e =>
+        console.warn(
+          `[queue] The order of ${table} could not be read: ${
+            e instanceof Error ? e.message : String(e)
+          }`
+        )
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [table])
+  return table && got?.table === table ? got.order : undefined
+}
+
 type Row =
   | { kind: 'top' }
   | { kind: 'new' }
@@ -65,20 +106,37 @@ export default function Position({
   value,
   edited,
   canEdit,
+  unseen = false,
   focusTick,
   onChange,
+  onOpen,
+  tag = 'New',
+  verb = 'Publishing',
+  openOnMount = false,
 }: {
   table: string
   record: string
-  /** The addition's name, for its own row in the list. */
+  /** The listing's name, for its own row in the list. */
   name: string
   /** Its Sort as the page holds it: an edit's text, or the record's. */
   value: unknown
   edited: boolean
   canEdit: boolean
+  /** Nobody has opened the list on this addition yet, and its place is
+   *  not edited: the box stands out until someone does. */
+  unseen?: boolean
   /** Bumped by P: open the list. */
   focusTick: number
   onChange: (sort: number) => void
+  /** The list was opened. */
+  onOpen?: () => void
+  /** The mark on the listing's own row: New for an addition. */
+  tag?: string
+  /** What makes room for it ("Publishing moves … down one"). */
+  verb?: string
+  /** Open the list as soon as the page's order is read: the box was just
+   *  asked for. */
+  openOnMount?: boolean
 }) {
   const [order, setOrder] = useState<Placed[] | null | undefined>(undefined)
   const [error, setError] = useState<string | null>(null)
@@ -112,6 +170,8 @@ export default function Position({
     () => (order ?? []).filter(p => p.id !== record),
     [order, record]
   )
+  // A listing already on the page goes by the name the page has for it.
+  const ownName = order?.find(p => p.id === record)?.name ?? name
   const sort = sortValue(value)
   const slot = slotOf(list, sort)
   // A listing with no Sort sits above every numbered one, so nothing can
@@ -155,16 +215,24 @@ export default function Position({
     const mine = rows.findIndex(r => r.kind === 'new')
     setCursor(mine > 0 ? mine - 1 : mine + 1)
     setOpen(true)
+    onOpen?.()
   }
 
-  // P opens the list (a tick from the page; the first value is not a press).
-  const seenTick = useRef(focusTick)
+  // P opens the list (a tick from the page; the first value is not a
+  // press), once the page's order is read: a press before that waits for
+  // it, as does a box that opens with its list.
+  const [seenTick, setSeenTick] = useState(focusTick)
+  const [wantOpen, setWantOpen] = useState(openOnMount)
+  if (focusTick !== seenTick) {
+    setSeenTick(focusTick)
+    setWantOpen(true)
+  }
   useEffect(() => {
-    if (focusTick === seenTick.current) return
-    seenTick.current = focusTick
+    if (!wantOpen || order === undefined) return
+    setWantOpen(false)
     show()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [focusTick])
+  }, [wantOpen, order])
 
   useEffect(() => {
     if (!open) return
@@ -238,38 +306,20 @@ export default function Position({
     )
 
   return (
-    <section className={own.position} ref={panelRef}>
+    <section
+      className={`${own.position} ${
+        unseen && canEdit && order !== undefined ? own.unseen : ''
+      }`}
+      ref={panelRef}
+    >
       <span className={styles.label}>Position on the page</span>
       <div className={own.line}>
         {summary}
-        {order !== undefined && (
-          <span className={own.sortNumber}>
-            {sort === null ? 'no Sort' : `Sort ${sort}`}
-            {edited && <em className={styles.edited}>edited</em>}
-          </span>
+        {order !== undefined && edited && (
+          <em className={styles.edited}>edited</em>
         )}
         {order !== undefined && canEdit && (
           <span className={own.controls}>
-            <button
-              type="button"
-              className={own.nudge}
-              title="Up one place"
-              aria-label="Up one place"
-              disabled={sort === null || slot <= unsorted}
-              onClick={() => place(slot - 1)}
-            >
-              <Icon src="/images/icons/arrow-up.svg" size={16} />
-            </button>
-            <button
-              type="button"
-              className={own.nudge}
-              title="Down one place"
-              aria-label="Down one place"
-              disabled={slot >= list.length}
-              onClick={() => place(slot + 1)}
-            >
-              <Icon src="/images/icons/arrow-down.svg" size={16} />
-            </button>
             <button
               type="button"
               className={own.move}
@@ -283,14 +333,14 @@ export default function Position({
       </div>
       {moves.length > 0 && (
         <p className={styles.note}>
-          Publishing moves <b>{moves[0].name}</b>
+          {verb} moves <b>{moves[0].name}</b>
           {moves.length > 1 ? ` and ${moves.length - 1} more` : ''} down one to
           make room.
         </p>
       )}
 
       {open && (
-        <div className={own.panel}>
+        <div className={`${own.panel} ${motion.pop}`}>
           <input
             ref={inputRef}
             className={styles.input}
@@ -330,9 +380,8 @@ export default function Position({
                     }}
                     className={`${own.row} ${own.rowNew}`}
                   >
-                    <span className={own.tag}>New</span>
-                    <span className={own.rowName}>{name}</span>
-                    <span className={own.rowSort}>{sort ?? '—'}</span>
+                    <span className={own.tag}>{tag}</span>
+                    <span className={own.rowName}>{ownName}</span>
                   </li>
                 )
               }
@@ -355,7 +404,6 @@ export default function Position({
                       {row.p.featured && (
                         <span className={own.featured}>Featured</span>
                       )}
-                      <span className={own.rowSort}>{row.p.sort ?? '—'}</span>
                     </>
                   )}
                   <span className={own.after}>

@@ -84,7 +84,7 @@ export const PAGES: PageInfo[] = [
     path: '/communities',
     title: 'Communities',
     purpose:
-      'There are many groups dedicated to discussing and contributing to AI safety, both online and in-person. We recommend joining a few.',
+      'There are many groups dedicated to discussing and contributing to AI safety, both online and in-person. We recommend joining a few. The page has its own interactive world map with a pin for each active local group – one tied to a place, whether it meets in person or online. Below the map, cards of every community sit under two tabs: Online (communities anyone anywhere can join) and Local (groups tied to a place); the map\'s "View online communities" button scrolls to the Online tab. On this page, "the map" or "this map" means that communities map, not the Field map.',
     audience: 'People wanting to connect with others in AI safety.',
     greeting:
       'Looking for a community? Tell me your platform, focus, or topic and I can find a fit.',
@@ -149,20 +149,6 @@ export const PAGES: PageInfo[] = [
       'Incubators I can apply to',
       'Fiscal sponsors',
       "I'm starting an AI safety nonprofit",
-    ],
-  },
-  {
-    path: '/projects',
-    title: 'Volunteer projects',
-    purpose:
-      'Initiatives seeking your volunteer help. These projects are focused on supporting and improving the AI safety field.',
-    audience: 'People with time to volunteer on AI safety work.',
-    greeting:
-      'Want to volunteer on AI safety work? I can match you to an active project.',
-    chips: [
-      'I can code – show me projects',
-      'Non-technical ways to volunteer',
-      'Projects needing the least time',
     ],
   },
   {

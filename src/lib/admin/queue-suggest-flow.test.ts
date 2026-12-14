@@ -1,0 +1,1183 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+// "Bryce checks first" end to end against a stand-in for Airtable: one
+// Queue row and its listing held in memory, every request recorded. A
+// suggestion, taking it back, confirming it (with both names kept), the
+// check that stops a confirm once the item has changed, and a question
+// with its answer. No request ever leaves the test.
+
+const mocks = vi.hoisted(() => ({
+  listAll: vi.fn(),
+  airtableRequest: vi.fn(),
+}))
+vi.mock('@vercel/blob', () => ({ put: vi.fn(), list: vi.fn() }))
+vi.mock('./airtable', () => ({
+  airtableRequest: mocks.airtableRequest,
+  listAll: mocks.listAll,
+  isRecordId: (id: string) => /^rec[A-Za-z0-9]{14}$/.test(id),
+}))
+vi.mock('next/cache', () => ({
+  revalidateTag: vi.fn(),
+  revalidatePath: vi.fn(),
+  unstable_cache: (fn: unknown) => fn,
+}))
+vi.mock('./session', () => ({ sealToken: vi.fn() }))
+vi.mock('@/lib/assistant/catalog', () => ({ getCatalog: vi.fn() }))
+
+import {
+  acceptItem,
+  answerItem,
+  askItem,
+  deleteItem,
+  fixItem,
+  getQueueItem,
+  laterItem,
+  LIST_FORMULA,
+  listQueue,
+  QueueError,
+  rejectItem,
+  requireSuggestionSeen,
+  saveEdits,
+  sendBackItem,
+  suggestItem,
+  undoItem,
+  withdrawItem,
+  type QueueItem,
+  type SuggestInput,
+} from './queue'
+import {
+  isWaiting,
+  plainConfirm,
+  standingBack,
+  type Decided,
+  type Print,
+} from './queue-suggest'
+
+const QUEUE = 'tblonlKwIFJ7Aa8QN'
+const EVENTS = 'tblXbN9swwldwq8f7'
+const ID = 'recQUEUEROW000001'
+const RECORD = 'recLISTING0000001'
+const F = {
+  title: 'fldeRsOE3DM3R2vbX',
+  type: 'fldBc9YIDhjmu58f3',
+  source: 'flddKkVy62MAZ8M0J',
+  status: 'fldTXGYOoXcUApaI2',
+  page: 'fldAMyLjM8CnXSRPX',
+  targetTable: 'fld45SUjstUZROuXl',
+  targetRecord: 'fldszXtLdUijgFG4l',
+  proposal: 'fldgl9Ny2jnu8T0Da',
+  verdict: 'fld835yJytaSRAuvB',
+  replyDraft: 'fld8lCAVyjDEVZ8VV',
+  rejectReason: 'fldYa0cnc5rQxAfAa',
+  rejectReply: 'fldUQqwJn7btv6EBP',
+  edits: 'fldzCgKQbopgcbrwq',
+  decidedAt: 'fldtt7z4lYvAR5t94',
+  reviewAgainOn: 'fldm9eFBj0iWuN23P',
+  error: 'fldrJcvFN3FCcyQPn',
+  history: 'fldjRsqYJAwR6CXpA',
+  forBryce: 'fldWFnmC0u06GNC6B',
+}
+const ROB = 'Rob Grayson'
+const BRYCE = 'Bryce'
+
+let row: Record<string, unknown>
+let listing: Record<string, unknown>
+let writes: { method: string; path: string; fields?: Record<string, unknown> }[]
+
+beforeEach(() => {
+  process.env.AIRTABLE_TOKEN = 'test-token'
+  process.env.AIRTABLE_BASE_ID = 'appTest'
+  // The table's columns, for the needed-field check.
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () =>
+      Response.json({
+        tables: [
+          {
+            id: EVENTS,
+            primaryFieldId: 'fldName',
+            fields: [
+              { id: 'fldName', name: 'Name', type: 'singleLineText' },
+              { id: 'fldLogo', name: 'Logo', type: 'multipleAttachments' },
+              { id: 'fldHost', name: 'Host name', type: 'singleLineText' },
+            ],
+          },
+        ],
+      })
+    )
+  )
+  row = {
+    [F.title]: 'AI Safety Forum',
+    [F.type]: 'Add',
+    [F.source]: 'Form',
+    [F.status]: 'Pending',
+    [F.page]: '/events',
+    [F.targetTable]: EVENTS,
+    [F.targetRecord]: RECORD,
+    [F.verdict]: 'Publish',
+    [F.replyDraft]: 'Thanks, it is listed now.',
+    [F.edits]: JSON.stringify({ Name: 'AI Safety Forum' }),
+    [F.proposal]: JSON.stringify({
+      fields: { Name: 'AI Safety Forum' },
+      reply: { to: 'host@example.org', name: 'Host' },
+    }),
+  }
+  listing = {
+    Name: 'AI Safety Forum',
+    'Host name': 'Forum team',
+    Logo: [{ url: 'https://example.org/logo.png' }],
+  }
+  writes = []
+  mocks.listAll.mockReset()
+  mocks.listAll.mockResolvedValue([])
+  mocks.airtableRequest.mockReset()
+  mocks.airtableRequest.mockImplementation(
+    async (path: string, init?: RequestInit) => {
+      const method = init?.method ?? 'GET'
+      const body = init?.body
+        ? (JSON.parse(String(init.body)) as { fields: Record<string, unknown> })
+        : null
+      if (method !== 'GET') writes.push({ method, path, fields: body?.fields })
+      if (path.startsWith(`${QUEUE}/${ID}`)) {
+        for (const [k, v] of Object.entries(body?.fields ?? {})) {
+          if (v === null) delete row[k]
+          else row[k] = v
+        }
+        return Response.json({
+          id: ID,
+          createdTime: '2026-11-29T00:00:00.000Z',
+          fields: row,
+        })
+      }
+      if (path.startsWith(`${EVENTS}/${RECORD}`)) {
+        Object.assign(listing, body?.fields ?? {})
+        return Response.json({ id: RECORD, fields: listing })
+      }
+      return new Response('not here', { status: 404 })
+    }
+  )
+})
+
+const current = async (): Promise<QueueItem> => {
+  const i = await getQueueItem(ID)
+  if (!i) throw new Error('row gone')
+  return i
+}
+const history = () =>
+  JSON.parse(String(row[F.history] ?? '[]')) as {
+    did: string
+    by: string | null
+    suggested?: { by: string | null; did: string }
+    note?: string
+  }[]
+/** The decided record on the row, for Rob. */
+const decided = async (): Promise<Decided> => {
+  const fb = (await current()).forBryce
+  if (fb?.kind !== 'decided') throw new Error(`no decided record: ${fb?.kind}`)
+  return fb
+}
+const last = () => history()[history().length - 1]
+
+function suggestion(over: Partial<SuggestInput> = {}): SuggestInput {
+  return {
+    did: 'accept',
+    edits: { Name: 'AI Safety Forum 2027' },
+    replyDraft: 'Thanks, it is on /events now.',
+    keep: [],
+    publicWording: null,
+    reason: 'In scope and every field checks out',
+    rejectReply: null,
+    ...over,
+  }
+}
+
+describe('a suggestion', () => {
+  it('leaves the row Pending and writes nothing but the row’s own fields', async () => {
+    await suggestItem(await current(), suggestion(), ROB)
+    // One write, to the Queue row: no Publish?, no status, no decision.
+    expect(writes.map(w => `${w.method} ${w.path.split('?')[0]}`)).toEqual([
+      `PATCH ${QUEUE}/${ID}`,
+    ])
+    expect(Object.keys(writes[0].fields ?? {}).sort()).toEqual(
+      [F.edits, F.replyDraft, F.forBryce, F.history].sort()
+    )
+    expect(listing['Publish?']).toBeUndefined()
+    const now = await current()
+    expect(now.status).toBe('Pending')
+    expect(now.decidedAt).toBeNull()
+    expect(now.edits).toEqual({ Name: 'AI Safety Forum 2027' })
+    expect(now.replyDraft).toBe('Thanks, it is on /events now.')
+    expect(now.forBryce).toMatchObject({
+      kind: 'suggest',
+      by: ROB,
+      did: 'accept',
+      reason: 'In scope and every field checks out',
+      edited: ['Name'],
+    })
+    expect(last()).toMatchObject({
+      did: 'suggest',
+      by: ROB,
+      suggested: { by: ROB, did: 'accept' },
+    })
+  })
+
+  it('runs the decision’s own checks at once and writes nothing on a refusal', async () => {
+    delete listing['Host name']
+    await expect(
+      suggestItem(await current(), suggestion(), ROB)
+    ).rejects.toMatchObject({
+      status: 422,
+      message: expect.stringContaining('Host name'),
+    })
+    expect(writes).toEqual([])
+    // Delete is refused on a live listing, as Delete itself is.
+    listing['Host name'] = 'Forum team'
+    listing['Publish?'] = true
+    await expect(
+      suggestItem(await current(), suggestion({ did: 'delete' }), ROB)
+    ).rejects.toMatchObject({ status: 409 })
+    expect(writes).toEqual([])
+  })
+
+  it('refuses a second one while the first waits, and a decided item', async () => {
+    await suggestItem(await current(), suggestion(), ROB)
+    await expect(
+      suggestItem(await current(), suggestion({ did: 'reject' }), ROB)
+    ).rejects.toMatchObject({ status: 409 })
+    row[F.status] = 'Applied'
+    delete row[F.forBryce]
+    await expect(
+      suggestItem(await current(), suggestion(), ROB)
+    ).rejects.toMatchObject({ status: 409 })
+  })
+
+  it('can be taken back by its author until someone acts', async () => {
+    await suggestItem(await current(), suggestion({ did: 'later' }), ROB)
+    // Another teammate whose decisions are checked first can't take it back.
+    await expect(
+      withdrawItem(await current(), 'Sam Lee', false)
+    ).rejects.toMatchObject({ status: 403 })
+    await withdrawItem(await current(), ROB, false)
+    const now = await current()
+    expect(now.forBryce).toBeNull()
+    expect(now.status).toBe('Pending')
+    expect(now.reviewAgainOn).toBeNull()
+    expect(last()).toMatchObject({
+      did: 'withdraw',
+      by: ROB,
+      suggested: { by: ROB, did: 'later' },
+    })
+    // Nothing left to take back.
+    await expect(
+      withdrawItem(await current(), ROB, false)
+    ).rejects.toMatchObject({ status: 409 })
+  })
+
+  it('can be dismissed by someone with full edit, on a row a bot closed', async () => {
+    await suggestItem(await current(), suggestion(), ROB)
+    row[F.status] = 'Closed'
+    row[F.error] = 'Published outside the queue'
+    await withdrawItem(await current(), BRYCE, true)
+    expect((await current()).forBryce).toBeNull()
+    expect(last()).toMatchObject({
+      did: 'withdraw',
+      by: BRYCE,
+      suggested: { by: ROB, did: 'accept' },
+    })
+  })
+
+  it('locks the item for its author: edits wait until it is taken back', async () => {
+    await suggestItem(await current(), suggestion(), ROB)
+    await expect(
+      saveEdits(await current(), { Name: 'Changed' }, undefined, ['Name'], {
+        by: ROB,
+        checkFirst: true,
+      })
+    ).rejects.toMatchObject({ status: 409 })
+  })
+
+  it('locks it for anyone else who can only suggest, a new name included', async () => {
+    await suggestItem(await current(), suggestion(), ROB)
+    const before = row[F.edits]
+    await expect(
+      saveEdits(await current(), { Name: 'Changed' }, undefined, ['Name'], {
+        by: 'Robert Grayson',
+        checkFirst: true,
+      })
+    ).rejects.toMatchObject({
+      status: 409,
+      message: expect.stringContaining(
+        'Rob suggested Publish on this, and it waits for Bryce'
+      ),
+    })
+    expect(row[F.edits]).toBe(before)
+  })
+})
+
+describe('confirming a suggestion', () => {
+  it('Publish: goes live, leaves Rob the decision in the same write, keeps both names', async () => {
+    await suggestItem(await current(), suggestion(), ROB)
+    const item = await current()
+    const s = item.forBryce
+    if (s?.kind !== 'suggest') throw new Error('no suggestion')
+    requireSuggestionSeen(item, s.at)
+    writes = []
+    await acceptItem(item, item.edits ?? {}, item.replyDraft, [], null, BRYCE)
+    expect(listing['Publish?']).toBe(true)
+    const rowWrites = writes.filter(w => w.path.startsWith(QUEUE))
+    const final = rowWrites[rowWrites.length - 1].fields ?? {}
+    expect(final[F.status]).toBe('Applied')
+    expect(JSON.parse(String(final[F.forBryce]))).toMatchObject({
+      kind: 'decided',
+    })
+    expect(F.history in final).toBe(true)
+    const d = await decided()
+    expect(d).toMatchObject({
+      by: ROB,
+      decidedBy: BRYCE,
+      did: 'accept',
+      suggested: 'accept',
+      note: null,
+      changes: [],
+    })
+    expect(plainConfirm(d)).toBe(true)
+    expect(last()).toMatchObject({
+      did: 'accept',
+      by: BRYCE,
+      suggested: { by: ROB, did: 'accept' },
+    })
+    expect(last().note).toBeUndefined()
+  })
+
+  it('Reject: as suggested, with the decider’s and the suggester’s names', async () => {
+    await suggestItem(
+      await current(),
+      suggestion({
+        did: 'reject',
+        reason: 'Not about AI safety',
+        rejectReply: 'Thanks, but it is outside what the site lists.',
+      }),
+      ROB
+    )
+    const item = await current()
+    requireSuggestionSeen(item, item.forBryce?.at ?? null)
+    expect(item.forBryce).toMatchObject({
+      reason: 'Not about AI safety',
+      rejectReply: 'Thanks, but it is outside what the site lists.',
+    })
+    await rejectItem(
+      item,
+      'Not about AI safety',
+      'Thanks, but it is outside what the site lists.',
+      BRYCE
+    )
+    const now = await current()
+    expect(now.status).toBe('Rejected')
+    expect(now.rejectReason).toBe('Not about AI safety')
+    expect(await decided()).toMatchObject({
+      did: 'reject',
+      suggested: 'reject',
+      reason: 'Not about AI safety',
+      changes: [],
+    })
+    expect(last()).toMatchObject({
+      did: 'reject',
+      by: BRYCE,
+      suggested: { by: ROB, did: 'reject' },
+    })
+  })
+
+  it('deciding differently keeps what was suggested', async () => {
+    await suggestItem(await current(), suggestion(), ROB)
+    const item = await current()
+    requireSuggestionSeen(item, item.forBryce?.at ?? null)
+    await laterItem(item, BRYCE)
+    const d = await decided()
+    expect(d).toMatchObject({ did: 'later', suggested: 'accept', changes: [] })
+    expect(plainConfirm(d)).toBe(false)
+    expect(last()).toMatchObject({
+      did: 'later',
+      by: BRYCE,
+      suggested: { by: ROB, did: 'accept' },
+    })
+  })
+
+  it('Delete: closes the row and leaves Rob the decision', async () => {
+    await suggestItem(await current(), suggestion({ did: 'delete' }), ROB)
+    const item = await current()
+    await deleteItem(item, BRYCE, 'Thanks for catching it')
+    const now = await current()
+    expect(now.status).toBe('Closed')
+    expect(await decided()).toMatchObject({
+      did: 'delete',
+      suggested: 'delete',
+      note: 'Thanks for catching it',
+    })
+    expect(last()).toMatchObject({
+      did: 'delete',
+      suggested: { by: ROB },
+      note: 'Thanks for catching it',
+    })
+  })
+})
+
+// Bryce, 9 Dec 2026: "Rob should see what changes I made before publishing
+// … he definitely needs to know what the decision is … I should be able to
+// write a note to him, because he needs to learn from my decisions".
+describe('what goes back to Rob', () => {
+  const suggestThenOpen = async (over: Partial<SuggestInput> = {}) => {
+    await suggestItem(await current(), suggestion(over), ROB)
+    return current()
+  }
+
+  it('keeps what Rob sent on the suggestion itself', async () => {
+    const item = await suggestThenOpen()
+    expect(item.forBryce).toMatchObject({
+      sentEdits: { Name: 'AI Safety Forum 2027' },
+      sentReply: 'Thanks, it is on /events now.',
+    })
+  })
+
+  it('names each field Bryce changed from Rob’s, with both values, and his note', async () => {
+    await suggestThenOpen()
+    // Bryce edits before he decides: his edits go onto the row first.
+    await saveEdits(
+      await current(),
+      { Name: 'AI Safety Forum, 2027', 'Host name': 'The Forum team' },
+      'Thanks! It is on the site now.',
+      ['Name', 'Host name'],
+      { by: BRYCE, checkFirst: false }
+    )
+    const item = await current()
+    requireSuggestionSeen(item, item.forBryce?.at ?? null)
+    await acceptItem(
+      item,
+      item.edits ?? {},
+      'Thanks! It is on the site now.',
+      [],
+      null,
+      BRYCE,
+      '  Commas between a name and a year, please.  '
+    )
+    const d = await decided()
+    expect(d.note).toBe('Commas between a name and a year, please.')
+    expect(d.changes).toEqual([
+      {
+        field: 'Name',
+        from: 'AI Safety Forum 2027',
+        to: 'AI Safety Forum, 2027',
+      },
+      // Rob left it alone: his value is the record's own.
+      { field: 'Host name', from: 'Forum team', to: 'The Forum team' },
+      {
+        field: 'Reply draft',
+        from: 'Thanks, it is on /events now.',
+        to: 'Thanks! It is on the site now.',
+      },
+    ])
+    expect(plainConfirm(d)).toBe(false)
+    // The note outlives Rob's Got it, on the History line.
+    expect(last()).toMatchObject({
+      did: 'accept',
+      note: 'Commas between a name and a year, please.',
+    })
+  })
+
+  it('a field Bryce put back as it was shows the record’s value as his', async () => {
+    const item = await suggestThenOpen()
+    await acceptItem(item, {}, item.replyDraft, [], null, BRYCE)
+    expect((await decided()).changes).toEqual([
+      { field: 'Name', from: 'AI Safety Forum 2027', to: 'AI Safety Forum' },
+    ])
+  })
+
+  it('a suggestion from before Rob’s edits were kept is read from the row before Bryce’s first save', async () => {
+    const item = await suggestThenOpen()
+    const fb = item.forBryce
+    if (fb?.kind !== 'suggest') throw new Error('no suggestion')
+    const { sentEdits: _e, sentReply: _r, ...old } = fb
+    row[F.forBryce] = JSON.stringify(old)
+    await saveEdits(
+      await current(),
+      { Name: 'AI Safety Forum, 2027' },
+      undefined,
+      ['Name'],
+      { by: BRYCE, checkFirst: false }
+    )
+    expect((await current()).forBryce).toMatchObject({
+      sentEdits: { Name: 'AI Safety Forum 2027' },
+    })
+    const now = await current()
+    await acceptItem(now, now.edits ?? {}, now.replyDraft, [], null, BRYCE)
+    expect((await decided()).changes).toEqual([
+      {
+        field: 'Name',
+        from: 'AI Safety Forum 2027',
+        to: 'AI Safety Forum, 2027',
+      },
+    ])
+  })
+
+  it('a Reject instead of Rob’s Publish: the call, and the reason', async () => {
+    const item = await suggestThenOpen()
+    await rejectItem(item, 'Not about AI safety', null, BRYCE)
+    expect(await decided()).toMatchObject({
+      did: 'reject',
+      suggested: 'accept',
+      reason: 'Not about AI safety',
+      changes: [],
+    })
+  })
+
+  it('Rob’s Reject with another reason and decline text', async () => {
+    const item = await suggestThenOpen({
+      did: 'reject',
+      reason: 'Too small',
+      rejectReply: 'Thanks, but it is too small for the site.',
+    })
+    await rejectItem(
+      item,
+      'Not about AI safety',
+      'Thanks, but it is outside what the site lists.',
+      BRYCE
+    )
+    expect((await decided()).changes).toEqual([
+      { field: 'Reject reason', from: 'Too small', to: 'Not about AI safety' },
+      {
+        field: 'Decline text',
+        from: 'Thanks, but it is too small for the site.',
+        to: 'Thanks, but it is outside what the site lists.',
+      },
+    ])
+  })
+
+  it('Got it clears it, by Rob alone, with no History line', async () => {
+    const item = await suggestThenOpen()
+    await acceptItem(item, item.edits ?? {}, item.replyDraft, [], null, BRYCE)
+    const lines = history().length
+    await expect(
+      withdrawItem(await current(), 'Sam Lee', false)
+    ).rejects.toMatchObject({ status: 403 })
+    await withdrawItem(await current(), ROB, false)
+    expect((await current()).forBryce).toBeNull()
+    expect(history().length).toBe(lines)
+  })
+
+  it('an Undo takes it away with the decision', async () => {
+    const item = await suggestThenOpen()
+    await acceptItem(item, item.edits ?? {}, item.replyDraft, [], null, BRYCE)
+    await undoItem(await current(), BRYCE)
+    expect((await current()).forBryce).toBeNull()
+  })
+
+  it('a field fixed after it went live is added, marked after', async () => {
+    const item = await suggestThenOpen()
+    await acceptItem(item, item.edits ?? {}, item.replyDraft, [], null, BRYCE)
+    await fixItem(await current(), { 'Host name': 'The Forum team' }, BRYCE)
+    expect((await decided()).changes).toEqual([
+      {
+        field: 'Host name',
+        from: 'Forum team',
+        to: 'The Forum team',
+        after: true,
+      },
+    ])
+    // Read and cleared: a later fix starts a new one about the Publish.
+    await withdrawItem(await current(), ROB, false)
+    await fixItem(await current(), { 'Host name': 'Forum crew' }, BRYCE)
+    expect(await decided()).toMatchObject({
+      by: ROB,
+      did: 'accept',
+      suggested: 'accept',
+      changes: [
+        {
+          field: 'Host name',
+          from: 'The Forum team',
+          to: 'Forum crew',
+          after: true,
+        },
+      ],
+    })
+  })
+
+  it('nothing goes back when the decider is the one who suggested it', async () => {
+    const item = await suggestThenOpen()
+    await acceptItem(item, item.edits ?? {}, item.replyDraft, [], null, ROB)
+    expect((await current()).forBryce).toBeNull()
+  })
+})
+
+describe('the check before a confirm (412)', () => {
+  const suggested = async () => {
+    await suggestItem(await current(), suggestion(), ROB)
+    const s = (await current()).forBryce
+    if (s?.kind !== 'suggest') throw new Error('no suggestion')
+    return s.at
+  }
+  const refusal = async (seen: string | null) => {
+    try {
+      requireSuggestionSeen(await current(), seen)
+      return null
+    } catch (e) {
+      return e as { status: number; message: string }
+    }
+  }
+
+  it('passes when the page showed this suggestion on the item as it is', async () => {
+    const at = await suggested()
+    expect(await refusal(at)).toBeNull()
+  })
+
+  it('refuses a page that loaded before the suggestion', async () => {
+    await suggested()
+    expect(await refusal(null)).toMatchObject({
+      status: 412,
+      message: expect.stringContaining('Rob suggested Publish'),
+    })
+    expect(await refusal('2026-11-01T00:00:00.000Z')).toMatchObject({
+      status: 412,
+    })
+  })
+
+  it('refuses once the verdict, the edits or the reply draft changed', async () => {
+    const at = await suggested()
+    row[F.verdict] = 'Unsure'
+    expect(await refusal(at)).toMatchObject({
+      status: 412,
+      message: expect.stringContaining('Its verdict changed'),
+    })
+    row[F.verdict] = 'Publish'
+    row[F.edits] = JSON.stringify({ Name: 'Something else' })
+    expect(await refusal(at)).toMatchObject({
+      status: 412,
+      message: expect.stringContaining('The edits changed'),
+    })
+    row[F.edits] = JSON.stringify({ Name: 'AI Safety Forum 2027' })
+    row[F.replyDraft] = 'A different reply'
+    expect((await refusal(at))?.message).toContain('The reply draft changed')
+    row[F.replyDraft] = 'Thanks, it is on /events now.'
+    row[F.targetRecord] = 'recSOMETHINGELSE1'
+    expect((await refusal(at))?.message).toContain(
+      'The listing it is about changed'
+    )
+  })
+
+  it('ignores what the bots rewrite on the Proposal all day', async () => {
+    const at = await suggested()
+    const proposal = JSON.parse(String(row[F.proposal]))
+    row[F.proposal] = JSON.stringify({
+      ...proposal,
+      placed: { at: '2026-11-30T04:00:00.000Z' },
+      field_flags: { flags: [] },
+    })
+    expect(await refusal(at)).toBeNull()
+    // Edits stored in another key order are the same edits.
+    expect(await refusal(at)).toBeNull()
+  })
+
+  it('ignores the Mac renewing a copied logo’s link on a Change', async () => {
+    // A logo fix, as Broom files one (The Midas Project, 11 Dec 2026).
+    const logoFix = (url: string) => ({
+      kind: 'change',
+      table: EVENTS,
+      record: RECORD,
+      changes: [
+        {
+          table: EVENTS,
+          record: RECORD,
+          field: 'Logo',
+          from: 'old.svg',
+          to: [{ url, filename: 'forum.webp' }],
+          copy_from: {
+            table: QUEUE,
+            record: ID,
+            filename: 'forum.webp',
+            field: 'Logo',
+          },
+        },
+      ],
+    })
+    row[F.type] = 'Change'
+    row[F.source] = 'Broom'
+    row[F.verdict] = 'Fix'
+    row[F.proposal] = JSON.stringify(
+      logoFix(
+        'https://v5.airtableusercontent.com/v3/u/60/60/1/first/forum.webp'
+      )
+    )
+    const at = await suggested()
+    // Two hours on, the pictures duty writes the same picture's new link.
+    row[F.proposal] = JSON.stringify(
+      logoFix(
+        'https://v5.airtableusercontent.com/v3/u/60/60/2/second/forum.webp'
+      )
+    )
+    expect(await refusal(at)).toBeNull()
+    // A different picture is still a change.
+    const other = logoFix('https://v5.airtableusercontent.com/x/other.webp')
+    other.changes[0].copy_from.filename = 'other.webp'
+    row[F.proposal] = JSON.stringify(other)
+    expect((await refusal(at))?.message).toContain(
+      'The proposed changes changed after Rob suggested Apply'
+    )
+  })
+
+  it('follows the decider’s own edits, so their confirm still goes', async () => {
+    const at = await suggested()
+    await saveEdits(
+      await current(),
+      { Name: 'AI Safety Forum, 2027' },
+      'Thanks! It is on the site now.',
+      ['Name'],
+      { by: BRYCE, checkFirst: false }
+    )
+    expect(await refusal(at)).toBeNull()
+    expect((await current()).edits).toEqual({ Name: 'AI Safety Forum, 2027' })
+  })
+
+  it('but not over a change from elsewhere first', async () => {
+    const at = await suggested()
+    row[F.edits] = JSON.stringify({ Name: 'Changed by the chat' })
+    await saveEdits(
+      await current(),
+      { Name: 'AI Safety Forum, 2027' },
+      undefined,
+      ['Name'],
+      { by: BRYCE, checkFirst: false }
+    )
+    expect((await refusal(at))?.status).toBe(412)
+  })
+
+  it('follows each part by itself: a reply the Mac rewrote leaves the edits free', async () => {
+    const at = await suggested()
+    // The week duty rewrites the reply draft on Monday.
+    row[F.replyDraft] = 'Thanks, it goes out in the newsletter this week.'
+    await saveEdits(
+      await current(),
+      { Name: 'AI Safety Forum, 2027' },
+      undefined,
+      ['Name'],
+      { by: BRYCE, checkFirst: false }
+    )
+    const r = await refusal(at)
+    expect(r?.status).toBe(412)
+    expect(r?.message).toMatch(/^The reply draft changed after Rob/)
+  })
+
+  // Reviews of 27 Nov 2026: a part that changed after the suggestion used to
+  // stop every press for good, with no way out but Take back.
+  describe('once the page has read the item again', () => {
+    const recheckOf = (e: unknown) =>
+      (e as QueueError).extra?.recheck as { at: string; print?: Print }
+    const refused = async (seen: string | null, seenPrint: Print | null) => {
+      try {
+        requireSuggestionSeen(await current(), seen, seenPrint)
+        return null
+      } catch (e) {
+        return e as QueueError
+      }
+    }
+
+    it('lets the next press through, and stops it again on a newer change', async () => {
+      const at = await suggested()
+      row[F.replyDraft] = 'Thanks, it goes out in the newsletter this week.'
+      const first = await refusal(at)
+      const recheck = recheckOf(first)
+      expect(recheck).toEqual({
+        at,
+        print: (await current()).print,
+        moved: ['reply'],
+      })
+      // The page sends back what it read: it goes, every time.
+      expect(await refused(at, recheck.print ?? null)).toBeNull()
+      expect(await refused(at, recheck.print ?? null)).toBeNull()
+      // Something else changes after that read: stopped once more.
+      row[F.verdict] = 'Unsure'
+      const again = await refused(at, recheck.print ?? null)
+      expect(again?.status).toBe(412)
+      expect(again?.message).toContain(
+        'Its verdict changed again since your page read it'
+      )
+      const next = recheckOf(again)
+      expect(await refused(at, next.print ?? null)).toBeNull()
+    })
+
+    it('a page that loaded before the suggestion is then told what changed', async () => {
+      const at = await suggested()
+      row[F.verdict] = 'Unsure'
+      const first = await refused(null, null)
+      // No fingerprint yet: the next press is checked against the
+      // suggestion's own, so the change since it is said.
+      expect(recheckOf(first)).toEqual({ at })
+      const second = await refused(at, null)
+      expect(second?.message).toContain(
+        'Its verdict changed after Rob suggested Publish'
+      )
+      expect(await refused(at, recheckOf(second).print ?? null)).toBeNull()
+    })
+
+    it('confirms or decides differently, clearing For Bryce', async () => {
+      const at = await suggested()
+      row[F.verdict] = 'Reject'
+      const seen = recheckOf(await refusal(at)).print ?? null
+      const item = await current()
+      requireSuggestionSeen(item, at, seen)
+      await rejectItem(item, 'Not about AI safety', null, BRYCE)
+      expect((await current()).status).toBe('Rejected')
+      expect((await current()).forBryce).toMatchObject({
+        kind: 'decided',
+        did: 'reject',
+      })
+      expect(last()).toMatchObject({
+        did: 'reject',
+        by: BRYCE,
+        suggested: { by: ROB, did: 'accept' },
+      })
+    })
+
+    it('a fingerprint sent back for another suggestion does not count', async () => {
+      const at = await suggested()
+      row[F.verdict] = 'Unsure'
+      const seen = recheckOf(await refusal(at)).print ?? null
+      expect(await refused('2026-12-01T00:00:00.000Z', seen)).toMatchObject({
+        status: 412,
+        message: expect.stringContaining('after your page loaded it'),
+      })
+    })
+  })
+})
+
+describe('sending a suggestion back', () => {
+  /** Rob's suggestion on the row, and the time the page showed it with. */
+  const suggested = async (over: Partial<SuggestInput> = {}) => {
+    await suggestItem(await current(), suggestion(over), ROB)
+    const item = await current()
+    const s = item.forBryce
+    if (s?.kind !== 'suggest') throw new Error('no suggestion')
+    return { item, at: s.at }
+  }
+
+  it('gives it back to Rob with the note, decides nothing, and keeps his edits', async () => {
+    const { item, at } = await suggested()
+    writes = []
+    await sendBackItem(
+      item,
+      'Use the green text logo from the footer',
+      at,
+      BRYCE
+    )
+    // One write, to the Queue row: nothing on the listing.
+    expect(writes.map(w => `${w.method} ${w.path.split('?')[0]}`)).toEqual([
+      `PATCH ${QUEUE}/${ID}`,
+    ])
+    expect(Object.keys(writes[0].fields ?? {}).sort()).toEqual(
+      [F.forBryce, F.history].sort()
+    )
+    expect(listing['Publish?']).toBeUndefined()
+    const now = await current()
+    expect(now.status).toBe('Pending')
+    expect(now.decidedAt).toBeNull()
+    expect(now.edits).toEqual({ Name: 'AI Safety Forum 2027' })
+    expect(now.forBryce).toMatchObject({
+      kind: 'back',
+      by: ROB,
+      sentBy: BRYCE,
+      note: 'Use the green text logo from the footer',
+      suggested: 'accept',
+      reason: 'In scope and every field checks out',
+    })
+    // Rob's to change now: nothing waits for Bryce on it.
+    expect(isWaiting(now.forBryce)).toBe(false)
+    expect(last()).toMatchObject({
+      did: 'back',
+      by: BRYCE,
+      suggested: { by: ROB, did: 'accept' },
+      note: 'Use the green text logo from the footer',
+    })
+  })
+
+  it('wants a note, the suggestion the page showed, and someone else’s', async () => {
+    const { item, at } = await suggested()
+    writes = []
+    await expect(sendBackItem(item, '  ', at, BRYCE)).rejects.toMatchObject({
+      status: 400,
+    })
+    await expect(
+      sendBackItem(item, 'Change the logo', '2026-01-01T00:00:00.000Z', BRYCE)
+    ).rejects.toMatchObject({ status: 409 })
+    await expect(
+      sendBackItem(item, 'Change the logo', at, ROB)
+    ).rejects.toMatchObject({ status: 409 })
+    expect(writes).toEqual([])
+  })
+
+  it('needs a suggestion waiting on an open item', async () => {
+    await expect(
+      sendBackItem(await current(), 'Change the logo', null, BRYCE)
+    ).rejects.toMatchObject({ status: 409 })
+    await askItem(await current(), 'Is this in scope?', ROB)
+    await expect(
+      sendBackItem(await current(), 'Change the logo', null, BRYCE)
+    ).rejects.toMatchObject({ status: 409 })
+    const { at } = await (async () => {
+      await withdrawItem(await current(), ROB, false)
+      return suggested()
+    })()
+    row[F.status] = 'Applied'
+    await expect(
+      sendBackItem(await current(), 'Change the logo', at, BRYCE)
+    ).rejects.toMatchObject({ status: 409 })
+  })
+
+  it('Rob suggests again: the new suggestion keeps the note for Bryce', async () => {
+    const { item, at } = await suggested()
+    await sendBackItem(item, 'Use the green text logo', at, BRYCE)
+    await suggestItem(
+      await current(),
+      suggestion({ edits: { Name: 'AI Safety Forum' } }),
+      ROB
+    )
+    expect((await current()).forBryce).toMatchObject({
+      kind: 'suggest',
+      by: ROB,
+      sentBack: { note: 'Use the green text logo', by: BRYCE },
+    })
+  })
+
+  it('Rob can ask instead, and a question takes its place', async () => {
+    const { item, at } = await suggested()
+    await sendBackItem(item, 'Which logo is theirs?', at, BRYCE)
+    await askItem(await current(), 'The header or the footer one?', ROB)
+    expect((await current()).forBryce).toMatchObject({
+      kind: 'ask',
+      question: 'The header or the footer one?',
+    })
+  })
+
+  describe('a reply to the note', () => {
+    /** Sent back with a note, then Rob's question about it. */
+    const replied = async () => {
+      const { item, at } = await suggested()
+      await sendBackItem(item, 'Use the logo in their header', at, BRYCE)
+      await askItem(await current(), 'The icon or the full lockup?', ROB)
+      return current()
+    }
+
+    it('keeps the send-back with the question, and waits for Bryce', async () => {
+      const now = await replied()
+      expect(now.forBryce).toMatchObject({
+        kind: 'ask',
+        by: ROB,
+        question: 'The icon or the full lockup?',
+        answer: null,
+        back: {
+          kind: 'back',
+          by: ROB,
+          sentBy: BRYCE,
+          note: 'Use the logo in their header',
+          suggested: 'accept',
+        },
+      })
+      expect(isWaiting(now.forBryce)).toBe(true)
+      expect(standingBack(now.forBryce)?.note).toBe(
+        'Use the logo in their header'
+      )
+    })
+
+    it('the answer keeps it too, and a follow-up keeps the first question', async () => {
+      await answerItem(await replied(), 'The icon alone.', BRYCE)
+      const answered = (await current()).forBryce
+      expect(answered).toMatchObject({
+        kind: 'ask',
+        answer: 'The icon alone.',
+        back: { note: 'Use the logo in their header' },
+      })
+      // Answered, and the send-back still stands: the item is Rob's.
+      expect(isWaiting(answered)).toBe(false)
+      expect(standingBack(answered)).not.toBeNull()
+      await askItem(await current(), 'White or black on the map?', ROB)
+      expect((await current()).forBryce).toMatchObject({
+        kind: 'ask',
+        question: 'White or black on the map?',
+        answer: null,
+        back: { note: 'Use the logo in their header' },
+        earlier: [
+          {
+            question: 'The icon or the full lockup?',
+            answer: 'The icon alone.',
+            by: BRYCE,
+          },
+        ],
+      })
+    })
+
+    it('the suggestion that follows keeps the note and the last answer', async () => {
+      await answerItem(await replied(), 'The icon alone.', BRYCE)
+      await suggestItem(await current(), suggestion(), ROB)
+      expect((await current()).forBryce).toMatchObject({
+        kind: 'suggest',
+        by: ROB,
+        sentBack: { note: 'Use the logo in their header', by: BRYCE },
+        asked: {
+          question: 'The icon or the full lockup?',
+          answer: 'The icon alone.',
+          by: BRYCE,
+        },
+      })
+    })
+
+    it('taking the question back puts the send-back in its place again', async () => {
+      await withdrawItem(await replied(), ROB, false)
+      const now = await current()
+      expect(now.forBryce).toMatchObject({
+        kind: 'back',
+        by: ROB,
+        sentBy: BRYCE,
+        note: 'Use the logo in their header',
+      })
+      expect(last()).toMatchObject({
+        did: 'withdraw',
+        suggested: { by: ROB, did: 'ask' },
+      })
+    })
+
+    it('Bryce dismissing the question on a closed row clears it', async () => {
+      const now = await replied()
+      row[F.status] = 'Closed'
+      await withdrawItem({ ...now, status: 'Closed' }, BRYCE, true)
+      expect((await current()).forBryce).toBeNull()
+    })
+  })
+
+  it('a follow-up to an answered question keeps the first, with no send-back', async () => {
+    await askItem(await current(), 'Is this in scope?', ROB)
+    await answerItem(await current(), 'Yes, as a conference.', BRYCE)
+    await askItem(await current(), 'Even with no safety track?', ROB)
+    const fb = (await current()).forBryce
+    expect(fb).toMatchObject({
+      kind: 'ask',
+      question: 'Even with no safety track?',
+      answer: null,
+      earlier: [
+        {
+          question: 'Is this in scope?',
+          answer: 'Yes, as a conference.',
+          by: BRYCE,
+        },
+      ],
+    })
+    expect(standingBack(fb)).toBeNull()
+    // Got it once answered clears the lot, as for any question.
+    await answerItem(await current(), 'Yes.', BRYCE)
+    await withdrawItem(await current(), ROB, false)
+    expect((await current()).forBryce).toBeNull()
+  })
+
+  it('decided by Bryce meanwhile: Rob is told, against what he had suggested', async () => {
+    const { item, at } = await suggested()
+    await sendBackItem(item, 'Check the dates', at, BRYCE)
+    const now = await current()
+    // Nothing waits: the decision needs no suggestion check.
+    requireSuggestionSeen(now, null)
+    await rejectItem(now, 'Not in scope', null, BRYCE)
+    expect(await decided()).toMatchObject({
+      by: ROB,
+      decidedBy: BRYCE,
+      did: 'reject',
+      suggested: 'accept',
+    })
+  })
+
+  it('Got it clears it for Rob once the item closed some other way', async () => {
+    const { item, at } = await suggested()
+    await sendBackItem(item, 'Check the dates', at, BRYCE)
+    row[F.status] = 'Closed'
+    await withdrawItem(await current(), ROB, false)
+    expect((await current()).forBryce).toBeNull()
+  })
+})
+
+describe('Ask Bryce', () => {
+  it('asks on a decided item and gets an answer back on it', async () => {
+    row[F.status] = 'Applied'
+    row[F.decidedAt] = '2026-11-28T00:00:00.000Z'
+    await askItem(await current(), 'Should the logo be the dark one?', ROB)
+    expect((await current()).forBryce).toMatchObject({
+      kind: 'ask',
+      by: ROB,
+      question: 'Should the logo be the dark one?',
+      answer: null,
+    })
+    expect(last()).toMatchObject({ did: 'ask', by: ROB })
+    await expect(
+      askItem(await current(), 'And another?', ROB)
+    ).rejects.toMatchObject({ status: 409 })
+    await answerItem(await current(), 'Yes, the dark one.', BRYCE)
+    expect((await current()).forBryce).toMatchObject({
+      kind: 'ask',
+      answer: 'Yes, the dark one.',
+      answeredBy: BRYCE,
+    })
+    expect(last()).toMatchObject({
+      did: 'answer',
+      by: BRYCE,
+      suggested: { by: ROB, did: 'ask' },
+    })
+    // Nothing left to answer; Got it clears it without another line.
+    await expect(
+      answerItem(await current(), 'Again', BRYCE)
+    ).rejects.toMatchObject({ status: 409 })
+    const lines = history().length
+    await withdrawItem(await current(), ROB, false)
+    expect((await current()).forBryce).toBeNull()
+    expect(history().length).toBe(lines)
+  })
+
+  it('is answered by deciding the item, too', async () => {
+    await askItem(await current(), 'Is this in scope?', ROB)
+    const item = await current()
+    // A question is no suggestion: nothing to check before deciding.
+    requireSuggestionSeen(item, null)
+    await rejectItem(item, 'Not in scope', null, BRYCE)
+    expect(await decided()).toMatchObject({
+      did: 'reject',
+      suggested: 'ask',
+      question: 'Is this in scope?',
+      answer: null,
+      reason: 'Not in scope',
+    })
+    expect(last()).toMatchObject({
+      did: 'reject',
+      suggested: { by: ROB, did: 'ask' },
+    })
+  })
+
+  it('wants words', async () => {
+    await expect(askItem(await current(), '   ', ROB)).rejects.toMatchObject({
+      status: 400,
+    })
+    expect(writes).toEqual([])
+  })
+})
+
+describe('the list', () => {
+  it('also reads every row whose For Bryce holds something, by field id', async () => {
+    expect(LIST_FORMULA.startsWith('OR(')).toBe(true)
+    expect(LIST_FORMULA.endsWith(`,{${F.forBryce}}!='')`)).toBe(true)
+    expect(LIST_FORMULA).not.toContain('For Bryce')
+    await listQueue()
+    const params = mocks.listAll.mock.calls[0][1] as URLSearchParams
+    expect(params.get('filterByFormula')).toBe(LIST_FORMULA)
+  })
+
+  it('gives a row read by itself its fingerprint, and the list none', async () => {
+    expect((await current()).print).toMatchObject({
+      verdict: expect.stringMatching(/^[0-9a-f]{8}$/),
+    })
+    mocks.listAll.mockResolvedValue([
+      { id: ID, createdTime: '2026-11-29T00:00:00.000Z', fields: row },
+    ])
+    const [listed] = await listQueue()
+    expect(listed.print).toBeUndefined()
+  })
+})

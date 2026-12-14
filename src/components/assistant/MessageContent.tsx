@@ -3,10 +3,12 @@
 import { Fragment, ReactNode, useMemo } from 'react'
 import type { CitationRef } from '@/lib/assistant/types'
 import { SUGGEST_TYPES } from '@/lib/assistant/constants'
+import { cleanCardNote } from '@/lib/assistant/card-note'
 import CitationCard from './CitationCard'
 import { cardTypePage } from './cardFallback'
 import Icon from '@/components/Icon'
 import styles from './Assistant.module.css'
+import { withUtm } from '@/lib/utm'
 
 const SUGGEST_TYPE_SET = new Set<string>(SUGGEST_TYPES)
 
@@ -32,7 +34,7 @@ export function parseSuggestToken(raw: string): {
 interface Props {
   text: string
   citations: CitationRef[]
-  onSuggest?: (query: string, type?: string) => void
+  onSuggest?: (query: string, type?: string, trigger?: HTMLElement) => void
   onCitationClick?: (citation: CitationRef) => void
   onLinkClick?: (href: string, label: string) => void
   isStreaming?: boolean
@@ -127,24 +129,17 @@ interface CardSpec {
   note?: string
 }
 
-/** Card notes render as plain text, so a Markdown link the model smuggled
- *  into one (e.g. "find it on [Communities](/communities)") would show raw.
- *  Keep the link's label, drop its destination. */
-export function flattenNoteLinks(note: string): string {
-  return note.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
-}
-
 function parseCardLine(line: string): CardSpec | null {
   const m = CARD_LINE.exec(line)
   if (!m) return null
-  const note = m[2] ? flattenNoteLinks(m[2]).trim() : ''
+  const note = m[2] ? cleanCardNote(m[2]) : ''
   return { id: normaliseListingId(m[1]), note: note || undefined }
 }
 
 function renderInline(
   text: string,
   citationsById: Map<string, CitationRef>,
-  onSuggest?: (query: string, type?: string) => void,
+  onSuggest?: (query: string, type?: string, trigger?: HTMLElement) => void,
   onCitationClick?: (c: CitationRef) => void,
   onLinkClick?: (href: string, label: string) => void
 ): ReactNode[] {
@@ -169,7 +164,7 @@ function renderInline(
         parts.push(
           <a
             key={`c-${key++}`}
-            href={cit.url}
+            href={withUtm(cit.url, 'Chatbot')}
             target={isExt ? '_blank' : undefined}
             rel={isExt ? 'noopener noreferrer' : undefined}
             className={styles.inlineCitation}
@@ -191,7 +186,7 @@ function renderInline(
         parts.push(
           <a
             key={`c-${key++}`}
-            href={cit.url}
+            href={withUtm(cit.url, 'Chatbot')}
             target={isExt ? '_blank' : undefined}
             rel={isExt ? 'noopener noreferrer' : undefined}
             className={styles.inlineCitation}
@@ -231,7 +226,7 @@ function renderInline(
         parts.push(
           <a
             key={`l-${key++}`}
-            href={href}
+            href={withUtm(href, 'Chatbot')}
             target={isExternal ? '_blank' : undefined}
             rel={isExternal ? 'noopener noreferrer' : undefined}
             onClick={() => onLinkClick?.(href, label)}
@@ -274,7 +269,7 @@ function renderInline(
       parts.push(
         <a
           key={`u-${key++}`}
-          href={href}
+          href={withUtm(href, 'Chatbot')}
           target="_blank"
           rel="noopener noreferrer"
           onClick={() => onLinkClick?.(href, token)}
@@ -298,14 +293,16 @@ export function SuggestInline({
 }: {
   query: string
   type?: string
-  onSuggest?: (query: string, type?: string) => void
+  onSuggest?: (query: string, type?: string, trigger?: HTMLElement) => void
   /** Rendered inside the button, after the label — the admin log viewer uses
    *  this to badge a button the visitor pressed. The live chat passes none. */
   badge?: React.ReactNode
 }) {
-  const handleClick = (e: React.MouseEvent) => {
+  const handleClick = (e: React.MouseEvent<HTMLElement>) => {
     e.preventDefault()
-    onSuggest?.(query, type)
+    // The button goes along so the site's own correction, feedback or contact
+    // form can open by it.
+    onSuggest?.(query, type, e.currentTarget)
   }
   const label =
     type === 'correction'
@@ -319,7 +316,11 @@ export function SuggestInline({
     <span className={styles.suggest}>
       <a href="#" className={styles.suggestButton} onClick={handleClick}>
         {label}
-        <Icon src="/images/icons/arrow-up-right.svg" size={16} />
+        {/* The arrow says it opens elsewhere: a correction, feedback or
+            message to the team opens the site's own form right here instead. */}
+        {type !== 'correction' && type !== 'feedback' && type !== 'contact' && (
+          <Icon src="/images/icons/arrow-up-right.svg" size={16} />
+        )}
         {badge}
       </a>
     </span>

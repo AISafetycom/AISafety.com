@@ -7,10 +7,18 @@ import * as d3 from 'd3'
 import MapControls from '@/components/MapControls'
 import MapSearch, { NO_MAP_SEARCH_CONTROL } from './MapSearch'
 import type { MapSearchControl } from './MapSearch'
-import { trackListingClick, trackListingHover } from '@/lib/analytics'
+import {
+  trackEvent,
+  trackListingClick,
+  trackListingHover,
+} from '@/lib/analytics'
+import { MAP_FOCUS_EVENT, type MapFocusDetail } from '@/lib/assistant/map-focus'
+import { isPlainClick, openFeedbackForm } from '@/lib/feedback-form'
+import { CORRECTIONS_FORM } from '@/lib/selection-feedback'
 import { withUtm } from '@/lib/utm'
 import { positionTooltip } from '@/lib/mapTooltip'
 import { MAP_BACKGROUND_URL } from '@/lib/map-images'
+import { placingCategory } from '@/lib/data/map-areas'
 import styles from './page.module.css'
 
 interface MapOrg {
@@ -20,6 +28,7 @@ interface MapOrg {
   shortName: string | null
   description: string
   category: string
+  status: string
   link: string
   mapLogo: string | null
   x: number | null
@@ -120,6 +129,59 @@ export default function D3Map({ orgs, suggestEntryUrl }: D3MapProps) {
   // and tab focus. Keeping the last zoom transform here lets the rebuild
   // restore the viewport instead of jumping back to the zoomed-out default.
   const savedTransformRef = useRef<d3.ZoomTransform | null>(null)
+
+  // The chatbot names an organization that's on the map → fly to it and
+  // ring it, exactly as a pick in the map's search does. A search pick's ring
+  // ends when the search closes; this one ends the next time the visitor
+  // touches, scrolls, zooms or resets the map, so after closing the chat on
+  // a phone they still see which pin it was.
+  const chatRingRef = useRef(false)
+  const clearChatRing = () => {
+    if (!chatRingRef.current) return
+    chatRingRef.current = false
+    searchRef.current.clearHighlight()
+  }
+  useEffect(() => {
+    const container = containerRef.current
+    const onFocus = (e: Event) => {
+      const { id } = (e as CustomEvent<MapFocusDetail>).detail
+      const org = searchOrgs.find(o => o.id === id)
+      if (!org) return
+      searchRef.current.flyTo(org)
+      chatRingRef.current = true
+      trackEvent('map_chat_focus', {
+        page: 'Map',
+        label: org.title,
+        url: org.link,
+        listingId: org.id,
+      })
+    }
+    // ESC on the map ends the ring too, but not an ESC that closes the chat
+    // or is typed in a field (the same skip as the map's own ESC handler).
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      const target = e.target as HTMLElement | null
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.isContentEditable ||
+          target.closest('[role="dialog"]'))
+      )
+        return
+      clearChatRing()
+    }
+    window.addEventListener(MAP_FOCUS_EVENT, onFocus)
+    window.addEventListener('keydown', onKey)
+    container?.addEventListener('pointerdown', clearChatRing)
+    container?.addEventListener('wheel', clearChatRing, { passive: true })
+    return () => {
+      window.removeEventListener(MAP_FOCUS_EVENT, onFocus)
+      window.removeEventListener('keydown', onKey)
+      container?.removeEventListener('pointerdown', clearChatRing)
+      container?.removeEventListener('wheel', clearChatRing)
+    }
+  }, [searchOrgs])
 
   useEffect(() => {
     if (!containerRef.current || orgs.length === 0) return
@@ -266,7 +328,7 @@ export default function D3Map({ orgs, suggestEntryUrl }: D3MapProps) {
       .attr('font-weight', 400)
       .attr('font-size', 72)
       .style('letter-spacing', '-2.16px')
-      .attr('fill', '#fff')
+      .attr('fill', 'var(--white)')
       .text('Map of AI Existential Safety')
 
     // Add area labels
@@ -297,7 +359,7 @@ export default function D3Map({ orgs, suggestEntryUrl }: D3MapProps) {
         .attr('font-weight', 600)
         .attr('font-size', finalFontSize)
         .style('letter-spacing', '-0.01em')
-        .attr('fill', '#fff')
+        .attr('fill', 'var(--white)')
         .text(label)
 
       const bbox = textEl.node()?.getBBox()
@@ -310,7 +372,7 @@ export default function D3Map({ orgs, suggestEntryUrl }: D3MapProps) {
           .attr('height', bbox.height + finalPadY * 2)
           .attr('rx', (bbox.height + finalPadY * 2) / 2)
           .attr('ry', (bbox.height + finalPadY * 2) / 2)
-          .attr('fill', 'rgba(27, 43, 62, 0.6)')
+          .attr('fill', 'color-mix(in srgb, var(--teal-900) 60%, transparent)')
       }
     })
 
@@ -335,19 +397,49 @@ export default function D3Map({ orgs, suggestEntryUrl }: D3MapProps) {
       // on the map but not be clickable
       const hasLink = org.link && org.link !== '#'
       // First category only — orgs can carry several ("Funding, Resource"),
-      // but the dashboard groups map hovers/clicks by a single area. May be
+      // but the dashboard groups map hovers/clicks by a single area ("No
+      // longer active" for a shut-down org, whatever its categories). May be
       // '' for uncategorized items, which analytics receives as undefined.
-      const firstCategory = org.category.split(',')[0].trim()
+      const firstCategory = placingCategory(org.category, org.status) ?? ''
       const linkEl = itemGroup
         .append(hasLink ? 'a' : 'g')
         .attr('class', 'mapItem')
+      // The "Suggest correction" item opens the site's own correction form
+      // by itself (FeedbackPopover), not the Airtable form in a new tab.
+      const siteForm = !!hasLink && org.link.startsWith(CORRECTIONS_FORM)
       if (hasLink) {
         linkEl
           .attr('xlink:href', withUtm(org.link, 'Map'))
           .attr('target', '_blank')
           .attr('rel', 'noopener noreferrer')
+          .attr('aria-haspopup', siteForm ? 'dialog' : null)
           .style('cursor', 'pointer')
           .on('click', event => {
+            // The correction form opens on the first click or tap (its
+            // tooltip would only repeat its name). A Cmd-click still opens
+            // the Airtable form.
+            if (siteForm) {
+              trackListingClick(
+                'Map',
+                org.title,
+                org.link,
+                org.id,
+                undefined,
+                'map',
+                firstCategory || undefined
+              )
+              if (!isPlainClick(event)) return
+              event.preventDefault()
+              // Its hover label would sit over the form's heading.
+              hideTooltip()
+              openFeedbackForm({
+                kind: 'correction',
+                entry: 'map',
+                trigger: event.currentTarget as SVGElement,
+                fallbackHref: org.link,
+              })
+              return
+            }
             // Mobile: first tap shows the tooltip instead of opening the
             // link. Second tap of the tooltip itself opens it. Matches the
             // pattern used on the /communities map.
@@ -414,7 +506,7 @@ export default function D3Map({ orgs, suggestEntryUrl }: D3MapProps) {
         .attr('r', iconSize / 2)
         .attr('cx', 0)
         .attr('cy', 0)
-        .attr('fill', '#fff')
+        .attr('fill', 'var(--white)')
 
       // Logo image — single SVG <image> clipped to a circle. The browser
       // fetches/decodes the logo exactly once; preserveAspectRatio handles
@@ -438,7 +530,7 @@ export default function D3Map({ orgs, suggestEntryUrl }: D3MapProps) {
             .attr('r', contentSize / 2)
             .attr('cx', 0)
             .attr('cy', 0)
-            .attr('fill', '#f70')
+            .attr('fill', 'var(--teal-800)')
         })
       } else {
         linkEl
@@ -446,7 +538,7 @@ export default function D3Map({ orgs, suggestEntryUrl }: D3MapProps) {
           .attr('r', contentSize / 2)
           .attr('cx', 0)
           .attr('cy', 0)
-          .attr('fill', 'red')
+          .attr('fill', 'var(--teal-800)')
       }
 
       // Add label below logo
@@ -466,7 +558,7 @@ export default function D3Map({ orgs, suggestEntryUrl }: D3MapProps) {
         .attr('font-weight', 600)
         .attr('font-size', fontSize)
         .style('letter-spacing', '-0.02em')
-        .attr('fill', '#000')
+        .attr('fill', 'var(--teal-900)')
         .text(labelName)
 
       // Get text bounding box and add background pill
@@ -485,7 +577,7 @@ export default function D3Map({ orgs, suggestEntryUrl }: D3MapProps) {
           .attr('height', rectH)
           .attr('rx', rectH / 2)
           .attr('ry', rectH / 2)
-          .attr('fill', '#fff')
+          .attr('fill', 'var(--white)')
 
         textEl.attr('y', bbox.height * 0.35)
 
@@ -720,9 +812,18 @@ export default function D3Map({ orgs, suggestEntryUrl }: D3MapProps) {
 
       <MapControls
         className={styles['map-controls']}
-        onZoomIn={() => controlsRef.current.zoomIn()}
-        onZoomOut={() => controlsRef.current.zoomOut()}
-        onReset={() => controlsRef.current.reset()}
+        onZoomIn={() => {
+          clearChatRing()
+          controlsRef.current.zoomIn()
+        }}
+        onZoomOut={() => {
+          clearChatRing()
+          controlsRef.current.zoomOut()
+        }}
+        onReset={() => {
+          clearChatRing()
+          controlsRef.current.reset()
+        }}
       />
 
       <MapSearch
@@ -730,14 +831,18 @@ export default function D3Map({ orgs, suggestEntryUrl }: D3MapProps) {
         orgs={searchOrgs}
         suggestEntryUrl={suggestEntryUrl}
         controlRef={searchControlRef}
-        onPick={org => searchRef.current.flyTo(org)}
+        onPick={org => {
+          // The search's own ring replaces the chat's.
+          chatRingRef.current = false
+          searchRef.current.flyTo(org)
+        }}
         onClear={() => searchRef.current.clearHighlight()}
       />
 
       {/* Tooltip — always in DOM for measuring, visibility toggled via ref */}
       <div
         ref={tooltipRef}
-        className={styles['map-tooltip']}
+        className={`${styles['map-tooltip']} border-plus-fill`}
         style={{ visibility: 'hidden', opacity: 0 }}
       >
         <strong></strong>

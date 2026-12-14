@@ -1,6 +1,16 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  createContext,
+  Fragment,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import Image from 'next/image'
 import type { SaidBy } from '@/lib/admin/queue'
 import type {
@@ -9,26 +19,196 @@ import type {
   FieldInfo,
   PreviousImage,
   PreviewKind,
+  ProposedChange,
   QueueItem,
   RejectReply,
+  Verdict,
 } from '@/lib/admin/queue'
-import { missingFields } from '@/lib/admin/queue-needed'
+import { fillFirst, neededLeft } from '@/lib/admin/queue-needed'
+import { replyWho } from '@/lib/admin/queue-also'
+import { backSince, laterSince, laterUntil } from '@/lib/admin/queue-later'
+import { reviewedTitle } from '@/lib/admin/queue-reviewed'
+import {
+  answeredReview,
+  askedDay,
+  askedState,
+  reviewStage,
+  waitEnds,
+  waitedBefore,
+  waitedFor,
+  type AskedState,
+} from '@/lib/admin/queue-asked'
+import {
+  passedBlock,
+  passedDay,
+  takenOutOf,
+  unseenTakenOut,
+  type TakenOut,
+} from '@/lib/admin/queue-passed'
+import { noticeLabel } from '@/lib/admin/queue-notice'
+import { URL_KEYS, listingLink } from '@/lib/admin/queue-link'
+import { LEFT_OUT_KEY, withLeftOut } from '@/lib/admin/queue-left-out'
+import { withGrantWords } from '@/lib/admin/queue-grant-size'
+import {
+  heldRepeat,
+  rulePopKey,
+  shortcutAllowed,
+  takesTyping,
+  type ItemView,
+} from '@/lib/admin/queue-keys'
+import { leavesDoneView } from '@/lib/admin/queue-done-view'
+import {
+  flagRevisedNote,
+  verdictWords,
+  type FlagUpdate,
+} from '@/lib/admin/queue-flag'
+import {
+  sourceLabels,
+  supportsWord,
+  type CheckedClaim,
+} from '@/lib/admin/queue-checked'
 import { rejectReplyFor, shownDeclineChip } from '@/lib/admin/queue-decline'
+import {
+  afterUndoFailed,
+  reopeningLabel,
+  type Reopening,
+} from '@/lib/admin/queue-reopen'
+import { discordAppLink, replyToCopy } from '@/lib/admin/queue-discord'
+import { formEmailFollows } from '@/lib/admin/queue-form-email'
+import {
+  alreadyRepliedOf,
+  type AlreadyReplied,
+} from '@/lib/admin/queue-already'
+import {
+  leadSentence,
+  OUTCOME_LABEL,
+  ruleTestShort,
+  type RuleTest,
+  type RuleTestResult,
+} from '@/lib/admin/queue-rule-test'
+import {
+  mayTeach,
+  rememberClosed,
+  RULE_STATUS_MS,
+  RULE_TEST_REFRESH_MS,
+  ruleToPopUp,
+  settleRuleWatch,
+  type RulePublic,
+} from '@/lib/admin/queue-rule-instant'
 import {
   itemParts,
   markRanges,
   matchDoc,
   parseQuery,
+  recordIdsIn,
   searchDoc,
 } from '@/lib/admin/queue-search'
+import {
+  LISTING_STATE_LABEL,
+  LISTING_STATE_NOTE,
+  listingPageLabel,
+  listingSiteUrl,
+  type FoundListing,
+  type ListingMatch,
+  type ListingSearch,
+} from '@/lib/admin/queue-listing'
 import type {
   SearchDoc,
   SearchHit,
   SearchQuery,
 } from '@/lib/admin/queue-search'
 import Icon from '@/components/Icon'
+import { SITE_PAGES } from '@/lib/site-pages'
 import { activityIcon } from '@/app/communities/activity-icon'
 import { isAcceptingApplications } from '@/lib/funding-status'
+import { goneFields, goneNote } from '@/lib/admin/queue-retired'
+import {
+  decidedBy,
+  lineText,
+  listingLines,
+  nameList,
+  namesItself,
+  type HistoryRow,
+} from '@/lib/admin/queue-history'
+import {
+  CHECKER_NAME,
+  decidedWord,
+  firstName,
+  fromLabel,
+  fromRank,
+  isWaiting,
+  openSuggestion,
+  standingBack,
+  overrode,
+  plainConfirm,
+  publicSeed,
+  rejectSeed,
+  rowNote,
+  staleDrafts,
+  suggestionAt,
+  suggestTone,
+  suggestWord,
+  type Decided as DecidedRecord,
+  type DecidedChange,
+  type ForBryce,
+  type Question,
+  type Print,
+  type SuggestDid,
+  type Suggestion,
+  withLabel,
+} from '@/lib/admin/queue-suggest'
+import { CHAT_SOURCE, chatHeading } from '@/lib/admin/queue-chat-source'
+import { filedHeading } from '@/lib/admin/change-tool'
+import {
+  finderLabel,
+  sourceSection,
+  teamFinder,
+} from '@/lib/admin/queue-section'
+import {
+  REPLY_HOLDS,
+  afterReply,
+  heldIds,
+  repliesEnded,
+  waitStep,
+  withPanelWord,
+  type QuietMarks,
+  type Replying,
+  type Seen,
+} from '@/lib/admin/queue-chat-replying'
+import {
+  RECORD_NOT_READ,
+  publishWaits,
+  readDue,
+  readStands,
+} from '@/lib/admin/queue-record-read'
+import { COMPUTED_TYPES, HOUSEKEEPING } from '@/lib/admin/queue-fields'
+import {
+  editBoxText,
+  editChanges,
+  shownEdit,
+  type HandEdit,
+  type RuleEdit,
+  type RuleMark,
+} from '@/lib/admin/queue-rule-edits'
+import {
+  originButtonLabel,
+  type RuleOrigin,
+} from '@/lib/admin/queue-rule-story'
+import { readable } from '@/lib/admin/queue-rule-public'
+import type { ChatKind } from '@/lib/admin/queue-team-chat'
+import { teamChatFetch } from '@/lib/admin/queue-team-chat-transport'
+import { cleanStatusRows, ownReplyFirst } from '@/lib/admin/queue-chat-shared'
+import {
+  askedMark,
+  pastChatJoins,
+  pastChatsToRead,
+  heldKept,
+  type HeldMarks,
+} from '@/lib/admin/queue-past-chats'
+import type { QueueMode } from '@/lib/admin/access'
+import { STATUS_ICONS as FUNDER_STATUS_ICONS } from '@/app/funding/card'
+import { STATUS_ICONS as MAP_STATUS_ICONS } from '@/app/map/card'
+import { APPLICATIONS_ICONS as ADVISOR_APPLICATIONS_ICONS } from '@/app/advisors/card'
 import { trainingTypeColor } from '@/lib/training-types'
 import { eventTypeColor } from '@/lib/event-types'
 import SitePreview, {
@@ -36,12 +216,39 @@ import SitePreview, {
   prefetchPreview,
   seedPreviews,
 } from './SitePreview'
-import Chat, { CharCount, descriptionCap } from './Chat'
+import Chat, {
+  AnsweredReviewCard,
+  CharCount,
+  descriptionCap,
+  drawInline,
+  type Decided,
+} from './Chat'
+import { parseInline } from '@/lib/admin/queue-markdown'
+import RejectReason, { type RejectReasonControl } from './RejectReason'
 import FieldPicker from './FieldPicker'
-import type { FableChange } from '@/lib/admin/queue-fable'
-import Position, { forgetOrder } from './Position'
-import { SORT_FIELD, sortValue } from '@/lib/admin/queue-place'
+import FieldFlags, { type PictureHeld } from './FieldFlags'
 import {
+  FLAG_VERDICTS,
+  shownFlags,
+  shownPictures,
+  wordDiff,
+} from '@/lib/admin/queue-field-flags'
+import type { FableChange } from '@/lib/admin/queue-fable'
+import Position, { forgetOrder, usePageOrder } from './Position'
+import MapSpot, { forgetMap, MoveOthersContext, notePlaced } from './MapSpot'
+import { spotOf, wantsSpot, withSpot } from '@/lib/admin/queue-spot'
+import type { Spot } from '@/lib/admin/map-spot'
+import Fireworks from './Fireworks'
+import {
+  keepsOrder,
+  needsPlace,
+  NO_PLACE,
+  placeText,
+  SORT_FIELD,
+  sortValue,
+} from '@/lib/admin/queue-place'
+import {
+  addedDates,
   byUrgency,
   urgencyOf,
   type ListingDates,
@@ -52,10 +259,21 @@ import {
   hasExpiredPicture,
   isImageLink,
   pictureOf,
+  showsOnWhite,
   touchesPicture,
   type PictureSide,
 } from '@/lib/admin/queue-picture'
+import {
+  addressIn,
+  mailHref,
+  sourceView,
+  savedWords,
+  type SourceView,
+} from '@/lib/admin/queue-source'
 import styles from './queue.module.css'
+import { Collapse } from '../Collapse'
+import { useClosing } from '../motion'
+import motion from '../motion.module.css'
 
 // The Queue is a triage tool Bryce sits in for long stretches, so it has its
 // own look (see queue.module.css) rather than the admin's teal card stack:
@@ -66,6 +284,7 @@ import styles from './queue.module.css'
 
 const API = '/api/admin/queue'
 const UPLOAD_API = '/api/admin/queue/upload'
+const VISITORS_API = '/api/admin/queue/visitors'
 
 // The list reads Airtable again this often while the tab is in view, and
 // the moment it comes back into view. Two refreshes closer together than
@@ -81,16 +300,59 @@ const REFRESH_MIN_GAP_MS = 5 * 1000
 // have a huge backlog … a way of triaging"), and above that every item
 // Fable is answering or has answered unread, whatever its kind (Bryce,
 // 4 Oct 2026: "when Fable is responding to something it should go to the
-// top so I can see").
-type Section = 'fable' | 'urgent' | 'requests' | 'broom' | 'rules' | 'comb'
+// top so I can see"). Last, folded, sits what he has asked the submitter a
+// question about and is waiting to hear back on (queue-asked.ts; Bryce,
+// 16 Nov 2026: "what to do with it in queue in the meantime").
+//
+// With "Bryce checks first" (queue-suggest.ts, 27 Nov 2026) there are three
+// more. For anyone with full Queue edit, the first section is every item on
+// the open tab that a check-first teammate suggested a decision on or asked
+// about, whatever its status ("From Rob", labelled with their first names;
+// one tab's kind at a time since 8 Dec 2026). For the
+// teammate, their own suggestions and questions wait folded at the foot of
+// the list ("With Bryce"), out of their counts, and what comes back heads
+// the list ("From Bryce") until they press Got it: an answered question, or
+// a decision on their suggestion that went another way, changed something
+// of theirs or came with a note (Decided, 9 Dec 2026; until then
+// "Answered", answers alone), or a suggestion sent back to them to change
+// (11 Dec 2026). A decision made just as they suggested is a line above the
+// list instead, all of them under one Got it. What someone with full edit
+// sent back waits folded at the foot of their list ("With Rob") until it
+// comes back as a new suggestion.
+type Section =
+  | 'fromTeam'
+  | 'answered'
+  | 'fable'
+  | 'urgent'
+  | 'requests'
+  | 'teamFinds'
+  | 'broom'
+  | 'rules'
+  | 'comb'
+  | 'waiting'
+  | 'withBryce'
+  | 'withTeam'
 const SECTIONS: Section[] = [
+  'fromTeam',
+  'answered',
   'fable',
   'urgent',
   'requests',
+  'teamFinds',
   'broom',
   'rules',
   'comb',
+  'waiting',
+  'withBryce',
+  'withTeam',
 ]
+/** An empty list for every section. */
+function noSections<T>(): Record<Section, T[]> {
+  return Object.fromEntries(SECTIONS.map(s => [s, []])) as unknown as Record<
+    Section,
+    T[]
+  >
+}
 type Kind = 'additions' | 'changes' | 'rules'
 const KINDS: { key: Kind; label: string; title: string }[] = [
   {
@@ -117,12 +379,20 @@ const URGENT_WHY: Record<Kind, string> = {
   rules: '',
 }
 const SECTION_LABEL: Record<Section, string> = {
-  fable: 'Fable replying',
+  // Labelled with who is in it when shown (fromLabel).
+  fromTeam: 'From the team',
+  answered: `From ${CHECKER_NAME}`,
+  withBryce: `With ${CHECKER_NAME}`,
+  // Labelled with who it is with when shown (withLabel).
+  withTeam: 'With the team',
+  fable: 'Fable chats',
   urgent: 'Urgent',
   requests: 'Requests',
+  teamFinds: 'Team finds',
   broom: 'Broom',
   rules: 'Rules',
   comb: 'Comb',
+  waiting: 'Waiting on them',
 }
 
 // Inside a section the items sit under their resource page, in the site's
@@ -148,12 +418,25 @@ const NO_PAGE_LABEL = 'No page'
 // A search lists the items named by it first, then those that mention it
 // somewhere else (Comb's source line, a description, Fable's notes), then
 // today's decisions that match (Bryce, 24 Sept 2026: "search should also
-// search things done today").
-const SEARCH_GROUPS: { key: 'name' | 'other' | 'done'; label: string }[] = [
+// search things done today"), then every decision before today (Bryce,
+// 20 Oct 2026: a decline from a week before could not be found to reverse).
+type SearchGroup = 'name' | 'other' | 'done' | 'earlier'
+const SEARCH_GROUPS: { key: SearchGroup; label: string }[] = [
   { key: 'name', label: 'Name matches' },
   { key: 'other', label: 'Other matches' },
   { key: 'done', label: 'Done today' },
+  { key: 'earlier', label: 'Earlier' },
 ]
+/** The most earlier decisions a search lists; more words narrow it. */
+const EARLIER_MAX = 60
+/** Earlier decisions shown before "Show N more": the live matches stay the
+ *  loud part of the results (Bryce, 20 Oct 2026: "probably avoid the search
+ *  results from being too crowded somehow e.g. by making past decisions
+ *  less loud"). */
+const EARLIER_FEW = 3
+/** The most past decisions with a Fable chat read in one go (the API's
+ *  QUEUE_ITEMS_MAX); the rest follow with the next reading of the chats. */
+const PAST_CHATS_READ_MAX = 50
 
 const KIND_WORD: Record<QueueItem['type'], string> = {
   Add: 'Addition',
@@ -161,32 +444,48 @@ const KIND_WORD: Record<QueueItem['type'], string> = {
   Rule: 'Rule',
 }
 
-/** One resource page's items within a section. `key` is the page label
- *  ('/training', '/training (recurring)', '' for no page). */
+/** One resource page's items within a section, or for rules one
+ *  rulebook's. `key` is the page label ('/training', '/training
+ *  (recurring)'), the rulebook's name, or '' for neither. */
 type PageGroup = { key: string; label: string; items: QueueItem[] }
 
+/** The sub-head an item sits under: its rulebook for a rule, else its
+ *  page. Also the second half of its fold key. */
+function groupKeyOf(item: QueueItem): string {
+  if (isRule(item)) return ruleBookOf(item)?.name ?? ''
+  return pageLabel(item) ?? ''
+}
+
 function pageRank(group: PageGroup): number {
+  const first = group.items[0]
+  if (first && isRule(first)) {
+    const i = RULEBOOKS.findIndex(b => b.name === group.key)
+    return i === -1 ? RULEBOOKS.length : i
+  }
   if (!group.key) return PAGE_ORDER.length + 1
-  const page = group.items[0]?.page ?? ''
+  const page = first?.page ?? ''
   const i = PAGE_ORDER.indexOf(page)
   return i === -1 ? PAGE_ORDER.length : i
 }
 
 /** The site's nav order, unknown pages after it by name, recurring programs
- *  right behind /training, items with no page last. */
+ *  right behind /training, items with no page last; rulebooks in RULEBOOKS
+ *  order, a rule that names none last. */
 function byPageOrder(a: PageGroup, b: PageGroup): number {
   return pageRank(a) - pageRank(b) || a.key.localeCompare(b.key)
 }
 
-/** Split a section's (already sorted) items by resource page, keeping each
- *  page's items in the order they came. */
+/** Split a section's (already sorted) items by resource page, or rules by
+ *  rulebook, keeping each group's items in the order they came. */
 function splitByPage(list: QueueItem[]): PageGroup[] {
   const byKey = new Map<string, PageGroup>()
   for (const item of list) {
-    const key = pageLabel(item) ?? ''
+    const key = groupKeyOf(item)
     let group = byKey.get(key)
     if (!group) {
-      group = { key, label: key || NO_PAGE_LABEL, items: [] }
+      const none = isRule(item) ? NO_RULEBOOK_LABEL : NO_PAGE_LABEL
+      const heading = isRule(item) ? ruleBookOf(item)?.heading : undefined
+      group = { key, label: heading ?? (key || none), items: [] }
       byKey.set(key, group)
     }
     group.items.push(item)
@@ -213,6 +512,8 @@ const ICON = {
   copy: '/images/icons/copy.svg',
   table: '/images/icons/table.svg',
   arrow: '/images/icons/arrow-right.svg',
+  chat: '/images/icons/speech-bubble-sparkle.svg',
+  picture: '/images/icons/pic.svg',
   timer: '/images/icons/timer.svg',
   download: '/images/icons/download.svg',
   done: '/images/icons/check-in-circle.svg',
@@ -220,22 +521,122 @@ const ICON = {
   chevron: '/images/icons/chevron-down.svg',
   search: '/images/icons/magnifying-glass.svg',
   clock: '/images/icons/clock.svg',
+  // Waiting on them: the question is sent. Not the timer: timer.svg and
+  // clock.svg are the same drawing, so the section read as a second Urgent
+  // (Bryce, 16 Nov 2026).
+  sent: '/images/icons/plane.svg',
+  reopen: '/images/icons/redo.svg',
+  // A suggestion sent back to its author: an arrow back to them.
+  sendBack: '/images/icons/undo.svg',
+  trash: '/images/icons/trash.svg',
+  policy: '/images/icons/document.svg',
+  writing: '/images/icons/pencil.svg',
+  person: '/images/icons/person.svg',
+  // What the team filed itself (queue-section.ts).
+  team: '/images/icons/team.svg',
 } as const
+
+// What a rule changes, read off the rulebook name its title starts with
+// (~/Queue/rulebook.py: RULEBOOKS `short`, put in front by queue_title).
+// Its row gets that thing's icon ("Comb: …" Comb's, "Listing policy: …" a
+// page) and the Rules list groups by it, in this order, instead of by
+// resource page (Bryce, 17 Nov 2026). Both Fable Review rulebooks get
+// Fable's stars. `heading`, where given, is the Rules list's sub-head in
+// place of the name: the two review rulebooks are told apart there by what
+// they review, while titles and everywhere else keep "Fable Review" (Bryce,
+// 9 Dec 2026). The name still matches the title the Mac writes.
+const RULEBOOKS: ReadonlyArray<{
+  name: string
+  icon: string
+  heading?: string
+}> = [
+  { name: 'Listing policy', icon: ICON.policy },
+  { name: 'Fable Review', icon: ICON.stars, heading: 'Addition Review' },
+  { name: 'Comb', icon: ICON.comb },
+  { name: 'Descriptions', icon: ICON.writing },
+  { name: 'Broom review', icon: ICON.stars, heading: 'Change Review' },
+  { name: 'Broom', icon: ICON.broom },
+  { name: 'Discord intake', icon: ICON.discord },
+  // The two the Mac added since (rulebook.py: chat-lessons.md, 27 Nov 2026;
+  // logo_prep.py, 8 Dec 2026): their rules sat under Other with their name
+  // left in the heading (Bryce, 11 Dec 2026: "Shouldn't logo prep or queue
+  // chat also not be inside this header with a colon?").
+  { name: 'Queue chat', icon: ICON.chat },
+  { name: 'Logo Prep', icon: ICON.picture },
+]
+const NO_RULEBOOK_LABEL = 'Other'
+
+function isRule(item: QueueItem): boolean {
+  return item.type === 'Rule' || item.source === 'Teach'
+}
+
+/** The rulebook a rule changes, or null when its title names none. */
+function ruleBookOf(item: QueueItem): (typeof RULEBOOKS)[number] | null {
+  const title = item.title.trimStart().toLowerCase()
+  const named = RULEBOOKS.find(b =>
+    title.startsWith(`${b.name.toLowerCase()}:`)
+  )
+  if (named) return named
+  return item.rulePublicPolicy ? RULEBOOKS[0] : null
+}
+
+/** A rule's title without its rulebook's name, for a row under that
+ *  rulebook's sub-head. */
+function bareRuleTitle(item: QueueItem): string {
+  const book = ruleBookOf(item)
+  const title = item.title.trimStart()
+  if (!book || !title.toLowerCase().startsWith(`${book.name.toLowerCase()}:`)) {
+    return item.title
+  }
+  return title.slice(book.name.length + 1).trimStart() || item.title
+}
+
+/** The rulebook a rule changes, beside its source in the item's top row:
+ *  the heading under it is the rule alone (Bryce, 11 Dec 2026, on "Fable
+ *  Review: A rejection about …": "Instead of a colon, let's have the Fable
+ *  review or whatever thing it is separate"); it stands in for the
+ *  source, which on a rule is always Teach. Nothing for other items. */
+function RuleBookTag({ item }: { item: QueueItem }) {
+  const book = isRule(item) ? ruleBookOf(item) : null
+  if (!book) return null
+  return (
+    <span className={styles.source}>
+      <Icon src={book.icon} size={12} />
+      {book.name}
+    </span>
+  )
+}
+
+/** The icon in an item's row: what a rule changes, else where the item
+ *  came from. */
+function rowIcon(item: QueueItem): string {
+  if (!isRule(item)) return sourceIcon(item)
+  return ruleBookOf(item)?.icon ?? ICON.rule
+}
 
 // Each section's head carries its icon, in grey: colour in the list is kept
 // for the verdicts, and a teal Comb or amber Requests icon read as Publish
 // and Unsure (Bryce, 24 Sept 2026).
 const SECTION_ICON: Record<Section, string> = {
+  fromTeam: ICON.person,
+  answered: ICON.person,
+  withBryce: ICON.person,
+  withTeam: ICON.person,
   fable: ICON.stars,
   urgent: ICON.clock,
   requests: ICON.requests,
+  teamFinds: ICON.team,
   broom: ICON.broom,
   rules: ICON.rule,
   comb: ICON.comb,
+  waiting: ICON.sent,
 }
 
 function sourceIcon(item: QueueItem): string {
   if (item.type === 'Rule' || item.source === 'Teach') return ICON.rule
+  // What the team filed itself, the Fable chat's proposals included: the
+  // section's own icon.
+  if (teamFinder(item)) return ICON.team
   switch (item.source) {
     case 'Email':
       return ICON.mail
@@ -250,7 +651,7 @@ function sourceIcon(item: QueueItem): string {
   }
 }
 
-function verdictIcon(item: QueueItem): string {
+function verdictIcon(item: { verdict: Verdict | null }): string {
   if (item.verdict === 'Publish' || item.verdict === 'Fix') return ICON.check
   if (item.verdict === 'Unsure') return ICON.question
   return ICON.x
@@ -281,20 +682,35 @@ function linkIcon(url: string): string {
   return ICON.external
 }
 
-type Theme = 'light' | 'dark'
-const THEME_KEY = 'aisafety-admin-queue:theme'
 const COLLAPSED_KEY = 'aisafety-admin-queue:collapsed'
 const FOLDED_PAGES_KEY = 'aisafety-admin-queue:folded-pages'
 const KIND_KEY = 'aisafety-admin-queue:kind'
+// The rules that have popped up here and been closed (ids, newest last).
+const POP_CLOSED_KEY = 'aisafety-admin-queue:rule-popups-closed'
+// The rows the daily check took out whose line here has been closed (ids).
+const TAKEN_OUT_SEEN_KEY = 'aisafety-admin-queue:taken-out-seen'
 // Per chat thread, the time of Fable's newest reply already seen here.
 const CHAT_SEEN_KEY = 'aisafety-admin-queue:chat-seen'
+// Per item, how long a decision held for Fable's reply waited here
+// (queue-past-chats.ts): it went through after the reply, which still
+// counts as after it.
+const CHAT_HELD_KEY = 'aisafety-admin-queue:chat-held-decisions'
 const CHAT_STATUS_MS = 3000
+// A teammate's own chats, asked of the team's server through the relay.
+const TEAM_STATUS_MS = 10 * 1000
 
+// By where the item came from; what the team filed itself is a team find
+// (queue-section.ts).
 function sectionOf(item: QueueItem): Section {
-  if (item.type === 'Rule' || item.source === 'Teach') return 'rules'
-  if (item.source === 'Broom') return 'broom'
-  if (item.source === 'Comb') return 'comb'
-  return 'requests'
+  return sourceSection(item)
+}
+
+/** The source word on a row: who found it for a team find ("by Rob"), else
+ *  the Source, which a Comb find leaves out. */
+function sourceWord(item: QueueItem): string | null {
+  const finder = teamFinder(item)
+  if (finder) return finderLabel(finder.by)
+  return item.source === 'Comb' ? null : item.source
 }
 
 /** Which of the Additions / Changes / Rules views an item belongs to. */
@@ -316,15 +732,28 @@ function verdictRank(v: QueueItem['verdict']): number {
   }
 }
 
-/** Sizes a text box to what is typed in it, on open and on every keystroke,
- *  so a long description is never hidden behind a scrollbar. */
-/** Cmd+Enter (Ctrl+Enter elsewhere) finishes a text box the way clicking
- *  away does: the words are kept and the box closes (Bryce, 17 Sept 2026:
- *  "CMD ENTER should exit the box (saving)"). */
+/** Enter finishes a text box the way clicking away does: the words are kept
+ *  and the box closes. Shift+Enter starts a new line, as in the chat box
+ *  (Bryce, 27 Oct 2026: "make ENTER save the field, no CMD necessary";
+ *  Cmd+Enter, the 17 Sept 2026 key, still works). Enter that confirms an
+ *  accented letter or a word being composed is left to the keyboard. */
 function isDoneKey(e: React.KeyboardEvent): boolean {
-  return e.key === 'Enter' && (e.metaKey || e.ctrlKey)
+  return e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing
 }
 
+/** A text box also loses focus when the whole page does: a switch to
+ *  another browser tab or app. That is not clicking away, so the box stays
+ *  open with what was typed (Bryce, 10 Dec 2026: "When I am editing a field
+ *  and switch tabs, it closes the field editor"). The browser tells the two
+ *  apart: on a switch the box is still the page's focused element while it
+ *  loses focus, and the cursor goes back into it on return; on a click
+ *  elsewhere, or the box's own blur() after Enter, it no longer is. */
+function leftThePage(e: React.FocusEvent): boolean {
+  return document.activeElement === e.currentTarget
+}
+
+/** Sizes a text box to what is typed in it, on open and on every keystroke,
+ *  so a long description is never hidden behind a scrollbar. */
 function fitToText(el: HTMLTextAreaElement | null) {
   if (!el) return
   el.style.height = 'auto'
@@ -369,11 +798,65 @@ function hashId(): string | null {
  *  "posted 15 September 2026"): the day is what places it. */
 function foundLabel(text: string): string {
   return text
+    .split('\n')[0]
     .replace(
       /(\d{1,2} [A-Z][a-z]+ \d{4}) \d{1,2}:\d{2}(?: UTC[+\-\u2212]\d{2}:\d{2})?/,
       '$1'
     )
     .trim()
+}
+
+/** The post Comb found the listing in, which the Queue keeps on the line
+ *  under the Source line when Comb's comment names it (Bryce, 28 Oct 2026:
+ *  "Let's make the source clickable"). */
+function foundLink(text: string): string | null {
+  const link = text.split('\n')[1]?.trim()
+  return link && /^https?:\/\//.test(link) ? link : null
+}
+
+/** Where the item came from, for Q (Bryce, 29 Oct 2026: "make Q open the
+ *  source instead of Airtable"): the post Comb found the listing in, or
+ *  the email or Discord message a request arrived in. A link to Airtable
+ *  is not a source, so a Broom flag, or a Comb find with no post link,
+ *  has none. A form submission's link is its record in Airtable, so Q
+ *  opens the email the form arrived as instead, once the Mac has found it
+ *  (Bryce, 12 Nov 2026: "Q should open the original email with the
+ *  form"). */
+function sourceHref(item: QueueItem): string | null {
+  const found =
+    item.source === 'Comb' && item.sourceExcerpt
+      ? foundLink(item.sourceExcerpt)
+      : null
+  if (found) return found
+  const link = item.sourceLink
+  if (link && hostOf(link) && !onHost(link, 'airtable.com')) return link
+  return item.emailLink ?? null
+}
+
+/** What Q does on this item for this person (queue-source.ts): the owner
+ *  opens the source link as before; a teammate is shown the saved copy of a
+ *  source only the owner can open (his Gmail, a message to him) or may not
+ *  be able to (a Slack or Discord they're not in). */
+function viewOf(
+  item: QueueItem,
+  owner: boolean,
+  mailbox: string | null
+): SourceView | null {
+  return sourceView({
+    mailbox,
+    formWords: addressIn(item.replyTo) ?? item.title,
+    href: sourceHref(item),
+    owner,
+    source: item.source,
+    sourceText: item.sourceText ?? null,
+    said: item.source === 'Comb' ? null : item.sourceExcerpt,
+    airtableLink:
+      item.source === 'Form' &&
+      item.sourceLink &&
+      onHost(item.sourceLink, 'airtable.com')
+        ? item.sourceLink
+        : null,
+  })
 }
 
 function ago(iso: string | null): string {
@@ -404,9 +887,127 @@ function isoDate(ms: number): string {
 
 /** Decided at or after the given moment. A row with no decision time
  *  (there should be none) is shown rather than lost. */
+/** When an item shown as decided comes back, if it was set aside with
+ *  "Review again in a week" rather than decided. Only for items isOpen()
+ *  calls decided: an open status there means set aside. */
+function setAsideUntil(item: QueueItem): string | null {
+  return item.status === 'Pending' || item.status === 'Failed'
+    ? item.reviewAgainOn
+    : null
+}
+
+/** When it was decided, or set aside (a week before it comes back). */
+function decidedAtOf(item: QueueItem): string | null {
+  const later = setAsideUntil(item)
+  return later ? laterSince(later) : item.decidedAt
+}
+
+/** A rejection, including one whose record the Mac has since deleted (its
+ *  row then says Applied). */
+function isRejected(item: QueueItem): boolean {
+  return item.status === 'Rejected' || item.declined
+}
+
+/** The mark beside a decision: a clock for an item set aside. */
+function doneIcon(item: QueueItem): string {
+  if (setAsideUntil(item)) return ICON.clock
+  return isRejected(item) ? ICON.x : ICON.check
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000
+
+/** What can take a decision back: Undo, or – for a declined addition the
+ *  Mac has deleted, or one declined over a day ago – Reopen, which brings
+ *  the listing back (queue-reopen.ts). Null while it is on its way back. */
+function takeBack(item: QueueItem): 'undo' | 'reopen' | null {
+  if (isOpen(item)) return null
+  if (item.reopening) return item.reopening.error ? 'reopen' : null
+  if (item.declined && item.type === 'Add') {
+    const at = Date.parse(item.decidedAt ?? '')
+    if (item.status !== 'Rejected' || !(Date.now() - at < DAY_MS)) {
+      return 'reopen'
+    }
+  }
+  return 'undo'
+}
+
 function decidedSince(item: QueueItem, since: number): boolean {
-  const t = item.decidedAt ? Date.parse(item.decidedAt) : NaN
+  // A row the Mac closed (taken out by the daily check) was never decided:
+  // it has no Decided at, which read as today, so it sat in Done today as
+  // "Published" (Bryce, 24 Nov 2026). It has its own line at the top.
+  if (item.status === 'Closed') return false
+  const at = decidedAtOf(item)
+  const t = at ? Date.parse(at) : NaN
   return !Number.isFinite(t) || t >= since
+}
+
+/** "15 October", in the viewer's own time zone. */
+function dayMonth(iso: string): string {
+  return new Date(iso).toLocaleDateString('en-GB', {
+    day: 'numeric',
+    month: 'long',
+  })
+}
+
+/** "15 October 2026", in the viewer's own time zone. */
+function dayMonthYear(iso: string): string {
+  return new Date(iso).toLocaleDateString('en-GB', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  })
+}
+
+/** Who is signed in, under the name their decisions are kept by
+ *  (queue-history.ts); null when the page was not told. */
+const MeContext = createContext<string | null>(null)
+
+/** What a history line reads of an item. */
+function historyRow(item: QueueItem): HistoryRow {
+  return {
+    id: item.id,
+    type: item.type,
+    source: item.source,
+    status: item.status,
+    decidedAt: item.decidedAt,
+    declined: item.declined,
+    reviewAgainOn: item.reviewAgainOn,
+    // A copy of the item from before the page knew of histories has none.
+    history: item.history ?? [],
+    written:
+      item.type === 'Change'
+        ? item.changes
+            .map(c => c.field)
+            .filter(
+              k =>
+                !item.leftOut?.includes(k) &&
+                !item.gone?.includes(k) &&
+                !item.keptByFable?.includes(k)
+            )
+        : [],
+    proposed: item.type === 'Change' ? item.changes.map(c => c.field) : [],
+  }
+}
+
+/** Who made the decision an item shows, when that was someone other than
+ *  the person looking: your own decisions need no name beside them (Bryce,
+ *  18 Nov 2026, with a second person about to decide items). Nothing for a
+ *  decision with nobody on record. */
+function DecidedBy({ item, lead = '' }: { item: QueueItem; lead?: string }) {
+  const me = useContext(MeContext)
+  const by = decidedBy(historyRow(item))
+  if (!by || by === me) return null
+  return (
+    <span>
+      {lead}by {by}
+    </span>
+  )
+}
+
+/** Back from "Review again in a week": when it was set aside, while it is
+ *  open again (queue-later.ts). */
+function backFrom(item: QueueItem): string | null {
+  return isOpen(item) ? backSince(item, Date.now()) : null
 }
 
 function show(v: unknown): string {
@@ -472,7 +1073,15 @@ function fileSize(bytes: number): string {
  *  (the bytes only when the host lets the page read the file). A link that
  *  does not load gives way to the fallback (the record's own picture),
  *  then to the plain box with the name: never a broken picture. */
-function Picture({ url, fallback, name }: PictureSide) {
+function Picture({
+  url,
+  fallback,
+  name,
+  onWhite = false,
+}: PictureSide & {
+  /** On white, as the picture shows on the site (showsOnWhite). */
+  onWhite?: boolean
+}) {
   const [dims, setDims] = useState<{ w: number; h: number } | null>(null)
   const [bytes, setBytes] = useState<number | null>(null)
   // Keyed by URL where it is used, so a new picture is a fresh component.
@@ -504,7 +1113,7 @@ function Picture({ url, fallback, name }: PictureSide) {
           // eslint-disable-next-line @next/next/no-img-element
           <img
             key={src}
-            className={styles.pictureImg}
+            className={`${styles.pictureImg} ${onWhite ? styles.pictureOnWhite : ''}`}
             src={src}
             alt=""
             onLoad={e => {
@@ -628,34 +1237,66 @@ function stashImage(key: string, stash: ImageStash): void {
   }
 }
 
-const NAME_KEYS = /\b(name|title)\b|^organi[sz]ation$/i
-const URL_KEYS = /^(url|website|link|join link|apply link|application link)$/i
-const DESC_KEYS = /description/i
-
-/** The listing's own link: the row's, else the first link-like field of
- *  the record as read live (or as proposed). */
-function listingLink(
-  item: QueueItem,
-  fields: Record<string, unknown> | null | undefined,
-  overrides: Record<string, unknown> = {}
-): string | null {
-  // A Change that moves the listing's link (a rename, a new domain) means
-  // the NEW address, as the page shows it on the card – Bryce, 25 Sept 2026,
-  // Atlas Computing → Atlas Ignota: "S is going to the old link". So the
-  // proposed value and any edit typed on the page win over the stored one.
-  for (const [k, v] of Object.entries(overrides)) {
-    if (URL_KEYS.test(k) && typeof v === 'string' && /^https?:\/\//.test(v)) {
-      return v
-    }
+/** One write to an attachment field of an item's record, through the
+ *  upload route – a dropped file, an Undo or Redo, or (`prepared`) the logo
+ *  Fable's field check proposes. What the write took off the record is
+ *  stashed for the next Undo, by item and field, so the slot's Undo and a
+ *  logo flag's Undo are the same move. Resolves to the field's new links;
+ *  rejects with the reason it failed. */
+async function writePicture(
+  itemId: string,
+  field: string,
+  body: Record<string, unknown>,
+  what: 'upload' | 'undo' | 'redo'
+): Promise<string[]> {
+  const res = await fetch(UPLOAD_API, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id: itemId, field, ...body }),
+  })
+  const data = (await res.json()) as {
+    urls?: string[]
+    attachments?: AttachmentInfo[]
+    previous?: PreviousImage | null
+    unchanged?: boolean
+    error?: string
   }
-  if (item.url) return item.url
-  for (const [k, v] of Object.entries(fields ?? item.fields ?? {})) {
-    if (URL_KEYS.test(k) && typeof v === 'string' && /^https?:\/\//.test(v)) {
-      return v
-    }
+  if (!res.ok || !data.urls) throw new Error(data.error ?? `HTTP ${res.status}`)
+  rememberAttachments({ [field]: data.attachments ?? [] })
+  // A write that changed nothing (the logo was already on the record) has
+  // nothing for Undo to put back: the earlier stash stays.
+  if (!data.unchanged) {
+    stashImage(`${itemId}/${field}`, {
+      file: data.previous ?? null,
+      redo: what === 'undo',
+    })
   }
-  return null
+  return data.urls
 }
+
+/** Undo (or Redo) of the last write to a field, from the stash; null when
+ *  the page holds nothing to put back. */
+async function undoPicture(
+  itemId: string,
+  field: string
+): Promise<string[] | null> {
+  const stash = imageStash.get(`${itemId}/${field}`)
+  if (!stash) return null
+  const what = stash.redo ? 'redo' : 'undo'
+  if (stash.file) {
+    const { filename, contentType, base64 } = stash.file
+    return writePicture(
+      itemId,
+      field,
+      { filename, contentType, data: base64 },
+      what
+    )
+  }
+  return writePicture(itemId, field, { clear: true }, what)
+}
+
+const NAME_KEYS = /\b(name|title)\b|^organi[sz]ation$/i
+const DESC_KEYS = /description/i
 
 function linkLabel(url: string): string {
   if (hostOf(url) === 'mail.google.com') return 'Open email'
@@ -728,11 +1369,157 @@ function editsAsText(edits: Record<string, unknown>): Record<string, string> {
   return out
 }
 
-/** The draft an item starts from: its saved edits, when it is still open. */
+/** The draft an item starts from: its saved edits and the fields it left
+ *  out, when it is still open. It notes the suggestion waiting on the row
+ *  (queue-suggest.ts), so a draft made before that one is made again. */
 function draftOfRow(items: QueueItem[] | null | undefined, id: string): Draft {
   const item = items?.find(i => i.id === id)
-  if (!item || !item.edits || !isOpen(item)) return FRESH
-  return { ...FRESH, edits: editsAsText(item.edits) }
+  if (!item) return FRESH
+  const at = suggestionAt(item.forBryce)
+  if (!isOpen(item) && !setAsideUntil(item)) {
+    return at ? { ...FRESH, seed: at } : FRESH
+  }
+  // A suggestion confirms as it was made: a suggested Reject's reason and
+  // decline text are filled in, so R and Enter confirm it as suggested,
+  // and a suggested Apply keeps the choice made for a rule's public
+  // wording.
+  const reject = rejectSeed(item.forBryce, item.rejectChips)
+  const internal = publicSeed(item.forBryce)
+  if (!item.edits && !item.leftOut && !reject && internal === null && !at) {
+    return FRESH
+  }
+  return {
+    ...FRESH,
+    edits: editsAsText(item.edits ?? {}),
+    leftOut: item.leftOut ?? [],
+    ...(reject ?? {}),
+    ...(internal !== null ? { keepInternal: internal } : {}),
+    seed: at,
+  }
+}
+
+/** A draft made again from its row (`row`, draftOfRow) after the item
+ *  changed under it (queue-suggest.ts, staleDrafts). The edits and the
+ *  reply draft are the row's, except a field changed on this page whose
+ *  save has not gone yet (`unsaved`) and a reply still being typed or
+ *  saved (`replyUnsaved`). What the page has open stays open. For a new
+ *  suggestion (another seed) the call it was made with comes along too: a
+ *  suggested Reject's reason unless a reject is already under way here,
+ *  and a rule's public wording choice; for the same one (read again after
+ *  a refusal) the choices made on this page stay. */
+function remadeDraft(
+  was: Draft,
+  row: Draft,
+  unsaved: ReadonlySet<string>,
+  replyUnsaved: boolean
+): Draft {
+  const edits = { ...row.edits }
+  let leftOut = row.leftOut
+  for (const k of unsaved) {
+    if (k === LEFT_OUT_KEY) leftOut = was.leftOut
+    else if (k in was.edits) edits[k] = was.edits[k]
+    else delete edits[k]
+  }
+  const fresh = was.seed !== row.seed
+  const rejecting = was.mode === 'reject'
+  return {
+    ...was,
+    edits,
+    leftOut,
+    reply: was.editingReply || replyUnsaved ? was.reply : row.reply,
+    chip: fresh && !rejecting ? row.chip : was.chip,
+    other: fresh && !rejecting ? row.other : was.other,
+    decline: fresh && !rejecting ? row.decline : was.decline,
+    keepInternal: fresh ? row.keepInternal : was.keepInternal,
+    seed: row.seed,
+  }
+}
+
+/** A new edit to a left-out field (the chat's too) puts it back with that
+ *  value; an edit it had when it was left out stays with it for Put back. */
+function settle(was: Draft, next: Draft): Draft {
+  const back = next.leftOut.filter(
+    k => k in next.edits && next.edits[k] !== was.edits[k]
+  )
+  return back.length
+    ? { ...next, leftOut: next.leftOut.filter(k => !back.includes(k)) }
+    : next
+}
+
+/** The edits that go with Accept: not those of a field left out. */
+function activeEdits(d: Draft): Record<string, string> {
+  return d.leftOut.length
+    ? Object.fromEntries(
+        Object.entries(d.edits).filter(([k]) => !d.leftOut.includes(k))
+      )
+    : d.edits
+}
+
+/** Whether an addition still needs its position picked before Accept: its
+ *  page keeps a manual order and neither the edits nor the record give it
+ *  a Sort (Bryce, 28 Oct 2026). */
+function unplacedAdd(
+  item: QueueItem,
+  live: { fields: Record<string, unknown>; schema: FieldInfo[] } | null,
+  edits: Record<string, string>
+): boolean {
+  return needsPlace(
+    item.type,
+    live?.schema ?? [],
+    SORT_FIELD in edits
+      ? edits[SORT_FIELD]
+      : (live?.fields ?? item.fields ?? {})[SORT_FIELD]
+  )
+}
+
+/** The fields an addition's page needs that the record, with the edits in,
+ *  still leaves empty: Accept waits for them (Bryce, 29 Oct 2026). Nothing
+ *  for a change, whose listing is already out. */
+function unfilledAdd(
+  item: QueueItem,
+  live: { fields: Record<string, unknown>; schema: FieldInfo[] } | null,
+  edits: Record<string, string>
+): string[] {
+  if (item.type !== 'Add') return []
+  return neededLeft(
+    item.page,
+    item.targetTable,
+    live?.fields ?? item.fields ?? {},
+    edits,
+    live?.schema ?? []
+  )
+}
+
+/** A /map addition as its pin on the map strip, read from the record with
+ *  the edits over it: an edit to its Short name, Scale or Category shows on
+ *  the strip at once. */
+function pinOf(
+  fields: Record<string, unknown>,
+  edits: Record<string, string>,
+  fallbackName: string
+) {
+  const text = (k: string): string => {
+    const v = k in edits ? edits[k] : fields[k]
+    if (Array.isArray(v)) return v.map(String).join(', ')
+    return typeof v === 'string' ? v.trim() : ''
+  }
+  const logo = fields['Logo (for map)']
+  const first = Array.isArray(logo) ? logo[0] : logo
+  const title = text('Long name') || fallbackName
+  return {
+    title,
+    label: text('Short name') || title,
+    description: text('Description') || null,
+    category: text('Category'),
+    status: text('Status') || null,
+    scale: text('Scale') || null,
+    logo:
+      typeof first === 'string'
+        ? first
+        : first && typeof first === 'object' && 'url' in first
+          ? String((first as { url: unknown }).url)
+          : null,
+  }
 }
 
 function sameEdits(
@@ -743,19 +1530,34 @@ function sameEdits(
   return ka.length === Object.keys(b).length && ka.every(k => a[k] === b[k])
 }
 
+function sameList(a: string[], b: string[]): boolean {
+  return a.length === b.length && a.every((x, i) => x === b[i])
+}
+
+/** Waiting for a decision. An item set aside with "Review again in a
+ *  week" counts as decided until its date. */
 function isOpen(item: QueueItem): boolean {
   return (
-    item.status === 'Pending' ||
-    item.status === 'Revising' ||
-    item.status === 'Failed'
+    (item.status === 'Pending' ||
+      item.status === 'Revising' ||
+      item.status === 'Failed') &&
+    !laterUntil(item, Date.now())
   )
 }
 
 /** The edits a card preview is built with before the admin touches
- *  anything: a Change shows its proposed values, an Add shows the record. */
-function proposedEdits(item: QueueItem): Record<string, unknown> {
+ *  anything: a Change shows its proposed values, but for the fields left
+ *  out; an Add shows the record. */
+function proposedEdits(
+  item: QueueItem,
+  leftOut: string[] = item.leftOut ?? []
+): Record<string, unknown> {
   return item.type === 'Change'
-    ? Object.fromEntries(item.changes.map(c => [c.field, c.to]))
+    ? Object.fromEntries(
+        item.changes
+          .filter(c => !leftOut.includes(c.field))
+          .map(c => [c.field, c.to])
+      )
     : {}
 }
 
@@ -881,6 +1683,57 @@ function pageLabel(item: QueueItem): string | null {
     : item.page
 }
 
+/** The item's page as the site's nav names and draws it, for its tag at
+ *  the top of the item; null for a page the site does not list. */
+function navPage(item: QueueItem): { title: string; icon: string } | null {
+  const path = item.page?.trim().toLowerCase()
+  const site = path === '/founder-toolkit' ? '/founders' : path
+  return Object.values(SITE_PAGES).find(p => p.path === site) ?? null
+}
+
+/** What search looks through for one item. */
+function searchDocOf(item: QueueItem): SearchDoc {
+  const { name, heading } = splitTitle(item)
+  return searchDoc(
+    itemParts(item, {
+      title: name ?? item.title,
+      heading,
+      page: pageLabel(item),
+      source:
+        item.source === 'Comb' && item.sourceExcerpt
+          ? foundLabel(item.sourceExcerpt)
+          : item.sourceExcerpt,
+    }),
+    [item.id, item.targetRecord ?? '']
+  )
+}
+
+/** An item their reply to a decline brought back sits atop Urgent. */
+const REPLIED: Urgency = { days: null, label: 'Replied to your decline' }
+// They answered the question he asked before deciding (queue-asked.ts).
+const ANSWERED: Urgency = { days: null, label: 'Answered your question' }
+
+/** Where the question he asked on an open item stands now, or null. */
+function askedNow(item: QueueItem): AskedState | null {
+  return item.asked
+    ? askedState({ ...item, dates: addedDates(item) }, Date.now())
+    : null
+}
+
+/** What the "Waiting on them" button does on this open item now: `wait`
+ *  (he has asked them something outside email), `stop` (it is waiting on
+ *  such a question), or null when it waits on an emailed question, which
+ *  the Mac follows in Gmail by itself (queue-asked.ts). */
+function waitChoice(item: QueueItem): 'wait' | 'stop' | null {
+  if (askedNow(item) !== 'waiting') return 'wait'
+  return item.asked?.elsewhere ? 'stop' : null
+}
+
+/** Fable's second look at an addition, once they have answered. */
+function reviewNow(item: QueueItem): 'done' | 'running' | null {
+  return reviewStage(item, Date.now())
+}
+
 /** The live page, landing on this record's card (every site card carries
  *  its record id as an anchor; ScrollToHash finds it once rendered). */
 function livePageUrl(item: QueueItem): string {
@@ -899,34 +1752,39 @@ function copyListingName(item: QueueItem): void {
 
 function acceptLabel(
   item: QueueItem,
-  edits: Record<string, string> = {}
+  edits: Record<string, string> = {},
+  leftOut: string[] = item.leftOut ?? []
 ): string {
   if (item.type === 'Add') return 'Publish'
   if (item.type === 'Change') {
-    // a field edited beyond the (empty) proposal makes it a change too
-    return item.changes.length || Object.keys(edits).length
-      ? 'Apply change'
-      : 'Accept flag'
+    // a field edited beyond the (empty) proposal makes it a change too; a
+    // proposal whose every field is left out has nothing to apply
+    if (
+      item.changes.some(c => !leftOut.includes(c.field)) ||
+      Object.keys(edits).length
+    ) {
+      return 'Apply change'
+    }
+    // Nothing to apply: a Broom flag is accepted as a flag; anything else
+    // (a correction that needed the owner) is just marked done.
+    return item.source === 'Broom' ? 'Accept flag' : 'Mark done'
   }
   return 'Apply rule'
 }
 
-function verdictWord(item: QueueItem): string {
-  if (item.verdict === 'Publish') return 'Publish it'
-  if (item.verdict === "Don't publish") return "Don't publish"
-  if (item.verdict === 'Fix') return 'Fix it'
-  if (item.verdict === 'Dismiss') return 'Dismiss the flag'
-  if (item.verdict === 'Unsure') return 'Unsure'
-  return item.verdict ?? ''
+function verdictWord(item: { verdict: Verdict | null }): string {
+  return verdictWords(item.verdict)
 }
 
 /** An emailed request whose reply draft still has to reach Gmail. */
 function wantsDraft(item: QueueItem): boolean {
   return (
+    !heldForNotice(item) &&
     Boolean(item.replyDraft) &&
     (item.source === 'Email' || item.source === 'Form') &&
     item.replyStatus !== 'Saved' &&
-    item.replyStatus !== 'Sent'
+    item.replyStatus !== 'Sent' &&
+    !item.alreadyReplied
   )
 }
 
@@ -944,6 +1802,8 @@ function wantsRejectReply(item: QueueItem): boolean {
       item.source === 'Form' ||
       item.source === 'Discord') &&
     Boolean(item.replyTo) &&
+    !item.alreadyReplied &&
+    !item.declinedBefore &&
     item.rejectReply?.state !== 'saved' &&
     item.rejectReply?.state !== 'ready' &&
     Date.parse(item.decidedAt ?? '') >= REJECT_REPLIES_SINCE
@@ -959,7 +1819,47 @@ function discordRejectText(item: QueueItem): string | null {
     : null
 }
 
+/** A /map policy org held for its week's notice (queue-notice.ts): its
+ *  reply ("it's on aisafety.com/map") waits until it is live. */
+function heldForNotice(item: QueueItem): boolean {
+  return (
+    item.status === 'Accepted' && item.type === 'Add' && Boolean(item.notice)
+  )
+}
+
+/** What a decision's toast says once its Discord reply is on the clipboard. */
+const COPIED_NOTE = 'Reply copied · paste it in Discord'
+
+/** The Discord reply a decision's toast offers: the one copied with the
+ *  decision, else the one ready once the decision landed. Such a toast stays
+ *  up until Discord is opened, it is closed, or the next decision, so the
+ *  paste is not forgotten (Bryce, 15 Oct 2026). */
+function toastReply(toast: Toast): string | null {
+  // A suggestion has no reply to send yet: that follows the decision.
+  if (
+    toast.item.source !== 'Discord' ||
+    toast.later ||
+    toast.reopen ||
+    toast.suggested ||
+    toast.sentBack ||
+    toast.answered
+  )
+    return null
+  if (toast.state === 'failed' || toast.state === 'undoing' || toast.undone)
+    return null
+  if (!toast.no && heldForNotice(toast.item)) return null
+  if (toast.copied) return toast.copied
+  if (toast.state !== 'done') return null
+  return (
+    (toast.no ? discordRejectText(toast.item) : toast.item.replyDraft) || null
+  )
+}
+
 function replyLabel(item: QueueItem): string {
+  if (item.alreadyReplied) return 'Already replied by hand · no draft'
+  if (item.status === 'Rejected' && item.declinedBefore) {
+    return 'They have your first decline · no new draft'
+  }
   if (item.status === 'Rejected') {
     if (item.source === 'Discord') {
       // A ready decline shows as Copy reply / Open on Discord instead.
@@ -971,6 +1871,7 @@ function replyLabel(item: QueueItem): string {
     return wantsRejectReply(item) ? 'Reply on its way to Gmail' : ''
   }
   if (!item.replyDraft) return ''
+  if (heldForNotice(item)) return 'Reply waits until it goes live'
   // A Discord reply is copied and sent by hand: nothing to report here.
   if (item.source === 'Discord') return ''
   if (item.replyStatus === 'Saved') return 'Draft saved in Gmail'
@@ -983,29 +1884,184 @@ function replyLabel(item: QueueItem): string {
 }
 
 function doneLabel(item: QueueItem): string {
-  if (item.status === 'Rejected') return 'Rejected'
+  const later = setAsideUntil(item)
+  if (later) return `Back on ${dayMonth(later)}`
+  if (isRejected(item)) return 'Rejected'
+  // A /map policy org held for its week's notice (queue-notice.ts).
+  if (heldForNotice(item) && item.notice) return noticeLabel(item.notice)
   if (item.status === 'Accepted') return 'Accepted'
   if (item.type === 'Add') return 'Published'
   if (item.type === 'Change') {
-    const n = item.changes.length
-    if (n === 0) return 'Flag cleared'
+    const n = item.changes.filter(
+      c => !item.leftOut?.includes(c.field) && !item.gone?.includes(c.field)
+    ).length
+    if (n === 0) return item.source === 'Broom' ? 'Flag cleared' : 'Done'
     return `Changed ${n} field${n === 1 ? '' : 's'}`
   }
   return 'Applied'
 }
 
+/** The page's edits that went out with an applied item, as text; none for
+ *  any other decision (a rejection keeps them on the row unwritten). */
+/** An addition already published or a change already applied: its fields
+ *  still edit, straight onto the listing (fixItem in queue.ts). */
+function fixable(item: QueueItem): boolean {
+  if (item.status !== 'Applied' || item.declined) return false
+  if (item.type === 'Add') return true
+  return (
+    item.type === 'Change' && Boolean(item.targetTable && item.targetRecord)
+  )
+}
+
+function appliedEdits(item: QueueItem): Record<string, string> {
+  return item.status === 'Applied' ? editsAsText(item.edits ?? {}) : {}
+}
+
+/** A decided item's chat cards: the decision's button, and what it wrote
+ *  to the listing. Null while the item is open. Only an applied decision
+ *  wrote the row's edits; a rejection keeps them on the row but writes
+ *  nothing. */
+function decidedOf(item: QueueItem): Decided | null {
+  if (isOpen(item)) return null
+  const edits = editsAsText(item.edits ?? {})
+  return {
+    label: acceptLabel(item, edits),
+    sent: item.status === 'Applied' ? edits : {},
+    reply:
+      item.status === 'Applied' || item.status === 'Accepted'
+        ? item.replyDraft
+        : null,
+    decline:
+      item.status === 'Rejected' ? (item.rejectReply?.text ?? null) : null,
+  }
+}
+
 /** The toast and the row while a decision is on its way to Airtable. */
-function workingLabel(item: QueueItem, action: Decision): string {
+/** What happens when an item set aside comes back: Fable reviews an
+ *  addition's listing again first (the Mac worker's `later` duty); anything
+ *  else is simply back in the list. */
+function laterNote(item: QueueItem): string {
+  return item.type === 'Add' && item.targetRecord
+    ? 'Fable reviews it again first'
+    : 'Back in the list then'
+}
+
+/** What Delete asks before it goes ahead: it has no Undo. */
+function deleteAsk(item: QueueItem): string {
+  const after =
+    'No reply goes out, Fable learns nothing from it, and it can’t be undone.'
+  if (item.type === 'Add' && item.targetRecord) {
+    return `Delete this item and its unpublished Airtable record? ${after}`
+  }
+  if (item.type === 'Change') {
+    return `Delete this item? The listing stays as it is. ${after}`
+  }
+  return `Delete this item? ${after}`
+}
+
+/** The toast's second line after a Delete: what went with the item. */
+function deletedNote(item: QueueItem): string {
+  if (item.type === 'Add' && item.targetRecord) {
+    return 'Its Airtable record is gone too · no reply'
+  }
+  if (item.type === 'Change') return 'The listing is unchanged · no reply'
+  return 'No reply'
+}
+
+/** The fields an Undo could not put back, as the toast says them. */
+function notPutBackNote(fields: string[]): string {
+  const one = fields.length === 1
+  const names = one
+    ? fields[0]
+    : `${fields.slice(0, -1).join(', ')}${fields.length > 2 ? ',' : ''} and ${fields[fields.length - 1]}`
+  return `The listing still has the new ${names} – the old ${one ? 'one' : 'ones'} couldn’t be put back`
+}
+
+function workingLabel(item: QueueItem, action: Decision, d?: Draft): string {
   if (action === 'reject') return 'Rejecting…'
-  const label = acceptLabel(item)
+  if (action === 'delete') return 'Deleting…'
+  if (action === 'later') return 'Setting it aside…'
+  const label = acceptLabel(item, d && activeEdits(d), d?.leftOut)
   if (label === 'Publish') return 'Publishing…'
-  if (label === 'Accept flag') return 'Accepting…'
+  if (label === 'Accept flag' || label === 'Mark done') return 'Accepting…'
   return 'Applying…'
 }
 
+/** A decision waiting for Fable's reply on its item, in its own words:
+ *  what it does once the reply is done ("Publishes"), and what is said
+ *  when it does not go through ("Not published"). */
+const AFTER_REPLY_WORDS: Record<string, [string, string]> = {
+  'Publishing…': ['Publishes', 'Not published'],
+  'Rejecting…': ['Rejects', 'Not rejected'],
+  'Deleting…': ['Deletes', 'Not deleted'],
+  'Setting it aside…': ['Goes out of the list for a week', 'Not set aside'],
+  'Accepting…': ['Accepts', 'Not accepted'],
+  'Applying…': ['Applies', 'Not applied'],
+}
+
+function afterReplyWords(
+  item: QueueItem,
+  action: Decision,
+  mode: QueueMode,
+  d?: Draft
+): [string, string] {
+  if (mode === 'suggest') {
+    const word = suggestWord(action as SuggestDid, item.type).toLowerCase()
+    return [`Suggests ${word}`, 'Not suggested']
+  }
+  return (
+    AFTER_REPLY_WORDS[workingLabel(item, action, d)] ?? ['Goes', 'Not done']
+  )
+}
+
+/** What a decision is made on, for the check after a reply
+ *  (queue-chat-replying.ts). */
+function seenOf(item: QueueItem, shown: string | null): Seen {
+  return {
+    verdict: item.verdict ?? null,
+    reasons: (item.reasons ?? []).join('\n'),
+    shown,
+  }
+}
+
+/** A decision pressed while Fable was still replying on its item: it waits
+ *  on the page and goes through once the reply has ended, unless the reply
+ *  changed the item (queue-chat-replying.ts). */
+interface ReplyWait {
+  /** The item as he decided it. */
+  item: QueueItem
+  /** When it was pressed, by this browser's clock (epoch ms). */
+  at: number
+  action: Decision
+  extra: Record<string, unknown>
+  inPlace: boolean
+  /** What it was made on, compared once the reply has ended. */
+  seen: Seen
+  /** The fingerprint the decision goes with (queue-shown.ts). */
+  shown: string | null
+  /** The draft as it was: a suggestion goes with its edits and note. */
+  draft: Draft
+}
+
+/** How a decision is made: `inPlace` from the rule pop-up (the page stays
+ *  where it is); `fromWait` one that waited for Fable's reply, which goes
+ *  with what he saw (`shown`, `draft`) and lands quietly. */
+type ActOpts = {
+  inPlace?: boolean
+  fromWait?: boolean
+  shown?: string | null
+  draft?: Draft
+}
+
 interface Draft {
-  mode: 'idle' | 'reject'
+  /** reject: picking a reason. delete: asked to confirm, since a delete
+   *  has no Undo. why: "Bryce checks first", a short note on why before a
+   *  suggested Publish or Apply goes (Bryce, 5 Dec 2026). */
+  mode: 'idle' | 'reject' | 'delete' | 'why'
   edits: Record<string, string>
+  /** A change's proposed fields left out with the cross: Accept does not
+   *  write them, so the listing keeps what it holds there. */
+  leftOut: string[]
   editing: string | null
   chip: string | null
   other: string
@@ -1019,6 +2075,34 @@ interface Draft {
   /** The reason the pointer or keyboard is on while the reasons are open:
    *  the rejection reply follows it, so what is shown is what is sent. */
   focusChip: string | null
+  /** A rule that brings wording for the public listing policy: true = the
+   *  rule applies and the public page stays as it is, false = the wording
+   *  goes on it (null = as saved on the row, which starts as "goes on"). */
+  keepInternal: boolean | null
+  /** That wording's box is open for typing (Bryce, 27 Nov 2026). */
+  editingPublic: boolean
+  /** His words for it that are not on the row yet: being saved, or refused
+   *  (publicError says why). null = the row's words. Apply waits for a
+   *  save, and never goes while one is refused. */
+  publicText: string | null
+  publicError: string | null
+  /** One of a rule's edits open for typing what it puts in its file, by
+   *  its place in the rule's edits (Bryce, 9 Dec 2026: "Let's make the
+   *  exact rules editable manually"); null = none. */
+  editingRule: number | null
+  /** His words for that edit not on the row yet: being saved, or refused
+   *  (ruleError says why). null = the row's words. Apply waits for a save,
+   *  and never goes while one is refused. */
+  ruleText: { index: number; text: string } | null
+  ruleError: string | null
+  /** "Bryce checks first": a note to go with a suggested Publish, Delete or
+   *  Review again in a week (a suggested Reject carries its reason). */
+  note: string
+  /** The time of the suggestion waiting on the row when this draft was made
+   *  from it, or null (queue-suggest.ts, suggestionAt). A draft made before
+   *  a suggestion arrived holds the edits the page had then, so the page
+   *  makes it again from the row (staleDrafts). */
+  seed: string | null
   busy: boolean
   error: string | null
 }
@@ -1026,6 +2110,7 @@ interface Draft {
 const FRESH: Draft = {
   mode: 'idle',
   edits: {},
+  leftOut: [],
   editing: null,
   chip: null,
   other: '',
@@ -1034,28 +2119,88 @@ const FRESH: Draft = {
   decline: null,
   editingDecline: false,
   focusChip: null,
+  keepInternal: null,
+  editingPublic: false,
+  publicText: null,
+  publicError: null,
+  editingRule: null,
+  ruleText: null,
+  ruleError: null,
+  note: '',
+  seed: null,
   busy: false,
   error: null,
+}
+
+/** What the page sends about a teammate's suggestion or question
+ *  (queue-suggest.ts): take it back or dismiss it, ask, answer, or send a
+ *  suggestion back to its author with a note. */
+type ForBryceAction = 'withdraw' | 'ask' | 'answer' | 'sendBack'
+
+/** Someone else's suggestion that this person may send back to its author
+ *  (queue-suggest.ts, SentBack): with full edit, on an open item. */
+function sendBackTarget(
+  item: QueueItem | null | undefined,
+  mode: QueueMode,
+  me: string | null
+): Suggestion | null {
+  if (!item || mode !== 'edit' || !isOpen(item)) return null
+  const s = openSuggestion(item.forBryce)
+  return s && s.by !== me ? s : null
 }
 
 interface Toast {
   item: QueueItem
   /** A rejection: the mark is a cross in the danger colour. */
   no: boolean
+  /** Set aside to review again: the mark is a clock. */
+  later?: boolean
   /** working: the decision is still on its way to Airtable (the toast
-   *  stays up, U queues an undo). done: it landed. failed: the item is
-   *  still in the list, with Retry. */
-  state: 'working' | 'done' | 'failed'
+   *  stays up, U queues an undo). done: it landed. undoing: Undo was
+   *  pressed and is on its way (the mark spins until the item is back).
+   *  failed: the decision or the undo did not land, with Retry – or the
+   *  item was closed somewhere else and is under Done, without. */
+  state: 'working' | 'done' | 'undoing' | 'failed'
   text: string
   /** A second line that fills in later: what happened to the reply draft. */
   sub?: string
-  /** What Retry sends again after a failure. */
-  retry?: { action: Decision; extra: Record<string, unknown> }
+  /** What Retry sends again after a failure (`inPlace`: decided from the
+   *  rule pop-up, so the page stays where it is). */
+  retry?: {
+    action: Action
+    extra: Record<string, unknown>
+    inPlace?: boolean
+    /** The button's word when it is not a plain Retry. */
+    label?: string
+  }
+  /** A Discord reply put on the clipboard with the decision. */
+  copied?: string
+  /** Reopen on a declined addition: no Undo, the mark is its arrow. */
+  reopen?: boolean
+  /** Delete: no Undo, the mark is a bin, and the item is gone from the
+   *  page, so a click on the toast opens nothing. */
+  deleted?: boolean
+  /** An undo that landed with something to say: nothing left to undo, so
+   *  it offers Open and a close button instead. */
+  undone?: boolean
+  /** Stays up until closed: something left for the admin to fix by hand. */
+  stay?: boolean
+  /** A suggestion (queue-suggest.ts), not a decision: its button takes it
+   *  back instead of undoing anything. */
+  suggested?: boolean
+  /** A suggestion sent back to its author: nothing to undo, the mark is
+   *  the arrow back. */
+  sentBack?: boolean
+  /** A teammate's question answered: nothing to undo, so it offers Open
+   *  and a close button. */
+  answered?: boolean
 }
 
 /** What the page tells the Mac agent to do after a decision: save the
- *  accept's reply draft, or write and save a rejection's. */
-type AgentAction = 'gmail_draft' | 'reject_draft'
+ *  accept's reply draft, write and save a rejection's, or bring the form's
+ *  email in step with an item nobody waits on a reply for (read once he
+ *  has dealt with it, unread again after an Undo). */
+type AgentAction = 'gmail_draft' | 'reject_draft' | 'reopen' | 'mark_read'
 
 interface AgentResult {
   ok: boolean
@@ -1065,14 +2210,25 @@ interface AgentResult {
   detail: string
   /** /ping: the agent can hold a conversation about an item (chat.py). */
   chat: boolean
+  /** /ping: the agent can turn speech into text (dictate.py). */
+  dictate?: boolean
   /** reject_draft: the words saved in Gmail. */
   rejectText?: string
+  /** No draft: the owner had already replied in the thread, on this day. */
+  alreadyReplied?: AlreadyReplied
 }
 
 const AGENT_TIMEOUT_MS = 15000
 // Fable writes a rejection's reply before it is saved: a few seconds, up
 // to a minute or two on a slow day.
 const REJECT_REPLY_TIMEOUT_MS = 180000
+// Reopen: the Mac rebuilds the record, fetches its logo through Logo Prep
+// and checks Comb's cooldown on the server – seconds, rarely a minute.
+const REOPEN_TIMEOUT_MS = 120000
+// Without the agent the Mac worker brings it back on its next pass: the
+// page looks again this often, for this long.
+const REOPEN_POLL_MS = 15000
+const REOPEN_POLL_FOR_MS = 7 * 60 * 1000
 
 /** Call the local agent on the owner's Mac (~/Queue/agent.py). It listens
  *  on loopback only and checks the token the site minted, so the call is
@@ -1099,7 +2255,9 @@ async function callAgent(
       detail?: string
       error?: string
       chat?: boolean
+      dictate?: boolean
       rejectText?: string
+      alreadyReplied?: unknown
     }
     return {
       ok: Boolean(data.ok),
@@ -1107,7 +2265,9 @@ async function callAgent(
       replyStatus: data.replyStatus ?? null,
       detail: data.detail ?? data.error ?? '',
       chat: Boolean(data.chat),
+      dictate: Boolean(data.dictate),
       rejectText: data.rejectText,
+      alreadyReplied: alreadyRepliedOf(data.alreadyReplied) ?? undefined,
     }
   } catch {
     return {
@@ -1136,6 +2296,32 @@ const FABLE_MARK_TITLE: Record<FableMark, string> = {
   new: 'Fable has answered since you last looked',
 }
 
+/** The seen marks a page starts from, on its first read of the chats: the
+ *  ones saved in this browser, or else every reply so far, so that only
+ *  what comes from now on gets a bar. */
+function firstSeen(rows: ChatRows): Record<string, string> {
+  let saved: unknown = null
+  try {
+    saved = JSON.parse(localStorage.getItem(CHAT_SEEN_KEY) ?? 'null')
+  } catch {
+    // storage refused: start from what is there now
+  }
+  const seen: Record<string, string> = {}
+  if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
+    // Every one is kept: the teammates' rows come a moment after the
+    // Mac's, and a thread cleared and begun again has newer replies than
+    // its old mark anyway.
+    for (const [id, at] of Object.entries(saved)) {
+      if (typeof at === 'string') seen[id] = at
+    }
+    return seen
+  }
+  for (const [id, r] of Object.entries(rows)) {
+    if (r.last) seen[id] = r.last
+  }
+  return seen
+}
+
 /** Every chat thread's state on the Mac; null when the agent did not say
  *  (offline, or a version without /chat/status). */
 async function fetchChatRows(agent: AgentInfo): Promise<ChatRows | null> {
@@ -1159,21 +2345,199 @@ async function fetchChatRows(agent: AgentInfo): Promise<ChatRows | null> {
   }
 }
 
+/** Ask the Mac to look for a rule in a decision now, rather than on its
+ *  next five-minute run (Bryce, 17 Nov 2026: rule suggestions "at the time of
+ *  the decision which created it"). True when it is looking: the decision
+ *  teaches something. False when it doesn't, or the Mac can't be reached or
+ *  is an older agent with no /rule/draft (its own run still looks). */
+async function askForRule(agent: AgentInfo, id: string): Promise<boolean> {
+  const ctrl = new AbortController()
+  const timer = setTimeout(() => ctrl.abort(), AGENT_TIMEOUT_MS)
+  try {
+    const res = await fetch(`http://127.0.0.1:${agent.port}/rule/draft`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, token: agent.token }),
+      cache: 'no-store',
+      signal: ctrl.signal,
+    })
+    if (!res.ok) return false
+    const data = (await res.json()) as { lesson?: boolean }
+    return data.lesson === true
+  } catch {
+    return false
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/** Whether the Mac has written the rule for each of these decisions yet
+ *  (drafting, rule, nothing, error); null when it did not say. */
+async function fetchRuleStates(
+  agent: AgentInfo,
+  ids: string[]
+): Promise<Record<string, unknown> | null> {
+  const ctrl = new AbortController()
+  const timer = setTimeout(() => ctrl.abort(), AGENT_TIMEOUT_MS)
+  try {
+    const res = await fetch(`http://127.0.0.1:${agent.port}/rule/status`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ids, token: agent.token }),
+      cache: 'no-store',
+      signal: ctrl.signal,
+    })
+    if (!res.ok) return null
+    const data = (await res.json()) as { rows?: Record<string, unknown> }
+    return data.rows ?? null
+  } catch {
+    return null
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 const WORKER_NOTE = 'the Mac saves the reply draft within five minutes'
 const OFFLINE_SUB = `Mac agent not reachable · ${WORKER_NOTE}`
+// For someone whose page has no Mac agent to reach (anyone but the owner,
+// queue-team-chat.ts): the plain note, with nothing said to be unreachable.
+const WORKER_SUB = 'The Mac saves the reply draft within five minutes'
+const WORKER_REJECT_SUB = 'The Mac writes the reply within five minutes'
 
-type Decision = 'accept' | 'reject'
-type Action = Decision | 'undo'
+/** The fingerprint of an item's changes or edits as the page holds the item
+ *  now (queue-shown.ts): what is on screen, sent with a decision. */
+function shownNow(items: QueueItem[] | null, item: QueueItem): string | null {
+  return (items?.find(i => i.id === item.id) ?? item).shown ?? null
+}
+
+/** An item's record as the page last read it: its fields, the table's
+ *  field list, and the fingerprint that came with the read (queue-shown.ts)
+ *  – null from a server that sent none. `stale`: this page has written to
+ *  the record since, so the fingerprint is out of date until the next
+ *  read lands. */
+type LiveRecord = {
+  fields: Record<string, unknown>
+  schema: FieldInfo[]
+  shown?: string | null
+  stale?: boolean
+}
+
+/** Publishing an addition (or suggesting it) goes on its record as this
+ *  page read it, so it needs that read. */
+function wantsRecordShown(item: QueueItem, action: string): boolean {
+  return (
+    action === 'accept' &&
+    item.type === 'Add' &&
+    Boolean(item.targetTable && item.targetRecord)
+  )
+}
+
+/** What a decision says it was made on: for publishing an addition, the
+ *  fingerprint of its record as this page read it (null while it has no
+ *  read that still holds); otherwise the item's own, of its changes or
+ *  edits. */
+function shownFor(
+  items: QueueItem[] | null,
+  live: Record<string, LiveRecord>,
+  item: QueueItem,
+  action: string
+): string | null {
+  if (wantsRecordShown(item, action)) {
+    const read = live[item.id]
+    return read && !read.stale ? (read.shown ?? null) : null
+  }
+  return shownNow(items, item)
+}
+
+/** How the page reads the list: `sync` closes rows handled in Airtable
+ *  itself first; `remake` makes these items' drafts again from the rows
+ *  read (after a refused decision on a suggested item, queue-suggest.ts). */
+type LoadOpts = { sync?: boolean; remake?: string[] }
+
+type Decision = 'accept' | 'reject' | 'later' | 'delete'
+type Action = Decision | 'undo' | 'reopen'
+
+function isDecision(a: Action): a is Decision {
+  return a === 'accept' || a === 'reject' || a === 'later' || a === 'delete'
+}
+
+/** How the signed-in person works on the Queue (access.ts): 'suggest' sends
+ *  every decision as a suggestion (queue-suggest.ts). */
+const ModeContext = createContext<QueueMode>('view')
+
+/** How this person decides this item: a rule their own Fable chat drafted
+ *  is theirs to apply or turn down, even while Bryce checks their other
+ *  decisions first (the API marks it `ruleMark.own`, queue-rule-edits.ts;
+ *  since 7 Dec 2026). Asking Bryce about it stays as it was. */
+function modeFor(
+  item: QueueItem | null | undefined,
+  mode: QueueMode
+): QueueMode {
+  return mode === 'suggest' && item?.ruleMark?.own ? 'edit' : mode
+}
+
+/** A suggestion waits on the item and the person looking can only
+ *  suggest: nothing on it is theirs to change until someone acts. Their
+ *  own takes Take back; anyone else's (or their own under a name that has
+ *  changed since) only waits, as the site refuses their edits to it too. */
+function suggestionLocks(item: QueueItem, mode: QueueMode): boolean {
+  return mode === 'suggest' && item.forBryce?.kind === 'suggest'
+}
+
+/** A decision's button words for someone whose decisions are suggestions:
+ *  "Suggest publish", "Suggest reject". */
+function suggestLabel(mode: QueueMode, label: string): string {
+  return mode === 'suggest'
+    ? `Suggest ${label.charAt(0).toLowerCase()}${label.slice(1)}`
+    : label
+}
+
+/** Under a reply or decline draft, for someone whose decisions are
+ *  suggestions: their click makes no draft, Bryce's confirm does. */
+function suggestReplyNote(item: QueueItem): string {
+  return item.source === 'Discord'
+    ? 'Once Bryce confirms, this is copied for him to paste in Discord. Nothing is sent.'
+    : 'Once Bryce confirms, this is saved as a Gmail draft. Nothing is sent.'
+}
 
 export default function QueueAdmin({
-  canEdit,
-  airtableBase,
+  mode,
+  canMoveMap = false,
+  me = null,
 }: {
-  /** False for a view-only grant: the same queue with nothing to click that
-   *  would decide anything. The API refuses those writes regardless. */
+  /** 'view': the same queue with nothing to click that would decide
+   *  anything. 'suggest': everything works, and a decision is saved as a
+   *  suggestion for someone with 'edit' to confirm. The API refuses what
+   *  each may not do regardless. */
+  mode: QueueMode
+  /** The map editor's edit grant: the map strip's other listings drag and
+   *  save. The map API checks the grant again on every write. */
+  canMoveMap?: boolean
+  /** The signed-in admin's name, as their decisions are kept in each
+   *  item's history: someone else's decision shows its name, your own
+   *  does not (queue-history.ts). */
+  me?: string | null
+}) {
+  const canEdit = mode === 'edit' || mode === 'suggest'
+  return (
+    <MeContext.Provider value={me}>
+      <ModeContext.Provider value={mode}>
+        <MoveOthersContext.Provider value={canEdit && canMoveMap}>
+          <QueueInbox canEdit={canEdit} mode={mode} me={me} />
+        </MoveOthersContext.Provider>
+      </ModeContext.Provider>
+    </MeContext.Provider>
+  )
+}
+
+function QueueInbox({
+  canEdit,
+  mode,
+  me,
+}: {
   canEdit: boolean
-  /** The base the listings live in, for Q's link to a record. */
-  airtableBase: string | null
+  mode: QueueMode
+  me: string | null
 }) {
   const [items, setItems] = useState<QueueItem[] | null>(null)
   // The list as it is now, for callbacks that must not go stale.
@@ -1182,9 +2546,56 @@ export default function QueueAdmin({
   const [loadError, setLoadError] = useState<string | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [drafts, setDrafts] = useState<Record<string, Draft>>({})
+  // "Bryce checks first" (queue-suggest.ts). The fingerprint a refused
+  // decision gave the page, by item: the item as the page then read it
+  // again, sent back with the next press on it (requireSuggestionSeen).
+  const seenPrints = useRef<Record<string, { at: string; print: Print }>>({})
+  // Reply drafts typed on this page whose save has not landed yet.
+  const replyUnsaved = useRef(new Set<string>())
+  // Makes the page's drafts again from a list just read: the ones made on
+  // another suggestion than the one now on their row, and `forced` (set
+  // below, beside the drafts' own refs).
+  const remakeRef = useRef<(list: QueueItem[], forced?: string[]) => void>(
+    () => {}
+  )
   const [toast, setToast] = useState<Toast | null>(null)
   // True for the last moments of a toast, while it slides back down.
   const [toastLeaving, setToastLeaving] = useState(false)
+  // How tall the toast is while it shows, so the rule pop-up can sit above
+  // it instead of over its left edge.
+  const [toastHeight, setToastHeight] = useState(0)
+  const toastRef = useCallback((el: HTMLDivElement | null) => {
+    if (!el) return
+    // Watched, not read once: the toast grows when its text does (a
+    // failure says more than "Applying").
+    const measure = () => setToastHeight(el.offsetHeight)
+    measure()
+    const watch = new ResizeObserver(measure)
+    watch.observe(el)
+    return () => {
+      watch.disconnect()
+      setToastHeight(0)
+    }
+  }, [])
+  // The decision that emptied a tab: fireworks once it lands. `at` tells
+  // one round from the next.
+  const [cheer, setCheer] = useState<{
+    kind: Kind
+    id: string
+    at: number
+  } | null>(null)
+  // Rules that have popped up and been closed (decided, opened or
+  // dismissed), kept in this browser so each one pops up once.
+  const [popClosed, setPopClosed] = useState<string[]>([])
+  // Decisions the Mac is looking for a rule in right now, with when each
+  // was decided here: the page asks every few seconds and reads the list
+  // again the moment the rule is written (queue-rule-instant).
+  const [ruleWatch, setRuleWatch] = useState<Record<string, number>>({})
+  const ruleWatchRef = useRef(ruleWatch)
+  ruleWatchRef.current = ruleWatch
+  const [takenOutSeen, setTakenOutSeen] = useState<string[]>([])
+  // The rule whose pop-up had Reject pressed: its reasons are showing.
+  const [popRejecting, setPopRejecting] = useState<string | null>(null)
   // The last decision, kept for U after the toast has gone.
   const [undoable, setUndoable] = useState<QueueItem | null>(null)
   // Decisions still being written to Airtable, by item id. The page moves
@@ -1212,7 +2623,8 @@ export default function QueueAdmin({
     (
       item: QueueItem,
       action: Action,
-      extra?: Record<string, unknown>
+      extra?: Record<string, unknown>,
+      opts?: ActOpts
     ) => Promise<void>
   >(async () => {})
   // The local agent on the owner's Mac: its port + a token from the API
@@ -1223,32 +2635,222 @@ export default function QueueAdmin({
   const [agentOnline, setAgentOnline] = useState<boolean | null>(null)
   // The agent answered the ping and can chat: the conversation panel shows.
   const [agentChat, setAgentChat] = useState(false)
+  // The Mac can turn speech into text: the chat's Cmd+D and mic.
+  const [agentDictate, setAgentDictate] = useState(false)
+  // Which Fable chat this person gets (queue-team-chat.ts, chatKind): the
+  // one on the owner's Mac, or for everyone else the team's, the same chat
+  // program on a server that the site relays to. And whether that server's
+  // agent has been heard from in the last minute.
+  const [chatKindNow, setChatKind] = useState<ChatKind | null>(null)
+  const [teamOnline, setTeamOnline] = useState(false)
+  // Moves with each read of the list: a team chat thread that could not
+  // load tries again then.
+  const [teamTick, setTeamTick] = useState(0)
   // The chat threads on the Mac, and per row the newest reply already seen
   // in this browser (null until read), for the rows' teal bars.
-  const [chatRows, setChatRows] = useState<ChatRows>({})
+  // The rows of the owner's own chat (from the Mac) and of a teammate's own
+  // chat (from the team's server): one of them is `chatRows` below.
+  const [macChatRows, setChatRows] = useState<ChatRows>({})
+  const [teamChatRows, setTeamChatRows] = useState<ChatRows>({})
   const [chatSeen, setChatSeen] = useState<Record<string, string> | null>(null)
+  // How long each decision held for a reply waited (queue-past-chats.ts).
+  const [heldFor, setHeldFor] = useState<HeldMarks>({})
+  useEffect(() => {
+    let saved: unknown = null
+    try {
+      saved = JSON.parse(localStorage.getItem(CHAT_HELD_KEY) ?? 'null')
+    } catch {
+      // storage refused: none kept from before
+    }
+    const kept = heldKept(saved, Date.now())
+    if (Object.keys(kept).length) setHeldFor(prev => ({ ...kept, ...prev }))
+  }, [])
+  const noteHeld = useCallback((id: string, pressedAt: number) => {
+    const now = Date.now()
+    setHeldFor(prev => {
+      const next = {
+        ...prev,
+        [id]: { ms: Math.max(0, now - pressedAt), at: now },
+      }
+      try {
+        localStorage.setItem(CHAT_HELD_KEY, JSON.stringify(next))
+      } catch {
+        // storage refused: kept for this page only
+      }
+      return next
+    })
+  }, [])
   // Bumped by the F key so the chat box takes focus.
   const [chatFocus, setChatFocus] = useState(0)
+  // Bumped by Z: the answer box of a question in From Rob takes the focus
+  // (queue-suggest.ts).
+  const [askFocus, setAskFocus] = useState(0)
+  // The item whose Ask box is open (someone whose decisions are
+  // suggestions): the Ask button or Z opens it.
+  const [askingFor, setAskingFor] = useState<string | null>(null)
+  // Bumped when Send back finds no note: the note box asks for one.
+  const [noteTick, setNoteTick] = useState(0)
+  // The item whose saved source is shown: Q for someone who isn't the
+  // owner, on a source only the owner can open (queue-source.ts).
+  const [sourceOpen, setSourceOpen] = useState<string | null>(null)
+  // A teammate's own @aisafety.com mailbox, from the API: Q on a form item
+  // opens their own copy of its email there (queue-source.ts).
+  const [mailbox, setMailbox] = useState<string | null>(null)
   const [placeFocus, setPlaceFocus] = useState(0)
   const [fieldFocus, setFieldFocus] = useState(0)
+  // Additions whose Position list was opened on this page: the box stops
+  // standing out at once, and stays so while a read of the list from
+  // before the row was marked comes in (seePosition, Position.tsx).
+  const [placesSeen, setPlacesSeen] = useState<ReadonlySet<string>>(
+    () => new Set()
+  )
+  const placesSent = useRef(new Set<string>())
+  const seePlace = useCallback(
+    (item: QueueItem) => {
+      if (!canEdit || item.positionSeen || placesSent.current.has(item.id)) {
+        return
+      }
+      placesSent.current.add(item.id)
+      setPlacesSeen(prev => new Set(prev).add(item.id))
+      // Only a mark on the row: a failure leaves the box plain on this
+      // page, and it stands out again after a reload.
+      void fetch(API, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: item.id, action: 'position-seen' }),
+      })
+        .then(async res => {
+          if (res.ok) return
+          const data = (await res.json().catch(() => ({}))) as {
+            error?: string
+          }
+          placesSent.current.delete(item.id)
+          console.warn(
+            `[queue] Position opened on ${item.id}, not kept on the row: ${data.error ?? `HTTP ${res.status}`}`
+          )
+        })
+        .catch(() => {
+          placesSent.current.delete(item.id)
+          console.warn(
+            `[queue] Position opened on ${item.id}, not kept on the row: no answer from the site`
+          )
+        })
+    },
+    [canEdit]
+  )
+  // A /map addition's suggested spot on the map, by item, as its map strip
+  // worked it out. Not an edit: it is not saved on the row, and it goes
+  // out with Publish only where the listing has no place of its own.
+  const [spots, setSpots] = useState<Record<string, Spot | null>>({})
+  const spotsRef = useRef(spots)
+  spotsRef.current = spots
+  const setSpot = useCallback((id: string, spot: Spot | null) => {
+    setSpots(prev => {
+      const was = prev[id] ?? null
+      if (was?.x === spot?.x && was?.y === spot?.y) return prev
+      return { ...prev, [id]: spot }
+    })
+  }, [])
+  // Bumped when A finds a /map addition with no place: its strip shows.
+  const [spotFocus, setSpotFocus] = useState(0)
+  // Bumped when A can't accept yet: the "first" note flashes red.
+  const [blockedFlash, setBlockedFlash] = useState(0)
   const wantedRef = useRef<string | null>(null)
   // The focused item's record as it is in Airtable now, plus the table's
   // field list, so empty fields (a missing logo) show as empty. By item id.
-  const [live, setLive] = useState<
-    Record<string, { fields: Record<string, unknown>; schema: FieldInfo[] }>
-  >({})
+  const [live, setLive] = useState<Record<string, LiveRecord>>({})
+  // The same, for a decision pressed now to say what it was made on.
+  const liveRef = useRef(live)
+  liveRef.current = live
+  // Items whose next read asks for the table's field list anew: a Publish
+  // was refused because the record is not what this page showed.
+  const freshTargets = useRef<Set<string>>(new Set())
+  // Items whose last read of the record failed (it is gone, the site did
+  // not answer, or it sent no fingerprint): Publish is not held for a read
+  // that may never come, and the site says what is wrong.
+  const liveFailed = useRef<Set<string>>(new Set())
+  // One read at a time per record (queue-record-read.ts). Each thing that
+  // may have moved a record bumps its number; a read belongs to the number
+  // it began in, and `liveReads` holds the one on its way.
+  const liveGen = useRef<Map<string, number>>(new Map())
+  const liveReads = useRef<Map<string, number>>(new Map())
+  // The addition Publish was pressed on in the moment its record was still
+  // being read: a line under its buttons says so, until it is decided or
+  // he moves on. Not an error: the item is not tagged as failed.
+  const [recordWait, setRecordWait] = useState<string | null>(null)
   // A published event's or training's start date and deadline, by record,
   // so a Change on one that is about to happen counts as urgent.
   const [listingDates, setListingDates] = useState<
     Record<string, ListingDates>
   >({})
+  // How many people saw each resource page last month, so the Urgent
+  // section can put the busier pages' items first (queue-urgent.ts). Null
+  // until known, or when this session can't see the analytics.
+  const [pageVisitors, setPageVisitors] = useState<{
+    month: string
+    pages: Record<string, number>
+  } | null>(null)
   const [showDone, setShowDone] = useState(false)
+  // Every decision before today, for the search's "Earlier" group: read
+  // the first time a search is typed, once per visit (Bryce, 20 Oct 2026).
+  const [earlier, setEarlier] = useState<QueueItem[] | null>(null)
+  const [earlierState, setEarlierState] = useState<
+    'idle' | 'loading' | 'failed'
+  >('idle')
+  // Older items opened from it (or from a link): they stay in the list the
+  // page holds, though each refresh reads only open rows and today's.
+  const keptRef = useRef<Set<string>>(new Set())
+  // The search whose Earlier group was opened past its first few rows.
+  const [earlierMoreFor, setEarlierMoreFor] = useState<string | null>(null)
+  // A record id in the search box that no open item holds: the listing
+  // itself, read from Airtable, so an id from one of Fable's notes can be
+  // looked at here whatever the Queue holds (Bryce, 16 Nov 2026: "Let's
+  // make searching Q for a record ID come up with that listing"). By id:
+  // the listing, null when no resource table has it, 'failed' when the
+  // read did not work. Emptied when the search is left, so the next search
+  // reads the listing as it is then.
+  const [listings, setListings] = useState<
+    Record<string, FoundListing | null | 'failed'>
+  >({})
+  const listingAskedRef = useRef<Set<string>>(new Set())
+  // The found listing whose row was clicked: it takes the pane back from a
+  // decision opened out of the same results.
+  const [listingOpenFor, setListingOpenFor] = useState<string | null>(null)
+  // Every listing in Airtable the search's words find, whatever its state
+  // (Bryce, 11 Dec 2026: "search our entire site, including listings that
+  // aren't currently active, to see if we've ever added this program"): a
+  // declined suggestion is only in Earlier, a listing hidden before the
+  // Queue began only here. By the search's words; 'failed' when the read
+  // did not work. Emptied when the search is left.
+  const [listingFinds, setListingFinds] = useState<
+    Record<string, ListingSearch | 'failed'>
+  >({})
+  const findAskedRef = useRef<Set<string>>(new Set())
+  // The search whose Listings group was opened past its first few rows.
+  const [listingsMoreFor, setListingsMoreFor] = useState<string | null>(null)
+  // A listing picked from the Listings group, with the search it was
+  // picked in: read in full by its id, as a pasted id is, while that
+  // search stays.
+  const [picked, setPicked] = useState<{
+    record: string
+    query: string
+  } | null>(null)
+  // The open item in focus when the search began: where leaving a search
+  // that picked nothing waiting goes back to, so a look at another listing
+  // does not lose the place.
+  const beforeSearchRef = useRef<string | null>(null)
+  // The item in focus, for work that lands later (a Reopen) to tell
+  // whether the admin is still on it.
+  const selectedIdRef = useRef<string | null>(null)
   // A decision opened from Done today: the item itself in place of the
   // list, with a way back (Bryce, 4 Oct 2026).
   const [doneOpen, setDoneOpen] = useState(false)
   // Items whose chat shows Fable changed the listing: read it live, so the
   // changed fields can show its pictures and skip computed fields.
   const [fableIds, setFableIds] = useState<Record<string, true>>({})
+  // The fields Fable changed on each item's record from the chat, so the
+  // A key keeps them as the Apply button does.
+  const fableFieldsRef = useRef<Record<string, string[]>>({})
   // "Done today" is the viewer's own calendar day, not the last 24 hours:
   // the server sends a day's worth, the browser keeps what was decided
   // since its local midnight, and moves on when the next one passes.
@@ -1263,15 +2865,25 @@ export default function QueueAdmin({
     return () => clearTimeout(t)
   }, [dayStart])
   const [showHelp, setShowHelp] = useState(false)
-  const [theme, setTheme] = useState<Theme>('light')
+  const [helpShown, helpClosing] = useClosing(showHelp)
   const [kind, setKind] = useState<Kind>('additions')
   const [collapsed, setCollapsed] = useState<Record<Section, boolean>>({
+    fromTeam: false,
+    answered: false,
+    // Nothing in it is theirs to do until it comes back, so it starts
+    // folded, like Waiting on them.
+    withBryce: true,
+    // Sent back: nothing in it is his to do until it comes back.
+    withTeam: true,
     fable: false,
     urgent: false,
     requests: false,
+    teamFinds: false,
     broom: false,
     rules: false,
     comb: false,
+    // Nothing in it is his to do, so it starts folded.
+    waiting: true,
   })
   // Folded page sub-groups, keyed "<section>:<page label>".
   const [foldedPages, setFoldedPages] = useState<Record<string, boolean>>({})
@@ -1313,13 +2925,15 @@ export default function QueueAdmin({
 
   useEffect(() => {
     try {
-      const saved = localStorage.getItem(THEME_KEY)
-      if (saved === 'dark' || saved === 'light') setTheme(saved)
       const folded = JSON.parse(localStorage.getItem(COLLAPSED_KEY) ?? '{}')
       if (folded && typeof folded === 'object') {
         setCollapsed(prev => {
           const next = { ...prev }
-          for (const key of SECTIONS) next[key] = folded[key] === true
+          // A section this browser has no saved choice for keeps its
+          // default (Waiting on them starts folded).
+          for (const key of SECTIONS) {
+            next[key] = key in folded ? folded[key] === true : prev[key]
+          }
           return next
         })
       }
@@ -1333,14 +2947,31 @@ export default function QueueAdmin({
       }
       const k = localStorage.getItem(KIND_KEY)
       if (k === 'additions' || k === 'changes' || k === 'rules') setKind(k)
+      const shown: unknown = JSON.parse(
+        localStorage.getItem(POP_CLOSED_KEY) ?? '[]'
+      )
+      if (Array.isArray(shown)) {
+        setPopClosed(shown.filter((x): x is string => typeof x === 'string'))
+      }
+      const seen: unknown = JSON.parse(
+        localStorage.getItem(TAKEN_OUT_SEEN_KEY) ?? '[]'
+      )
+      if (Array.isArray(seen)) {
+        setTakenOutSeen(seen.filter((x): x is string => typeof x === 'string'))
+      }
     } catch {
       // storage refused: stay on the defaults
     }
   }, [])
 
-  const toggleGroup = (section: Section) => {
+  // A heading folds or opens itself; shift-click takes every heading beside
+  // it (`along`) the same way: all the sections on the tab, or all the pages
+  // in a section (Bryce, 14 Oct 2026: "shift click on a group should
+  // open/close all of them").
+  const toggleGroup = (section: Section, along: Section[] = [section]) => {
     setCollapsed(prev => {
-      const next = { ...prev, [section]: !prev[section] }
+      const next = { ...prev }
+      for (const s of along) next[s] = !prev[section]
       try {
         localStorage.setItem(COLLAPSED_KEY, JSON.stringify(next))
       } catch {
@@ -1350,12 +2981,14 @@ export default function QueueAdmin({
     })
   }
 
-  const foldPage = useCallback((foldKey: string, folded: boolean) => {
+  const foldPages = useCallback((foldKeys: string[], folded: boolean) => {
     setFoldedPages(prev => {
-      if (Boolean(prev[foldKey]) === folded) return prev
+      if (foldKeys.every(key => Boolean(prev[key]) === folded)) return prev
       const next = { ...prev }
-      if (folded) next[foldKey] = true
-      else delete next[foldKey]
+      for (const key of foldKeys) {
+        if (folded) next[key] = true
+        else delete next[key]
+      }
       try {
         localStorage.setItem(FOLDED_PAGES_KEY, JSON.stringify(next))
       } catch {
@@ -1365,8 +2998,13 @@ export default function QueueAdmin({
     })
   }, [])
 
-  const togglePage = (foldKey: string) =>
-    foldPage(foldKey, !foldedPages[foldKey])
+  const foldPage = useCallback(
+    (foldKey: string, folded: boolean) => foldPages([foldKey], folded),
+    [foldPages]
+  )
+
+  const togglePage = (foldKey: string, along: string[] = [foldKey]) =>
+    foldPages(along, !foldedPages[foldKey])
 
   const chooseKind = (next: Kind) => {
     // During a search the segments count its matches; picking one leaves
@@ -1383,16 +3021,6 @@ export default function QueueAdmin({
     }
   }
 
-  const toggleTheme = () => {
-    const next: Theme = theme === 'light' ? 'dark' : 'light'
-    setTheme(next)
-    try {
-      localStorage.setItem(THEME_KEY, next)
-    } catch {
-      // ignore
-    }
-  }
-
   // Each read of the list is numbered; an answer that is not the newest
   // read's – or that began before a decision landed – is dropped, so the
   // page never steps back to an older list.
@@ -1402,7 +3030,7 @@ export default function QueueAdmin({
    *  was deleted, published or hidden in Airtable itself (a moment slower,
    *  so the first read skips it). Once a list is on screen, a read that
    *  fails leaves it be. */
-  const load = useCallback(async (opts: { sync?: boolean } = {}) => {
+  const load = useCallback(async (opts: LoadOpts = {}) => {
     const seq = ++loadSeq.current
     if (opts.sync) lastRefreshRef.current = Date.now()
     setLoadError(null)
@@ -1413,6 +3041,9 @@ export default function QueueAdmin({
       const data = (await res.json()) as {
         items?: QueueItem[]
         agent?: AgentInfo | null
+        chat?: ChatKind | null
+        teamChat?: { online?: boolean }
+        mailbox?: string | null
         error?: string
       }
       if (!res.ok || !data.items) {
@@ -1438,8 +3069,22 @@ export default function QueueAdmin({
           url: i.url ?? was.url,
         }
       })
+      // An older decision opened on this page is not in the list the API
+      // reads (open rows and the last day's): it stays as the page has it.
+      const listed = new Set(next.map(i => i.id))
+      for (const i of before ?? []) {
+        if (keptRef.current.has(i.id) && !listed.has(i.id)) next.push(i)
+      }
       setItems(next)
+      // A draft made before a suggestion arrived (or on another one) holds
+      // the edits the page had then: made again from the row, so a confirm
+      // sends what the card shows (queue-suggest.ts).
+      remakeRef.current(next, opts.remake)
       setAgent(data.agent ?? null)
+      setChatKind(data.chat ?? null)
+      setMailbox(data.mailbox ?? null)
+      setTeamOnline(data.teamChat?.online === true)
+      setTeamTick(n => n + 1)
       // The list is on screen now; the pictures, the links and the cards
       // follow in the background, each filled in as it arrives. A refresh
       // asks only for what is new to it.
@@ -1468,6 +3113,22 @@ export default function QueueAdmin({
     void load().then(() => load({ sync: true }))
   }, [load])
 
+  // Last month's visitors per page: a figure that changes once a month, so
+  // one read per visit. Without it the Urgent list stays in date order.
+  useEffect(() => {
+    void fetch(VISITORS_API, { cache: 'no-store' })
+      .then(res => (res.ok ? res.json() : null))
+      .then((data: { month?: string | null; pages?: unknown } | null) => {
+        if (!data?.month || !data.pages || typeof data.pages !== 'object')
+          return
+        setPageVisitors({
+          month: data.month,
+          pages: data.pages as Record<string, number>,
+        })
+      })
+      .catch(e => console.warn('[queue] page visitors unavailable', e))
+  }, [])
+
   // The list keeps itself current: again the moment the tab or window
   // comes back into view (Bryce, 17 Sept 2026: he deletes suggestions in
   // Airtable, switches back, and the count should have moved), and once a
@@ -1490,21 +3151,48 @@ export default function QueueAdmin({
   }, [load])
 
   // A "#rec…" in the address (the Secretary note's "Queued:" link, or one
-  // Bryce copied from his own address bar) opens that item; one already
-  // decided shows in the done list. The same happens when the hash changes
-  // while the page is open.
+  // Bryce copied from his own address bar, or a rule's button to the item
+  // it came from) opens that item; one already decided opens among the
+  // decisions. The same happens when the hash changes while the page is
+  // open.
   useEffect(() => {
     if (!items || !wantedRef.current) return
     const id = wantedRef.current
     const hit = items.find(i => i.id === id)
     if (!hit) {
       wantedRef.current = null
+      // An older decision is not in the list: read that one row, and open
+      // it among the decisions.
+      void fetch(`${API}?id=${encodeURIComponent(id)}`, { cache: 'no-store' })
+        .then(res => (res.ok ? res.json() : null))
+        .then((data: { item?: QueueItem } | null) => {
+          if (!data?.item) return
+          keptRef.current.add(id)
+          wantedRef.current = id
+          setItems(prev =>
+            prev && !prev.some(i => i.id === id)
+              ? [...prev, data.item as QueueItem]
+              : prev
+          )
+        })
+        .catch(() => {})
       return
     }
     setSelectedId(id)
-    if (!isOpen(hit)) setShowDone(true)
-    // The list shows one kind at a time; the linked item's kind wins.
-    else setKind(kindOf(hit))
+    if (!isOpen(hit)) {
+      // Opened among the decisions, as a click on it there would (a rule's
+      // "Open … in the Queue" button, 11 Dec 2026: the item itself, not
+      // just its row in the list).
+      setShowDone(true)
+      setDoneOpen(true)
+    } else {
+      // Back from a decision opened that way lands on the open item, not
+      // on the done list.
+      setShowDone(false)
+      setDoneOpen(false)
+      // The list shows one kind at a time; the linked item's kind wins.
+      setKind(kindOf(hit))
+    }
     // The focus-keeping effect below runs in this same pass, before the
     // selection above has landed; it clears the ref and stands aside.
   }, [items])
@@ -1548,6 +3236,7 @@ export default function QueueAdmin({
       if (cancelled) return
       setAgentOnline(res.ok)
       setAgentChat(res.ok && res.chat)
+      setAgentDictate(res.ok && Boolean(res.dictate))
     })
     return () => {
       cancelled = true
@@ -1555,39 +3244,22 @@ export default function QueueAdmin({
   }, [agent])
 
   // Which rows Fable is answering, or has answered since they were last
-  // open: asked of the Mac every few seconds while the tab is in view.
-  const chatOn = canEdit && agentChat && agent !== null
+  // open. The owner's own chat: asked of the Mac every few seconds while
+  // the tab is in view. Everyone else's: of the team's server (below),
+  // which answers each person with their own chats (Bryce, 2 Dec 2026:
+  // "Rob is unable to see the Fable chats").
+  const macChatOn = canEdit && agentChat && agent !== null
+  const teamChatOn = canEdit && chatKindNow === 'team' && teamOnline
+  const chatOn = macChatOn || teamChatOn
   useEffect(() => {
-    if (!chatOn || !agent) return
+    if (!macChatOn || !agent) return
     let alive = true
     const poll = async () => {
       if (document.visibilityState !== 'visible') return
       const rows = await fetchChatRows(agent)
       if (!alive || !rows) return
       setChatRows(rows)
-      setChatSeen(prev => {
-        if (prev) return prev
-        let saved: unknown = null
-        try {
-          saved = JSON.parse(localStorage.getItem(CHAT_SEEN_KEY) ?? 'null')
-        } catch {
-          // storage refused: start from what is there now
-        }
-        const seen: Record<string, string> = {}
-        if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
-          // Threads that have gone (cleared) drop out.
-          for (const [id, at] of Object.entries(saved)) {
-            if (rows[id] && typeof at === 'string') seen[id] = at
-          }
-          return seen
-        }
-        // The first time in this browser, every reply so far counts as
-        // seen: only what comes from now on gets a bar.
-        for (const [id, r] of Object.entries(rows)) {
-          if (r.last) seen[id] = r.last
-        }
-        return seen
-      })
+      setChatSeen(prev => prev ?? firstSeen(rows))
     }
     void poll()
     const t = setInterval(() => void poll(), CHAT_STATUS_MS)
@@ -1597,10 +3269,115 @@ export default function QueueAdmin({
       clearInterval(t)
       document.removeEventListener('visibilitychange', poll)
     }
-  }, [chatOn, agent])
+  }, [macChatOn, agent])
 
-  // The open item's replies are in front of Bryce: seen.
-  const openId = selectedId && !showDone ? selectedId : null
+  // A teammate's own chats, from the team's server, which answers each
+  // person with their own. Asked less often than the Mac, since each ask
+  // goes through the relay. A failed ask keeps the last rows.
+  useEffect(() => {
+    if (!teamChatOn) {
+      setTeamChatRows({})
+      return
+    }
+    let alive = true
+    const poll = async () => {
+      if (document.visibilityState !== 'visible') return
+      try {
+        const res = await teamChatFetch('/chat/status', {})
+        const data = (await res.json()) as { rows?: unknown; error?: string }
+        if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`)
+        if (!alive) return
+        const rows = cleanStatusRows(data.rows)
+        setTeamChatRows(rows)
+        setChatSeen(prev => prev ?? firstSeen(rows))
+      } catch (e) {
+        console.warn(
+          '[queue] your Fable chats could not be read:',
+          e instanceof Error ? e.message : e
+        )
+      }
+    }
+    void poll()
+    const t = setInterval(() => void poll(), TEAM_STATUS_MS)
+    document.addEventListener('visibilitychange', poll)
+    return () => {
+      alive = false
+      clearInterval(t)
+      document.removeEventListener('visibilitychange', poll)
+    }
+  }, [teamChatOn])
+
+  // The rows of one's OWN chat with Fable: the Mac's for the owner, the
+  // team server's for everyone else. Only these go up under "Fable chats"
+  // and get the teal bars. An item someone else asked Fable about stays
+  // where it would be anyway, and their chat shows on it when it is open
+  // (Bryce, 11 Dec 2026: "The Fable chat section feels a bit confusing now
+  // that Rob and I are both in queue … Rob's Fable chats should just stay
+  // in whatever section it would otherwise be in"). From 30 Nov to 11 Dec
+  // 2026 each list merged in the other person's chats too.
+  const chatRows = chatKindNow === 'team' ? teamChatRows : macChatRows
+
+  // The items a chat reply is under way on (queue-chat-replying.ts): as
+  // this page's chat panels say, and, for the owner, as the Mac says of
+  // the items Fable is answering. Decisions on them wait for the reply,
+  // and each is read again when its reply ends (further down).
+  const [replying, setReplying] = useState<Replying>({})
+  const onReplying = useCallback(
+    (id: string, on: boolean | null) =>
+      setReplying(prev => withPanelWord(prev, id, on)),
+    []
+  )
+  const held = useMemo(
+    // Only his own chat's replies hold his decisions, not a teammate's.
+    () => heldIds(replying, macChatOn ? macChatRows : {}),
+    [replying, macChatOn, macChatRows]
+  )
+  const heldRef = useRef(held)
+  heldRef.current = held
+
+  // A rule being drafted from one of his decisions: ask the Mac every few
+  // seconds, and read the list again the moment it is written, so the card
+  // comes up a minute or two after the decision rather than on the next
+  // minute refresh.
+  const ruleWatchIds = Object.keys(ruleWatch).sort().join(',')
+  useEffect(() => {
+    if (!agent || !ruleWatchIds) return
+    let alive = true
+    const ids = ruleWatchIds.split(',')
+    const tick = async () => {
+      const states = await fetchRuleStates(agent, ids)
+      if (!alive) return
+      const { watch, written } = settleRuleWatch(
+        ruleWatchRef.current,
+        states ?? {},
+        Date.now()
+      )
+      const same =
+        Object.keys(watch).sort().join(',') ===
+        Object.keys(ruleWatchRef.current).sort().join(',')
+      if (!same) setRuleWatch(watch)
+      if (written.length > 0) void load({ sync: true })
+    }
+    const t = setInterval(() => void tick(), RULE_STATUS_MS)
+    return () => {
+      alive = false
+      clearInterval(t)
+    }
+  }, [agent, ruleWatchIds, load])
+
+  const selected = useMemo(() => {
+    if (!items) return null
+    return items.find(i => i.id === selectedId) ?? null
+  }, [items, selectedId])
+
+  // The open item's replies are in front of Bryce: seen. So are those of a
+  // decision opened from Done today, which otherwise would stay among its
+  // Fable chats after he had read them there.
+  const openId =
+    selectedId &&
+    (!showDone || (doneOpen && selected !== null && !isOpen(selected)))
+      ? selectedId
+      : null
   useEffect(() => {
     if (!openId || !chatSeen) return
     const last = chatRows[openId]?.last
@@ -1629,24 +3406,98 @@ export default function QueueAdmin({
     return marks
   }, [chatOn, chatRows, chatSeen, openId])
 
-  // The items in the "Fable replying" section, newest arrival first. One joins when
-  // Fable is answering it or has answered unread while it is not the open
-  // one (so a row never moves from under the item being chatted on), and
-  // stays while it is open (so clicking it there does not send it back
-  // down); it goes back to its place once it is left with nothing unread.
+  // The items in the "Fable chats" section, newest arrival first: every
+  // open item you have chatted with Fable on, until it is decided. Reading
+  // the reply no longer sends it back to its place (13 Oct 2026: "a listing
+  // shouldn't leave Fable Replying when I read the message"; the section
+  // was renamed from "Fable replying" the same day to match). One joins
+  // once Fable is answering it or has answered and it is not the open one,
+  // so a row never moves from under the item being chatted on. The section
+  // shows only on the item's own tab (Additions, Changes or Rules), like
+  // every other section.
   const [fableTop, setFableTop] = useState<string[]>([])
   useEffect(() => {
+    const rows = chatOn ? chatRows : {}
+    // Oldest reply first, so the newest ends up on top (a fresh load fills
+    // the section in one go); a reply still being written counts as newest.
+    const older = (a: string, b: string) =>
+      Number(!!rows[a].answering) - Number(!!rows[b].answering) ||
+      ((rows[a].last ?? '') < (rows[b].last ?? '') ? -1 : 1)
     setFableTop(prev => {
-      const next = prev.filter(id => id === openId || fableMarks[id])
-      for (const id of Object.keys(fableMarks)) {
-        if (id !== openId && !next.includes(id)) next.unshift(id)
-      }
+      const next = prev.filter(id => rows[id])
+      const joining = Object.keys(rows)
+        .filter(id => id !== openId && !next.includes(id))
+        .sort(older)
+      for (const id of joining) next.unshift(id)
       return next.length === prev.length &&
         next.every((id, i) => id === prev[i])
         ? prev
         : next
     })
-  }, [fableMarks, openId])
+  }, [chatOn, chatRows, openId])
+
+  // A past decision chatted on with Fable joins the section too, until
+  // its reply is read (queue-past-chats.ts). The list the page reads holds
+  // only open rows and the last day's, so the older ones with an unread
+  // reply are read here, a few at a time, and kept like one opened from
+  // the search. Each is read once per reply.
+  const pastAskedRef = useRef<Record<string, string>>({})
+  useEffect(() => {
+    if (!items || !chatOn || !chatSeen) return
+    const held = new Set(items.map(i => i.id))
+    const ids = pastChatsToRead(
+      chatRows,
+      held,
+      chatSeen,
+      pastAskedRef.current,
+      PAST_CHATS_READ_MAX
+    )
+    if (!ids.length) return
+    for (const id of ids) pastAskedRef.current[id] = askedMark(chatRows[id])
+    const rows = chatRows
+    const seen = chatSeen
+    fetch(`${API}?ids=${ids.join(',')}`, { cache: 'no-store' })
+      .then(async res => {
+        const data = (await res.json()) as {
+          items?: QueueItem[]
+          error?: string
+        }
+        if (!res.ok || !data.items) {
+          throw new Error(data.error ?? `HTTP ${res.status}`)
+        }
+        const joining = data.items.filter(
+          i =>
+            !isOpen(i) &&
+            pastChatJoins(
+              decidedAtOf(i),
+              rows[i.id],
+              seen[i.id],
+              heldFor[i.id]?.ms
+            )
+        )
+        if (!joining.length) return
+        for (const i of joining) keptRef.current.add(i.id)
+        setItems(prev => {
+          if (!prev) return prev
+          const have = new Set(prev.map(i => i.id))
+          const added = joining.filter(i => !have.has(i.id))
+          return added.length ? [...prev, ...added] : prev
+        })
+        void loadTargets(joining).then(found =>
+          setItems(prev => (prev ? prev.map(i => withTarget(i, found)) : prev))
+        )
+      })
+      .catch(e => {
+        // Asked again with the next reading of the chats.
+        for (const id of ids) delete pastAskedRef.current[id]
+        console.warn('[queue] past decisions with a Fable chat not read', e)
+      })
+  }, [items, chatOn, chatRows, chatSeen, heldFor])
+
+  // The past decision opened from the section: it stays there while it is
+  // open, though opening it reads its reply, so its row does not vanish
+  // from under him; it goes once he moves on.
+  const [pastHold, setPastHold] = useState<string | null>(null)
 
   /** The strongest mark among `list`, for a folded heading's dot. */
   const markAmong = (list: QueueItem[]): FableMark | null => {
@@ -1669,36 +3520,67 @@ export default function QueueAdmin({
   // changes, so each key typed just runs the words over it.
   const searchDocs = useMemo(() => {
     const docs = new Map<string, SearchDoc>()
-    for (const item of items ?? []) {
-      const { name, heading } = splitTitle(item)
-      docs.set(
-        item.id,
-        searchDoc(
-          itemParts(item, {
-            title: name ?? item.title,
-            heading,
-            page: pageLabel(item),
-            source:
-              item.source === 'Comb' && item.sourceExcerpt
-                ? foundLabel(item.sourceExcerpt)
-                : item.sourceExcerpt,
-          }),
-          [item.id, item.targetRecord ?? '']
-        )
-      )
-    }
+    for (const item of items ?? []) docs.set(item.id, searchDocOf(item))
     return docs
   }, [items])
+  const earlierDocs = useMemo(() => {
+    const docs = new Map<string, SearchDoc>()
+    for (const item of earlier ?? []) docs.set(item.id, searchDocOf(item))
+    return docs
+  }, [earlier])
+
+  // The decisions before today, read the first time a search is typed. A
+  // read that failed is tried again with the next search.
+  useEffect(() => {
+    if (!searching) {
+      if (earlierState === 'failed') setEarlierState('idle')
+      return
+    }
+    if (earlier || earlierState !== 'idle') return
+    setEarlierState('loading')
+    fetch(`${API}?decided=1`, { cache: 'no-store' })
+      .then(async res => {
+        const data = (await res.json()) as {
+          items?: QueueItem[]
+          error?: string
+        }
+        if (!res.ok || !data.items) {
+          throw new Error(data.error ?? `HTTP ${res.status}`)
+        }
+        setEarlier(data.items)
+        setEarlierState('idle')
+      })
+      .catch(e => {
+        console.warn('[queue] earlier decisions not read', e)
+        setEarlierState('failed')
+      })
+  }, [searching, earlier, earlierState])
+
+  // How many people saw an item's page last month, for the Urgent order;
+  // a page with none recorded counts as the quietest one. Null while the
+  // figures are unknown, which keeps the date-only order.
+  const visitorsOf = useMemo(() => {
+    if (!pageVisitors) return () => null
+    const { pages } = pageVisitors
+    const quietest = Math.min(...Object.values(pages))
+    return (item: QueueItem): number | null =>
+      (item.page ? pages[item.page] : undefined) ?? quietest
+  }, [pageVisitors])
+
+  // The Urgent row's tooltip: the figure behind its place in the list.
+  const visitorsNote = (item: QueueItem): string | undefined => {
+    const n = item.page ? pageVisitors?.pages[item.page] : undefined
+    if (!pageVisitors || n === undefined) return undefined
+    const month = new Date(`${pageVisitors.month}-01T00:00:00Z`).toLocaleString(
+      'en-US',
+      { month: 'long', timeZone: 'UTC' }
+    )
+    return `${item.page}: ${n.toLocaleString('en-US')} visitors in ${month}`
+  }
 
   const ordered = useMemo(() => {
-    const groups: Record<Section, QueueItem[]> = {
-      fable: [],
-      urgent: [],
-      requests: [],
-      broom: [],
-      rules: [],
-      comb: [],
-    }
+    const groups = noSections<QueueItem>()
+    const listChatRows: ChatRows = chatOn ? chatRows : {}
     const done: QueueItem[] = []
     const perKind: Record<Kind, number> = {
       additions: 0,
@@ -1711,25 +3593,138 @@ export default function QueueAdmin({
       changes: 0,
       rules: 0,
     }
+    // Each tab's waiting and done-today counts for the progress bar, which
+    // shows the open tab only and ignores the search.
+    const openPerKind: Record<Kind, number> = {
+      additions: 0,
+      changes: 0,
+      rules: 0,
+    }
+    const donePerKind: Record<Kind, number> = {
+      additions: 0,
+      changes: 0,
+      rules: 0,
+    }
     const urgencies = new Map<string, Urgency>()
     const today = isoDate(dayStart)
     let open = 0
     // During a search: what each matching item matched, for its row.
     const hits = new Map<string, SearchHit>()
+    // Under "Fable chats" though nothing on it is to do here: a past
+    // decision, or a suggestion waiting with Bryce, chatted on since with
+    // its reply unread (queue-past-chats.ts), and the one of them opened
+    // from the section while it is open. Not in the walk: Tab and
+    // auto-advance only go through what is to do.
+    const pastFable = new Set<string>()
+    const joinsPast = (item: QueueItem, since: string | null) =>
+      fableTop.includes(item.id) &&
+      (pastChatJoins(
+        since,
+        listChatRows[item.id],
+        chatSeen?.[item.id],
+        heldFor[item.id]?.ms
+      ) ||
+        (item.id === pastHold && item.id === openId))
     for (const item of items ?? []) {
       const doc = search ? searchDocs.get(item.id) : undefined
       const hit = search && doc ? matchDoc(doc, search) : null
       if (hit) hits.set(item.id, hit)
-      if (!isOpen(item)) {
-        // Today's decisions, plus one linked from the address bar however
-        // old: that link promised to show it.
-        if (decidedSince(item, dayStart) || item.id === selectedId) {
-          done.push(item)
+      // Bryce checks first (queue-suggest.ts): a suggestion or a question
+      // has its own section, whatever the item's kind or status, and an
+      // answer heads the asker's list until they have read it. A
+      // suggestion sent back heads its author's list too, and waits folded
+      // in the sender's while it is open.
+      const fb = search ? null : (item.forBryce ?? null)
+      const placed: Section | null = !fb
+        ? null
+        : isWaiting(fb)
+          ? mode === 'edit'
+            ? 'fromTeam'
+            : mode === 'suggest'
+              ? 'withBryce'
+              : null
+          : mode === 'suggest' &&
+              fb.by === me &&
+              !(fb.kind === 'decided' && plainConfirm(fb))
+            ? 'answered'
+            : // Sent back, or an answered question about the send-back:
+              // still with its author.
+              mode === 'edit' && standingBack(fb) && isOpen(item)
+              ? 'withTeam'
+              : null
+      if (placed) {
+        // Their suggestion or question, chatted on since with Fable: under
+        // "Fable chats" until the reply is read, then back with Bryce
+        // (Bryce, 7 Dec 2026, of Rob: "a listing isn't coming under Fable
+        // Chat for Rob when he accepts/declines it while Fable is still
+        // responding").
+        if (
+          placed === 'withBryce' &&
+          kindOf(item) === kind &&
+          joinsPast(item, fb?.at ?? null)
+        ) {
+          groups.fable.push(item)
+          pastFable.add(item.id)
+          continue
+        }
+        // "From Rob" lists the open tab's items alone: his additions under
+        // Additions, his changes under Changes, his rules under Rules
+        // (Bryce, 8 Dec 2026: "The from Rob section is getting a bit
+        // hectic now that Rob is doing a bunch of stuff"). Until then it
+        // listed every kind on every tab.
+        // What he sent back is per tab the same way.
+        const k = kindOf(item)
+        if ((placed !== 'fromTeam' && placed !== 'withTeam') || k === kind)
+          groups[placed].push(item)
+        if (placed === 'withBryce' || placed === 'withTeam' || !isOpen(item))
+          continue
+        // Theirs to do: in the counts, and urgent first in its section.
+        open++
+        openPerKind[k]++
+        perKind[k]++
+        const urgency = item.passed
+          ? null
+          : urgencyOf(
+              item,
+              item.targetRecord ? listingDates[item.targetRecord] : undefined,
+              today
+            )
+        if (urgency) {
+          urgencies.set(item.id, urgency)
+          // On another tab nothing else shows it can't wait, so it is in
+          // its own tab's urgent count on the switch.
+          if (placed === 'fromTeam') urgentPerKind[k]++
         }
         continue
       }
-      open++
+      if (!isOpen(item)) {
+        const decidedToday = decidedSince(item, dayStart)
+        if (decidedToday) donePerKind[kindOf(item)]++
+        // Today's decisions, plus one linked from the address bar however
+        // old: that link promised to show it.
+        if (decidedToday || item.id === selectedId) done.push(item)
+        // Chatted on with Fable since it was decided, reply unread: under
+        // "Fable chats" as well, to go back to (queue-past-chats.ts).
+        if (
+          !search &&
+          kindOf(item) === kind &&
+          joinsPast(item, decidedAtOf(item))
+        ) {
+          groups.fable.push(item)
+          pastFable.add(item.id)
+        }
+        continue
+      }
       const k = kindOf(item)
+      // Asked a question and waiting to hear back: nothing is his to do, so
+      // it is out of the counts and sits in its own folded section until
+      // they answer or the wait runs out (queue-asked.ts).
+      const question = askedNow(item)
+      const waitingOnThem = question === 'waiting'
+      if (!waitingOnThem) {
+        open++
+        openPerKind[k]++
+      }
       if (search) {
         // Every kind at once; the segments count the matches of each.
         if (!hit) continue
@@ -1737,20 +3732,32 @@ export default function QueueAdmin({
         groups[sectionOf(item)].push(item)
         continue
       }
+      if (waitingOnThem) {
+        if (k === kind) groups.waiting.push(item)
+        continue
+      }
       perKind[k]++
-      const urgency = urgencyOf(
-        item,
-        item.targetRecord ? listingDates[item.targetRecord] : undefined,
-        today
-      )
+      // Their reply to a decline brought it back: it can't wait either,
+      // nor can their answer to his question.
+      // A passed one is past its dates: only the reply is left.
+      const urgency = item.pushback
+        ? REPLIED
+        : question === 'answered'
+          ? ANSWERED
+          : item.passed
+            ? null
+            : urgencyOf(
+                item,
+                item.targetRecord ? listingDates[item.targetRecord] : undefined,
+                today
+              )
       if (urgency) {
         urgencies.set(item.id, urgency)
         urgentPerKind[k]++
       }
+      if (k !== kind) continue
       if (fableTop.includes(item.id)) groups.fable.push(item)
-      else if (k === kind) {
-        groups[urgency ? 'urgent' : sectionOf(item)].push(item)
-      }
+      else groups[urgency ? 'urgent' : sectionOf(item)].push(item)
     }
     const oldest = (a: QueueItem, b: QueueItem) =>
       a.createdAt < b.createdAt ? -1 : 1
@@ -1759,28 +3766,73 @@ export default function QueueAdmin({
     const urgentAt = (i: QueueItem) => ({
       urgency: urgencies.get(i.id) ?? { days: null, label: '' },
       createdAt: i.createdAt,
+      visitors: visitorsOf(i),
     })
-    groups.urgent.sort((a, b) => byUrgency(urgentAt(a), urgentAt(b)))
-    groups.fable.sort((a, b) => fableTop.indexOf(a.id) - fableTop.indexOf(b.id))
+    const heard = (i: QueueItem) => {
+      const u = urgencies.get(i.id)
+      return u === REPLIED ? 2 : u === ANSWERED ? 1 : 0
+    }
+    groups.urgent.sort(
+      (a, b) => heard(b) - heard(a) || byUrgency(urgentAt(a), urgentAt(b))
+    )
+    // An answer to his question heads the chats too: it is what changed.
+    groups.fable.sort(
+      (a, b) =>
+        Number(heard(b) === 1) - Number(heard(a) === 1) ||
+        fableTop.indexOf(a.id) - fableTop.indexOf(b.id)
+    )
+    // Urgent first, then the one waiting longest for an answer.
+    const fbAt = (i: QueueItem) => i.forBryce?.at ?? ''
+    const fromOrder = (a: QueueItem, b: QueueItem) =>
+      Number(urgencies.has(b.id)) - Number(urgencies.has(a.id)) ||
+      (urgencies.has(a.id) && urgencies.has(b.id)
+        ? byUrgency(urgentAt(a), urgentAt(b))
+        : 0) ||
+      (fbAt(a) < fbAt(b) ? -1 : 1)
+    // From Rob is in page order, the site's nav order as in the other
+    // sections (rules by rulebook) (Bryce, 9 Dec 2026: "Please order From
+    // Rob by page"); inside each page, suggested Publish first, then
+    // questions, then Reject (fromRank; Bryce, 9 Dec 2026: "order
+    // secondarily by whether it's suggest publish, ask, or reject"), then
+    // as the other check-first sections. No sub-heads: its rows name their
+    // page.
+    groups.fromTeam = splitByPage(
+      groups.fromTeam.sort(
+        (a, b) => fromRank(a.forBryce) - fromRank(b.forBryce) || fromOrder(a, b)
+      )
+    ).flatMap(g => g.items)
+    groups.withBryce.sort(fromOrder)
+    groups.withTeam.sort(fromOrder)
+    groups.answered.sort(fromOrder)
+    // Longest wait first: the next to come back on its own.
+    groups.waiting.sort((a, b) =>
+      (a.asked?.sentAt ?? '') < (b.asked?.sentAt ?? '') ? -1 : 1
+    )
     groups.requests.sort(oldest)
+    groups.teamFinds.sort(byVerdict)
     groups.broom.sort(byVerdict)
     groups.rules.sort(oldest)
     groups.comb.sort(byVerdict)
-    done.sort((a, b) => ((a.decidedAt ?? '') < (b.decidedAt ?? '') ? 1 : -1))
+    done.sort((a, b) =>
+      (decidedAtOf(a) ?? '') < (decidedAtOf(b) ?? '') ? 1 : -1
+    )
     const doneHits = search ? done.filter(i => hits.has(i.id)) : done
     // Sub-heads only where a section spans more than one page; a section on
     // a single page lists its items as they are.
-    const pages: Record<Section, PageGroup[]> = {
-      fable: [],
-      urgent: [],
-      requests: [],
-      broom: [],
-      rules: [],
-      comb: [],
-    }
+    const pages = noSections<PageGroup>()
     for (const s of SECTIONS) {
-      // Fable and Urgent keep their own order; their rows name their page.
-      if (s === 'fable' || s === 'urgent') continue
+      // Fable, Urgent, Waiting and the check-first sections keep their own
+      // order; their rows name their page.
+      if (
+        s === 'fable' ||
+        s === 'urgent' ||
+        s === 'waiting' ||
+        s === 'fromTeam' ||
+        s === 'answered' ||
+        s === 'withBryce' ||
+        s === 'withTeam'
+      )
+        continue
       const split = splitByPage(groups[s])
       pages[s] = split.length > 1 ? split : []
     }
@@ -1794,10 +3846,42 @@ export default function QueueAdmin({
     // order the sections would give them, then today's decisions that
     // match, newest first. Folded groups hide nothing. The decisions are
     // not in `walk`: Tab and auto-advance only go through open items.
-    const found: Record<'name' | 'other' | 'done', QueueItem[]> = {
+    const found: Record<SearchGroup, QueueItem[]> = {
       name: [],
       other: [],
-      done: doneHits,
+      // One opened from Earlier sits in the done list, not in this group.
+      done: doneHits.filter(i => decidedSince(i, dayStart)),
+      earlier: [],
+    }
+    // Every decision before today that matches, newest first: the ones the
+    // page holds (the last day's, and older ones opened here), then the
+    // rest of the decisions read for the search.
+    let earlierCount = 0
+    if (search) {
+      const held = new Set((items ?? []).map(i => i.id))
+      const older: QueueItem[] = []
+      for (const item of items ?? []) {
+        if (
+          isOpen(item) ||
+          item.status === 'Closed' ||
+          decidedSince(item, dayStart)
+        )
+          continue
+        if (hits.has(item.id)) older.push(item)
+      }
+      for (const item of earlier ?? []) {
+        if (held.has(item.id)) continue
+        const doc = earlierDocs.get(item.id)
+        const hit = doc ? matchDoc(doc, search) : null
+        if (!hit) continue
+        hits.set(item.id, hit)
+        older.push(item)
+      }
+      older.sort((a, b) =>
+        (decidedAtOf(a) ?? '') < (decidedAtOf(b) ?? '') ? 1 : -1
+      )
+      earlierCount = older.length
+      found.earlier = older.slice(0, EARLIER_MAX)
     }
     if (search) {
       for (const s of SECTIONS) {
@@ -1813,7 +3897,7 @@ export default function QueueAdmin({
     for (const s of SECTIONS) {
       if (search || collapsed[s]) continue
       if (!pages[s].length) {
-        walk.push(...groups[s])
+        walk.push(...groups[s].filter(i => isOpen(i) && !pastFable.has(i.id)))
         continue
       }
       for (const p of pages[s]) {
@@ -1830,15 +3914,19 @@ export default function QueueAdmin({
     return {
       groups,
       pages,
+      pastFable,
       done,
       doneHits,
       hits,
       found,
+      earlierCount,
       flat,
       walk,
       foldOf,
       open,
       perKind,
+      openPerKind,
+      donePerKind,
       urgentPerKind,
       urgencies,
     }
@@ -1851,19 +3939,181 @@ export default function QueueAdmin({
     selectedId,
     search,
     searchDocs,
+    earlier,
+    earlierDocs,
     listingDates,
     fableTop,
+    chatOn,
+    chatRows,
+    chatSeen,
+    heldFor,
+    pastHold,
+    openId,
+    visitorsOf,
+    mode,
+    me,
   ])
 
-  const selected = useMemo(() => {
-    if (!items) return null
-    return items.find(i => i.id === selectedId) ?? null
-  }, [items, selectedId])
+  // Hold the past decision (or suggestion) opened while it was in the
+  // section; let go once another item is open.
+  useEffect(() => {
+    if (pastHold === openId) return
+    const shown = openId !== null && ordered.pastFable.has(openId)
+    setPastHold(shown ? openId : null)
+  }, [openId, pastHold, ordered.pastFable])
+
+  selectedIdRef.current = selectedId
+  // The line about a Publish pressed too soon belongs to the item it was
+  // pressed on: it goes when he moves to another.
+  if (recordWait && recordWait !== selectedId) setRecordWait(null)
+
+  // The record id in the search box to look up as a listing: the first one
+  // no open item holds (that item is the listing, in the results already)
+  // and that is not a Queue row's own id.
+  const lookupId = useMemo(() => {
+    for (const id of recordIdsIn(query)) {
+      const held =
+        (items ?? []).some(
+          i => i.id === id || (isOpen(i) && i.targetRecord === id)
+        ) || (earlier ?? []).some(i => i.id === id)
+      if (!held) return id
+    }
+    return null
+  }, [query, items, earlier])
+  // The listing picked from the Listings group, while its search stays.
+  const pickedId = picked && picked.query === query ? picked.record : null
+  // The listing to read in full: the one picked, else a pasted id's.
+  const wantId = pickedId ?? lookupId
+  useEffect(() => {
+    if (!searching) {
+      listingAskedRef.current.clear()
+      setListings(prev => (Object.keys(prev).length ? {} : prev))
+      setListingOpenFor(null)
+      return
+    }
+    if (!wantId || listingAskedRef.current.has(wantId)) return
+    const id = wantId
+    // A moment's pause, so an id still being typed over is not read.
+    const t = setTimeout(() => {
+      listingAskedRef.current.add(id)
+      fetch(`${API}?listing=${id}`, { cache: 'no-store' })
+        .then(async res => {
+          const data = (await res.json()) as {
+            listing?: FoundListing | null
+            error?: string
+          }
+          if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`)
+          setListings(prev => ({ ...prev, [id]: data.listing ?? null }))
+        })
+        .catch(e => {
+          console.warn('[queue] listing not read', e)
+          setListings(prev => ({ ...prev, [id]: 'failed' }))
+        })
+    }, 150)
+    return () => clearTimeout(t)
+  }, [searching, wantId])
+  const lookup = searching && wantId ? listings[wantId] : undefined
+  const foundListing = lookup && lookup !== 'failed' ? lookup : null
+  const lookingUp = searching && wantId !== null && lookup === undefined
+
+  // The search's words, to look for in every listing; none while the box
+  // holds a record id (the lookup above has it).
+  const findKey =
+    search && !recordIdsIn(query).length ? search.words.join(' ') : null
+  useEffect(() => {
+    if (!searching) {
+      findAskedRef.current.clear()
+      setListingFinds(prev => (Object.keys(prev).length ? {} : prev))
+      return
+    }
+    if (!findKey || findAskedRef.current.has(findKey)) return
+    const key = findKey
+    // A pause, so the words still being typed are not each sent off.
+    const t = setTimeout(() => {
+      findAskedRef.current.add(key)
+      fetch(`${API}?find=${encodeURIComponent(key)}`, { cache: 'no-store' })
+        .then(async res => {
+          const data = (await res.json()) as Partial<ListingSearch> & {
+            error?: string
+          }
+          if (!res.ok || !data.listings) {
+            throw new Error(data.error ?? `HTTP ${res.status}`)
+          }
+          const found = { listings: data.listings, more: Boolean(data.more) }
+          setListingFinds(prev => ({ ...prev, [key]: found }))
+        })
+        .catch(e => {
+          console.warn('[queue] listings not searched', e)
+          setListingFinds(prev => ({ ...prev, [key]: 'failed' }))
+        })
+    }, 400)
+    return () => clearTimeout(t)
+  }, [searching, findKey])
+  const listingFind = searching && findKey ? listingFinds[findKey] : undefined
+  const findingListings =
+    searching && findKey !== null && listingFind === undefined
+  // What the Listings group shows: a listing an open item is about is that
+  // item, in the groups above.
+  const listingMatches = useMemo(() => {
+    if (!listingFind || listingFind === 'failed') return []
+    return listingFind.listings.filter(
+      m => !(items ?? []).some(i => isOpen(i) && i.targetRecord === m.record)
+    )
+  }, [listingFind, items])
+  const listingsCapped =
+    listingFind !== undefined && listingFind !== 'failed' && listingFind.more
+
+  // The found listing has the pane when its row was clicked, or when the
+  // search leaves the pane with nothing else to show: no waiting match, no
+  // decision of today's, none opened.
+  const listingShown =
+    foundListing !== null &&
+    (listingOpenFor === foundListing.record ||
+      (!pickedId &&
+        !selected &&
+        !showDone &&
+        !(ordered.flat.length === 0 && ordered.doneHits.length > 0)))
+  // What the pane on the right shows, worked out once for the page and for
+  // the keys: a shortcut that decides acts only on an item whose detail is
+  // there (17 Nov 2026: with Done today, a found listing or the "?" card
+  // showing, A, W, X and R still decided the item that was open before).
+  // A search that matches only decisions shows them as the list.
+  const pane: 'listing' | 'done' | 'detail' | 'none' = listingShown
+    ? 'listing'
+    : (showDone ||
+          (searching &&
+            ordered.flat.length === 0 &&
+            ordered.doneHits.length > 0)) &&
+        !(doneOpen && selected && !isOpen(selected))
+      ? 'done'
+      : selected
+        ? 'detail'
+        : 'none'
+  // How much of the item in focus that leaves on screen (queue-keys.ts).
+  const itemView: ItemView =
+    pane === 'detail'
+      ? 'detail'
+      : pane === 'done' &&
+          selected !== null &&
+          ordered.doneHits.some(i => i.id === selected.id)
+        ? 'row'
+        : 'hidden'
 
   // Midnight can empty the done list while it is open; back to the queue.
+  // Not while one decision is open: one from "From Bryce" is never in that
+  // list (queue-done-view.ts).
+  const decisionOpen = doneOpen && selected !== null && !isOpen(selected)
   useEffect(() => {
-    if (showDone && items && !ordered.done.length) setShowDone(false)
-  }, [showDone, items, ordered.done])
+    if (
+      items &&
+      leavesDoneView({
+        showDone,
+        doneCount: ordered.done.length,
+        decisionOpen,
+      })
+    )
+      setShowDone(false)
+  }, [showDone, items, ordered.done, decisionOpen])
 
   // Keep something in focus: the first open item, or the next one after a
   // decision.
@@ -1918,60 +4168,133 @@ export default function QueueAdmin({
     if (!selected.targetTable || !selected.targetRecord) return
     // A read whose picture links have run out (the page was left open for
     // hours) is made again, or its pictures could not show.
+    // And so is one this page has written to since (a picture dropped in
+    // a slot): the record's fingerprint is no longer the one it holds.
     const had = live[selected.id]
-    if (had && !hasExpiredPicture(had.fields)) return
     const id = selected.id
+    const gen = liveGen.current.get(id) ?? 0
+    // One read at a time: this runs again whenever the list or the row is
+    // read again, which says nothing about the record, and the read it
+    // wants may be on its way already (queue-record-read.ts).
+    if (
+      !readDue(
+        had
+          ? { stale: had.stale, expired: hasExpiredPicture(had.fields) }
+          : null,
+        liveReads.current.get(id),
+        gen
+      )
+    ) {
+      return
+    }
+    liveReads.current.set(id, gen)
     const target = `${selected.targetTable}/${selected.targetRecord}`
-    let cancelled = false
+    const fresh = freshTargets.current.has(id)
     void (async () => {
       try {
-        const res = await fetch(`${API}?target=${encodeURIComponent(target)}`, {
-          cache: 'no-store',
-        })
+        const res = await fetch(
+          `${API}?target=${encodeURIComponent(target)}${fresh ? '&fresh=1' : ''}`,
+          { cache: 'no-store' }
+        )
         const data = (await res.json()) as {
           fields?: Record<string, unknown>
           attachments?: Record<string, AttachmentInfo[]>
           schema?: FieldInfo[]
+          shown?: string
         }
-        if (!cancelled && res.ok && data.fields) {
+        // Something may have moved the record while this read was on its
+        // way: it is not the record as it is now.
+        if (!readStands(gen, liveGen.current.get(id) ?? 0)) return
+        if (res.ok && data.fields) {
           const fields = data.fields
           const schema = data.schema ?? []
+          const shown = typeof data.shown === 'string' ? data.shown : null
           rememberAttachments(data.attachments)
-          setLive(prev => ({ ...prev, [id]: { fields, schema } }))
+          freshTargets.current.delete(id)
+          if (shown) liveFailed.current.delete(id)
+          else liveFailed.current.add(id)
+          setLive(prev => ({ ...prev, [id]: { fields, schema, shown } }))
+        } else {
+          liveFailed.current.add(id)
         }
       } catch {
         // the snapshot stays
+        if (readStands(gen, liveGen.current.get(id) ?? 0)) {
+          liveFailed.current.add(id)
+        }
+      } finally {
+        if (liveReads.current.get(id) === gen) liveReads.current.delete(id)
+        // Thrown away, with no newer read begun meanwhile: this runs
+        // again, and begins it.
+        if (
+          !readStands(gen, liveGen.current.get(id) ?? 0) &&
+          !liveReads.current.has(id)
+        ) {
+          setLive(prev => ({ ...prev }))
+        }
       }
     })()
-    return () => {
-      cancelled = true
-    }
   }, [selected, live, fableIds])
+
+  /** Something may have moved this item's record: a read of it that is on
+   *  its way no longer counts (queue-record-read.ts). */
+  const movedLive = useCallback((id: string) => {
+    liveGen.current.set(id, (liveGen.current.get(id) ?? 0) + 1)
+  }, [])
 
   const setLiveField = useCallback(
     (id: string, field: string, value: unknown) => {
+      movedLive(id)
       setLive(prev => {
         const cur = prev[id]
         if (!cur) return prev
+        // The page has just written this to the record itself: what it
+        // shows is right at once, and the record is read again for its
+        // new fingerprint (the read above).
         return {
           ...prev,
-          [id]: { ...cur, fields: { ...cur.fields, [field]: value } },
+          [id]: {
+            ...cur,
+            fields: { ...cur.fields, [field]: value },
+            stale: true,
+          },
         }
       })
     },
-    []
+    [movedLive]
+  )
+
+  // A chat reply on the item has ended, and may have changed its record:
+  // what the page shows of it stays up while the effect above reads it
+  // again (no jump back to the snapshot for a moment), but it no longer
+  // counts as read, so a Publish waits for the new read.
+  const staleLive = useCallback(
+    (id: string) => {
+      movedLive(id)
+      setLive(prev => {
+        const cur = prev[id]
+        // With none held yet, the read on its way is thrown away as it
+        // lands, and made again.
+        return cur ? { ...prev, [id]: { ...cur, stale: true } } : prev
+      })
+    },
+    [movedLive]
   )
 
   // Fable changed the record from the chat on the Mac: drop the live read
   // so the effect above fetches it again.
-  const forgetLive = useCallback((id: string) => {
-    setLive(prev => {
-      if (!prev[id]) return prev
-      const next = { ...prev }
-      delete next[id]
-      return next
-    })
-  }, [])
+  const forgetLive = useCallback(
+    (id: string) => {
+      movedLive(id)
+      setLive(prev => {
+        if (!prev[id]) return prev
+        const next = { ...prev }
+        delete next[id]
+        return next
+      })
+    },
+    [movedLive]
+  )
 
   // A row's picture link has stopped working (Airtable links last a few
   // hours): show the plain box and ask for a fresh link.
@@ -1993,6 +4316,25 @@ export default function QueueAdmin({
   // A fresh draft starts from the edits saved on the row, so what was
   // applied (by hand or from the chat) is still there after a reload.
   const draft = (id: string): Draft => drafts[id] ?? draftOfRow(items, id)
+  // The places other open /map additions hold in their edits (dragged on
+  // their map strips, not yet published), by record: a suggested spot keeps
+  // clear of them. Rebuilt only when one of them changes, since each new
+  // list makes the open strip work its suggestion out again.
+  const claimedKey = JSON.stringify(
+    (items ?? [])
+      .filter(
+        i =>
+          wantsSpot(i) &&
+          i.targetRecord &&
+          (isOpen(i) || Boolean(setAsideUntil(i)))
+      )
+      .map(i => [i.targetRecord, spotOf({}, draft(i.id).edits)])
+      .filter(([, at]) => at)
+  )
+  const claimed = useMemo(
+    () => Object.fromEntries(JSON.parse(claimedKey)) as Record<string, Spot>,
+    [claimedKey]
+  )
   // Edits and the reply draft as edited are kept on the row a moment after
   // they change (one save per item, the last one wins), so they are still
   // there after a reload. The live base is untouched until Accept.
@@ -2012,9 +4354,25 @@ export default function QueueAdmin({
       why: 'edit' | 'undo' | 'redo' = 'edit'
     ) => {
       const was = draftsRef.current[id] ?? draftOfRow(itemsRef.current, id)
+      // Undo and redo put back a draft exactly as it was.
+      const next = (base: Draft): Draft =>
+        why === 'edit'
+          ? settle(base, { ...base, ...patch })
+          : { ...base, ...patch }
+      const merged = next(was)
+      // The ref moves now, not at the next render, so a second change in the
+      // same breath builds on this one. A Fable reply that changed fields
+      // and rewrote the reply draft made two calls in a row; the second read
+      // the draft from before the first and its save, the one that goes,
+      // carried the old edits under the new fields' names, which took
+      // Fable's edits off the row (17 Nov 2026: they stayed on the page and
+      // a reload lost them).
+      draftsRef.current = { ...draftsRef.current, [id]: merged }
+      const leftOutMoved = !sameList(merged.leftOut, was.leftOut)
       const changed =
         (patch.edits !== undefined && !sameEdits(patch.edits, was.edits)) ||
-        (patch.reply !== undefined && patch.reply !== was.reply)
+        (patch.reply !== undefined && patch.reply !== was.reply) ||
+        leftOutMoved
       if (why !== 'undo' && changed) {
         historyRef.current.push({ id, before: was, at: Date.now() })
         if (historyRef.current.length > 50) historyRef.current.shift()
@@ -2028,10 +4386,9 @@ export default function QueueAdmin({
       // when he set its Deadline after a reload).
       setDrafts(prev => ({
         ...prev,
-        [id]: { ...(prev[id] ?? draftOfRow(itemsRef.current, id)), ...patch },
+        [id]: next(prev[id] ?? draftOfRow(itemsRef.current, id)),
       }))
-      if (!patch.edits && patch.reply === undefined) return
-      const merged = { ...was, ...patch }
+      if (!patch.edits && patch.reply === undefined && !leftOutMoved) return
       const row = itemsRef.current?.find(i => i.id === id)
       if (patch.edits) {
         const touched = (touchedKeys.current[id] ??= new Set())
@@ -2042,15 +4399,21 @@ export default function QueueAdmin({
           if (was.edits[k] !== patch.edits[k]) touched.add(k)
         }
       }
+      // The fields left out go on the row with the edits, under their own
+      // key, which the save moves like any field the page touched.
+      if (leftOutMoved) {
+        ;(touchedKeys.current[id] ??= new Set()).add(LEFT_OUT_KEY)
+      }
       const body: Record<string, unknown> = {
         id,
         action: 'edit',
-        edits: merged.edits,
+        edits: withLeftOut(merged.edits, merged.leftOut),
         keys: [...(touchedKeys.current[id] ?? [])],
       }
       if (patch.reply !== undefined && row?.replyDraft !== null) {
         // Back to "as it came" means the row's own draft is saved again.
         body.replyDraft = merged.reply ?? row?.replyDraft ?? ''
+        replyUnsaved.current.add(id)
       }
       clearTimeout(saveTimers.current[id])
       saveTimers.current[id] = setTimeout(() => {
@@ -2077,6 +4440,28 @@ export default function QueueAdmin({
         })
           .then(async res => {
             if (res.ok) {
+              const replied = 'replyDraft' in body
+              if (replied) replyUnsaved.current.delete(id)
+              // This page's own edits are seen ones: a fingerprint a refusal
+              // gave it follows them, so the next press still goes
+              // (queue-suggest.ts).
+              const ack = seenPrints.current[id]
+              if (ack) {
+                const data = (await res.json().catch(() => ({}))) as {
+                  item?: QueueItem
+                }
+                const now = data.item?.print
+                if (now) {
+                  seenPrints.current[id] = {
+                    ...ack,
+                    print: {
+                      ...ack.print,
+                      edits: now.edits,
+                      ...(replied ? { reply: now.reply } : {}),
+                    },
+                  }
+                }
+              }
               setDrafts(prev =>
                 prev[id]?.error?.startsWith('The edits were not saved')
                   ? { ...prev, [id]: { ...prev[id], error: null } }
@@ -2095,10 +4480,32 @@ export default function QueueAdmin({
     []
   )
 
+  remakeRef.current = (list, forced = []) => {
+    const ids = new Set([...staleDrafts(draftsRef.current, list), ...forced])
+    if (ids.size === 0) return
+    const remake = (all: Record<string, Draft>): Record<string, Draft> => {
+      const out = { ...all }
+      for (const id of ids) {
+        const was = all[id]
+        if (!was || was.busy || !list.some(i => i.id === id)) continue
+        out[id] = remadeDraft(
+          was,
+          draftOfRow(list, id),
+          touchedKeys.current[id] ?? new Set(),
+          replyUnsaved.current.has(id)
+        )
+      }
+      return out
+    }
+    draftsRef.current = remake(draftsRef.current)
+    setDrafts(prev => remake(prev))
+  }
+
   const select = useCallback((id: string) => {
     setSelectedId(id)
     setShowDone(false)
     setDoneOpen(false)
+    setListingOpenFor(null)
     if (detailRef.current) detailRef.current.scrollTop = 0
     // After the render, so a row inside a page just unfolded is there too.
     requestAnimationFrame(() => {
@@ -2116,6 +4523,7 @@ export default function QueueAdmin({
     setSelectedId(id)
     setShowDone(true)
     setDoneOpen(true)
+    setListingOpenFor(null)
     if (detailRef.current) detailRef.current.scrollTop = 0
   }, [])
 
@@ -2131,15 +4539,61 @@ export default function QueueAdmin({
     [ordered.foldOf, foldedPages, foldPage, select]
   )
 
+  // After a jump to a finished Fable reply: the reply jumped to (`at`) and
+  // the item list order would have given instead (`next`), where the walk
+  // picks up again once the replies are read.
+  const resumeRef = useRef<{ at: string; next: string | null } | null>(null)
+
+  /** Where moving on from `fromId` goes (Tab, the down arrow and
+   *  auto-advance). A listing Fable has finished replying on in your own
+   *  chat, not read yet, comes first, the one waiting longest of them
+   *  (Bryce, 13 Oct 2026: "when fable has finished replying, when I go to
+   *  the next listing it should move to the one that has finished
+   *  replying"). With none left, the walk carries on from
+   *  where it was. `inOrder` is the item list order gives; `free` passes
+   *  over items that can't be gone to. A reply Fable is still writing
+   *  waits its turn. */
+  const fableFirst = useCallback(
+    (
+      fromId: string | null,
+      inOrder: QueueItem | undefined,
+      free: (x: QueueItem) => boolean
+    ) => {
+      const ok = (x: QueueItem) => x.id !== fromId && free(x)
+      const ready = ownReplyFirst(
+        ordered.walk,
+        chatOn ? chatRows : {},
+        chatSeen ?? {},
+        x => fableMarks[x.id] === 'new' && ok(x)
+      )
+      const resume =
+        resumeRef.current && resumeRef.current.at === fromId
+          ? resumeRef.current
+          : null
+      if (ready) {
+        resumeRef.current = {
+          at: ready.id,
+          next: resume ? resume.next : (inOrder?.id ?? null),
+        }
+        return ready
+      }
+      resumeRef.current = null
+      const back = resume && ordered.walk.find(x => x.id === resume.next)
+      return back && ok(back) ? back : inOrder
+    },
+    [ordered.walk, fableMarks, chatOn, chatRows, chatSeen]
+  )
+
   const move = useCallback(
     (delta: number) => {
       const walk = ordered.walk
       if (walk.length === 0) return
       const i = walk.findIndex(x => x.id === selectedId)
-      const next = walk[Math.min(walk.length - 1, Math.max(0, i + delta))]
+      const step = walk[Math.min(walk.length - 1, Math.max(0, i + delta))]
+      const next = delta > 0 ? fableFirst(selectedId, step, () => true) : step
       if (next) reveal(next)
     },
-    [ordered.walk, selectedId, reveal]
+    [ordered.walk, selectedId, reveal, fableFirst]
   )
 
   /** Leave the search. The item in focus stays in focus, shown among its
@@ -2147,26 +4601,55 @@ export default function QueueAdmin({
    *  item and carry on from there. */
   const clearSearch = useCallback(() => {
     setQuery('')
-    if (!selected || !isOpen(selected)) return
-    if (kindOf(selected) !== kind) setKind(kindOf(selected))
-    foldPage(`${sectionOf(selected)}:${pageLabel(selected) ?? ''}`, false)
-    select(selected.id)
-  }, [selected, kind, foldPage, select])
+    const before = beforeSearchRef.current
+    beforeSearchRef.current = null
+    // A waiting match in focus stays in focus. With none picked – the
+    // search found nothing waiting, or was showing a listing by its id –
+    // the item open before the search is, if it is still waiting.
+    const stay =
+      selected && isOpen(selected) && !listingShown
+        ? selected
+        : !selected || listingShown
+          ? ((items ?? []).find(i => i.id === before && isOpen(i)) ?? null)
+          : null
+    if (!stay) return
+    if (kindOf(stay) !== kind) setKind(kindOf(stay))
+    foldPage(`${sectionOf(stay)}:${groupKeyOf(stay)}`, false)
+    select(stay.id)
+  }, [selected, items, listingShown, kind, foldPage, select])
 
   // After an accept: have the Mac agent save the reply draft in Gmail now,
   // and tell the toast and the row how it went. If the agent is not
   // reachable the worker does it within five minutes.
   const saveReply = useCallback(
     async (item: QueueItem) => {
-      const res = agent
+      const res: AgentResult = agent
         ? await callAgent(agent, '/act', { id: item.id, action: 'gmail_draft' })
-        : { ok: false, offline: true, replyStatus: null, detail: '' }
+        : {
+            ok: false,
+            offline: true,
+            replyStatus: null,
+            detail: '',
+            chat: false,
+          }
       if (agent) setAgentOnline(!res.offline)
       const sub = res.ok
         ? res.detail || 'Draft saved in Gmail'
         : res.offline
-          ? OFFLINE_SUB
+          ? agent || chatKindNow === 'mac'
+            ? OFFLINE_SUB
+            : WORKER_SUB
           : `Reply draft failed: ${res.detail}`
+      const already = res.alreadyReplied
+      if (already) {
+        setItems(prev =>
+          prev
+            ? prev.map(i =>
+                i.id === item.id ? { ...i, alreadyReplied: already } : i
+              )
+            : prev
+        )
+      }
       if (res.replyStatus) {
         const status = res.replyStatus
         setItems(prev =>
@@ -2187,7 +4670,7 @@ export default function QueueAdmin({
         prev && prev.item.id === item.id ? { ...prev, sub } : prev
       )
     },
-    [agent]
+    [agent, chatKindNow]
   )
 
   // After a reject: the Mac agent has Fable write the reply from the reason
@@ -2217,23 +4700,34 @@ export default function QueueAdmin({
             ? 'Reply ready · copy it and send it yourself on Discord'
             : 'Reply draft saved in Gmail')
         : res.offline
-          ? `Mac agent not reachable · the Mac writes the reply within five minutes`
+          ? agent || chatKindNow === 'mac'
+            ? `Mac agent not reachable · the Mac writes the reply within five minutes`
+            : WORKER_REJECT_SUB
           : `${discord ? 'Reply' : 'Reply draft'} failed: ${res.detail}`
-      const reply: RejectReply | null = res.offline
-        ? null
-        : res.ok
-          ? {
-              text: res.rejectText ?? null,
-              state: discord ? 'ready' : 'saved',
-              error: null,
-            }
-          : { text: null, state: 'failed', error: res.detail }
-      if (reply) {
+      const already = res.alreadyReplied ?? null
+      const reply: RejectReply | null =
+        res.offline || already
+          ? null
+          : res.ok
+            ? {
+                text: res.rejectText ?? null,
+                state: discord ? 'ready' : 'saved',
+                error: null,
+              }
+            : { text: null, state: 'failed', error: res.detail }
+      // What the row learns: the reply as it went, or (no draft) the day he
+      // had already replied by hand.
+      const patch: Partial<QueueItem> | null = reply
+        ? { rejectReply: reply }
+        : already
+          ? { alreadyReplied: already }
+          : null
+      if (patch) {
         setItems(prev =>
           prev
             ? prev.map(i =>
                 i.id === item.id && i.status === 'Rejected'
-                  ? { ...i, rejectReply: reply }
+                  ? { ...i, ...patch }
                   : i
               )
             : prev
@@ -2245,52 +4739,1334 @@ export default function QueueAdmin({
           ? {
               ...prev,
               sub,
-              item: reply ? { ...prev.item, rejectReply: reply } : prev.item,
+              item: patch ? { ...prev.item, ...patch } : prev.item,
             }
           : prev
       )
     },
-    [agent]
+    [agent, chatKindNow]
   )
+
+  // "Update flag" from the chat (queue-flag.ts): the new verdict, reasons
+  // and reject buttons go onto the row, and the item on the page becomes
+  // the row as written. The page's edits and reply draft stay as they are.
+  const updateFlag = useCallback(
+    async (
+      item: QueueItem,
+      body: { flag: FlagUpdate } | { undo: true }
+    ): Promise<string | null> => {
+      if (!canEdit) return 'View only: the flag stays as it is.'
+      try {
+        const res = await fetch(API, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: item.id, action: 'flag', ...body }),
+        })
+        const data = (await res.json()) as { item?: QueueItem; error?: string }
+        if (!res.ok || !data.item) return data.error ?? `HTTP ${res.status}`
+        // A read of the list that began before this landed is stale now.
+        loadSeq.current++
+        const updated = { ...data.item, logo: data.item.logo ?? item.logo }
+        // A new list of field changes makes the card built before it stale.
+        forgetCard(updated)
+        setItems(prev =>
+          prev ? prev.map(i => (i.id === updated.id ? updated : i)) : prev
+        )
+        return null
+      } catch {
+        return 'No answer from the site; the flag is as it was.'
+      }
+    },
+    [canEdit]
+  )
+
+  /** "Waiting on them" on or off (waitItem, queue-asked.ts). On takes the
+   *  item out of the list, so the page moves on to the next one as W does;
+   *  Stop waiting leaves it open where it is. A failure shows on the item. */
+  const setWaiting = useCallback(
+    async (item: QueueItem, on: boolean) => {
+      if (!canEdit || !isOpen(item)) return
+      let next: QueueItem | undefined
+      if (on && selectedIdRef.current === item.id) {
+        const walk = ordered.walk
+        const i = walk.findIndex(x => x.id === item.id)
+        const free = (x: QueueItem) =>
+          x.id !== item.id && !pendingRef.current[x.id]
+        next = fableFirst(
+          item.id,
+          walk.slice(i + 1).find(free) ??
+            walk.slice(0, Math.max(0, i)).reverse().find(free),
+          free
+        )
+      }
+      setDraft(item.id, { busy: true, error: null })
+      try {
+        const res = await fetch(API, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: item.id, action: 'wait', on }),
+        })
+        const data = (await res.json()) as { item?: QueueItem; error?: string }
+        if (!res.ok || !data.item) {
+          setDraft(item.id, {
+            busy: false,
+            error: `${on ? 'Waiting on them' : 'Stop waiting'} failed · ${data.error ?? `HTTP ${res.status}`}`,
+          })
+          return
+        }
+        // A read of the list that began before this landed is stale now.
+        loadSeq.current++
+        const updated = {
+          ...data.item,
+          logo: data.item.logo ?? item.logo,
+          url: data.item.url ?? item.url,
+        }
+        setItems(prev =>
+          prev ? prev.map(i => (i.id === updated.id ? updated : i)) : prev
+        )
+        setDraft(item.id, { busy: false })
+        if (next && selectedIdRef.current === item.id) reveal(next)
+      } catch {
+        setDraft(item.id, {
+          busy: false,
+          error: `${on ? 'Waiting on them' : 'Stop waiting'} failed · no answer from the site`,
+        })
+      }
+    },
+    [canEdit, ordered.walk, fableFirst, reveal, setDraft]
+  )
+
+  /** The row again after the chat moved it into or out of Waiting on them
+   *  (its ```waiting or ```answer block, written on the Mac). It stays
+   *  open: he is talking to Fable about it. */
+  const refreshRow = useCallback(async (item: QueueItem) => {
+    try {
+      const r = await fetch(`${API}?id=${encodeURIComponent(item.id)}`, {
+        cache: 'no-store',
+      })
+      const data = (await r.json()) as { item?: QueueItem }
+      if (!r.ok || !data.item) return
+      loadSeq.current++
+      const fresh = {
+        ...data.item,
+        logo: data.item.logo ?? item.logo,
+        url: data.item.url ?? item.url,
+      }
+      setItems(prev =>
+        prev ? prev.map(i => (i.id === fresh.id ? fresh : i)) : prev
+      )
+      remakeRef.current([fresh])
+    } catch {
+      // the next refresh of the list has it
+    }
+  }, [])
+
+  // A chat reply on an item has ended: the chat may have changed what the
+  // item is about (its record, its proposed changes, its flag), so the row
+  // and the record are read again, and what is decided next is decided on
+  // what the reply left. The note that said decisions were waiting goes.
+  const heldBefore = useRef(held)
+  useEffect(() => {
+    const ended = repliesEnded(heldBefore.current, held)
+    heldBefore.current = held
+    for (const id of ended) {
+      const item = itemsRef.current?.find(i => i.id === id)
+      if (!item) continue
+      staleLive(id)
+      forgetCard(item)
+      void refreshRow(item)
+    }
+  }, [held, staleLive, refreshRow])
+
+  /** "Bryce checks first" (queue-suggest.ts): a decision pressed by someone
+   *  whose decisions are suggestions. Its own path, not act's: nothing a
+   *  real decision sets off follows it (no reply or decline draft, no rule
+   *  pop-up, no form email marked read, no Discord reply copied, no
+   *  fireworks). The edits and reply draft as the page has them go with
+   *  it, the item moves to With Bryce, and the page moves on. */
+  const suggestDecision = useCallback(
+    async (
+      item: QueueItem,
+      did: Decision,
+      extra: Record<string, unknown>,
+      // One that waited for Fable's reply (ActOpts): what was shown and the
+      // draft as it was then, and it lands quietly.
+      pin?: { shown: string | null; draft?: Draft }
+    ) => {
+      if (mode !== 'suggest' || !isOpen(item)) return
+      // An edit still waiting to be saved goes with the suggestion instead:
+      // a save landing after it would be refused.
+      clearTimeout(saveTimers.current[item.id])
+      delete touchedKeys.current[item.id]
+      const d =
+        pin?.draft ??
+        draftsRef.current[item.id] ??
+        draftOfRow(itemsRef.current, item.id)
+      const internal = d.keepInternal ?? item.rulePublicChoice === 'internal'
+      const word = suggestWord(did as SuggestDid, item.type)
+      setDraft(item.id, { busy: true, error: null })
+      const working: Toast = {
+        item,
+        no: did === 'reject' || did === 'delete',
+        later: did === 'later',
+        suggested: true,
+        state: 'working',
+        text: `Suggesting ${word.toLowerCase()}…`,
+      }
+      setToast(prev => (pin && prev?.item.id !== item.id ? prev : working))
+      const walk = ordered.walk
+      const i = walk.findIndex(x => x.id === item.id)
+      const free = (x: QueueItem) =>
+        x.id !== item.id && !pendingRef.current[x.id]
+      const next =
+        selectedIdRef.current === item.id && !pin
+          ? fableFirst(
+              item.id,
+              walk.slice(i + 1).find(free) ??
+                walk.slice(0, Math.max(0, i)).reverse().find(free),
+              free
+            )
+          : undefined
+      const shown = pin
+        ? pin.shown
+        : shownFor(itemsRef.current, liveRef.current, item, did)
+      let status = 0
+      try {
+        const res = await fetch(API, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            id: item.id,
+            action: 'suggest',
+            did,
+            // The draft as the row keeps it; Publish sends its own, as Accept
+            // would write them.
+            edits: withLeftOut(d.edits, d.leftOut),
+            ...(d.reply !== null ? { replyDraft: d.reply } : {}),
+            ...(did === 'accept' && item.type === 'Rule' && item.rulePublic
+              ? {
+                  public: internal ? 'internal' : 'apply',
+                  publicSeen: item.rulePublic.wording,
+                }
+              : {}),
+            reason: d.note,
+            ...extra,
+            // What this page showed: a change's changes, a rule's edits,
+            // or the record of an addition it would publish
+            // (queue-shown.ts).
+            ...(shown ? { shown } : {}),
+          }),
+        })
+        status = res.status
+        const data = (await res.json()) as { item?: QueueItem; error?: string }
+        if (!res.ok || !data.item) {
+          throw new Error(data.error ?? `HTTP ${res.status}`)
+        }
+        loadSeq.current++
+        const updated = { ...data.item, logo: data.item.logo ?? item.logo }
+        forgetCard(updated)
+        setItems(prev =>
+          prev ? prev.map(x => (x.id === updated.id ? updated : x)) : prev
+        )
+        setDrafts(prev => {
+          const rest = { ...prev }
+          delete rest[item.id]
+          return rest
+        })
+        setToast(prev =>
+          prev && prev.item.id === item.id
+            ? {
+                item: updated,
+                no: did === 'reject' || did === 'delete',
+                later: did === 'later',
+                suggested: true,
+                state: 'done',
+                text: `Suggested ${word}`,
+                sub: `Waiting for ${CHECKER_NAME} · nothing has changed on the site`,
+              }
+            : prev
+        )
+        if (next && selectedIdRef.current === item.id) reveal(next)
+      } catch (e) {
+        const message = e instanceof Error ? e.message : String(e)
+        // Refused for a reason a retry can't change (it is decided, or
+        // changed since): the list is read again.
+        const stale = status === 403 || status === 409 || status === 412
+        setDraft(item.id, { busy: false, error: message })
+        // 412: the record too, with the table's field list read anew.
+        if (status === 412) {
+          freshTargets.current.add(item.id)
+          forgetLive(item.id)
+        }
+        if (stale) await load()
+        setToast({
+          item,
+          no: false,
+          suggested: true,
+          state: 'failed',
+          text: `${suggestLabel('suggest', word)} failed · ${message}`,
+          sub: 'Nothing was suggested',
+          retry: stale ? undefined : { action: did, extra },
+        })
+      }
+    },
+    [mode, setDraft, ordered.walk, fableFirst, reveal, load, forgetLive]
+  )
+
+  /** Take back or dismiss a suggestion or question, ask one, answer one,
+   *  or send one back (queue-suggest.ts). Resolves to an error to show, or
+   *  null. */
+  const forBryceAct = useCallback(
+    async (
+      item: QueueItem,
+      action: ForBryceAction,
+      extra: Record<string, unknown> = {}
+    ): Promise<string | null> => {
+      if (!canEdit) return 'View only: nothing changed.'
+      try {
+        const res = await fetch(API, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: item.id, action, ...extra }),
+        })
+        const data = (await res.json()) as { item?: QueueItem; error?: string }
+        if (!res.ok || !data.item) {
+          if (res.status === 409 || res.status === 403) {
+            void refreshRow(item)
+          }
+          return data.error ?? `HTTP ${res.status}`
+        }
+        loadSeq.current++
+        const updated = { ...data.item, logo: data.item.logo ?? item.logo }
+        setItems(prev =>
+          prev ? prev.map(x => (x.id === updated.id ? updated : x)) : prev
+        )
+        // Their own suggestion taken back: the item starts again from the
+        // edits on its row. A suggestion dismissed: the draft made on it is
+        // made again from the row.
+        if (action === 'withdraw' && modeFor(item, mode) === 'suggest') {
+          setDrafts(prev => {
+            const rest = { ...prev }
+            delete rest[item.id]
+            return rest
+          })
+        } else {
+          remakeRef.current([updated])
+        }
+        return null
+      } catch {
+        return 'No answer from the site; nothing changed.'
+      }
+    },
+    [canEdit, mode, refreshRow]
+  )
+
+  /** Send someone else's suggestion back to them, with the note in the
+   *  card's "A note for Rob" box, instead of deciding it (queue-suggest.ts,
+   *  SentBack; Bryce, 11 Dec 2026). With no note the box asks for one.
+   *  Once it lands the page moves on, as after a decision: the item waits
+   *  folded under "With Rob" until it comes back. */
+  const sendBack = useCallback(
+    async (item: QueueItem, note: string) => {
+      const s = openSuggestion(item.forBryce)
+      if (!s) return
+      if (!note.trim()) {
+        setNoteTick(n => n + 1)
+        return
+      }
+      const who = firstName(s.by)
+      setDraft(item.id, { busy: true, error: null })
+      const error = await forBryceAct(item, 'sendBack', {
+        note,
+        suggested: s.at,
+      })
+      if (error) {
+        setDraft(item.id, { busy: false, error })
+        return
+      }
+      setDraft(item.id, { busy: false, note: '' })
+      setToast({
+        item,
+        no: false,
+        sentBack: true,
+        state: 'done',
+        text: `Sent back to ${who}`,
+        sub: 'Nothing changed on the site',
+      })
+      const walk = ordered.walk
+      const i = walk.findIndex(x => x.id === item.id)
+      const free = (x: QueueItem) =>
+        x.id !== item.id && !pendingRef.current[x.id]
+      const next = fableFirst(
+        item.id,
+        walk.slice(i + 1).find(free) ??
+          walk.slice(0, Math.max(0, i)).reverse().find(free),
+        free
+      )
+      if (next) reveal(next)
+    },
+    [forBryceAct, setDraft, ordered.walk, fableFirst, reveal]
+  )
+
+  /** Answer a teammate's question from its card. Once the answer lands the
+   *  page moves on, as after a decision (Bryce, 11 Dec 2026: "When I
+   *  answer, it should automatically go to the next listing for me to look
+   *  at"), and a toast says it went, with Open to go back. The item stays
+   *  in the list under its own page, still to decide. One he moved away
+   *  from while the answer was on its way does not pull him anywhere. */
+  const answerQuestion = useCallback(
+    async (
+      item: QueueItem,
+      extra: Record<string, unknown>
+    ): Promise<string | null> => {
+      const who = firstName(item.forBryce?.by)
+      const error = await forBryceAct(item, 'answer', extra)
+      if (error) return error
+      setToast({
+        item,
+        no: false,
+        answered: true,
+        state: 'done',
+        text: `Answered ${who}`,
+      })
+      if (selectedIdRef.current !== item.id) return null
+      const walk = ordered.walk
+      const i = walk.findIndex(x => x.id === item.id)
+      const free = (x: QueueItem) =>
+        x.id !== item.id && !pendingRef.current[x.id]
+      const next = fableFirst(
+        item.id,
+        walk.slice(i + 1).find(free) ??
+          walk.slice(0, Math.max(0, i)).reverse().find(free),
+        free
+      )
+      if (next) reveal(next)
+      return null
+    },
+    [forBryceAct, ordered.walk, fableFirst, reveal]
+  )
+
+  // The rule's public wording as he retyped it, on its way to the row: Apply
+  // waits for it, so the words that go public are the ones on the card.
+  const publicSaves = useRef<Record<string, Promise<QueueItem | null>>>({})
+
+  /** His own words for a rule's sentence on the public listing policy,
+   *  saved on the row as the box closes (savePublicWording). Refused words
+   *  stay in the open box with the reason under it; words that met a newer
+   *  wording (the chat rewrote it) stay too, and the card reads the row
+   *  again so he sees what changed before he saves them over it. */
+  const savePublic = useCallback(
+    (item: QueueItem, text: string) => {
+      const pub = item.rulePublic
+      if (!canEdit || !pub || pub.text === null) return
+      if (text === pub.text) {
+        setDraft(item.id, {
+          editingPublic: false,
+          publicText: null,
+          publicError: null,
+        })
+        return
+      }
+      setDraft(item.id, {
+        editingPublic: false,
+        publicText: text,
+        publicError: null,
+      })
+      const refused = (why: string) =>
+        setDraft(item.id, { editingPublic: true, publicError: why })
+      const send = async (): Promise<QueueItem | null> => {
+        try {
+          const res = await fetch(API, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              id: item.id,
+              action: 'public',
+              text,
+              seen: pub.wording,
+            }),
+          })
+          const data = (await res.json()) as {
+            item?: QueueItem
+            error?: string
+          }
+          if (!res.ok || !data.item) {
+            refused(data.error ?? `HTTP ${res.status}`)
+            if (res.status === 412 || res.status === 409) {
+              await refreshRow(item)
+            }
+            return null
+          }
+          // A read of the list that began before this landed is stale now.
+          loadSeq.current++
+          const updated = {
+            ...data.item,
+            logo: data.item.logo ?? item.logo,
+            url: data.item.url ?? item.url,
+          }
+          setItems(prev =>
+            prev ? prev.map(i => (i.id === updated.id ? updated : i)) : prev
+          )
+          setDraft(item.id, { publicText: null, publicError: null })
+          return updated
+        } catch {
+          refused('No answer from the site; the public wording is as it was.')
+          return null
+        }
+      }
+      const run = send().finally(() => {
+        if (publicSaves.current[item.id] === run) {
+          delete publicSaves.current[item.id]
+        }
+      })
+      publicSaves.current[item.id] = run
+    },
+    [canEdit, setDraft, refreshRow]
+  )
+
+  // A rule's wording as he retyped it, on its way to the row: Apply waits
+  // for it, so the words that go in are the ones on the card.
+  const ruleSaves = useRef<Record<string, Promise<QueueItem | null>>>({})
+
+  /** His own words for what one of a rule's edits puts in its file, saved
+   *  on the row as the box closes (saveRuleWording). Refused words stay in
+   *  the open box with the reason under it; words that met a newer wording
+   *  (the chat rewrote it) stay too, and the card reads the row again so he
+   *  sees what changed before he saves them over it. */
+  const saveRule = useCallback(
+    (item: QueueItem, index: number, text: string) => {
+      const edit = item.ruleEdits?.[index]
+      const seen = edit ? editBoxText(edit) : null
+      if (!canEdit || seen === null) return
+      if (text === seen) {
+        setDraft(item.id, {
+          editingRule: null,
+          ruleText: null,
+          ruleError: null,
+        })
+        return
+      }
+      setDraft(item.id, {
+        editingRule: null,
+        ruleText: { index, text },
+        ruleError: null,
+      })
+      const refused = (why: string) =>
+        setDraft(item.id, { editingRule: index, ruleError: why })
+      const send = async (): Promise<QueueItem | null> => {
+        try {
+          const res = await fetch(API, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              id: item.id,
+              action: 'wording',
+              index,
+              text,
+              seen,
+            }),
+          })
+          const data = (await res.json()) as {
+            item?: QueueItem
+            error?: string
+          }
+          if (!res.ok || !data.item) {
+            refused(data.error ?? `HTTP ${res.status}`)
+            if (res.status === 412 || res.status === 409) {
+              await refreshRow(item)
+            }
+            return null
+          }
+          // A read of the list that began before this landed is stale now.
+          loadSeq.current++
+          const updated = {
+            ...data.item,
+            logo: data.item.logo ?? item.logo,
+            url: data.item.url ?? item.url,
+          }
+          setItems(prev =>
+            prev ? prev.map(i => (i.id === updated.id ? updated : i)) : prev
+          )
+          setDraft(item.id, { ruleText: null, ruleError: null })
+          return updated
+        } catch {
+          refused('No answer from the site; the wording is as it was.')
+          return null
+        }
+      }
+      const run = send().finally(() => {
+        if (ruleSaves.current[item.id] === run) {
+          delete ruleSaves.current[item.id]
+        }
+      })
+      ruleSaves.current[item.id] = run
+    },
+    [canEdit, setDraft, refreshRow]
+  )
+
+  /** A field fixed on an addition already published, from Done today: it
+   *  goes straight onto the live listing (fixItem). Resolves to an error to
+   *  show, or null. */
+  const fixFields = useCallback(
+    async (
+      item: QueueItem,
+      edits: Record<string, unknown>
+    ): Promise<string | null> => {
+      if (!canEdit) return 'View only: the listing stays as it is.'
+      try {
+        const res = await fetch(API, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: item.id, action: 'fix', edits }),
+        })
+        const data = (await res.json()) as { item?: QueueItem; error?: string }
+        if (!res.ok || !data.item) return data.error ?? `HTTP ${res.status}`
+        loadSeq.current++
+        const updated = { ...data.item, logo: data.item.logo ?? item.logo }
+        for (const [k, v] of Object.entries(edits)) setLiveField(item.id, k, v)
+        forgetCard(updated)
+        setItems(prev =>
+          prev ? prev.map(i => (i.id === updated.id ? updated : i)) : prev
+        )
+        return null
+      } catch {
+        return 'No answer from the site; the listing is as it was.'
+      }
+    },
+    [canEdit, setLiveField]
+  )
+
+  /** After Reopen marked the row: the Mac's agent brings it back now (the
+   *  worker within five minutes when the agent is not there or is an older
+   *  one), and the page reads the row until it is open again or the Mac
+   *  says why it could not (queue-reopen.ts). */
+  const followReopen = useCallback(
+    async (item: QueueItem) => {
+      const res: AgentResult | null = agent
+        ? await callAgent(
+            agent,
+            '/act',
+            { id: item.id, action: 'reopen' },
+            REOPEN_TIMEOUT_MS
+          )
+        : null
+      // The agent did it (or tried): one read settles it. Otherwise the
+      // worker's next pass does, so the page looks again for a while.
+      const direct = Boolean(
+        res && !res.offline && res.detail !== 'unknown action'
+      )
+      if (!direct) {
+        setToast(prev =>
+          prev?.item.id === item.id && prev.reopen
+            ? { ...prev, sub: 'The Mac brings it back within five minutes' }
+            : prev
+        )
+      }
+      const until = Date.now() + (direct ? 20000 : REOPEN_POLL_FOR_MS)
+      let now: QueueItem | null = null
+      for (;;) {
+        try {
+          const r = await fetch(`${API}?id=${encodeURIComponent(item.id)}`, {
+            cache: 'no-store',
+          })
+          const data = (await r.json()) as { item?: QueueItem }
+          if (r.ok && data.item) now = data.item
+        } catch {
+          // asked again below
+        }
+        if (now && (!now.reopening || now.reopening.error)) break
+        if (Date.now() > until) break
+        await new Promise(done =>
+          setTimeout(done, direct ? 2000 : REOPEN_POLL_MS)
+        )
+      }
+      if (!now) return
+      const back = { ...now, logo: now.logo ?? null }
+      loadSeq.current++
+      forgetLive(back.id)
+      forgetCard(back)
+      setItems(prev =>
+        prev ? prev.map(i => (i.id === back.id ? back : i)) : prev
+      )
+      if (isOpen(back)) {
+        // A listing now in the list like any other: the next refresh has
+        // it, and its picture comes the usual way.
+        keptRef.current.delete(back.id)
+        askedTargets.delete(back.targetRecord ?? '')
+        void loadTargets([back]).then(found =>
+          setItems(prev => (prev ? prev.map(i => withTarget(i, found)) : prev))
+        )
+        // Still on it: it opens as the open item it is now. Moved on: it
+        // waits in the list, and the toast says so.
+        if (selectedIdRef.current === back.id) {
+          setKind(kindOf(back))
+          select(back.id)
+        }
+        const logo = back.reopened?.logo
+        setToast(prev =>
+          prev?.item.id === item.id && prev.reopen
+            ? {
+                item: back,
+                no: false,
+                reopen: true,
+                state: 'done',
+                text: 'Back in the queue',
+                sub:
+                  [
+                    back.reopened?.rebuilt
+                      ? 'Rebuilt from the saved copy, unpublished'
+                      : null,
+                    logo === 'wanted' ? 'Fable is finding its logo' : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ') || undefined,
+              }
+            : prev
+        )
+      } else if (back.reopening?.error) {
+        setToast(prev =>
+          prev?.item.id === item.id && prev.reopen
+            ? {
+                item: back,
+                no: false,
+                reopen: true,
+                state: 'failed',
+                text: `Could not bring it back · ${back.reopening?.error}`,
+                sub: 'The decision still stands',
+                retry: { action: 'reopen', extra: {} },
+              }
+            : prev
+        )
+      } else {
+        setToast(prev =>
+          prev?.item.id === item.id && prev.reopen
+            ? {
+                item: back,
+                no: false,
+                reopen: true,
+                state: 'done',
+                text: back.reopening
+                  ? 'Still on its way back'
+                  : (back.error ?? 'Not reopened'),
+                sub: back.reopening
+                  ? 'The Mac finishes it on its next pass'
+                  : undefined,
+              }
+            : prev
+        )
+      }
+    },
+    [agent, forgetLive, select]
+  )
+
+  /** Open a listing from the search's Listings group in the pane: read in
+   *  full by its record id, as a pasted id's listing is. */
+  const openMatch = useCallback(
+    (m: ListingMatch) => {
+      setPicked({ record: m.record, query })
+      setListingOpenFor(m.record)
+      if (detailRef.current) detailRef.current.scrollTop = 0
+    },
+    [query]
+  )
+
+  /** Open a decision from the search's Earlier group: into the list the
+   *  page holds, and opened as one of today's would be. */
+  const openEarlier = useCallback(
+    (item: QueueItem) => {
+      keptRef.current.add(item.id)
+      setItems(prev =>
+        prev && !prev.some(i => i.id === item.id) ? [...prev, item] : prev
+      )
+      showDecided(item.id)
+    },
+    [showDecided]
+  )
+
+  /** Open another item about the same listing, from a line of its history:
+   *  one still waiting as the list opens it, a decision as the search's
+   *  Earlier group does. */
+  const openRow = useCallback(
+    (row: QueueItem) => {
+      if (isOpen(row) && itemsRef.current?.some(i => i.id === row.id)) {
+        select(row.id)
+      } else {
+        openEarlier(row)
+      }
+    },
+    [openEarlier, select]
+  )
+
+  // Decisions pressed while Fable was still replying on their item
+  // (queue-chat-replying.ts): each waits here, with its item marked as on
+  // its way, and goes through once the reply has ended, unless the reply
+  // changed the item. The page moves on meanwhile.
+  const [replyWaits, setReplyWaits] = useState<Record<string, ReplyWait>>({})
+  const replyWaitsRef = useRef(replyWaits)
+  const putReplyWait = useCallback((id: string, wait: ReplyWait | null) => {
+    const next = { ...replyWaitsRef.current }
+    if (wait) next[id] = wait
+    else delete next[id]
+    replyWaitsRef.current = next
+    setReplyWaits(next)
+  }, [])
+  // The chat's last answer on each waiting item (whether a reply is under
+  // way there), the marks of how long each has been quiet, and the asks
+  // and checks on their way.
+  const replyAnswers = useRef<
+    Record<string, { underWay: boolean | null; at: number }>
+  >({})
+  const quietMarks = useRef<QuietMarks>({})
+  const replyAsks = useRef<Set<string>>(new Set())
+  const replyChecks = useRef<Set<string>>(new Set())
+
+  const waitForReply = useCallback(
+    (
+      item: QueueItem,
+      action: Decision,
+      extra: Record<string, unknown>,
+      opts: ActOpts
+    ) => {
+      const d =
+        draftsRef.current[item.id] ?? draftOfRow(itemsRef.current, item.id)
+      // What the decision goes with, as the page shows it now.
+      const shown = shownFor(itemsRef.current, liveRef.current, item, action)
+      // An addition is compared on its record as read now, whatever the
+      // decision; a change or a rule on its own fingerprint.
+      const read = liveRef.current[item.id]
+      const seenPrint =
+        item.type === 'Add'
+          ? read && !read.stale
+            ? (read.shown ?? null)
+            : null
+          : shown
+      // The reply draft as it reads now goes with the accept, as act sends
+      // it: a reply landing later may rewrite the box.
+      const reply = draftsRef.current[item.id]?.reply ?? null
+      delete replyAnswers.current[item.id]
+      putReplyWait(item.id, {
+        item,
+        at: Date.now(),
+        action,
+        extra:
+          action === 'accept' &&
+          reply !== null &&
+          modeFor(item, mode) !== 'suggest'
+            ? { replyDraft: reply, ...extra }
+            : extra,
+        inPlace: Boolean(opts.inPlace),
+        seen: seenOf(item, seenPrint),
+        shown,
+        draft: d,
+      })
+      setDraft(item.id, { busy: true, error: null })
+      lastDecidedRef.current = item.id
+      decidedAtRef.current = Date.now()
+      setUndoable(null)
+      pendingRef.current = { ...pendingRef.current, [item.id]: action }
+      setPending(pendingRef.current)
+      const [goes] = afterReplyWords(item, action, modeFor(item, mode), d)
+      setToast({
+        item,
+        no: action === 'reject' || action === 'delete',
+        later: action === 'later',
+        state: 'working',
+        text: `${goes} once Fable’s reply is done`,
+        sub: 'If the reply changes this item, it comes back to you instead',
+      })
+      if (opts.inPlace) return
+      const walk = ordered.walk
+      const i = walk.findIndex(x => x.id === item.id)
+      const free = (x: QueueItem) =>
+        x.id !== item.id && !pendingRef.current[x.id]
+      const next = fableFirst(
+        item.id,
+        walk.slice(i + 1).find(free) ??
+          walk.slice(0, Math.max(0, i)).reverse().find(free),
+        free
+      )
+      if (next) reveal(next)
+    },
+    [putReplyWait, mode, setDraft, ordered.walk, fableFirst, reveal]
+  )
+
+  /** A waiting decision that does not go: Undo pressed, the reply changed
+   *  the item, the page could not read it again, or it was decided
+   *  somewhere else meanwhile. The item is back in the list as it was. */
+  const dropReplyWait = useCallback(
+    (id: string, why: 'undo' | 'changed' | 'unread' | 'closed') => {
+      const wait = replyWaitsRef.current[id]
+      if (!wait) return
+      putReplyWait(id, null)
+      const rest = { ...pendingRef.current }
+      delete rest[id]
+      pendingRef.current = rest
+      setPending(rest)
+      const [, not] = afterReplyWords(
+        wait.item,
+        wait.action,
+        modeFor(wait.item, mode),
+        wait.draft
+      )
+      const note =
+        why === 'changed'
+          ? `${not}: Fable’s reply changed this item after you decided. Have another look.`
+          : why === 'unread'
+            ? `${not}: the page couldn’t read this item again after Fable’s reply. Have another look.`
+            : null
+      setDraft(id, { busy: false, error: note })
+      if (why === 'undo') {
+        setToast(prev =>
+          prev && prev.item.id === id
+            ? {
+                item: prev.item,
+                no: false,
+                state: 'done',
+                text: 'Back in the queue',
+                sub: 'Nothing was decided',
+                undone: true,
+              }
+            : prev
+        )
+        select(id)
+      } else if (why === 'closed') {
+        setToast(prev =>
+          prev && prev.item.id === id
+            ? {
+                item: prev.item,
+                no: false,
+                state: 'failed',
+                text: `${not} · it was decided somewhere else meanwhile`,
+                sub: 'Moved to Done today',
+              }
+            : prev
+        )
+      } else {
+        // He thinks it is done: the toast says it is not, whatever it shows.
+        setToast({
+          item: wait.item,
+          no: false,
+          state: 'failed',
+          text: `${not} · ${why === 'changed' ? 'Fable’s reply changed this item' : 'the item couldn’t be read again'}`,
+          sub: 'Still in the list',
+        })
+      }
+    },
+    [putReplyWait, mode, setDraft, select]
+  )
+
+  /** The reply on a waiting decision's item has ended: read the item again
+   *  and make the decision if the reply left it as he saw it. */
+  const settleReplyWait = useCallback(
+    async (id: string) => {
+      const wait = replyWaitsRef.current[id]
+      if (!wait || replyChecks.current.has(id)) return
+      replyChecks.current.add(id)
+      try {
+        let after: Seen | null = null
+        let open = true
+        try {
+          const res = await fetch(`${API}?id=${encodeURIComponent(id)}`, {
+            cache: 'no-store',
+          })
+          const data = (await res.json()) as { item?: QueueItem }
+          if (res.ok && data.item) {
+            open = isOpen(data.item)
+            let print =
+              wait.item.type === 'Add' ? null : (data.item.shown ?? null)
+            // An addition's record, read again when there is one to
+            // compare with.
+            const { targetTable, targetRecord } = wait.item
+            if (
+              wait.item.type === 'Add' &&
+              wait.seen.shown !== null &&
+              targetTable &&
+              targetRecord
+            ) {
+              const target = `${targetTable}/${targetRecord}`
+              const rec = await fetch(
+                `${API}?target=${encodeURIComponent(target)}`,
+                { cache: 'no-store' }
+              )
+              const read = (await rec.json()) as { shown?: string }
+              print =
+                rec.ok && typeof read.shown === 'string' ? read.shown : null
+            }
+            after = seenOf(data.item, print)
+          }
+        } catch (e) {
+          // Said on the item: it is not decided.
+          console.warn('Queue: could not read an item again after a reply', e)
+          after = null
+        }
+        // Undone while it was being read.
+        if (replyWaitsRef.current[id] !== wait) return
+        if (!open) {
+          dropReplyWait(id, 'closed')
+          void load()
+          return
+        }
+        const verdict = afterReply(wait.seen, after)
+        if (verdict !== 'decide') {
+          dropReplyWait(id, verdict)
+          // A panel he left mid-reply keeps saying a reply is under way
+          // there: it is not, so the item is read again as any item is
+          // when its reply ends, and the next decision on it goes at once.
+          if (selectedIdRef.current !== id) {
+            setReplying(prev => withPanelWord(prev, id, null))
+          }
+          return
+        }
+        // Made now as if pressed now: act marks it as on its way again (a
+        // suggestion's own path does not), and if act stops short (a rule's
+        // public wording still unsaved) the item is not left marked.
+        // The reply it waited for still counts as after it, so the item
+        // goes under "Fable chats" until that reply is read: how long it
+        // waited is noted now, and again once the save is done, so the
+        // time the save took counts too.
+        noteHeld(id, wait.at)
+        putReplyWait(id, null)
+        const rest = { ...pendingRef.current }
+        delete rest[id]
+        pendingRef.current = rest
+        setPending(rest)
+        setDraft(id, { busy: false })
+        await actRef.current(wait.item, wait.action, wait.extra, {
+          inPlace: wait.inPlace,
+          fromWait: true,
+          shown: wait.shown,
+          draft: wait.draft,
+        })
+        noteHeld(id, wait.at)
+      } finally {
+        replyChecks.current.delete(id)
+      }
+    },
+    [dropReplyWait, putReplyWait, load, setDraft, noteHeld]
+  )
+
+  // While decisions wait: ask the chat about each item every few seconds
+  // (a panel he has left keeps its old word, so its own word counts only
+  // for the item in view), and settle each once two answers in a row,
+  // QUIET_MS apart, say no reply is under way there.
+  const replyWaitIds = Object.keys(replyWaits).sort().join(',')
+  const macHistory = canEdit && agentChat && agent !== null ? agent : null
+  const teamHistory = canEdit && chatKindNow === 'team'
+  useEffect(() => {
+    if (!replyWaitIds) {
+      quietMarks.current = {}
+      return
+    }
+    const ids = replyWaitIds.split(',')
+    const ask = async (id: string) => {
+      if (replyAsks.current.has(id)) return
+      replyAsks.current.add(id)
+      let underWay: boolean | null = null
+      try {
+        const res = macHistory
+          ? await fetch(`http://127.0.0.1:${macHistory.port}/chat/history`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ id, token: macHistory.token }),
+              cache: 'no-store',
+            })
+          : teamHistory
+            ? await teamChatFetch('/chat/history', { id })
+            : null
+        if (res?.ok) {
+          const data = (await res.json()) as { pending?: unknown }
+          if (typeof data.pending === 'boolean') underWay = data.pending
+        }
+      } catch {
+        // No answer counts as a reply under way: asked again next time.
+      } finally {
+        replyAnswers.current[id] = { underWay, at: Date.now() }
+        replyAsks.current.delete(id)
+      }
+    }
+    const look = () => {
+      const now = Date.now()
+      for (const id of ids) {
+        const last = replyAnswers.current[id]
+        if (!last || now - last.at >= CHAT_STATUS_MS) void ask(id)
+      }
+      const step = waitStep(quietMarks.current, ids, id =>
+        // The item in view: its own panel knows at once, and knows of a
+        // message it is still sending.
+        selectedIdRef.current === id && heldRef.current.has(id)
+          ? { underWay: true, at: now }
+          : replyAnswers.current[id]
+      )
+      quietMarks.current = step.marks
+      for (const id of step.due) void settleReplyWait(id)
+    }
+    look()
+    const t = setInterval(look, 1000)
+    return () => clearInterval(t)
+  }, [replyWaitIds, macHistory, teamHistory, settleReplyWait])
+
+  // A decision still waiting is lost with the page: the browser asks first.
+  useEffect(() => {
+    if (!replyWaitIds) return
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault()
+      e.returnValue = ''
+    }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [replyWaitIds])
 
   const act = useCallback(
     async (
       item: QueueItem,
       action: Action,
-      extra: Record<string, unknown> = {}
+      extra: Record<string, unknown> = {},
+      // inPlace: decided from the rule pop-up, so the page stays on the item
+      // he is reading (no move to the next one, no fireworks). fromWait: a
+      // decision that waited for Fable's reply (ActOpts).
+      opts: ActOpts = {}
     ) => {
       if (!canEdit) return
+      // A decision already waits on this item for Fable's reply: its Cancel
+      // comes first.
+      if (
+        isDecision(action) &&
+        !opts.fromWait &&
+        replyWaitsRef.current[item.id]
+      ) {
+        return
+      }
+      // An addition is published as its record stands, so Publish (or the
+      // suggestion of it) goes on this page's read of the record. With none
+      // yet (pressed in the moment after the item opened), or one this page
+      // has written over since (a picture just dropped in), it waits for
+      // the read that is on its way. Only on the item in focus, whose
+      // record is being read, and not after a read that failed: then the
+      // site is asked, and says what is wrong.
+      // Said in a line under the buttons, not as an error: nothing failed,
+      // and the item stays where it is.
+      // One that waited for Fable's reply goes with the read he decided on.
+      if (
+        !opts.fromWait &&
+        publishWaits({
+          publishes: wantsRecordShown(item, action) && isOpen(item),
+          inFocus: selectedIdRef.current === item.id,
+          readFailed: liveFailed.current.has(item.id),
+          shown: shownFor(itemsRef.current, liveRef.current, item, action),
+        })
+      ) {
+        setRecordWait(item.id)
+        setBlockedFlash(n => n + 1)
+        return
+      }
+      if (isDecision(action)) {
+        setRecordWait(was => (was === item.id ? null : was))
+      }
+      // A chat reply for this item is still being written: the reply may
+      // change what the item is about, so the decision waits for it on the
+      // page and goes through once it has ended, unless it changed the item
+      // (queue-chat-replying.ts). The page moves on now.
+      if (
+        isDecision(action) &&
+        isOpen(item) &&
+        !opts.fromWait &&
+        heldRef.current.has(item.id)
+      ) {
+        waitForReply(item, action, extra, opts)
+        return
+      }
+      // Bryce checks first: a decision is a suggestion, on its own path.
+      if (modeFor(item, mode) === 'suggest' && isDecision(action)) {
+        await suggestDecision(
+          item,
+          action,
+          extra,
+          opts.fromWait
+            ? { shown: opts.shown ?? null, draft: opts.draft }
+            : undefined
+        )
+        return
+      }
       setDraft(item.id, { busy: true, error: null })
+      // A rule whose public wording he has just retyped: Apply waits for
+      // that save and goes with the words as saved. Words still in the box,
+      // or refused, keep the rule open: the old words never go out in
+      // their place.
+      let pub = item.rulePublic
+      // What this page shows of the item's changes or edits, sent with a
+      // decision (queue-shown.ts). Saving new public wording rewrites the
+      // rule's edits, so the item that save hands back says it anew.
+      // Read off the item as the page holds it now, which is what is on
+      // screen, rather than the copy this call was handed.
+      // For an addition it publishes, that is the record as this page read
+      // it.
+      let shown =
+        opts.shown !== undefined
+          ? opts.shown
+          : shownFor(itemsRef.current, liveRef.current, item, action)
+      // The draft the page shows, made from the row when there is none yet
+      // (a suggested Apply brings its choice for the wording).
+      // One that waited for Fable's reply goes with the draft as it was.
+      const internal =
+        (
+          opts.draft ??
+          draftsRef.current[item.id] ??
+          draftOfRow(itemsRef.current, item.id)
+        ).keepInternal ?? item.rulePublicChoice === 'internal'
+      // The same for the rule's own wording, retyped on its card.
+      if (action === 'accept' && item.type === 'Rule') {
+        const saving = ruleSaves.current[item.id]
+        if (saving) {
+          const saved = await saving
+          pub = saved?.rulePublic ?? pub
+          shown = saved?.shown ?? shown
+        }
+        const d = draftsRef.current[item.id]
+        if (d?.editingRule != null || d?.ruleText != null) {
+          setDraft(item.id, {
+            busy: false,
+            error:
+              'Not applied: your new wording is not saved yet. Save it in its box, or press Esc there to keep the saved words.',
+          })
+          return
+        }
+      }
+      if (action === 'accept' && item.type === 'Rule' && pub) {
+        const saving = publicSaves.current[item.id]
+        if (saving) {
+          const saved = await saving
+          pub = saved?.rulePublic ?? pub
+          shown = saved?.shown ?? shown
+        }
+        const d = draftsRef.current[item.id]
+        if (!internal && (d?.editingPublic || d?.publicText != null)) {
+          setDraft(item.id, {
+            busy: false,
+            error:
+              'Not applied: your new public wording is not saved yet. Save it in its box, or press Esc there to keep the saved words.',
+          })
+          return
+        }
+      }
+      // A rule that brings wording for the public listing policy: what he
+      // chose for it, and the wording this page showed him. The site refuses
+      // the accept when that wording has changed since (queue-rule-instant).
+      const publicWording =
+        action === 'accept' && item.type === 'Rule' && pub
+          ? {
+              public: internal ? 'internal' : 'apply',
+              publicSeen: pub.wording,
+            }
+          : {}
       // The reply draft as it reads on the page goes with the accept, so
       // what reaches Gmail is what was approved.
       const reply = drafts[item.id]?.reply ?? null
       const replyDraft =
         action === 'accept' && reply !== null ? { replyDraft: reply } : {}
-      const decision = action === 'accept' || action === 'reject'
+      const decision =
+        action === 'accept' ||
+        action === 'reject' ||
+        action === 'later' ||
+        action === 'delete'
+      // A Discord reply goes on the clipboard with the decision, as the page
+      // shows it, ready to paste (Bryce, 15 Oct 2026). Copied here, inside
+      // the click or key press, because the browser allows it only then.
+      const copyText = replyToCopy({
+        source: item.source,
+        action,
+        alreadyReplied: Boolean(item.alreadyReplied),
+        shownReply: reply ?? item.replyDraft,
+        rejectReply: extra.rejectReply,
+      })
+      // A /map addition on its way out: the next one's suggested spot keeps
+      // clear of where this one is going, before the write has landed.
+      if (action === 'accept' && wantsSpot(item) && item.targetRecord) {
+        const going = spotOf({}, (extra.edits ?? {}) as Record<string, unknown>)
+        if (going) notePlaced(item.targetRecord, going)
+      }
       if (decision) {
         // The page moves on now; the write lands behind it. The previous
         // decision stops being U's target (the Done list still has it).
-        lastDecidedRef.current = item.id
-        decidedAtRef.current = Date.now()
-        setUndoable(null)
+        // One that waited for Fable's reply did all that when it was
+        // pressed: it lands quietly now, wherever he is.
+        if (!opts.fromWait) {
+          lastDecidedRef.current = item.id
+          decidedAtRef.current = Date.now()
+          setUndoable(null)
+        }
         pendingRef.current = { ...pendingRef.current, [item.id]: action }
         setPending(pendingRef.current)
-        setToast({
+        // The last item on the open tab: fireworks (Bryce, 13 Oct 2026).
+        const k = kindOf(item)
+        if (
+          !opts.inPlace &&
+          !opts.fromWait &&
+          k === kind &&
+          !searching &&
+          !(itemsRef.current ?? []).some(
+            x => isOpen(x) && kindOf(x) === k && !pendingRef.current[x.id]
+          )
+        ) {
+          setCheer({ kind: k, id: item.id, at: Date.now() })
+        }
+        const working: Toast = {
           item,
-          no: action === 'reject',
+          no: action === 'reject' || action === 'delete',
+          later: action === 'later',
+          deleted: action === 'delete',
           state: 'working',
-          text: workingLabel(item, action),
-        })
+          text: workingLabel(item, action, drafts[item.id]),
+        }
+        // A newer decision owns the toast: one that waited for Fable's
+        // reply takes it back only from itself.
+        setToast(prev =>
+          opts.fromWait && prev?.item.id !== item.id ? prev : working
+        )
+        if (copyText) {
+          navigator.clipboard.writeText(copyText).then(
+            () =>
+              setToast(prev =>
+                prev &&
+                prev.item.id === item.id &&
+                prev.state !== 'undoing' &&
+                !undoAfterRef.current.has(item.id)
+                  ? { ...prev, copied: copyText }
+                  : prev
+              ),
+            // Not copied (the page lost focus first): the toast keeps its
+            // Copy reply button, so nothing is lost.
+            () => {}
+          )
+        }
         // Auto-advance to the next open item that is not itself on its way,
-        // opening its page if that is folded.
+        // opening its page if that is folded; a finished Fable reply first.
         const walk = ordered.walk
         const i = walk.findIndex(x => x.id === item.id)
         const free = (x: QueueItem) =>
           x.id !== item.id && !pendingRef.current[x.id]
         const next =
-          walk.slice(i + 1).find(free) ??
-          walk.slice(0, Math.max(0, i)).reverse().find(free)
+          opts.inPlace || opts.fromWait
+            ? undefined
+            : fableFirst(
+                item.id,
+                walk.slice(i + 1).find(free) ??
+                  walk.slice(0, Math.max(0, i)).reverse().find(free),
+                free
+              )
         if (next) reveal(next)
+      } else if (action === 'undo') {
+        // The write takes a second or two: the toast says so straight away,
+        // even after it has gone (U keeps working for five minutes), so the
+        // key never seems to do nothing (Bryce, 12 Oct 2026).
+        setToast({ item, no: false, state: 'undoing', text: 'Undoing…' })
+      } else if (action === 'reopen') {
+        setToast({
+          item,
+          no: false,
+          reopen: true,
+          state: 'working',
+          text: 'Bringing it back…',
+        })
       }
       const forget = () => {
         const rest = { ...pendingRef.current }
@@ -2298,6 +6074,23 @@ export default function QueueAdmin({
         pendingRef.current = rest
         setPending(rest)
       }
+      // Deciding an item someone suggested a decision on confirms or
+      // overrides it: the site checks the suggestion is the one this page
+      // shows, on the item as it was then or as this page last read it
+      // after a refusal (queue-suggest.ts).
+      const suggestion = decision ? openSuggestion(item.forBryce) : null
+      // A word for whoever suggested it, typed on their card: it goes back
+      // to them with the decision (queue-suggest.ts, Decided).
+      const toThem =
+        decision && isWaiting(item.forBryce)
+          ? (opts.draft ?? draftsRef.current[item.id])?.note.trim() || null
+          : null
+      const seenPrint =
+        suggestion && seenPrints.current[item.id]?.at === suggestion.at
+          ? seenPrints.current[item.id].print
+          : null
+      let status = 0
+      let recheck: { at?: string; print?: Print } | null = null
       try {
         const res = await fetch(API, {
           method: 'POST',
@@ -2306,11 +6099,26 @@ export default function QueueAdmin({
             id: item.id,
             action,
             ...replyDraft,
+            ...publicWording,
             ...extra,
+            ...(suggestion ? { suggested: suggestion.at } : {}),
+            ...(seenPrint ? { suggestedPrint: seenPrint } : {}),
+            ...(toThem ? { note: toThem } : {}),
+            // A change or a rule: the changes or edits this page showed
+            // (queue-shown.ts). The site refuses the decision when the
+            // row no longer holds them, and the page reads it again.
+            ...(decision && shown ? { shown } : {}),
           }),
         })
-        const data = (await res.json()) as { item?: QueueItem; error?: string }
+        status = res.status
+        const data = (await res.json()) as {
+          item?: QueueItem
+          error?: string
+          notPutBack?: string[]
+          recheck?: { at?: string; print?: Print }
+        }
         if (!res.ok || !data.item) {
+          recheck = data.recheck ?? null
           throw new Error(data.error ?? `HTTP ${res.status}`)
         }
         // A read of the list that began before this landed would show the
@@ -2324,6 +6132,14 @@ export default function QueueAdmin({
         // order the Position picker read.
         forgetCard(updated)
         if (updated.type === 'Add') forgetOrder(updated.targetTable)
+        // And the map, when a /map addition went out or came back; one
+        // that went out keeps its place on the strips already open.
+        if (wantsSpot(updated)) {
+          forgetMap(action === 'accept' ? null : updated.targetRecord)
+        }
+        // So is the record as the page read it: read again when the item
+        // is next opened (from Done today, or back in the queue).
+        forgetLive(updated.id)
         setItems(prev =>
           prev ? prev.map(i => (i.id === updated.id ? updated : i)) : prev
         )
@@ -2332,8 +6148,38 @@ export default function QueueAdmin({
           delete next[item.id]
           return next
         })
+        delete seenPrints.current[item.id]
+        replyUnsaved.current.delete(item.id)
+        // A form item with nobody to reply to: its email in Gmail is read
+        // once he has dealt with the item in any way, and unread again
+        // after an Undo (Bryce, 18 Nov 2026). The Mac re-reads the row and
+        // decides; its worker catches a call that never arrived.
+        if (agent && formEmailFollows(updated, action)) {
+          void callAgent(agent, '/act', {
+            id: updated.id,
+            action: 'mark_read',
+          })
+        }
         if (decision) {
           forget()
+          if (action === 'delete') {
+            // Gone for good: off the page, with nothing to undo.
+            undoAfterRef.current.delete(item.id)
+            setItems(prev => (prev ? prev.filter(i => i.id !== item.id) : prev))
+            setToast(prev =>
+              prev && prev.item.id === item.id
+                ? {
+                    item: updated,
+                    no: true,
+                    deleted: true,
+                    state: 'done',
+                    text: 'Deleted',
+                    sub: deletedNote(item),
+                  }
+                : prev
+            )
+            return
+          }
           const draftPending = action === 'accept' && wantsDraft(updated)
           const rejectReplyPending =
             action === 'reject' && wantsRejectReply(updated)
@@ -2344,7 +6190,9 @@ export default function QueueAdmin({
                 : 'Rejected'
               : doneLabel(updated)
           if (undoAfterRef.current.delete(item.id)) {
-            // U was pressed while it was on its way: straight back.
+            // U was pressed while it was on its way: straight back, and
+            // the tab is not done after all.
+            setCheer(c => (c?.id === item.id ? null : c))
             setToast(prev =>
               prev && prev.item.id === item.id
                 ? {
@@ -2367,61 +6215,171 @@ export default function QueueAdmin({
               ? {
                   item: updated,
                   no: action === 'reject',
+                  later: action === 'later',
                   state: 'done',
                   text,
-                  sub: draftPending
-                    ? agent
-                      ? 'Saving the reply draft in Gmail…'
-                      : `Reply draft: ${WORKER_NOTE}`
-                    : rejectReplyPending
-                      ? agent
-                        ? updated.source === 'Discord'
-                          ? updated.rejectReply?.text
-                            ? 'Getting the reply ready to copy…'
-                            : 'Fable is writing the reply…'
-                          : updated.rejectReply?.text
-                            ? 'Saving the reply draft in Gmail…'
-                            : 'Fable is writing the reply for Gmail…'
-                        : 'Reply: the Mac saves it within five minutes'
-                      : updated.source === 'Discord' && updated.replyDraft
-                        ? 'Reply drafted · copy it and send it yourself on Discord'
-                        : undefined,
+                  copied: prev.copied,
+                  sub:
+                    action === 'later'
+                      ? laterNote(updated)
+                      : draftPending
+                        ? agent
+                          ? 'Saving the reply draft in Gmail…'
+                          : `Reply draft: ${WORKER_NOTE}`
+                        : rejectReplyPending
+                          ? agent
+                            ? updated.source === 'Discord'
+                              ? updated.rejectReply?.text
+                                ? 'Getting the reply ready to copy…'
+                                : 'Fable is writing the reply…'
+                              : updated.rejectReply?.text
+                                ? 'Saving the reply draft in Gmail…'
+                                : 'Fable is writing the reply for Gmail…'
+                            : 'Reply: the Mac saves it within five minutes'
+                          : updated.alreadyReplied
+                            ? `You already replied to them on ${updated.alreadyReplied.date} · no draft saved`
+                            : updated.source === 'Discord' && updated.replyDraft
+                              ? 'Reply drafted · copy it and send it yourself on Discord'
+                              : undefined,
                 }
               : prev
           )
           if (draftPending) void saveReply(updated)
           if (rejectReplyPending) void saveRejectReply(updated)
+          // A rule from this decision, while the listing is on his mind:
+          // the Mac starts looking now, not on its next five-minute run.
+          if (agent && mayTeach(updated.type, action)) {
+            void askForRule(agent, updated.id).then(looking => {
+              if (looking)
+                setRuleWatch(prev => ({ ...prev, [updated.id]: Date.now() }))
+            })
+          }
         } else if (action === 'undo') {
-          // A rejection's reply already in Gmail stays there: say so.
-          setToast(
-            item.status === 'Rejected' && item.rejectReply?.state === 'saved'
-              ? {
-                  item: updated,
-                  no: false,
-                  state: 'done',
-                  text: 'Back in the queue',
-                  sub: 'The rejection reply is still in Gmail as a draft – delete it there',
-                }
-              : null
+          // Undone: no rule to wait for (the Mac lets it go, or withdraws
+          // one it already wrote).
+          setRuleWatch(prev => {
+            if (!(item.id in prev)) return prev
+            const next = { ...prev }
+            delete next[item.id]
+            return next
+          })
+          // A rejection's reply already in Gmail stays there, and so does a
+          // picture Undo had no copy of (Bryce, 3 Nov 2026: AISUM26 kept
+          // the new logo): say so. A decision made while the undo was on
+          // its way keeps the toast.
+          const notBack = data.notPutBack ?? []
+          setToast(prev =>
+            prev && prev.item.id !== item.id
+              ? prev
+              : notBack.length > 0
+                ? {
+                    item: updated,
+                    no: false,
+                    state: 'done',
+                    text: 'Back in the queue',
+                    sub: notPutBackNote(notBack),
+                    undone: true,
+                    stay: true,
+                  }
+                : item.status === 'Rejected' &&
+                    item.rejectReply?.state === 'saved'
+                  ? {
+                      item: updated,
+                      no: false,
+                      state: 'done',
+                      text: 'Back in the queue',
+                      sub: 'The rejection reply is still in Gmail as a draft – delete it there',
+                      undone: true,
+                    }
+                  : null
           )
           setUndoable(null)
           select(updated.id)
+        } else if (action === 'reopen') {
+          void followReopen(updated)
         }
       } catch (e) {
         const message = e instanceof Error ? e.message : String(e)
-        setDraft(item.id, { busy: false, error: message })
+        // 409: the item was decided or closed somewhere else (the Mac
+        // worker, another tab). Retrying can never work, so the list is
+        // read again first and the item moves to Done, with its own note
+        // on why.
+        const closed = decision && status === 409
+        // 412: a rule's wording for the public listing policy is not what
+        // this page showed him (or it showed none). The rule is still open;
+        // the list is read again so the wording he must see is on the card,
+        // and there is no Retry, which would apply it unread.
+        const reread = decision && status === 412
+        // And so is the record: an addition's may be what changed under
+        // the page. Its next read asks for the table's field list anew.
+        if (reread) {
+          freshTargets.current.add(item.id)
+          forgetLive(item.id)
+        }
+        // It did not go out: its place is free again.
+        if (wantsSpot(item)) forgetMap(item.targetRecord)
+        setDraft(item.id, { busy: false, error: closed ? null : message })
+        // Or the item changed since someone suggested a decision on it
+        // (queue-suggest.ts). The page reads it again and makes its draft
+        // again from the row, so what it shows is what the next press
+        // sends, and that press says it has seen the item as it is now.
+        if (reread && recheck?.at && recheck.print) {
+          seenPrints.current[item.id] = {
+            at: recheck.at,
+            print: recheck.print,
+          }
+        }
+        // Not on its way any more, before the list is read again: a read
+        // keeps the page's own version of an item whose decision is on its
+        // way, so the fresh row would not show.
+        if (decision) forget()
+        if (closed || reread) {
+          await load(recheck ? { remake: [item.id] } : {})
+        }
         if (decision) {
-          forget()
           undoAfterRef.current.delete(item.id)
+          setCheer(c => (c?.id === item.id ? null : c))
           // A failure takes the toast whatever it shows, and keeps it up
           // until Retry, Dismiss or the next decision. The item is still in
-          // the list, with the error on it.
+          // the list, with the error on it, unless it was closed.
           setToast({
             item,
             no: action === 'reject',
             state: 'failed',
-            text: `${action === 'reject' ? 'Reject' : acceptLabel(item)} failed · ${message}`,
-            sub: 'Still in the list',
+            text: `${action === 'reject' ? 'Reject' : action === 'delete' ? 'Delete' : action === 'later' ? 'Review again in a week' : acceptLabel(item)} failed · ${closed ? message.replace(/\s*Reload the page\.$/, '') : message}`,
+            sub: closed ? 'Moved to Done today' : 'Still in the list',
+            retry:
+              closed || reread
+                ? undefined
+                : { action, extra, inPlace: opts.inPlace },
+          })
+        } else if (action === 'undo') {
+          // An Undo with nothing to take back never works a second time:
+          // a declined addition whose record is gone gets Reopen instead
+          // of Retry (Bryce, 12 Nov 2026: the toast said "Reopen brings it
+          // back" beside a Retry that could only fail again).
+          const next = afterUndoFailed(item, status)
+          setToast({
+            item,
+            no: false,
+            state: 'failed',
+            text: `Undo failed · ${message}`,
+            sub: 'The decision still stands',
+            retry:
+              next === 'reopen'
+                ? { action: 'reopen', extra: {}, label: 'Reopen' }
+                : next === 'retry'
+                  ? { action, extra }
+                  : undefined,
+          })
+        } else if (action === 'reopen') {
+          setToast({
+            item,
+            no: false,
+            reopen: true,
+            state: 'failed',
+            text: `Reopen failed · ${message}`,
+            sub: 'The decision still stands',
             retry: { action, extra },
           })
         }
@@ -2430,6 +6388,7 @@ export default function QueueAdmin({
     [
       ordered.walk,
       reveal,
+      fableFirst,
       select,
       setDraft,
       drafts,
@@ -2437,23 +6396,99 @@ export default function QueueAdmin({
       saveReply,
       saveRejectReply,
       canEdit,
+      forgetLive,
+      load,
+      kind,
+      searching,
+      followReopen,
+      mode,
+      suggestDecision,
+      waitForReply,
     ]
   )
   actRef.current = act
 
-  // Undo pressed on a decision still on its way: undone the moment it lands.
-  const queueUndo = useCallback((id: string) => {
-    undoAfterRef.current.add(id)
-    setToast(prev =>
-      prev && prev.item.id === id
-        ? { ...prev, sub: 'Undoing as soon as it lands…' }
-        : prev
-    )
+  // A rule drafted minutes after one of his decisions pops up once, as a
+  // small card over whatever he is on, while the listing is still on his
+  // mind (Bryce, 10 Nov 2026; queue-rule-instant.ts). Not while its own
+  // decision is on its way, and not over the shortcut list.
+  const popCandidate =
+    canEdit && !showHelp
+      ? ruleToPopUp(
+          items ?? [],
+          new Set([...popClosed, ...Object.keys(pending)]),
+          Date.now()
+        )
+      : null
+  // In focus on the Rules tab it is already being read: no card on top.
+  const popUp =
+    popCandidate && popCandidate.id !== selectedId ? popCandidate : null
+  const popSeenId =
+    popCandidate && popCandidate.id === selectedId ? popCandidate.id : null
+  // The page dims behind the card while it shows, so the card is all that
+  // stands out (Bryce, 19 Nov 2026: "Otherwise, things look a bit messy").
+  const [shadeShown, shadeClosing] = useClosing(!!popUp)
+  // A rule pops up as it is written, its test still running on the Mac:
+  // the list is read again until the result is in, so it fills in on the
+  // card.
+  const popTesting = popUp && !popUp.ruleTest ? popUp.id : null
+  useEffect(() => {
+    if (!popTesting) return
+    const t = setInterval(() => {
+      if (document.visibilityState === 'visible') void load({ sync: true })
+    }, RULE_TEST_REFRESH_MS)
+    return () => clearInterval(t)
+  }, [popTesting, load])
+  const closePop = useCallback((id: string) => {
+    setPopRejecting(null)
+    setPopClosed(prev => {
+      const next = rememberClosed(prev, id)
+      try {
+        localStorage.setItem(POP_CLOSED_KEY, JSON.stringify(next))
+      } catch {
+        // storage refused: the card may come up once more after a reload
+      }
+      return next
+    })
   }, [])
+  // Read in the detail pane, it has been shown: it does not pop up when he
+  // moves on.
+  useEffect(() => {
+    if (popSeenId) closePop(popSeenId)
+  }, [popSeenId, closePop])
+  /** The pop-up's rule in full: the Rules tab, with it in focus. */
+  const openPop = (item: QueueItem) => {
+    closePop(item.id)
+    setQuery('')
+    setKind('rules')
+    foldPage(`${sectionOf(item)}:${groupKeyOf(item)}`, false)
+    select(item.id)
+  }
+
+  // Undo pressed on a decision still on its way: undone the moment it lands.
+  // One still waiting for Fable's reply has not gone: it is dropped now.
+  const queueUndo = useCallback(
+    (id: string) => {
+      if (replyWaitsRef.current[id]) {
+        dropReplyWait(id, 'undo')
+        return
+      }
+      undoAfterRef.current.add(id)
+      setToast(prev =>
+        prev && prev.item.id === id
+          ? { ...prev, copied: undefined, sub: 'Undoing as soon as it lands…' }
+          : prev
+      )
+    },
+    [dropReplyWait]
+  )
 
   useEffect(() => {
-    // A decision on its way, or one that failed, stays up until dealt with.
-    if (!toast || toast.state !== 'done') return
+    // A decision on its way, or one that failed, stays up until dealt with;
+    // so does one whose Discord reply is still to be pasted, and an undo
+    // that left a picture behind.
+    if (!toast || toast.state !== 'done' || toast.stay || toastReply(toast))
+      return
     const leave = setTimeout(
       () => setToastLeaving(true),
       TOAST_MS - TOAST_OUT_MS
@@ -2480,11 +6515,8 @@ export default function QueueAdmin({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null
-      const typing =
-        t &&
-        (t.tagName === 'INPUT' ||
-          t.tagName === 'TEXTAREA' ||
-          t.isContentEditable)
+      // A dropdown field editor counts: a letter there picks an option.
+      const typing = takesTyping(t)
       if (
         (e.metaKey || e.ctrlKey) &&
         e.shiftKey &&
@@ -2494,6 +6526,8 @@ export default function QueueAdmin({
       ) {
         // Cmd+Shift+Z: the last edit Cmd+Z took away comes back.
         e.preventDefault()
+        // Once per press, like every key below that changes something.
+        if (e.repeat) return
         const r = redoRef.current
         while (r.length) {
           const row = items?.find(i => i.id === r[r.length - 1].id)
@@ -2504,7 +6538,12 @@ export default function QueueAdmin({
         if (top) {
           setDraft(
             top.id,
-            { edits: top.after.edits, reply: top.after.reply, editing: null },
+            {
+              edits: top.after.edits,
+              leftOut: top.after.leftOut,
+              reply: top.after.reply,
+              editing: null,
+            },
             'redo'
           )
           select(top.id)
@@ -2522,6 +6561,7 @@ export default function QueueAdmin({
         // that came later (what U does). Inside a text box the browser's own
         // undo keeps working.
         e.preventDefault()
+        if (e.repeat) return
         const h = historyRef.current
         while (h.length) {
           const row = items?.find(i => i.id === h[h.length - 1].id)
@@ -2535,13 +6575,22 @@ export default function QueueAdmin({
           redoRef.current.push({ id: top.id, after: draft(top.id) })
           setDraft(
             top.id,
-            { edits: top.before.edits, reply: top.before.reply, editing: null },
+            {
+              edits: top.before.edits,
+              leftOut: top.before.leftOut,
+              reply: top.before.reply,
+              editing: null,
+            },
             'undo'
           )
           select(top.id)
         } else if (decision) {
           void act(decision, 'undo')
-        } else if (toast?.state === 'working') {
+        } else if (
+          toast?.state === 'working' &&
+          !toast.reopen &&
+          !toast.deleted
+        ) {
           queueUndo(toast.item.id)
         }
         return
@@ -2549,14 +6598,73 @@ export default function QueueAdmin({
       if (e.metaKey || e.ctrlKey || e.altKey) return
       if (typing) {
         if (e.key === 'Escape') (t as HTMLElement).blur()
+        else if (e.key === 'Tab' && t?.closest('[data-tab-moves]')) {
+          // Tab in Fable's box goes to the next listing, as it does outside
+          // a text box, not to the paperclip (Bryce, 13 Nov 2026). The
+          // typed reply is kept for when he comes back.
+          e.preventDefault()
+          t.blur()
+          move(e.shiftKey ? -1 : 1)
+        }
         return
+      }
+      // A held key acts once: only Tab and the arrows repeat (17 Nov 2026:
+      // holding X asked "delete?", confirmed it on the first repeat, then
+      // deleted the items after it, and Delete has no Undo).
+      if (heldRepeat(e)) return
+      // A rule card over the dimmed page takes the keys (queue-keys.ts).
+      if (popUp) {
+        const busy = draft(popUp.id).busy
+        const rejecting = popRejecting === popUp.id
+        const k = rulePopKey(e.key, { rejecting, busy })
+        if (k.do !== 'pass') {
+          e.preventDefault()
+          if (k.do === 'apply') {
+            void act(popUp, 'accept', {}, { inPlace: true })
+          } else if (k.do === 'reasons') {
+            setPopRejecting(popUp.id)
+          } else if (k.do === 'reject') {
+            const chip = popUp.rejectChips[k.chip]
+            if (chip) {
+              void act(popUp, 'reject', { reason: chip }, { inPlace: true })
+            }
+          } else if (k.do === 'view') {
+            openPop(popUp)
+          } else if (k.do === 'back') {
+            if (rejecting) setPopRejecting(null)
+            else closePop(popUp.id)
+          }
+          return
+        }
       }
       const item = selected
       const d = item ? draft(item.id) : FRESH
+      // A key that acts on the item waits until that item is what the pane
+      // shows, and one that decides it until no field editor is open.
+      if (
+        !shortcutAllowed(e.key, {
+          help: showHelp,
+          view: itemView,
+          editing: Boolean(item && d.editing),
+        })
+      ) {
+        return
+      }
+      // A suggestion waits on the item: the keys that decide or change it
+      // wait until it is decided or taken back (queue-suggest.ts).
+      if (
+        item &&
+        isOpen(item) &&
+        suggestionLocks(item, modeFor(item, mode)) &&
+        ['a', 'r', 'x', 'w', 'c', 'Enter'].includes(e.key)
+      ) {
+        return
+      }
       switch (e.key) {
         case 'Tab':
           // Tab and Shift+Tab step through the list, in place of W and Q
-          // (Bryce, 24 Sept 2026). Inside a text box Tab still leaves it.
+          // (Bryce, 24 Sept 2026). Inside a text box Tab still leaves it,
+          // except Fable's box (above).
           e.preventDefault()
           move(e.shiftKey ? -1 : 1)
           break
@@ -2581,18 +6689,72 @@ export default function QueueAdmin({
             !d.busy
           ) {
             e.preventDefault()
+            // A passed item can't go out: its note flashes instead.
+            if (item.passed) {
+              setBlockedFlash(n => n + 1)
+              break
+            }
+            // An addition with no place yet opens the Position list
+            // instead: Accept waits for one.
+            if (unplacedAdd(item, live[item.id] ?? null, activeEdits(d))) {
+              setPlaceFocus(n => n + 1)
+              setBlockedFlash(n => n + 1)
+              break
+            }
+            // A /map addition goes out at its suggested spot unless it has
+            // a place of its own.
+            const going = wantsSpot(item)
+              ? withSpot(
+                  activeEdits(d),
+                  live[item.id]?.fields ?? item.fields ?? {},
+                  spotsRef.current[item.id]
+                )
+              : activeEdits(d)
+            // One with a needed field still empty opens the first that
+            // takes typing (a picture is dropped in its slot instead; a
+            // place on the map is picked on the map strip).
+            const unfilled = unfilledAdd(item, live[item.id] ?? null, going)
+            if (unfilled.length > 0) {
+              const types = new Map(
+                (live[item.id]?.schema ?? []).map(f => [f.name, f.type])
+              )
+              const onStrip = (k: string) =>
+                wantsSpot(item) && (k === 'x' || k === 'y')
+              const first = unfilled.find(
+                k =>
+                  types.get(k) !== 'multipleAttachments' &&
+                  types.get(k) !== 'checkbox' &&
+                  !onStrip(k)
+              )
+              if (first) setDraft(item.id, { editing: first })
+              else if (unfilled.some(onStrip)) setSpotFocus(n => n + 1)
+              setBlockedFlash(n => n + 1)
+              break
+            }
+            // Bryce checks first: A asks for a short note on why, as R asks
+            // for a reason, and Enter in its box then suggests it (Bryce,
+            // 5 Dec 2026: "so he adds a note saying briefly why … for when I
+            // check his additions").
+            if (modeFor(item, mode) === 'suggest') {
+              setDraft(item.id, { mode: 'why' })
+              break
+            }
             void act(item, 'accept', {
-              edits: coerceEdits(
-                d.edits,
-                item.type === 'Change'
-                  ? {
-                      ...live[item.id]?.fields,
-                      ...Object.fromEntries(
-                        item.changes.map(c => [c.field, c.to])
-                      ),
-                    }
-                  : (live[item.id]?.fields ?? item.fields ?? {}),
-                new Map((live[item.id]?.schema ?? []).map(f => [f.name, f]))
+              keep: fableFieldsRef.current[item.id] ?? [],
+              edits: withLeftOut(
+                coerceEdits(
+                  going,
+                  item.type === 'Change'
+                    ? {
+                        ...live[item.id]?.fields,
+                        ...Object.fromEntries(
+                          item.changes.map(c => [c.field, c.to])
+                        ),
+                      }
+                    : (live[item.id]?.fields ?? item.fields ?? {}),
+                  new Map((live[item.id]?.schema ?? []).map(f => [f.name, f]))
+                ),
+                d.leftOut
               ),
             })
           } else if (
@@ -2612,8 +6774,64 @@ export default function QueueAdmin({
                 typed: d.other,
               }),
             })
+          } else if (
+            e.key === 'Enter' &&
+            canEdit &&
+            item &&
+            d.mode === 'delete' &&
+            !d.busy
+          ) {
+            e.preventDefault()
+            void act(item, 'delete')
           }
           break
+        case 'x':
+          // Delete (Bryce, 6 Nov 2026): X asks, X or Enter again deletes.
+          if (
+            canEdit &&
+            item &&
+            isOpen(item) &&
+            item.status !== 'Revising' &&
+            !d.busy
+          ) {
+            if (d.mode === 'delete') {
+              e.preventDefault()
+              void act(item, 'delete')
+            } else if (d.mode === 'idle') {
+              e.preventDefault()
+              setDraft(item.id, { mode: 'delete' })
+            }
+          }
+          break
+        case 'w':
+          if (
+            canEdit &&
+            item &&
+            isOpen(item) &&
+            item.status !== 'Revising' &&
+            d.mode === 'idle' &&
+            !d.busy
+          ) {
+            e.preventDefault()
+            void act(item, 'later')
+          }
+          break
+        case 'g': {
+          // Waiting on them, or Stop waiting (Bryce, 26 Nov 2026).
+          const choice = item && isOpen(item) ? waitChoice(item) : null
+          if (
+            canEdit &&
+            item &&
+            choice &&
+            item.status !== 'Revising' &&
+            d.mode === 'idle' &&
+            !d.busy
+          ) {
+            e.preventDefault()
+            void setWaiting(item, choice === 'wait')
+          }
+          break
+        }
         case 'r':
           if (
             canEdit &&
@@ -2627,14 +6845,51 @@ export default function QueueAdmin({
           }
           break
         case 'f':
-          if (canEdit && item && agentChat) {
+          // Whichever chat is on the item: the Mac's, or the team's.
+          if (canEdit && item && (agentChat || chatKindNow === 'team')) {
             e.preventDefault()
             setChatFocus(n => n + 1)
           }
           break
+        case 'z': {
+          // A question in From Rob: write the answer. With "Bryce checks
+          // first": ask Bryce about the item (queue-suggest.ts).
+          const fb = item?.forBryce ?? null
+          if (item && mode === 'edit' && fb?.kind === 'ask' && !fb.answer) {
+            e.preventDefault()
+            setAskFocus(n => n + 1)
+          } else if (item && mode === 'suggest' && !isWaiting(fb)) {
+            e.preventDefault()
+            setAskingFor(item.id)
+          }
+          break
+        }
+        case 'c': {
+          // On a rule, the Queue item it came from, in a new tab, as the
+          // card's button opens it (Bryce, 11 Dec 2026: "let's make C open
+          // the listing which caused the rule"). Until then C used all of
+          // Fable's field fixes at once, which since 19 Nov 2026 go straight
+          // onto the record: none were left waiting for it.
+          const row = item?.type === 'Rule' ? item.ruleOrigin?.row : null
+          if (row) {
+            e.preventDefault()
+            window.open(originHref(row), '_blank', 'noopener')
+          }
+          break
+        }
         case 'p':
-          // Where the addition goes on its page (Bryce, 30 Sept 2026).
-          if (canEdit && item?.type === 'Add' && isOpen(item)) {
+          // Where the addition goes on its page (Bryce, 30 Sept 2026), or
+          // where a change moves its listing to (13 Dec 2026).
+          if (
+            canEdit &&
+            item &&
+            (item.type === 'Add' ||
+              (item.type === 'Change' &&
+                Boolean(item.targetRecord) &&
+                item.status !== 'Revising' &&
+                keepsOrder(live[item.id]?.schema ?? []))) &&
+            (isOpen(item) || setAsideUntil(item) || fixable(item))
+          ) {
             e.preventDefault()
             setPlaceFocus(n => n + 1)
           }
@@ -2644,7 +6899,7 @@ export default function QueueAdmin({
           if (
             canEdit &&
             item?.type === 'Change' &&
-            isOpen(item) &&
+            (isOpen(item) || setAsideUntil(item) || fixable(item)) &&
             item.status !== 'Revising'
           ) {
             e.preventDefault()
@@ -2677,7 +6932,11 @@ export default function QueueAdmin({
           if (undoable && !draft(undoable.id).busy) {
             e.preventDefault()
             void act(undoable, 'undo')
-          } else if (toast?.state === 'working') {
+          } else if (
+            toast?.state === 'working' &&
+            !toast.reopen &&
+            !toast.deleted
+          ) {
             e.preventDefault()
             queueUndo(toast.item.id)
           }
@@ -2686,10 +6945,13 @@ export default function QueueAdmin({
           // The shown listing's own link, in a new tab (Bryce, 17 Sept
           // 2026: "make S open the link for the currently shown listing").
           const href = item
-            ? listingLink(item, live[item.id]?.fields, {
-                ...proposedEdits(item),
-                ...d.edits,
-              })
+            ? listingLink(
+                item,
+                live[item.id]?.fields,
+                isOpen(item)
+                  ? { ...proposedEdits(item, d.leftOut), ...activeEdits(d) }
+                  : { ...proposedEdits(item), ...appliedEdits(item) }
+              )
             : null
           if (href) {
             e.preventDefault()
@@ -2697,26 +6959,64 @@ export default function QueueAdmin({
           }
           break
         }
-        case 'q':
-          // The listing's record in Airtable, in a new tab (Bryce, 5 Oct
-          // 2026: "make Q open the listing in airtable").
-          if (airtableBase && item?.targetTable && item.targetRecord) {
+        case 'q': {
+          // Where the item came from, in a new tab (Bryce, 29 Oct 2026;
+          // until then Q opened the listing in Airtable). For anyone but the
+          // owner, a source only he can open shows its saved copy on the
+          // item instead (Bryce, 28 Nov 2026, on Rob: "is that going to
+          // work for him?"); Q again hides it.
+          const view = item
+            ? viewOf(item, chatKindNow === 'mac', mailbox)
+            : null
+          if (view?.kind === 'link') {
             e.preventDefault()
-            window.open(
-              `https://airtable.com/${airtableBase}/${item.targetTable}/${item.targetRecord}`,
-              '_blank',
-              'noopener'
-            )
+            window.open(view.href, '_blank', 'noopener')
+          } else if (item && view?.kind === 'saved') {
+            e.preventDefault()
+            const id = item.id
+            setSourceOpen(open => (open === id ? null : id))
           }
           break
+        }
         case 'd':
           // The page tag's link: the live page at this record's card, the
           // name copied on the way, as a click on the tag does (Bryce, 19
           // Sept 2026: "Make D open this link").
-          if (item?.page) {
+          if (item?.page && !isRule(item)) {
             e.preventDefault()
             copyListingName(item)
             window.open(livePageUrl(item), '_blank', 'noopener')
+          }
+          break
+        case 'b':
+          // Bring a declined addition back, however old (Bryce, 20 Oct
+          // 2026). A left-hand key, like the rest. On an open item with
+          // someone else's suggestion: send it back to them (11 Dec 2026).
+          if (
+            canEdit &&
+            item &&
+            takeBack(item) === 'reopen' &&
+            !draft(item.id).busy
+          ) {
+            e.preventDefault()
+            void act(item, 'reopen')
+          } else if (
+            canEdit &&
+            sendBackTarget(item, modeFor(item, mode), me) &&
+            item &&
+            !draft(item.id).busy
+          ) {
+            e.preventDefault()
+            void sendBack(item, draft(item.id).note)
+          }
+          break
+        case 't':
+          // Today's decisions and back to the queue, as the "done today"
+          // link up top does (Bryce, 21 Oct 2026).
+          if (showDone || ordered.done.length > 0) {
+            e.preventDefault()
+            setShowDone(v => !v)
+            setDoneOpen(false)
           }
           break
         case '/':
@@ -2730,7 +7030,12 @@ export default function QueueAdmin({
           break
         case 'Escape':
           if (showHelp) setShowHelp(false)
-          else if (item && d.mode !== 'idle') {
+          else if (item && d.editing) {
+            // An open field editor closes wherever the focus is: a click on
+            // the blank part of a choice editor takes focus off its buttons,
+            // and Esc then went nowhere (Bryce, 10 Oct 2026, on a Type field).
+            setDraft(item.id, { editing: null })
+          } else if (item && d.mode !== 'idle') {
             setDraft(item.id, { mode: 'idle', chip: null, other: '' })
           } else if (showDone && doneOpen) setDoneOpen(false)
           else if (searching) clearSearch()
@@ -2747,6 +7052,7 @@ export default function QueueAdmin({
     drafts,
     move,
     act,
+    setWaiting,
     undoable,
     toast,
     queueUndo,
@@ -2754,11 +7060,17 @@ export default function QueueAdmin({
     setDraft,
     live,
     agentChat,
+    chatKindNow,
+    mailbox,
     items,
     select,
     searching,
     clearSearch,
-    airtableBase,
+    ordered.done,
+    popUp,
+    popRejecting,
+    itemView,
+    mode,
   ])
 
   // Enter or the down arrow in the search box goes to the first match, so
@@ -2767,19 +7079,108 @@ export default function QueueAdmin({
     searchRef.current?.blur()
     const first = ordered.flat[0]
     if (first) select(first.id)
-    else if (ordered.doneHits[0]) showDecided(ordered.doneHits[0].id)
+    else if (ordered.found.done[0]) showDecided(ordered.found.done[0].id)
+    else if (listingMatches[0]) openMatch(listingMatches[0])
+    else if (ordered.found.earlier[0]) openEarlier(ordered.found.earlier[0])
   }
 
   const waiting = ordered.open
-  const doneToday = ordered.done.length
-  const total = waiting + doneToday
+  // An older decision opened from the search sits in the done list but
+  // was not done today.
+  const doneTodayList = ordered.done.filter(i => decidedSince(i, dayStart))
+  const doneToday = doneTodayList.length
+  // Rows the Mac's daily check took out this past week because their date
+  // went by before he decided them (Bryce, 16 Nov 2026: "somehow I know
+  // when this has happened"), less the ones whose line he closed. Only the
+  // open tab's (Bryce, 19 Nov 2026: "should only show under additions or
+  // changes, whichever one is the one").
+  const takenOut = useMemo(
+    () =>
+      unseenTakenOut(
+        (items ?? [])
+          .filter(i => kindOf(i) === kind)
+          .map(takenOutOf)
+          .filter((t): t is TakenOut => t !== null),
+        takenOutSeen
+      ),
+    [items, kind, takenOutSeen]
+  )
+  const closeTakenOut = () => {
+    setTakenOutSeen(prev => {
+      const next = [...new Set([...prev, ...takenOut.map(t => t.id)])].slice(
+        -200
+      )
+      try {
+        localStorage.setItem(TAKEN_OUT_SEEN_KEY, JSON.stringify(next))
+      } catch {
+        // storage refused: the line comes back after a reload
+      }
+      return next
+    })
+  }
+  // Their suggestions decided just as they suggested, nothing changed and
+  // nothing said (queue-suggest.ts, plainConfirm): one line above the list,
+  // newest first, with one Got it for them all.
+  const confirmed = useMemo(
+    () =>
+      mode !== 'suggest'
+        ? []
+        : (items ?? [])
+            .filter(i => {
+              const fb = i.forBryce
+              return fb?.kind === 'decided' && fb.by === me && plainConfirm(fb)
+            })
+            .sort((a, b) =>
+              (a.forBryce?.at ?? '') < (b.forBryce?.at ?? '') ? 1 : -1
+            ),
+    [items, mode, me]
+  )
+  const [clearing, setClearing] = useState<{
+    busy: boolean
+    error: string | null
+  }>({ busy: false, error: null })
+  const clearConfirmed = async () => {
+    setClearing({ busy: true, error: null })
+    let failed: string | null = null
+    // One at a time: Airtable takes five writes a second.
+    for (const item of confirmed) {
+      const error = await forBryceAct(item, 'withdraw')
+      if (error) failed = error
+    }
+    setClearing({ busy: false, error: failed })
+  }
+  // The bar under the top is the open tab's day (Bryce, 13 Oct 2026: "make
+  // it for each tab instead of overall").
+  const tabDone = ordered.donePerKind[kind]
+  const tabTotal = ordered.openPerKind[kind] + tabDone
   const toastRetry = toast?.retry ?? null
+  const toastCopy = toast ? toastReply(toast) : null
+  /** The toast's item, where it is now: one decided or closed meanwhile is
+   *  under Done. Opening it as an open item put the first item in the list
+   *  in focus instead (Bryce, 12 Oct 2026). */
+  const openToastItem = (id: string) => {
+    const now = itemsRef.current?.find(i => i.id === id)
+    if (now && !isOpen(now)) showDecided(now.id)
+    else select(id)
+  }
+  // The sections the list shows: those with something waiting, and
+  // Requests on the additions and changes tabs even when it is empty.
+  const shownSections = SECTIONS.filter(
+    section =>
+      ordered.groups[section].length > 0 ||
+      (section === 'requests' && kind !== 'rules')
+  )
+  // "From Rob": named after whoever is waiting in it; "With Rob" after
+  // whoever has what was sent back.
+  const sectionLabel = (section: Section): string =>
+    section === 'fromTeam'
+      ? fromLabel(ordered.groups.fromTeam.map(i => i.forBryce?.by ?? null))
+      : section === 'withTeam'
+        ? withLabel(ordered.groups.withTeam.map(i => i.forBryce?.by ?? null))
+        : SECTION_LABEL[section]
 
   return (
-    <div
-      ref={rootRef}
-      className={`${styles.queue} ${theme === 'dark' ? styles.dark : ''}`}
-    >
+    <div ref={rootRef} className={styles.queue}>
       <div className={styles.top}>
         <div className={styles.topLeft}>
           <h1 className={styles.h1}>Queue</h1>
@@ -2800,6 +7201,11 @@ export default function QueueAdmin({
                   }}
                 >
                   {doneToday} done today
+                  {/* A decision Fable is answering on, or has answered
+                      unread: it has left the list, so the dot points the
+                      way (Bryce, 26 Nov 2026). */}
+                  {!showDone && <FableDot mark={markAmong(doneTodayList)} />}{' '}
+                  <kbd>T</kbd>
                 </button>
               </>
             )}
@@ -2835,16 +7241,13 @@ export default function QueueAdmin({
                     {ordered.urgentPerKind[k.key]}
                   </span>
                 )}
-                {/* Items already in "Fable replying" at the top are not
-                    counted again here. */}
+                {/* Fable at work on another tab: its "Fable chats"
+                    items show only there, so the dot points the way. */}
                 {!searching && kind !== k.key && (
                   <FableDot
                     mark={markAmong(
                       (items ?? []).filter(
-                        i =>
-                          isOpen(i) &&
-                          kindOf(i) === k.key &&
-                          !fableTop.includes(i.id)
+                        i => isOpen(i) && kindOf(i) === k.key
                       )
                     )}
                   />
@@ -2875,15 +7278,12 @@ export default function QueueAdmin({
           >
             <Icon src={ICON.question} />
           </button>
-          <button className={styles.ghost} onClick={toggleTheme}>
-            {theme === 'light' ? 'Dark' : 'Light'}
-          </button>
         </div>
-        {total > 0 && (
+        {tabTotal > 0 && (
           <div className={styles.progress} aria-hidden>
             <div
               className={styles.progressBar}
-              style={{ width: `${Math.round((doneToday / total) * 100)}%` }}
+              style={{ width: `${Math.round((tabDone / tabTotal) * 100)}%` }}
             />
           </div>
         )}
@@ -2912,7 +7312,17 @@ export default function QueueAdmin({
                   type="text"
                   value={query}
                   onChange={e => {
-                    setQuery(e.target.value)
+                    const typed = e.target.value
+                    if (!typed.trim()) {
+                      // Emptied by hand: the same as leaving with Esc.
+                      clearSearch()
+                      return
+                    }
+                    if (!searching) {
+                      beforeSearchRef.current =
+                        selected && isOpen(selected) ? selected.id : null
+                    }
+                    setQuery(typed)
                     if (listRef.current) listRef.current.scrollTop = 0
                   }}
                   onKeyDown={e => {
@@ -2956,9 +7366,11 @@ export default function QueueAdmin({
               {searching && (
                 <div className={styles.searchMeta} role="status">
                   {ordered.flat.length === 0
-                    ? 'No matches waiting'
+                    ? foundListing
+                      ? 'Nothing waiting on this listing'
+                      : 'No matches waiting'
                     : `${ordered.flat.length} ${ordered.flat.length === 1 ? 'match' : 'matches'} waiting`}
-                  {ordered.doneHits.length > 0 && (
+                  {ordered.found.done.length > 0 && (
                     <>
                       {' · '}
                       <button
@@ -2968,36 +7380,184 @@ export default function QueueAdmin({
                           setDoneOpen(false)
                         }}
                       >
-                        {ordered.doneHits.length} done today
+                        {ordered.found.done.length} done today <kbd>T</kbd>
                       </button>
                     </>
                   )}
+                  {earlierState === 'loading' &&
+                    ' · looking through earlier decisions…'}
+                  {earlierState === 'failed' &&
+                    ' · earlier decisions could not be read'}
+                  {ordered.earlierCount > 0 &&
+                    ` · ${ordered.earlierCount} earlier`}
+                  {findingListings && ' · looking through every listing…'}
+                  {listingFind === 'failed' &&
+                    ' · the listings could not be searched'}
+                  {listingMatches.length > 0 &&
+                    ` · ${listingMatches.length}${listingsCapped ? '+' : ''} ${listingMatches.length === 1 ? 'listing' : 'listings'}`}
+                  {lookingUp &&
+                    (pickedId
+                      ? ' · opening the listing…'
+                      : ' · looking up the listing…')}
+                  {lookup === 'failed' && ' · the listing could not be read'}
                 </div>
               )}
             </div>
             <div className={styles.list} ref={listRef}>
+              {!searching && confirmed.length > 0 && (
+                <ConfirmedLine
+                  items={confirmed}
+                  busy={clearing.busy}
+                  error={clearing.error}
+                  onOpen={item =>
+                    isOpen(item) ? select(item.id) : showDecided(item.id)
+                  }
+                  onGotIt={() => void clearConfirmed()}
+                />
+              )}
+              {!searching && takenOut.length > 0 && (
+                <TakenOutLine items={takenOut} onClose={closeTakenOut} />
+              )}
+              {searching && foundListing && !pickedId && (
+                // The listing a pasted record id belongs to, whatever the
+                // Queue holds on it.
+                <div className={styles.group}>
+                  <div
+                    className={`${styles.groupHead} ${styles.groupHeadStatic}`}
+                  >
+                    Listing
+                  </div>
+                  <ListingRow
+                    listing={foundListing}
+                    active={listingShown}
+                    onClick={() => {
+                      setListingOpenFor(foundListing.record)
+                      if (detailRef.current) detailRef.current.scrollTop = 0
+                    }}
+                  />
+                </div>
+              )}
               {searching &&
+                !foundListing &&
                 ordered.flat.length === 0 &&
-                ordered.doneHits.length === 0 && (
+                ordered.doneHits.length === 0 &&
+                ordered.earlierCount === 0 &&
+                listingMatches.length === 0 && (
                   <p className={styles.searchEmpty}>
-                    Search looks through every open item, whatever its kind, and
-                    today&apos;s decisions: names, links, fields, messages and
+                    {lookingUp
+                      ? 'Looking up the listing with that record ID… '
+                      : lookupId && lookup === null
+                        ? 'No listing has that record ID. '
+                        : ''}
+                    {earlierState === 'loading'
+                      ? 'Nothing waiting or done today matches. Looking through the earlier decisions… '
+                      : ''}
+                    {findingListings ? 'Looking through every listing… ' : ''}
+                    Search looks through every open item, whatever its kind,
+                    today&apos;s decisions and every one before, and every
+                    listing in Airtable, hidden ones and ones never published
+                    too. It reads names, links, fields, messages and
                     Fable&apos;s notes. Each word you type has to start a word
-                    there.
+                    there; hyphens don&apos;t matter.
                   </p>
                 )}
               {searching &&
                 SEARCH_GROUPS.map(g => {
                   const list = ordered.found[g.key]
+                  if (g.key === 'earlier') {
+                    // Every listing the words find, then past decisions:
+                    // quietly, one muted line each, a few at first.
+                    const listingsMore = listingsMoreFor === query
+                    const listingsShown = listingsMore
+                      ? listingMatches
+                      : listingMatches.slice(0, EARLIER_FEW)
+                    const listingsRest =
+                      listingMatches.length - listingsShown.length
+                    const listingsGroup = listingMatches.length > 0 && (
+                      <div className={styles.earlierGroup}>
+                        <div
+                          className={styles.earlierHead}
+                          title="Every listing in Airtable, on every page: published, hidden, or never published"
+                        >
+                          Listings · {listingMatches.length}
+                          {listingsCapped ? '+' : ''}
+                        </div>
+                        {listingsShown.map(m => (
+                          <ListingMatchRow
+                            key={m.record}
+                            match={m}
+                            active={listingShown && pickedId === m.record}
+                            search={search}
+                            onClick={() => openMatch(m)}
+                          />
+                        ))}
+                        {listingsRest > 0 && !listingsMore && (
+                          <button
+                            className={`${styles.linkButton} ${styles.earlierMore}`}
+                            onClick={() => setListingsMoreFor(query)}
+                          >
+                            Show {listingsRest} more
+                          </button>
+                        )}
+                        {listingsCapped &&
+                          (listingsMore || listingsRest === 0) && (
+                            <div className={styles.earlierMore}>
+                              More left out · add a word to narrow it
+                            </div>
+                          )}
+                      </div>
+                    )
+                    if (!list.length) {
+                      return listingsGroup ? (
+                        <Fragment key={g.key}>{listingsGroup}</Fragment>
+                      ) : null
+                    }
+                    const more = earlierMoreFor === query
+                    const shown = more ? list : list.slice(0, EARLIER_FEW)
+                    const rest = ordered.earlierCount - shown.length
+                    return (
+                      <Fragment key={g.key}>
+                        {listingsGroup}
+                        <div className={styles.earlierGroup}>
+                          <div className={styles.earlierHead}>
+                            Earlier decisions · {ordered.earlierCount}
+                          </div>
+                          {shown.map(item => (
+                            <EarlierRow
+                              key={item.id}
+                              item={item}
+                              active={item.id === selectedId && showDone}
+                              search={search}
+                              onClick={() => openEarlier(item)}
+                            />
+                          ))}
+                          {rest > 0 &&
+                            (more ? (
+                              <div className={styles.earlierMore}>
+                                {rest} more · add a word to narrow it
+                              </div>
+                            ) : (
+                              <button
+                                className={`${styles.linkButton} ${styles.earlierMore}`}
+                                onClick={() => setEarlierMoreFor(query)}
+                              >
+                                Show {rest} more
+                              </button>
+                            ))}
+                        </div>
+                      </Fragment>
+                    )
+                  }
                   if (!list.length) return null
                   const decided = g.key === 'done'
+                  const total = list.length
                   return (
                     <div key={g.key} className={styles.group}>
                       <div
                         className={`${styles.groupHead} ${styles.groupHeadStatic}`}
                       >
                         {g.label}
-                        <span className={styles.groupCount}>{list.length}</span>
+                        <span className={styles.groupCount}>{total}</span>
                       </div>
                       {list.map(item => (
                         <Row
@@ -3007,6 +7567,7 @@ export default function QueueAdmin({
                             item.id === selectedId && showDone === decided
                           }
                           working={pending[item.id] ?? null}
+                          waits={item.id in replyWaits}
                           failed={
                             !pending[item.id] && Boolean(draft(item.id).error)
                           }
@@ -3024,24 +7585,24 @@ export default function QueueAdmin({
                   )
                 })}
               {!searching &&
-                SECTIONS.map(section => {
+                shownSections.map(section => {
                   const list = ordered.groups[section]
-                  if (
-                    list.length === 0 &&
-                    (section !== 'requests' || kind === 'rules')
-                  )
-                    return null
                   return (
                     <div key={section} className={styles.group}>
                       <button
                         className={styles.groupHead}
-                        onClick={() => toggleGroup(section)}
+                        onClick={e =>
+                          toggleGroup(
+                            section,
+                            e.shiftKey ? shownSections : undefined
+                          )
+                        }
                         aria-expanded={!collapsed[section]}
                       >
                         <span className={styles.groupIcon}>
                           <Icon src={SECTION_ICON[section]} size={16} />
                         </span>
-                        {SECTION_LABEL[section]}
+                        {sectionLabel(section)}
                         <span className={styles.groupCount}>{list.length}</span>
                         {collapsed[section] && (
                           <FableDot mark={markAmong(list)} />
@@ -3052,35 +7613,46 @@ export default function QueueAdmin({
                           <Icon src={ICON.chevron} size={12} />
                         </span>
                       </button>
-                      {collapsed[section] ? null : list.length === 0 ? (
-                        <div className={styles.groupEmpty}>Nothing waiting</div>
-                      ) : ordered.pages[section].length ? (
-                        ordered.pages[section].map(page => {
-                          const foldKey = `${section}:${page.key}`
-                          const folded = foldedPages[foldKey] === true
-                          return (
-                            <div key={page.key} className={styles.pageGroup}>
-                              <button
-                                className={styles.pageHead}
-                                onClick={() => togglePage(foldKey)}
-                                aria-expanded={!folded}
-                              >
-                                <span
-                                  className={`${styles.pageChevron} ${folded ? styles.groupChevronClosed : ''}`}
+                      <Collapse open={!collapsed[section]}>
+                        {list.length === 0 ? (
+                          <div className={styles.groupEmpty}>
+                            Nothing waiting
+                          </div>
+                        ) : ordered.pages[section].length ? (
+                          ordered.pages[section].map(page => {
+                            const foldKey = `${section}:${page.key}`
+                            const folded = foldedPages[foldKey] === true
+                            return (
+                              <div key={page.key} className={styles.pageGroup}>
+                                <button
+                                  className={styles.pageHead}
+                                  onClick={e =>
+                                    togglePage(
+                                      foldKey,
+                                      e.shiftKey
+                                        ? ordered.pages[section].map(
+                                            p => `${section}:${p.key}`
+                                          )
+                                        : undefined
+                                    )
+                                  }
+                                  aria-expanded={!folded}
                                 >
-                                  <Icon src={ICON.chevron} size={12} />
-                                </span>
-                                {page.label}
-                                <span className={styles.pageCount}>
-                                  {page.items.length}
-                                </span>
-                                {folded && (
-                                  <FableDot mark={markAmong(page.items)} />
-                                )}
-                              </button>
-                              {folded
-                                ? null
-                                : page.items.map(item => (
+                                  <span
+                                    className={`${styles.pageChevron} ${folded ? styles.groupChevronClosed : ''}`}
+                                  >
+                                    <Icon src={ICON.chevron} size={12} />
+                                  </span>
+                                  {page.label}
+                                  <span className={styles.pageCount}>
+                                    {page.items.length}
+                                  </span>
+                                  {folded && (
+                                    <FableDot mark={markAmong(page.items)} />
+                                  )}
+                                </button>
+                                <Collapse open={!folded}>
+                                  {page.items.map(item => (
                                     <Row
                                       key={item.id}
                                       item={item}
@@ -3088,43 +7660,65 @@ export default function QueueAdmin({
                                         item.id === selectedId && !showDone
                                       }
                                       working={pending[item.id] ?? null}
+                                      waits={item.id in replyWaits}
                                       failed={
                                         !pending[item.id] &&
                                         Boolean(draft(item.id).error)
                                       }
                                       fable={fableMarks[item.id]}
+                                      // Grouped by page (or rulebook): no page
+                                      // on the row.
                                       showPage={false}
+                                      bareRule={section === 'rules'}
                                       onClick={() => select(item.id)}
                                       onLogoError={() => logoDied(item)}
                                     />
                                   ))}
-                            </div>
-                          )
-                        })
-                      ) : (
-                        list.map(item => (
-                          <Row
-                            key={item.id}
-                            item={item}
-                            active={item.id === selectedId && !showDone}
-                            working={pending[item.id] ?? null}
-                            failed={
-                              !pending[item.id] && Boolean(draft(item.id).error)
-                            }
-                            fable={fableMarks[item.id]}
-                            showKind={
-                              section === 'fable' && kindOf(item) !== kind
-                            }
-                            urgency={
-                              section === 'fable' || section === 'urgent'
-                                ? ordered.urgencies.get(item.id)
-                                : undefined
-                            }
-                            onClick={() => select(item.id)}
-                            onLogoError={() => logoDied(item)}
-                          />
-                        ))
-                      )}
+                                </Collapse>
+                              </div>
+                            )
+                          })
+                        ) : (
+                          list.map(item => (
+                            <Row
+                              key={item.id}
+                              item={item}
+                              // A past decision under "Fable chats" opens
+                              // as a decision, like one from Done today.
+                              active={
+                                item.id === selectedId &&
+                                showDone === !isOpen(item)
+                              }
+                              working={pending[item.id] ?? null}
+                              waits={item.id in replyWaits}
+                              failed={
+                                !pending[item.id] &&
+                                Boolean(draft(item.id).error)
+                              }
+                              fable={fableMarks[item.id]}
+                              urgency={
+                                section === 'fable' ||
+                                section === 'urgent' ||
+                                section === 'fromTeam' ||
+                                section === 'answered'
+                                  ? ordered.urgencies.get(item.id)
+                                  : undefined
+                              }
+                              urgencyNote={
+                                section === 'urgent'
+                                  ? visitorsNote(item)
+                                  : undefined
+                              }
+                              onClick={() =>
+                                isOpen(item)
+                                  ? select(item.id)
+                                  : showDecided(item.id)
+                              }
+                              onLogoError={() => logoDied(item)}
+                            />
+                          ))
+                        )}
+                      </Collapse>
                     </div>
                   )
                 })}
@@ -3132,23 +7726,33 @@ export default function QueueAdmin({
           </div>
 
           <div className={styles.detail} ref={detailRef}>
-            {(showDone ||
-              (searching && !ordered.flat.length && ordered.doneHits.length)) &&
-            !(doneOpen && selected && !isOpen(selected)) ? (
-              // A search that matches only decisions shows them here.
+            {pane === 'listing' && foundListing ? (
+              <ListingFound
+                key={foundListing.record}
+                listing={foundListing}
+                byId={!pickedId}
+                earlier={pickedId ? 0 : ordered.earlierCount}
+                onOpen={openRow}
+              />
+            ) : pane === 'done' ? (
               <DoneList
                 items={ordered.doneHits}
+                kind={kind}
                 activeId={selectedId}
                 search={search}
                 busyFor={id => draft(id).busy}
                 errorFor={id => draft(id).error}
                 onUndo={canEdit ? item => void act(item, 'undo') : null}
+                onReopen={canEdit ? item => void act(item, 'reopen') : null}
                 onOpen={showDecided}
+                fable={fableMarks}
               />
-            ) : selected ? (
+            ) : pane === 'detail' && selected ? (
               <Detail
-                onFable={() => {
+                onFable={fields => {
                   const id = selected.id
+                  fableFieldsRef.current[id] = fields
+                  if (!fields.length) return
                   setFableIds(prev =>
                     prev[id] ? prev : { ...prev, [id]: true }
                   )
@@ -3157,10 +7761,20 @@ export default function QueueAdmin({
                   ? {
                       onBack: () => setDoneOpen(false),
                       onUndo: canEdit ? () => void act(selected, 'undo') : null,
+                      onReopen: canEdit
+                        ? () => void act(selected, 'reopen')
+                        : null,
+                      onFix:
+                        canEdit && fixable(selected)
+                          ? (edits: Record<string, unknown>) =>
+                              fixFields(selected, edits)
+                          : null,
                       undoing: draft(selected.id).busy,
                     }
                   : {})}
                 item={selected}
+                onOpenRow={openRow}
+                onFlag={body => updateFlag(selected, body)}
                 live={live[selected.id] ?? null}
                 onImage={(field, urls) => {
                   setLiveField(selected.id, field, urls)
@@ -3173,19 +7787,100 @@ export default function QueueAdmin({
                 d={draft(selected.id)}
                 setD={patch => setDraft(selected.id, patch)}
                 act={(action, extra) => void act(selected, action, extra)}
+                onWait={on => void setWaiting(selected, on)}
+                onSavePublic={text => savePublic(selected, text)}
+                onSaveRule={(index, text) => saveRule(selected, index, text)}
+                onRowChanged={() => void refreshRow(selected)}
+                replyHolds={isOpen(selected) && held.has(selected.id)}
+                replyWait={
+                  replyWaits[selected.id]
+                    ? `${
+                        afterReplyWords(
+                          replyWaits[selected.id].item,
+                          replyWaits[selected.id].action,
+                          modeFor(replyWaits[selected.id].item, mode),
+                          replyWaits[selected.id].draft
+                        )[0]
+                      } once Fable’s reply is done`
+                    : null
+                }
+                onCancelWait={() => dropReplyWait(selected.id, 'undo')}
+                onWaitOverrun={() => dropReplyWait(selected.id, 'changed')}
+                recordWaits={recordWait === selected.id}
+                onReplying={on => onReplying(selected.id, on)}
                 chatAgent={canEdit && agentChat ? agent : null}
+                chatTeam={
+                  canEdit && chatKindNow === 'team'
+                    ? { online: teamOnline, tick: teamTick }
+                    : null
+                }
+                chatTeammates={chatKindNow === 'mac' && teamOnline}
+                chatDictate={agentDictate}
+                source={viewOf(selected, chatKindNow === 'mac', mailbox)}
+                owner={chatKindNow === 'mac'}
+                mailbox={mailbox}
+                sourceShown={sourceOpen === selected.id}
+                onSourceShown={on => setSourceOpen(on ? selected.id : null)}
                 chatFocus={chatFocus}
+                askFocus={askFocus}
+                askingFor={askingFor}
+                onAskingFor={setAskingFor}
                 placeFocus={placeFocus}
+                placeSeen={
+                  Boolean(selected.positionSeen) || placesSeen.has(selected.id)
+                }
+                onPlaceSeen={() => seePlace(selected)}
                 fieldFocus={fieldFocus}
-                readOnly={!canEdit || !isOpen(selected)}
+                spot={spots[selected.id] ?? null}
+                onSpot={spot => setSpot(selected.id, spot)}
+                spotFocus={spotFocus}
+                claimed={claimed}
+                blockedFlash={blockedFlash}
+                readOnly={
+                  !canEdit ||
+                  !(isOpen(selected) || Boolean(setAsideUntil(selected))) ||
+                  // A suggestion waits on it: nothing changes until it is
+                  // decided or taken back.
+                  suggestionLocks(selected, modeFor(selected, mode))
+                }
+                onForBryce={(action, extra) =>
+                  action === 'answer'
+                    ? answerQuestion(selected, extra ?? {})
+                    : forBryceAct(selected, action, extra)
+                }
+                onSendBack={
+                  canEdit &&
+                  sendBackTarget(selected, modeFor(selected, mode), me)
+                    ? () => void sendBack(selected, draft(selected.id).note)
+                    : null
+                }
+                noteTick={noteTick}
+              />
+            ) : !searching && ordered.openPerKind[kind] === 0 ? (
+              <TabDone
+                kind={kind}
+                done={tabDone}
+                waiting={ordered.openPerKind}
+                cheer={cheer?.kind === kind ? cheer.at : null}
+                onCheered={() => setCheer(null)}
+                onAgain={() => setCheer({ kind, id: '', at: Date.now() })}
+                onNext={chooseKind}
               />
             ) : (
               <div className={styles.emptyDetail}>
                 {searching && ordered.flat.length === 0
-                  ? 'Nothing waiting matches the search.'
-                  : waiting === 0
-                    ? 'All clear.'
-                    : 'Pick an item on the left.'}
+                  ? lookingUp
+                    ? pickedId
+                      ? 'Opening the listing…'
+                      : 'Looking up the listing with that record ID…'
+                    : ordered.earlierCount > 0 && listingMatches.length > 0
+                      ? 'Nothing waiting matches the search. Listings and earlier decisions that do are on the left.'
+                      : ordered.earlierCount > 0
+                        ? 'Nothing waiting matches the search. Earlier decisions that do are on the left.'
+                        : listingMatches.length > 0
+                          ? 'Nothing waiting matches the search. Listings that do are on the left.'
+                          : 'Nothing waiting matches the search.'
+                  : 'Pick an item on the left.'}
               </div>
             )}
           </div>
@@ -3195,21 +7890,46 @@ export default function QueueAdmin({
       {toast && (
         // Laid out like a list row (logo, name, the muted line) with a
         // bold tick or cross in front, so the eye reads it the same way.
-        // While the decision is on its way the mark is a spinning ring.
+        // While the decision (or its undo) is on its way the mark is a
+        // spinning ring. A click outside its buttons opens the item
+        // (Bryce, 21 Oct 2026: "let's make the toast clickable").
         <div
           key={toast.item.id}
-          className={`${styles.toast} ${toastLeaving ? styles.toastLeaving : ''}`}
+          ref={toastRef}
+          className={`${styles.toast} ${toastLeaving ? styles.toastLeaving : ''} ${popUp ? styles.toastOverShade : ''}`}
           role="status"
+          onClick={e => {
+            if ((e.target as HTMLElement).closest('button, a')) return
+            if (toast.deleted) return
+            openToastItem(toast.item.id)
+          }}
         >
           <span
             className={`${styles.toastMark} ${toast.no ? styles.toastMarkNo : ''} ${
-              toast.state === 'working' ? styles.toastMarkWorking : ''
+              toast.state === 'working' || toast.state === 'undoing'
+                ? styles.toastMarkWorking
+                : ''
             } ${toast.state === 'failed' ? styles.toastMarkFailed : ''}`}
           >
             {toast.state === 'failed' ? (
               '!'
             ) : toast.state === 'done' ? (
-              <Icon src={toast.no ? ICON.x : ICON.check} size={16} />
+              <Icon
+                src={
+                  toast.reopen
+                    ? ICON.reopen
+                    : toast.sentBack
+                      ? ICON.sendBack
+                      : toast.deleted
+                        ? ICON.trash
+                        : toast.later
+                          ? ICON.clock
+                          : toast.no
+                            ? ICON.x
+                            : ICON.check
+                }
+                size={16}
+              />
             ) : null}
           </span>
           <SafeImg
@@ -3226,47 +7946,76 @@ export default function QueueAdmin({
             <span className={styles.rowMeta}>
               <span>{toast.text}</span>
               {toast.item.page && <span>{toast.item.page}</span>}
-              {toast.sub && <span>{toast.sub}</span>}
+              {toast.copied && toast.state !== 'failed' ? (
+                <span className={styles.toastCopied}>{COPIED_NOTE}</span>
+              ) : (
+                toast.sub && <span>{toast.sub}</span>
+              )}
             </span>
           </span>
-          {toast.state === 'done' &&
-            toast.item.source === 'Discord' &&
-            (toast.no
-              ? discordRejectText(toast.item)
-              : toast.item.replyDraft) && (
-              <>
-                <CopyReply
-                  text={
-                    (toast.no
-                      ? discordRejectText(toast.item)
-                      : toast.item.replyDraft) ?? ''
-                  }
-                  className={styles.toastUndo}
-                />
-                {toast.item.sourceLink && (
-                  <OpenOnDiscord
-                    href={toast.item.sourceLink}
-                    className={styles.toastUndo}
-                  />
-                )}
-              </>
-            )}
-          {toast.state === 'failed' ? (
+          {toastCopy && (
             <>
-              {toastRetry && (
+              {toast.item.sourceLink && (
+                <OpenOnDiscord
+                  href={toast.item.sourceLink}
+                  className={styles.toastUndo}
+                  onOpen={() => setToast(null)}
+                />
+              )}
+              {/* Copied already: the Done list keeps a Copy reply for later. */}
+              {!toast.copied && (
+                <CopyReply text={toastCopy} className={styles.toastUndo} />
+              )}
+            </>
+          )}
+          {toast.state === 'failed' ||
+          toast.undone ||
+          toast.suggested ||
+          toast.sentBack ||
+          toast.answered ? (
+            <>
+              {toast.suggested && toast.state === 'done' && (
+                <button
+                  className={styles.toastUndo}
+                  onClick={() => {
+                    const was = toast.item
+                    void forBryceAct(was, 'withdraw').then(error =>
+                      setToast(prev =>
+                        prev?.item.id === was.id
+                          ? error
+                            ? {
+                                ...prev,
+                                state: 'failed',
+                                text: `Take back failed · ${error}`,
+                                sub: 'The suggestion still waits',
+                                retry: undefined,
+                              }
+                            : null
+                          : prev
+                      )
+                    )
+                  }}
+                >
+                  <Icon src={ICON.undo} size={12} className={styles.undoIcon} />
+                  Take back
+                </button>
+              )}
+              {toast.state === 'failed' && toastRetry && (
                 <button
                   className={styles.toastUndo}
                   onClick={() =>
-                    void act(toast.item, toastRetry.action, toastRetry.extra)
+                    void act(toast.item, toastRetry.action, toastRetry.extra, {
+                      inPlace: toastRetry.inPlace,
+                    })
                   }
                 >
                   <Icon src={ICON.undo} size={12} className={styles.undoIcon} />
-                  Retry
+                  {toastRetry.label ?? 'Retry'}
                 </button>
               )}
               <button
                 className={styles.toastUndo}
-                onClick={() => select(toast.item.id)}
+                onClick={() => openToastItem(toast.item.id)}
               >
                 Open
               </button>
@@ -3278,7 +8027,9 @@ export default function QueueAdmin({
                 <Icon src={ICON.x} size={12} />
               </button>
             </>
-          ) : (
+          ) : toast.state === 'undoing' ||
+            toast.reopen ||
+            toast.deleted ? null : (
             <button
               className={styles.toastUndo}
               disabled={toast.state === 'done' && draft(toast.item.id).busy}
@@ -3292,30 +8043,113 @@ export default function QueueAdmin({
               Undo <kbd>U</kbd>
             </button>
           )}
+          {toastCopy && toast.state === 'done' && (
+            <button
+              className={styles.toastClose}
+              aria-label="Dismiss"
+              onClick={() => setToast(null)}
+            >
+              <Icon src={ICON.x} size={12} />
+            </button>
+          )}
         </div>
       )}
 
-      {showHelp && (
-        <div className={styles.help} onClick={() => setShowHelp(false)}>
-          <div className={styles.helpCard} onClick={e => e.stopPropagation()}>
+      {shadeShown && (
+        // A click on the dimmed page puts the card away, as its × does.
+        <div
+          className={`${styles.rulePopShade} ${shadeClosing ? motion.fadeOut : motion.fade}`}
+          onClick={() => popUp && closePop(popUp.id)}
+          inert={shadeClosing}
+          aria-hidden="true"
+        />
+      )}
+
+      {popUp && (
+        <RulePopUp
+          // not the bare row id: the toast beside it is keyed by that
+          key={`pop-${popUp.id}`}
+          item={popUp}
+          draft={draft(popUp.id)}
+          rejecting={popRejecting === popUp.id}
+          lift={toastHeight ? toastHeight + 12 : 0}
+          onRejecting={on => setPopRejecting(on ? popUp.id : null)}
+          onInternal={keepInternal => setDraft(popUp.id, { keepInternal })}
+          publicEdit={
+            canEdit
+              ? publicEditOf(
+                  draft(popUp.id),
+                  patch => setDraft(popUp.id, patch),
+                  text => savePublic(popUp, text)
+                )
+              : null
+          }
+          wordingEdit={
+            canEdit
+              ? wordingEditOf(
+                  draft(popUp.id),
+                  patch => setDraft(popUp.id, patch),
+                  (index, text) => saveRule(popUp, index, text)
+                )
+              : null
+          }
+          onApply={() => void act(popUp, 'accept', {}, { inPlace: true })}
+          onReject={reason =>
+            void act(popUp, 'reject', { reason }, { inPlace: true })
+          }
+          onOpen={() => openPop(popUp)}
+          onClose={() => closePop(popUp.id)}
+        />
+      )}
+
+      {helpShown && (
+        <div
+          className={`${styles.help} ${helpClosing ? motion.fadeOut : motion.fade}`}
+          onClick={() => setShowHelp(false)}
+          inert={helpClosing}
+        >
+          <div
+            className={`${styles.helpCard} ${helpClosing ? motion.riseOut : motion.rise}`}
+            onClick={e => e.stopPropagation()}
+          >
             <div className={styles.helpTitle}>Keyboard</div>
             <dl className={styles.helpList}>
               <dt>
                 <kbd>Tab</kbd> / <kbd>⇧</kbd> <kbd>Tab</kbd>
               </dt>
-              <dd>next / previous item</dd>
+              <dd>
+                next / previous item; next goes to a reply Fable has finished
+                first
+              </dd>
+              <dt>
+                <kbd>⇧</kbd> click
+              </dt>
+              <dd>
+                on a heading, open or close all the sections at once, or all the
+                pages in that section
+              </dd>
               <dt>
                 <kbd>/</kbd>
               </dt>
               <dd>
-                search every open item, whatever its kind, and today&apos;s
-                decisions; <kbd>Enter</kbd> goes to the first match,{' '}
+                search every open item, whatever its kind, today&apos;s
+                decisions, every earlier one and every listing in Airtable,
+                hidden ones too; <kbd>Enter</kbd> goes to the first match,{' '}
                 <kbd>Esc</kbd> leaves the search
               </dd>
               <dt>
                 <kbd>A</kbd>
               </dt>
-              <dd>accept</dd>
+              <dd>
+                {mode === 'suggest' ? (
+                  <>
+                    suggest accept, then add a short note on why for{' '}
+                    {CHECKER_NAME} if you like, and press <kbd>Enter</kbd>
+                  </>
+                ) : (
+                  'accept'
+                )}
+              </dd>
               <dt>
                 <kbd>R</kbd>
               </dt>
@@ -3325,16 +8159,70 @@ export default function QueueAdmin({
                 <kbd>Enter</kbd>
               </dd>
               <dt>
+                <kbd>W</kbd>
+              </dt>
+              <dd>
+                review again in a week: out of the list until then, and Fable
+                reviews an addition again before it comes back, marked Back from
+                the day you set it aside
+              </dd>
+              <dt>
+                <kbd>G</kbd>
+              </dt>
+              <dd>
+                waiting on them, once you have asked them something outside
+                email: out of the list until you paste their answer into the
+                chat, or after two weeks, sooner when its date is near. Telling
+                Fable you have asked them does the same. On an item that waits,{' '}
+                <kbd>G</kbd> stops waiting
+              </dd>
+              <dt>
+                <kbd>X</kbd>
+              </dt>
+              <dd>
+                delete, for an item that shouldn&apos;t be here at all: asks
+                first, then <kbd>X</kbd> or <kbd>Enter</kbd> deletes it and an
+                addition&apos;s unpublished record, with no reply, nothing for
+                Fable to learn, and no Undo
+              </dd>
+              <dt>
                 <kbd>F</kbd>
               </dt>
               <dd>talk to Fable about the item, or tell it what to change</dd>
+              {mode === 'edit' && (
+                <>
+                  <dt>
+                    <kbd>Z</kbd>
+                  </dt>
+                  <dd>
+                    on a question waiting for an answer, write the answer;{' '}
+                    <kbd>⌘</kbd> <kbd>Enter</kbd> sends it and moves on to the
+                    next item
+                  </dd>
+                </>
+              )}
+              {mode === 'suggest' && (
+                <>
+                  <dt>
+                    <kbd>Z</kbd>
+                  </dt>
+                  <dd>
+                    ask {CHECKER_NAME} about the item; <kbd>⌘</kbd>{' '}
+                    <kbd>Enter</kbd> sends it, and the answer comes back here
+                  </dd>
+                </>
+              )}
+              <dt>
+                <kbd>C</kbd>
+              </dt>
+              <dd>on a rule, open the item it came from in a new tab</dd>
               <dt>
                 <kbd>P</kbd>
               </dt>
               <dd>
-                on an addition, choose where it goes on its page: type to find a
-                listing, <kbd>↑</kbd> <kbd>↓</kbd> and <kbd>Enter</kbd> puts it
-                after that one
+                on an addition, choose where it goes on its page, or on a
+                change, move the listing: type to find a listing, <kbd>↑</kbd>{' '}
+                <kbd>↓</kbd> and <kbd>Enter</kbd> puts it after that one
               </dd>
               <dt>
                 <kbd>E</kbd>
@@ -3350,7 +8238,10 @@ export default function QueueAdmin({
               <dt>
                 <kbd>Q</kbd>
               </dt>
-              <dd>open the listing in Airtable</dd>
+              <dd>
+                open where it came from: the post Comb found it in, or the email
+                or Discord message
+              </dd>
               <dt>
                 <kbd>D</kbd>
               </dt>
@@ -3363,6 +8254,28 @@ export default function QueueAdmin({
               </dt>
               <dd>undo the last decision</dd>
               <dt>
+                <kbd>T</kbd>
+              </dt>
+              <dd>today&apos;s decisions, and back to the queue</dd>
+              <dt>
+                <kbd>B</kbd>
+              </dt>
+              <dd>
+                on a declined addition opened from the search, bring it back:
+                the listing is rebuilt if it was deleted, and the item is open
+                again. On someone else&apos;s suggestion, send it back to them
+                with your note to change; <kbd>⌘</kbd> <kbd>Enter</kbd> in the
+                note box does the same
+              </dd>
+              <dt>
+                <kbd>A</kbd> / <kbd>R</kbd> / <kbd>V</kbd>
+              </dt>
+              <dd>
+                when a new rule pops up, apply it / reject it, then a number
+                picks the reason / view it on the Rules tab; Esc puts it away,
+                and other keys wait until it has gone
+              </dd>
+              <dt>
                 <kbd>⌘</kbd> <kbd>Z</kbd>
               </dt>
               <dd>
@@ -3374,9 +8287,13 @@ export default function QueueAdmin({
               </dt>
               <dd>put back the change that was just undone</dd>
               <dt>
-                <kbd>⌘</kbd> <kbd>Enter</kbd>
+                <kbd>Enter</kbd>
               </dt>
               <dd>finish a text box, keeping what you typed</dd>
+              <dt>
+                <kbd>⇧</kbd> <kbd>Enter</kbd>
+              </dt>
+              <dd>a new line in a text box</dd>
               <dt>
                 <kbd>Esc</kbd>
               </dt>
@@ -3386,6 +8303,71 @@ export default function QueueAdmin({
         </div>
       )}
     </div>
+  )
+}
+
+/** A suggestion's colour class (suggestTone): teal go, red no, amber
+ *  later, as Fable's verdicts. */
+const TONE_CLASS = {
+  go: styles.toneGo,
+  no: styles.toneNo,
+  later: styles.toneLater,
+} as const
+
+/** The icon beside a suggestion's call, as on its button. */
+function suggestIcon(did: SuggestDid): string {
+  if (did === 'accept') return ICON.check
+  if (did === 'later') return ICON.clock
+  if (did === 'delete') return ICON.trash
+  return ICON.x
+}
+
+/** "Rob suggests Publish", "Rob asked", "Bryce answered", "Bryce sent it
+ *  back" on a list row (queue-suggest.ts); "You …" on the suggester's own
+ *  rows. */
+function ForBryceTag({ fb, item }: { fb: ForBryce; item: QueueItem }) {
+  const me = useContext(MeContext)
+  const mine = fb.by !== null && fb.by === me
+  // Sent back: theirs to change, so an orange pill like a question's; on
+  // the sender's own row, who has it.
+  if (fb.kind === 'back') {
+    return (
+      <span
+        className={`${styles.withIcon} ${styles.forBryceTag} ${styles.forBryceCall} ${styles.toneAsk}`}
+      >
+        <Icon src={ICON.sendBack} size={12} />
+        {mine ? rowNote(fb, item.type) : `Sent back to ${firstName(fb.by)}`}
+      </span>
+    )
+  }
+  // A decision back to a teammate is news for them alone: on anyone else's
+  // row the decision shows for itself.
+  if (fb.kind === 'decided') {
+    if (!mine) return null
+    return (
+      <span
+        className={`${styles.withIcon} ${styles.forBryceTag} ${styles.forBryceCall} ${TONE_CLASS[suggestTone(fb.did)]}`}
+      >
+        <Icon src={ICON.person} size={12} />
+        {rowNote(fb, item.type)}
+      </span>
+    )
+  }
+  const text = rowNote(fb, item.type)
+  // A suggestion is a pill in its call's colour, so a Reject and an Apply
+  // tell apart at a glance; a question is an orange pill.
+  const call = `${styles.forBryceCall} ${
+    fb.kind === 'suggest' ? TONE_CLASS[suggestTone(fb.did)] : styles.toneAsk
+  }`
+  return (
+    <span className={`${styles.withIcon} ${styles.forBryceTag} ${call}`}>
+      <Icon src={fb.kind === 'ask' ? ICON.question : ICON.person} size={12} />
+      {mine && fb.kind === 'suggest'
+        ? `You suggest ${suggestWord(fb.did, item.type)}`
+        : mine && fb.kind === 'ask' && !fb.answer
+          ? `You asked ${CHECKER_NAME}`
+          : text}
+    </span>
   )
 }
 
@@ -3400,17 +8382,208 @@ function FableDot({ mark }: { mark: FableMark | null }) {
   )
 }
 
+/** On a row that came back from "Review again in a week": since when. */
+function BackTag({ item }: { item: QueueItem }) {
+  const back = backFrom(item)
+  if (!back) return null
+  return (
+    <span
+      className={styles.withIcon}
+      title={`You set it aside on ${dayMonth(back)} to review again in a week`}
+    >
+      <Icon src={ICON.clock} size={12} />
+      Back from{' '}
+      {new Date(back).toLocaleDateString('en-GB', {
+        day: 'numeric',
+        month: 'short',
+      })}
+    </span>
+  )
+}
+
+/** On an open row he asked the submitter a question about: where that
+ *  stands (queue-asked.ts). `told` = the row already says they answered. */
+function AskedTag({ item, told }: { item: QueueItem; told?: boolean }) {
+  const state = isOpen(item) ? askedNow(item) : null
+  const asked = item.asked
+  if (!state || !asked) return null
+  if (state === 'answered') {
+    return told ? null : (
+      <span className={`${styles.withIcon} ${styles.urgentTag}`}>
+        <Icon src={ICON.requests} size={12} />
+        {ANSWERED.label}
+      </span>
+    )
+  }
+  if (state === 'draft') {
+    return (
+      <span
+        className={styles.withIcon}
+        title="Your question is saved as a draft in Gmail. Once you send it, this item waits out of the way until they answer."
+      >
+        <Icon src={ICON.mail} size={12} />
+        Question not sent
+      </span>
+    )
+  }
+  const sent = asked.sentAt as string
+  const ends = waitEnds(asked, addedDates(item))
+  return state === 'waiting' ? (
+    <span
+      className={styles.withIcon}
+      title={`You asked them a question on ${dayMonth(sent)}. It comes back when ${asked.elsewhere ? 'you paste their answer into the chat' : 'they answer'}${ends ? `, or on ${dayMonth(ends)} if they don't` : ''}.`}
+    >
+      {/* Asked outside email: the plane, as on the item, not the envelope. */}
+      <Icon src={asked.elsewhere ? ICON.sent : ICON.mail} size={12} />
+      Asked {askedDay(sent)}
+    </span>
+  ) : (
+    <span
+      className={`${styles.withIcon} ${styles.urgentTag}`}
+      title={`You asked them a question on ${dayMonth(sent)} and they haven't answered.`}
+    >
+      <Icon src={ICON.timer} size={12} />
+      No answer since {askedDay(sent)}
+    </span>
+  )
+}
+
+/** On an open row whose date went by while someone waits for a reply. */
+function PassedTag({ item }: { item: QueueItem }) {
+  if (!item.passed || !isOpen(item)) return null
+  return (
+    <span className={styles.withIcon} title={passedBlock(item.passed)}>
+      <Icon src={ICON.clock} size={12} />
+      Passed
+    </span>
+  )
+}
+
+/** Top of the list: what the daily check took out this past week, each
+ *  linked to its record, with a cross that hides the line until the next
+ *  one is taken out. */
+function TakenOutLine({
+  items,
+  onClose,
+}: {
+  items: TakenOut[]
+  onClose: () => void
+}) {
+  return (
+    <div className={styles.takenOut} role="status">
+      <div className={styles.takenOutHead}>
+        <span className={styles.withIcon}>
+          <Icon src={ICON.clock} size={12} />
+          Taken out by the daily check · {items.length}
+        </span>
+        <button
+          className={styles.searchClear}
+          title="Hide this until something else is taken out"
+          aria-label="Hide"
+          onClick={onClose}
+        >
+          <Icon src={ICON.x} size={12} />
+        </button>
+      </div>
+      <p className={styles.note}>Their date went by before you decided them.</p>
+      <ul className={styles.takenOutList}>
+        {items.map(t => (
+          <li key={t.id}>
+            {t.link ? (
+              <a href={t.link} target="_blank" rel="noreferrer">
+                {t.title}
+              </a>
+            ) : (
+              t.title
+            )}
+            <span className={styles.note}>
+              {t.page ? ` · ${t.page}` : ''} · {t.how} on {t.day}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+/** Top of a check-first teammate's list: their suggestions decided just
+ *  as they suggested, each opening its item, with one Got it that clears
+ *  them all (queue-suggest.ts, plainConfirm). */
+const CONFIRMED_SHOWN = 8
+function ConfirmedLine({
+  items,
+  busy,
+  error,
+  onOpen,
+  onGotIt,
+}: {
+  items: QueueItem[]
+  busy: boolean
+  error: string | null
+  onOpen: (item: QueueItem) => void
+  onGotIt: () => void
+}) {
+  const [all, setAll] = useState(false)
+  const shown = all ? items : items.slice(0, CONFIRMED_SHOWN)
+  return (
+    <div className={`${styles.takenOut} ${styles.confirmedLine}`} role="status">
+      <div className={styles.takenOutHead}>
+        <span className={styles.withIcon}>
+          <Icon src={ICON.check} size={12} />
+          {CHECKER_NAME} went with your suggestion · {items.length}
+        </span>
+        <button className={styles.ghost} disabled={busy} onClick={onGotIt}>
+          {busy ? 'Clearing…' : 'Got it'}
+        </button>
+      </div>
+      <p className={styles.note}>
+        Decided as you suggested, with nothing changed.
+      </p>
+      <ul className={styles.takenOutList}>
+        {shown.map(item => {
+          const fb = item.forBryce
+          return (
+            <li key={item.id}>
+              <button
+                className={styles.confirmedOpen}
+                onClick={() => onOpen(item)}
+              >
+                {item.title}
+              </button>
+              {fb?.kind === 'decided' && (
+                <span className={styles.note}>
+                  {' · '}
+                  {decidedWord(fb.did, item.type)} {ago(fb.at)}
+                </span>
+              )}
+            </li>
+          )
+        })}
+      </ul>
+      {!all && items.length > CONFIRMED_SHOWN && (
+        <button className={styles.historyAll} onClick={() => setAll(true)}>
+          Show all {items.length}
+        </button>
+      )}
+      {error && <p className={`${styles.note} ${styles.no}`}>{error}</p>}
+    </div>
+  )
+}
+
 function Row({
   item,
   active,
   working,
+  waits = false,
   failed,
   fable = null,
   showPage = true,
+  bareRule = false,
   showKind = false,
   search = null,
   hit,
   urgency,
+  urgencyNote,
   onClick,
   onLogoError,
 }: {
@@ -3418,12 +8591,16 @@ function Row({
   active: boolean
   /** The decision on its way to Airtable, if one is. */
   working: Decision | null
+  /** That decision waits for Fable's reply on the item first. */
+  waits?: boolean
   /** The last decision on it did not land; the error is on the detail. */
   failed: boolean
   /** Fable is answering in its chat, or answered since it was last open. */
   fable?: FableMark | null
   /** Off under a page sub-head, which already names the page. */
   showPage?: boolean
+  /** On under a rulebook sub-head, which already names the rulebook. */
+  bareRule?: boolean
   /** On in search results, which mix additions, changes and rules. */
   showKind?: boolean
   /** The search in the box, if any: its words are marked in the name. */
@@ -3432,6 +8609,8 @@ function Row({
   hit?: SearchHit
   /** In the Urgent section: why it can't wait ("Closes 10 Oct"). */
   urgency?: Urgency
+  /** Its tooltip: the page's visitors behind its place in the list. */
+  urgencyNote?: string
   onClick: () => void
   /** The picture's link has stopped working. */
   onLogoError: () => void
@@ -3454,37 +8633,68 @@ function Row({
         />
       ) : (
         <span className={`${styles.rowLogo} ${styles.rowLogoEmpty}`}>
-          <Icon src={sourceIcon(item)} />
+          <Icon src={rowIcon(item)} />
         </span>
       )}
       <span className={styles.rowBody}>
         <span className={styles.rowTitle}>
-          <Marked text={splitTitle(item).name ?? item.title} search={search} />
+          <Marked
+            text={
+              bareRule
+                ? bareRuleTitle(item)
+                : (splitTitle(item).name ?? item.title)
+            }
+            search={search}
+          />
         </span>
         <span className={styles.rowMeta}>
-          {urgency && (
-            <span className={`${styles.withIcon} ${styles.urgentTag}`}>
-              <Icon src={ICON.clock} size={12} />
+          {urgency ? (
+            <span
+              className={`${styles.withIcon} ${styles.urgentTag}`}
+              title={urgencyNote}
+            >
+              <Icon
+                src={
+                  urgency === REPLIED || urgency === ANSWERED
+                    ? ICON.requests
+                    : ICON.clock
+                }
+                size={12}
+              />
               {urgency.label}
             </span>
+          ) : (
+            item.pushback &&
+            isOpen(item) && (
+              <span className={`${styles.withIcon} ${styles.urgentTag}`}>
+                <Icon src={ICON.requests} size={12} />
+                {REPLIED.label}
+              </span>
+            )
           )}
+          <AskedTag item={item} told={urgency === ANSWERED} />
+          {item.forBryce && <ForBryceTag fb={item.forBryce} item={item} />}
+          <BackTag item={item} />
+          <PassedTag item={item} />
           {showKind && <span>{KIND_WORD[item.type]}</span>}
-          {item.source !== 'Comb' && <span>{item.source}</span>}
-          {showPage && item.page && <span>{pageLabel(item)}</span>}
+          {/* Not "Teach" on a rule: every rule is one (11 Dec 2026). */}
+          {sourceWord(item) && !isRule(item) && <span>{sourceWord(item)}</span>}
+          {/* A rule's page is only where it was taught (see Detail). */}
+          {showPage && item.page && !isRule(item) && (
+            <span>{pageLabel(item)}</span>
+          )}
           {/* A decision (in search results) says what was done, not
               what Fable thought. */}
           {!isOpen(item) ? (
             <>
               <span
-                className={`${styles.withIcon} ${item.status === 'Rejected' ? styles.no : styles.yes}`}
+                className={`${styles.withIcon} ${isRejected(item) ? styles.no : styles.yes}`}
               >
-                <Icon
-                  src={item.status === 'Rejected' ? ICON.x : ICON.check}
-                  size={12}
-                />
+                <Icon src={doneIcon(item)} size={12} />
                 {doneLabel(item)}
               </span>
-              <span>{ago(item.decidedAt)}</span>
+              <span>{ago(decidedAtOf(item))}</span>
+              <DecidedBy item={item} />
             </>
           ) : (
             item.verdict && (
@@ -3500,7 +8710,14 @@ function Row({
               revising
             </span>
           )}
-          {working && (
+          {item.reopening && <ReopeningTag reopening={item.reopening} />}
+          {working && waits && (
+            <span className={styles.withIcon}>
+              <Icon src={ICON.timer} size={12} />
+              after Fable’s reply
+            </span>
+          )}
+          {working && !waits && (
             <span className={styles.withIcon}>
               <span className={styles.spinner} />
               {workingLabel(item, working).replace('…', '').toLowerCase()}
@@ -3521,6 +8738,415 @@ function Row({
         )}
       </span>
     </button>
+  )
+}
+
+/** A past decision in the search results: one quiet line – the name, what
+ *  was decided and when – with no logo or excerpt, so the live matches
+ *  above stay the loud part. */
+function EarlierRow({
+  item,
+  active,
+  search,
+  onClick,
+}: {
+  item: QueueItem
+  active: boolean
+  search: SearchQuery | null
+  onClick: () => void
+}) {
+  return (
+    <button
+      data-id={item.id}
+      className={`${styles.earlierRow} ${active ? styles.earlierRowActive : ''}`}
+      onClick={onClick}
+      title={`${KIND_WORD[item.type]}${item.page ? ` · ${pageLabel(item)}` : ''}`}
+    >
+      <span className={styles.earlierName}>
+        <Marked text={splitTitle(item).name ?? item.title} search={search} />
+      </span>
+      <span className={styles.earlierWhat}>
+        {doneLabel(item)} · {ago(decidedAtOf(item))}
+        <DecidedBy item={item} lead=" · " />
+      </span>
+    </button>
+  )
+}
+
+/** A listing the search's words found, in the Listings group: one quiet
+ *  line like a past decision's – its name, page and state – and, when some
+ *  words are not in its name, where they are. */
+function ListingMatchRow({
+  match,
+  active,
+  search,
+  onClick,
+}: {
+  match: ListingMatch
+  active: boolean
+  search: SearchQuery | null
+  onClick: () => void
+}) {
+  return (
+    <button
+      data-id={match.record}
+      className={`${styles.earlierRow} ${styles.earlierRowWrap} ${active ? styles.earlierRowActive : ''}`}
+      onClick={onClick}
+      title={LISTING_STATE_NOTE[match.state]}
+    >
+      <span className={styles.earlierName}>
+        <Marked text={match.name || 'No name'} search={search} />
+      </span>
+      <span className={styles.earlierWhat}>
+        {listingPageLabel(match)} · {LISTING_STATE_LABEL[match.state]}
+      </span>
+      {match.excerpt && (
+        <span className={styles.earlierExcerpt}>
+          <span className={styles.rowExcerptLabel}>{match.excerpt.label}</span>
+          <Marked text={match.excerpt.text} marks={match.excerpt.marks} />
+        </span>
+      )}
+    </button>
+  )
+}
+
+/** Where a found listing stands, in the words and mark the list uses for
+ *  a decision: teal with a tick only when it is on the site. */
+function ListingStateTag({ listing }: { listing: FoundListing }) {
+  return (
+    <span
+      className={`${styles.withIcon} ${listing.state === 'published' ? styles.yes : ''}`}
+      title={LISTING_STATE_NOTE[listing.state]}
+    >
+      {listing.state !== 'unpublished' && (
+        <Icon
+          src={listing.state === 'published' ? ICON.check : ICON.x}
+          size={12}
+        />
+      )}
+      {LISTING_STATE_LABEL[listing.state]}
+    </span>
+  )
+}
+
+/** The listing's logo: the first picture of its Logo field, or of any
+ *  picture field when it has none by that name. */
+function listingLogo(listing: FoundListing): string | null {
+  const fields = Object.entries(listing.attachments)
+  const pick = fields.find(([k]) => /logo/i.test(k)) ?? fields[0]
+  return pick?.[1][0]?.url ?? null
+}
+
+/** The listing a searched record id belongs to, as a row of the results:
+ *  its logo and name, then its page and whether it is on the site. */
+function ListingRow({
+  listing,
+  active,
+  onClick,
+}: {
+  listing: FoundListing
+  active: boolean
+  onClick: () => void
+}) {
+  const logo = listingLogo(listing)
+  const [logoDead, setLogoDead] = useState(false)
+  return (
+    <button
+      data-id={listing.record}
+      className={`${styles.row} ${active ? styles.rowActive : ''}`}
+      onClick={onClick}
+    >
+      {logo && !logoDead ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          className={styles.rowLogo}
+          src={logo}
+          alt=""
+          onError={() => setLogoDead(true)}
+        />
+      ) : (
+        <span className={`${styles.rowLogo} ${styles.rowLogoEmpty}`}>
+          <Icon src={ICON.table} />
+        </span>
+      )}
+      <span className={styles.rowBody}>
+        <span className={styles.rowTitle}>{listing.name || 'No name'}</span>
+        <span className={styles.rowMeta}>
+          <span>{listingPageLabel(listing)}</span>
+          <ListingStateTag listing={listing} />
+        </span>
+      </span>
+    </button>
+  )
+}
+
+/** A listing found by its record id, in the pane: the site's own card for
+ *  it and every field as Airtable holds it now, to read only. Nothing here
+ *  decides or edits anything; the page tag opens its card on the site and
+ *  the link its record in Airtable. */
+function ListingFound({
+  listing,
+  byId,
+  earlier,
+  onOpen,
+}: {
+  listing: FoundListing
+  /** Found by a record id typed or pasted, not picked from the Listings
+   *  group of a search for words. */
+  byId: boolean
+  /** How many earlier decisions the same search lists on the left. */
+  earlier: number
+  /** Opens a Queue item about this listing, from a line of its history. */
+  onOpen: (row: QueueItem) => void
+}) {
+  const nav =
+    Object.values(SITE_PAGES).find(p => p.path === listing.page) ?? null
+  const site = listingSiteUrl(listing)
+  const recurring = listing.table === RECURRING_TABLE
+  // What the field list reads of an item; Applied, as nothing is waiting.
+  const stand = {
+    id: listing.record,
+    page: listing.page,
+    targetTable: listing.table,
+    status: 'Applied' as const,
+  }
+  const fields = {
+    item: stand,
+    fields: listing.fields,
+    schema: listing.schema,
+    onImage: () => {},
+    d: FRESH,
+    setD: () => {},
+    readOnly: true,
+  }
+  const page = nav ? (
+    <>
+      <span className={styles.pageTagIcon}>
+        <Icon
+          className="color-teal-800"
+          src={`/images/icons/${nav.icon}`}
+          size={12}
+        />
+      </span>
+      {nav.title}
+      {recurring && <span className={styles.pageTagNote}>recurring</span>}
+    </>
+  ) : (
+    listingPageLabel(listing)
+  )
+  return (
+    <div className={styles.detailInner}>
+      <div className={styles.detailMain}>
+        <div className={styles.detailHead}>
+          <div className={styles.pills}>
+            <span className={styles.source}>
+              <Icon src={ICON.table} size={12} />
+              Listing
+            </span>
+            <a
+              className={nav ? styles.pageNav : styles.pageTag}
+              href={
+                site ??
+                `https://aisafety.com${listing.page}${recurring ? '?view=recurring' : ''}`
+              }
+              target="_blank"
+              rel="noreferrer"
+              title={
+                site
+                  ? 'Opens the live card'
+                  : 'Opens the page; this listing is not on it'
+              }
+            >
+              {page}
+            </a>
+            <span className={styles.listingState}>
+              <ListingStateTag listing={listing} />
+            </span>
+            <div className={styles.links}>
+              {listing.airtable && (
+                <a
+                  href={listing.airtable}
+                  target="_blank"
+                  rel="noreferrer"
+                  className={styles.withIcon}
+                >
+                  <Icon src={linkIcon(listing.airtable)} size={12} />
+                  {linkLabel(listing.airtable)}
+                </a>
+              )}
+            </div>
+          </div>
+          <p className={styles.found}>
+            {byId
+              ? 'Found by its record ID, as it is in Airtable now.'
+              : 'Found by the search, as it is in Airtable now.'}{' '}
+            Nothing in the Queue is waiting on it
+            {earlier > 0
+              ? `; the ${earlier === 1 ? 'earlier decision' : `${earlier} earlier decisions`} on it ${earlier === 1 ? 'is' : 'are'} on the left`
+              : ''}
+            .
+          </p>
+        </div>
+        <div className={styles.cardRow}>
+          <SitePreview
+            table={listing.table}
+            record={listing.record}
+            edits={{}}
+          />
+          <Fields part="main" {...fields} />
+        </div>
+        <Fields part="rest" {...fields} />
+        <History
+          key={`history:${listing.record}`}
+          item={null}
+          record={listing.record}
+          onOpen={onOpen}
+        />
+      </div>
+    </div>
+  )
+}
+
+/** How many lines a history shows before "Show all". */
+const HISTORY_SHOWN = 6
+
+/** The listing's history in the Queue (Bryce, 18 Nov 2026: "Stamp each
+ *  change with who made it … a name and an undo on each record"): every
+ *  Publish, Apply, Reject, edit after the decision and Undo made on the
+ *  page about it, and every change Fable made to it from an item's chat
+ *  (with who asked), newest first, each with who made it and the day. A line
+ *  from another item of the same listing opens that item, where its Undo
+ *  or Reopen is. A decision with nobody on record (made before 18 Nov
+ *  2026, or outside the page) shows without a name. It is history on the
+ *  listing, never a list of what one person did. Nothing shows until there
+ *  is a line to show. */
+function History({
+  item,
+  record,
+  onOpen,
+}: {
+  /** The item on show; null on a listing found by its record id. */
+  item: QueueItem | null
+  /** The listing, when there is one: its other Queue items are read too. */
+  record: string | null
+  onOpen: ((row: QueueItem) => void) | null
+}) {
+  const [others, setOthers] = useState<QueueItem[]>([])
+  const [all, setAll] = useState(false)
+  // Read again once anything has been decided on the item on show.
+  const version = item
+    ? `${item.status}/${item.decidedAt}/${item.reviewAgainOn}/${item.history?.length ?? 0}`
+    : ''
+  useEffect(() => {
+    if (!record) return
+    let live = true
+    fetch(`/api/admin/queue?history=${encodeURIComponent(record)}`, {
+      cache: 'no-store',
+    })
+      .then(res => {
+        if (!res.ok) throw new Error(`history read failed: ${res.status}`)
+        return res.json() as Promise<{ items?: QueueItem[] }>
+      })
+      .then(data => {
+        if (live) setOthers(data.items ?? [])
+      })
+      // The item's own lines still show; only the listing's other items
+      // are missing, and the next open reads them again.
+      .catch(e => console.warn('[admin-queue]', e))
+    return () => {
+      live = false
+    }
+  }, [record, version])
+  const rows = useMemo(() => {
+    const byId = new Map<string, QueueItem>()
+    for (const o of others) {
+      if (record && o.targetRecord === record) byId.set(o.id, o)
+    }
+    // The page's own copy of the item on show is the fresher one.
+    if (item) byId.set(item.id, item)
+    return byId
+  }, [others, item, record])
+  const lines = useMemo(
+    () => listingLines([...rows.values()].map(historyRow)),
+    [rows]
+  )
+  if (lines.length === 0) return null
+  const shown = all ? lines : lines.slice(0, HISTORY_SHOWN)
+  return (
+    <details className={`${styles.findingMore} ${styles.history}`} open>
+      <summary>History</summary>
+      <ul className={styles.historyList}>
+        {shown.map((l, i) => {
+          const row = rows.get(l.row)
+          const elsewhere = Boolean(row && l.row !== item?.id)
+          const body = (
+            <>
+              <span className={styles.historyWhat}>{lineText(l)}</span>
+              {/* Fable's own change names whoever asked for it in the chat;
+                  a suggestion or a question names its author in its words. */}
+              {l.by && !namesItself(l) && (
+                <span>
+                  {l.did === 'fable' ? 'asked by' : 'by'} {l.by}
+                </span>
+              )}
+              <span
+                title={
+                  l.recorded
+                    ? new Date(l.at).toLocaleString('en-GB')
+                    : 'Nobody is on record for this one: it was decided before 18 November 2026, or outside the Queue'
+                }
+              >
+                {dayMonthYear(l.at)}
+              </span>
+              {/* The decider's note to whoever suggested it. */}
+              {l.note && (
+                <span className={styles.historyNote}>
+                  Note to {firstName(l.suggested?.by)}: {l.note}
+                </span>
+              )}
+            </>
+          )
+          return (
+            <li key={`${l.row}/${l.at}/${l.did}/${i}`}>
+              {elsewhere && row && onOpen ? (
+                <button
+                  className={styles.historyLine}
+                  onClick={() => onOpen(row)}
+                  title={`Opens that item: ${row.title}`}
+                >
+                  {body}
+                </button>
+              ) : (
+                <span className={styles.historyLine}>{body}</span>
+              )}
+            </li>
+          )
+        })}
+      </ul>
+      {!all && lines.length > HISTORY_SHOWN && (
+        <button className={styles.historyAll} onClick={() => setAll(true)}>
+          Show all {lines.length}
+        </button>
+      )}
+    </details>
+  )
+}
+
+/** On its way back after Reopen (or their reply), or why it could not
+ *  come back. */
+function ReopeningTag({ reopening }: { reopening: Reopening }) {
+  return (
+    <span
+      className={`${styles.withIcon} ${reopening.error ? styles.no : ''}`}
+      title={reopening.error ?? undefined}
+    >
+      {reopening.error ? (
+        <Icon src={ICON.x} size={12} />
+      ) : (
+        <span className={styles.spinner} />
+      )}
+      {reopeningLabel(reopening)}
+    </span>
   )
 }
 
@@ -3552,10 +9178,635 @@ function Marked({
   return <>{out}</>
 }
 
-function verdictClass(item: QueueItem): string {
+function verdictClass(item: { verdict: Verdict | null }): string {
   if (item.verdict === 'Publish' || item.verdict === 'Fix') return styles.yes
   if (item.verdict === 'Unsure') return styles.maybe
   return styles.no
+}
+
+/** A suggestion or a question on the item (queue-suggest.ts), above its
+ *  fields: the call and the reason first, then what came with it. For
+ *  someone with full edit it takes an answer to a question; for
+ *  its author it offers Take back, or Got it once answered. Also the box a
+ *  check-first person writes a question in. Nothing when there is neither. */
+function ForBryceCard({
+  item,
+  asking,
+  onAsking,
+  onForBryce,
+  focusTick,
+  note = '',
+  onNote,
+  noteTick = 0,
+  onSendBack,
+}: {
+  item: QueueItem
+  /** The Ask box is open. */
+  asking: boolean
+  onAsking: (on: boolean) => void
+  onForBryce: (
+    action: ForBryceAction,
+    extra?: Record<string, unknown>
+  ) => Promise<string | null>
+  /** Bumped by Z: the answer box takes the focus. */
+  focusTick: number
+  /** With full edit, on a suggestion: the note for its author that goes
+   *  with the decision (the item's draft), and its setter. */
+  note?: string
+  onNote?: (note: string) => void
+  /** Bumped when Send back was pressed with no note: the note box takes
+   *  the focus and says what it needs. */
+  noteTick?: number
+  /** Send the suggestion back with the note (Cmd+Enter in the note box);
+   *  absent where it can't be sent back. */
+  onSendBack?: () => void
+}) {
+  const mode = useContext(ModeContext)
+  const me = useContext(MeContext)
+  const [text, setText] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const answerRef = useRef<HTMLTextAreaElement>(null)
+  const seenTick = useRef(focusTick)
+  useEffect(() => {
+    if (focusTick === seenTick.current) return
+    seenTick.current = focusTick
+    answerRef.current?.focus()
+  }, [focusTick])
+  // Send back needs the note: the box asks for it until something is in it.
+  // A press from before this card opened (another item's) asks nothing.
+  const noteRef = useRef<HTMLTextAreaElement>(null)
+  const seenNoteTick = useRef(noteTick)
+  const [quietTick, setQuietTick] = useState(noteTick)
+  const needNote = noteTick !== quietTick
+  useEffect(() => {
+    if (noteTick === seenNoteTick.current) return
+    seenNoteTick.current = noteTick
+    noteRef.current?.focus()
+  }, [noteTick])
+  const fb = item.forBryce ?? null
+  const send = async (
+    action: ForBryceAction,
+    extra: Record<string, unknown> = {}
+  ) => {
+    setBusy(true)
+    setError(null)
+    const failed = await onForBryce(action, extra)
+    setBusy(false)
+    if (failed) {
+      setError(failed)
+      return
+    }
+    setText('')
+    onAsking(false)
+  }
+  const box = (label: string, button: string, action: 'ask' | 'answer') => (
+    <>
+      <textarea
+        // Grows with what is typed, as the reply boxes do (Bryce, 11 Dec
+        // 2026: "make boxes like this expand automatically while typing").
+        ref={el => {
+          if (action === 'answer') answerRef.current = el
+          fitToText(el)
+        }}
+        className={styles.input}
+        rows={3}
+        value={text}
+        disabled={busy}
+        aria-label={label}
+        placeholder={label}
+        autoFocus={action === 'ask'}
+        onChange={e => setText(e.target.value)}
+        onKeyDown={e => {
+          // Cmd+Enter sends, as in the chat box's long replies.
+          if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && text.trim()) {
+            e.preventDefault()
+            void send(action, {
+              [action === 'ask' ? 'question' : 'answer']: text,
+            })
+          }
+          if (e.key === 'Escape' && action === 'ask') {
+            e.stopPropagation()
+            onAsking(false)
+          }
+        }}
+      />
+      <div className={styles.buttons}>
+        <button
+          className={`${styles.button} ${styles.primary}`}
+          disabled={busy || !text.trim()}
+          onClick={() =>
+            void send(action, {
+              [action === 'ask' ? 'question' : 'answer']: text,
+            })
+          }
+        >
+          {busy ? 'Sending…' : button}
+        </button>
+        {action === 'ask' && (
+          <button
+            className={styles.ghost}
+            disabled={busy}
+            onClick={() => onAsking(false)}
+          >
+            Cancel
+          </button>
+        )}
+      </div>
+    </>
+  )
+  // The Ask box: on an item with nothing on it, and under a send-back, an
+  // answer or a decision too, where the question is a reply to it (Rob, 11
+  // Dec 2026: "clicking 'Ask Bryce' now does nothing"). The server keeps
+  // their own send-back and earlier questions with it (exchangeBefore).
+  const replying =
+    fb !== null && fb.by !== null && fb.by === me && fb.kind !== 'decided'
+  const askBox =
+    asking && mode === 'suggest' && !isWaiting(fb) ? (
+      <section className={`${styles.panel} ${styles.forBryce}`}>
+        <h3 className={`${styles.forBryceHead} ${styles.withIcon}`}>
+          <Icon src={ICON.question} size={12} />
+          {replying ? 'Reply to' : 'Ask'} {CHECKER_NAME}
+        </h3>
+        <p className={styles.note}>
+          {replying
+            ? `It goes to ${CHECKER_NAME} with what came before, and the answer comes back here.`
+            : `It waits in ${CHECKER_NAME}'s list until it is answered, and the answer comes back here.`}
+        </p>
+        {box(
+          replying
+            ? `Your reply to ${CHECKER_NAME}`
+            : `Your question for ${CHECKER_NAME}`,
+          replying ? 'Reply' : 'Ask',
+          'ask'
+        )}
+        {error && <p className={`${styles.note} ${styles.no}`}>{error}</p>}
+      </section>
+    ) : null
+  if (!fb) return askBox
+  const mine = fb.by !== null && fb.by === me
+  const who = mine ? 'You' : firstName(fb.by)
+  const closed = !isOpen(item)
+  let body: React.ReactNode
+  if (fb.kind === 'suggest') {
+    const what = suggestWord(fb.did, item.type)
+    body = (
+      <>
+        {/* Who and when small, the call itself big in its colour, as
+            "Fable says" heads the panel beside it. */}
+        <h3 className={`${styles.forBryceHead} ${styles.suggestHead}`}>
+          <span className={`${styles.verdictKicker} ${styles.withIcon}`}>
+            <Icon src={ICON.person} size={12} />
+            {who} {mine ? 'suggested' : 'suggests'}
+            <span className={styles.when}>{ago(fb.at)}</span>
+          </span>
+          <span className={`${styles.verdictBig} ${styles.withIcon}`}>
+            <Icon src={suggestIcon(fb.did)} size={16} />
+            {what}
+          </span>
+        </h3>
+        {fb.reason && <p className={styles.quote}>{fb.reason}</p>}
+        {fb.did === 'reject' && fb.rejectReply && (
+          <>
+            <p className={styles.note}>With this decline text</p>
+            <p className={`${styles.quote} ${styles.forBryceText}`}>
+              {fb.rejectReply}
+            </p>
+          </>
+        )}
+        {fb.edited.length > 0 && (
+          <p className={styles.note}>
+            {who} edited {nameList(fb.edited)}
+            {item.replyDraft
+              ? ' · the reply draft below is as it was suggested'
+              : ''}
+          </p>
+        )}
+        {fb.did === 'accept' && fb.publicChoice && item.rulePublic && (
+          <p className={styles.note}>
+            {fb.publicChoice === 'internal'
+              ? `${who} chose to keep the wording internal, so the public listing policy stays as it is`
+              : `${who} chose to put the wording on the public listing policy`}
+          </p>
+        )}
+        {fb.asked && (
+          <p className={styles.note}>
+            {who} asked first &ldquo;{fb.asked.question}&rdquo;
+            {fb.asked.answer
+              ? ` · ${firstName(fb.asked.by)} answered \u201c${fb.asked.answer}\u201d`
+              : ''}
+          </p>
+        )}
+        {fb.sentBack && (
+          <p className={styles.note}>
+            {fb.sentBack.by !== null && fb.sentBack.by === me
+              ? 'You'
+              : firstName(fb.sentBack.by)}{' '}
+            sent it back first &ldquo;{fb.sentBack.note}&rdquo;
+          </p>
+        )}
+        {closed ? (
+          <p className={styles.note}>
+            It was {item.status.toLowerCase()} after the suggestion
+            {item.error ? ` (${item.error})` : ''}, so there is nothing left to
+            confirm.
+          </p>
+        ) : mode === 'edit' && onNote ? (
+          // Someone with full edit decides it with the item's own buttons,
+          // as any other item; a word for its author can go with that
+          // (Bryce, 9 Dec 2026: "I should be able to write a note to him,
+          // because he needs to learn from my decisions").
+          <>
+            <textarea
+              // Grows with the note, on every render, so a note kept from
+              // before shows whole too (Bryce, 11 Dec 2026).
+              ref={el => {
+                noteRef.current = el
+                fitToText(el)
+              }}
+              className={`${styles.input} ${styles.noteForThem}`}
+              rows={2}
+              value={note}
+              aria-label={`A note for ${who}`}
+              placeholder={
+                needNote
+                  ? `What should ${who} change?`
+                  : `A note for ${who} (optional)`
+              }
+              onChange={e => {
+                onNote(e.target.value)
+                if (e.target.value.trim()) setQuietTick(noteTick)
+              }}
+              onKeyDown={e => {
+                // Esc leaves the box with the note kept, so the decision
+                // keys work again.
+                if (e.key === 'Escape') {
+                  e.stopPropagation()
+                  e.currentTarget.blur()
+                }
+                // Cmd+Enter sends it back with the note, as in the
+                // question boxes.
+                if (
+                  e.key === 'Enter' &&
+                  (e.metaKey || e.ctrlKey) &&
+                  onSendBack &&
+                  note.trim()
+                ) {
+                  e.preventDefault()
+                  e.currentTarget.blur()
+                  onSendBack()
+                }
+              }}
+            />
+            {needNote && !note.trim() && (
+              <p className={`${styles.note} ${styles.no}`}>
+                Write what {who} should change, then send it back
+              </p>
+            )}
+            {/* What Cmd+Enter does here, once it would do something (Bryce,
+                11 Dec 2026: "It's not obvious in the UI that I'm going to
+                send it back to Rob when I press Command Enter"). */}
+            {onSendBack && note.trim() && (
+              <p className={styles.note}>
+                <kbd>⌘</kbd> <kbd>Enter</kbd> sends it back to {who}. Or decide
+                below, and {who} gets the note too.
+              </p>
+            )}
+          </>
+        ) : (
+          mode !== 'edit' && (
+            <p className={styles.note}>
+              Waiting for {CHECKER_NAME}. Nothing has changed on the site.
+            </p>
+          )
+        )}
+      </>
+    )
+  } else if (fb.kind === 'decided') {
+    body = <DecidedBody fb={fb} item={item} mine={mine} />
+  } else if (fb.kind === 'back') {
+    // Sent back to its author to change (queue-suggest.ts, SentBack).
+    const sender =
+      fb.sentBy !== null && fb.sentBy === me ? 'You' : firstName(fb.sentBy)
+    body = (
+      <>
+        <h3 className={`${styles.forBryceHead} ${styles.withIcon}`}>
+          <Icon src={ICON.sendBack} size={12} />
+          {sender} sent it back{mine ? '' : ` to ${firstName(fb.by)}`}
+          <span className={styles.when}>{ago(fb.at)}</span>
+        </h3>
+        <p className={styles.quote}>{fb.note}</p>
+        <p className={styles.note}>
+          {who} suggested {suggestWord(fb.suggested, item.type)}
+          {fb.reason ? ` \u201c${fb.reason}\u201d` : ''}
+        </p>
+        <p className={styles.note}>
+          {closed
+            ? `It was ${item.status.toLowerCase()} since, so there is nothing left to change.`
+            : mine
+              ? 'Change what the note asks, then suggest again. Your edits are still on it.'
+              : `With ${firstName(fb.by)} until they suggest again. Nothing has changed on the site.`}
+        </p>
+      </>
+    )
+  } else if (!fb.answer) {
+    body = (
+      <>
+        <h3 className={`${styles.forBryceHead} ${styles.withIcon}`}>
+          <Icon src={ICON.question} size={12} />
+          {who} asked {mine ? CHECKER_NAME : ''}
+          <span className={styles.when}>{ago(fb.at)}</span>
+        </h3>
+        <ExchangeBefore fb={fb} item={item} />
+        <p className={styles.quote}>{fb.question}</p>
+        {mode === 'edit' ? (
+          <>
+            {box('Your answer', 'Answer', 'answer')}
+            {!closed && (
+              <p className={styles.note}>
+                Or decide the item: a decision answers it too.
+              </p>
+            )}
+          </>
+        ) : (
+          <p className={styles.note}>Waiting for an answer.</p>
+        )}
+      </>
+    )
+  } else {
+    body = (
+      <>
+        <h3 className={`${styles.forBryceHead} ${styles.withIcon}`}>
+          <Icon src={ICON.question} size={12} />
+          {firstName(fb.answeredBy)} answered
+          {fb.answeredAt && (
+            <span className={styles.when}>{ago(fb.answeredAt)}</span>
+          )}
+        </h3>
+        <ExchangeBefore fb={fb} item={item} />
+        <p className={styles.note}>
+          {mine ? 'You' : firstName(fb.by)} asked &ldquo;{fb.question}&rdquo;
+        </p>
+        <p className={styles.quote}>{fb.answer}</p>
+        {/* About a send-back, which still stands: theirs to change. */}
+        {fb.back && !closed && (
+          <p className={styles.note}>
+            {mine
+              ? 'Change what the note asks, then suggest again. Your edits are still on it.'
+              : `With ${firstName(fb.by)} until they suggest again. Nothing has changed on the site.`}
+          </p>
+        )}
+      </>
+    )
+  }
+  // Take back while it waits (its author), Got it once answered (its
+  // author). Dismiss for anyone with full edit only on a row closed
+  // meanwhile, where nothing else can clear it. On an open item the item's
+  // own buttons decide the suggestion (Bryce, 9 Dec 2026: "Please remove
+  // the dismiss button").
+  // Sent back and still open: theirs to answer with a new suggestion, so
+  // no Got it, on the send-back or on an answer to a question about it.
+  const button =
+    mode === 'suggest' && mine
+      ? isWaiting(fb)
+        ? 'Take back'
+        : standingBack(fb) && !closed
+          ? null
+          : 'Got it'
+      : mode === 'edit' && isWaiting(fb) && closed
+        ? 'Dismiss'
+        : null
+  // A reply to what is theirs to read: the note that sent it back, or an
+  // answer. The same box as Ask Bryce (Z) opens.
+  const reply =
+    mode === 'suggest' &&
+    mine &&
+    !asking &&
+    (fb.kind === 'back' || (fb.kind === 'ask' && !isWaiting(fb)))
+      ? `Reply to ${CHECKER_NAME}`
+      : null
+  const tone =
+    fb.kind === 'suggest' || fb.kind === 'decided'
+      ? TONE_CLASS[suggestTone(fb.did)]
+      : styles.toneAsk
+  return (
+    <>
+      <section className={`${styles.panel} ${styles.forBryce} ${tone}`}>
+        {body}
+        {(button || reply) && (
+          <div className={styles.buttons}>
+            {reply && (
+              <button
+                className={`${styles.ghost} ${styles.withIcon}`}
+                disabled={busy}
+                onClick={() => onAsking(true)}
+              >
+                <Icon src={ICON.question} size={12} />
+                {reply}
+              </button>
+            )}
+            {button && (
+              <button
+                className={styles.ghost}
+                disabled={busy}
+                onClick={() => void send('withdraw')}
+              >
+                {busy ? 'Sending…' : button}
+              </button>
+            )}
+          </div>
+        )}
+        {/* With the Ask box open, a failed send says so there. */}
+        {error && !askBox && (
+          <p className={`${styles.note} ${styles.no}`}>{error}</p>
+        )}
+      </section>
+      {askBox}
+    </>
+  )
+}
+
+/** What came before a question in its exchange (queue-suggest.ts): the
+ *  note that sent the suggestion back, then the earlier questions with
+ *  their answers, oldest first. Nothing on a first question. */
+function ExchangeBefore({ fb, item }: { fb: Question; item: QueueItem }) {
+  const me = useContext(MeContext)
+  const name = (by: string | null) =>
+    by !== null && by === me ? 'You' : firstName(by)
+  const back = fb.back ?? null
+  const earlier = fb.earlier ?? []
+  if (!back && earlier.length === 0) return null
+  return (
+    <>
+      {back && (
+        <p className={styles.note}>
+          {name(back.sentBy)} sent it back &ldquo;{back.note}&rdquo; ·{' '}
+          {name(fb.by)} had suggested {suggestWord(back.suggested, item.type)}
+          {back.reason ? ` \u201c${back.reason}\u201d` : ''}
+        </p>
+      )}
+      {earlier.map((turn, i) => (
+        <p key={i} className={styles.note}>
+          {name(fb.by)} asked &ldquo;{turn.question}&rdquo; · {name(turn.by)}{' '}
+          answered &ldquo;{turn.answer}&rdquo;
+        </p>
+      ))}
+    </>
+  )
+}
+
+/** A decision back to whoever suggested it (queue-suggest.ts, Decided):
+ *  what was decided, against what they suggested, the decider's note, and
+ *  what the decider changed from theirs. */
+function DecidedBody({
+  fb,
+  item,
+  mine,
+}: {
+  fb: DecidedRecord
+  item: QueueItem
+  mine: boolean
+}) {
+  const mode = useContext(ModeContext)
+  const me = useContext(MeContext)
+  const iDecided = fb.decidedBy !== null && fb.decidedBy === me
+  const decider = firstName(fb.decidedBy)
+  const Decider = iDecided ? 'You' : decider
+  const word = decidedWord(fb.did, item.type)
+  const they = mine ? 'you' : firstName(fb.by)
+  const They = mine ? 'You' : firstName(fb.by)
+  const before = fb.changes.filter(c => !c.after)
+  const after = fb.changes.filter(c => c.after)
+  const what = item.type === 'Add' ? 'it went live' : 'it was applied'
+  return (
+    <>
+      <h3 className={`${styles.forBryceHead} ${styles.suggestHead}`}>
+        <span className={`${styles.verdictKicker} ${styles.withIcon}`}>
+          <Icon src={ICON.person} size={12} />
+          {Decider} decided
+          <span className={styles.when}>{ago(fb.at)}</span>
+        </span>
+        <span className={`${styles.verdictBig} ${styles.withIcon}`}>
+          <Icon src={suggestIcon(fb.did)} size={16} />
+          {word[0].toUpperCase()}
+          {word.slice(1)}
+        </span>
+      </h3>
+      <p className={styles.note}>
+        {fb.suggested === 'ask' ? (
+          <>
+            {They} asked &ldquo;{fb.question}&rdquo;
+            {fb.answer ? ` · ${decider} answered \u201c${fb.answer}\u201d` : ''}
+          </>
+        ) : overrode(fb) ? (
+          <span className={styles.decidedOther}>
+            {They} suggested {suggestWord(fb.suggested, item.type)}
+          </span>
+        ) : (
+          `As ${they} suggested`
+        )}
+      </p>
+      {fb.note && (
+        <div className={styles.decidedNote}>
+          <p className={styles.decidedLabel}>
+            {mine
+              ? `${decider}\u2019s note to you`
+              : `${iDecided ? 'Your' : `${decider}\u2019s`} note to ${They}`}
+          </p>
+          <p className={`${styles.quote} ${styles.forBryceText}`}>{fb.note}</p>
+        </div>
+      )}
+      {fb.did === 'reject' && fb.reason && fb.suggested !== 'reject' && (
+        <p className={styles.note}>Reason: {fb.reason}</p>
+      )}
+      {before.length > 0 && (
+        <DecidedChanges
+          title={`${Decider} changed ${before.length === 1 ? 'this' : `these ${before.length}`} from ${mine ? 'yours' : `${They}\u2019s`}`}
+          changes={before}
+          theirs={They}
+          decider={decider}
+        />
+      )}
+      {after.length > 0 && (
+        <DecidedChanges
+          title={`Changed after ${what}`}
+          changes={after}
+          theirs={They}
+          decider={decider}
+        />
+      )}
+      {!mine && mode === 'edit' && (
+        <p className={styles.note}>{They} hasn&rsquo;t read this yet.</p>
+      )}
+    </>
+  )
+}
+
+/** The fields, reply draft or reject wording the decider changed: a longer
+ *  text word by word (theirs struck through, the new words marked), a
+ *  short one as theirs → decided, a picture as a picture. */
+function DecidedChanges({
+  title,
+  changes,
+  theirs,
+  decider,
+}: {
+  title: string
+  changes: DecidedChange[]
+  theirs: string
+  decider: string
+}) {
+  return (
+    <div className={styles.decidedNote}>
+      <p className={styles.decidedLabel}>{title}</p>
+      <ul className={styles.decidedChanges}>
+        {changes.map(c => {
+          const parts = c.picture ? null : wordDiff(c.from, c.to)
+          const long = (c.from?.length ?? 0) > 80 || (c.to?.length ?? 0) > 80
+          return (
+            <li key={c.field}>
+              <span className={styles.decidedField}>{c.field}</span>
+              {c.picture ? (
+                <span className={styles.decidedTo}>A different picture</span>
+              ) : parts ? (
+                <span className={styles.decidedValue}>
+                  {parts.map((p, i) => (
+                    <span
+                      key={i}
+                      className={
+                        p.kind === 'cut'
+                          ? styles.decidedCut
+                          : p.kind === 'new'
+                            ? styles.decidedNew
+                            : undefined
+                      }
+                    >
+                      {p.text}{' '}
+                    </span>
+                  ))}
+                </span>
+              ) : long ? (
+                <span className={styles.decidedValue}>
+                  <span className={styles.decidedWho}>{theirs}</span>
+                  <span className={styles.decidedCut}>{c.from ?? 'Empty'}</span>
+                  <span className={styles.decidedWho}>{decider}</span>
+                  <span className={styles.decidedNew}>{c.to ?? 'Empty'}</span>
+                </span>
+              ) : (
+                <span className={styles.decidedValue}>
+                  <span className={styles.decidedCut}>{c.from ?? 'Empty'}</span>
+                  <span className={styles.decidedArrow} aria-hidden="true">
+                    {' → '}
+                  </span>
+                  <span className={styles.decidedNew}>{c.to ?? 'Empty'}</span>
+                </span>
+              )}
+            </li>
+          )
+        })}
+      </ul>
+    </div>
+  )
 }
 
 function Detail({
@@ -3564,46 +9815,199 @@ function Detail({
   onImage,
   onWrote,
   d,
-  setD,
+  setD: setDraft,
   act,
+  onWait,
+  onSavePublic,
+  onSaveRule,
+  onRowChanged,
+  replyHolds = false,
+  replyWait = null,
+  onCancelWait,
+  onWaitOverrun,
+  recordWaits = false,
+  onReplying,
   chatAgent,
+  chatTeam,
+  chatTeammates = false,
+  chatDictate,
+  source,
+  owner,
+  mailbox,
+  sourceShown,
+  onSourceShown,
   chatFocus,
+  askFocus,
+  askingFor,
+  onAskingFor: setAskingFor,
   placeFocus,
+  placeSeen = true,
+  onPlaceSeen,
   fieldFocus,
+  spot,
+  onSpot,
+  spotFocus,
+  claimed,
+  blockedFlash = 0,
   readOnly,
+  onOpenRow = null,
   onFable,
+  onFlag,
   onBack,
   onUndo,
+  onReopen,
+  onFix,
   undoing = false,
+  onForBryce,
+  onSendBack = null,
+  noteTick = 0,
 }: {
   item: QueueItem
   live: { fields: Record<string, unknown>; schema: FieldInfo[] } | null
+  /** Take back or dismiss a suggestion or question, ask one, or answer one
+   *  (queue-suggest.ts); resolves to an error to show, or null. */
+  onForBryce: (
+    action: ForBryceAction,
+    extra?: Record<string, unknown>
+  ) => Promise<string | null>
+  /** Send someone else's suggestion back to them with the note (B);
+   *  absent where it can't be. */
+  onSendBack?: (() => void) | null
+  /** Bumped when Send back found no note: the note box asks for one. */
+  noteTick?: number
   onImage: (field: string, urls: string[]) => void
   /** Fable changed the record from the chat: re-read it. */
   onWrote: () => void
   /** The chat shows Fable changed the listing: the page reads it live. */
-  onFable?: () => void
+  /** Fable changed fields on the record from the chat: their names. */
+  onFable?: (fields: string[]) => void
+  /** Write a flag update from the chat onto the row, or undo it; resolves
+   *  to an error to show, or null. */
+  onFlag: (
+    body: { flag: FlagUpdate } | { undo: true }
+  ) => Promise<string | null>
   /** A decision opened from Done today: back to that list. */
   onBack?: () => void
   /** A decision opened from Done today: take it back (null: view only). */
   onUndo?: (() => void) | null
+  /** A declined addition: bring it back (null: view only). */
+  onReopen?: (() => void) | null
+  /** A published addition opened from Done today: write edited fields
+   *  straight onto the listing; resolves to an error, or null. */
+  onFix?: ((edits: Record<string, unknown>) => Promise<string | null>) | null
   undoing?: boolean
   d: Draft
   setD: (patch: Partial<Draft>) => void
   act: (action: Action, extra?: Record<string, unknown>) => void
+  /** "Waiting on them" on (asked outside email) or off. */
+  onWait: (on: boolean) => void
+  /** A rule's public wording as he retyped it, to save on the row; none
+   *  where it can't be edited. */
+  onSavePublic?: (text: string) => void
+  /** A rule's wording (what its edit `index` puts in its file) as he
+   *  retyped it, to save on the row; none where it can't be edited. */
+  onSaveRule?: (index: number, text: string) => void
+  /** The chat moved the item into or out of Waiting on them: read the row
+   *  again. */
+  onRowChanged: () => void
+  /** A chat reply for this item is still being written: a decision now
+   *  waits for it (queue-chat-replying.ts). */
+  replyHolds?: boolean
+  /** A decision on this item waits for Fable's reply: what it will do
+   *  ("Publishes once Fable's reply is done"), with Cancel. */
+  replyWait?: string | null
+  onCancelWait?: () => void
+  /** The chat changed what is on the item while a decision waits on it
+   *  (its edits, reply or decline): the decision is not made. */
+  onWaitOverrun?: () => void
+  /** Publish was pressed while the item's record was still being read:
+   *  a line under the buttons says so (queue-record-read.ts). */
+  recordWaits?: boolean
+  /** The item's chat panel says whether a reply is under way in it (null:
+   *  it has no word on it any more). */
+  onReplying?: (on: boolean | null) => void
   /** The Mac agent, when it is up and can chat; null hides the panel. */
   chatAgent: AgentInfo | null
+  /** Not the owner: the team's chat instead (queue-team-chat.ts), with
+   *  whether its server is online. Null: this person has no team chat. */
+  chatTeam: { online: boolean; tick: number } | null
+  /** The owner's chat, with the team's server online: show the teammates'
+   *  chats on the item beside his own (queue-chat-shared.ts). */
+  chatTeammates?: boolean
+  /** The Mac can turn speech into text (Cmd+D in the chat). */
+  chatDictate: boolean
+  /** What Q does here for this person (queue-source.ts); a saved copy
+   *  shows on the item while `sourceShown`. */
+  source: SourceView | null
+  /** This person is the owner: the Mac's Gmail links are into his Gmail. */
+  owner: boolean
+  /** A teammate's own work mailbox, where "Open in Gmail" searches for the
+   *  email instead (queue-source.ts, mailHref); null for the owner. */
+  mailbox: string | null
+  sourceShown: boolean
+  onSourceShown: (on: boolean) => void
   chatFocus: number
-  /** Bumped by P: open the Position list on an addition. */
+  /** Bumped by Z: the answer box of a question waiting on the item takes
+   *  the focus (queue-suggest.ts). */
+  askFocus: number
+  /** The item whose Ask box is open, and a way to open or close it. */
+  askingFor: string | null
+  onAskingFor: (id: string | null) => void
+  /** Bumped by P: open the Position list on an addition, or on a change
+   *  to a page kept in order. */
   placeFocus: number
+  /** Someone has opened that list on this addition: it no longer stands
+   *  out (seePosition). */
+  placeSeen?: boolean
+  onPlaceSeen?: () => void
   /** Bumped by E: open the field list on a change. */
   fieldFocus: number
+  /** A /map addition's suggested spot on the map (null: none, or it has a
+   *  place of its own), and where its map strip reports a new one. */
+  spot: Spot | null
+  onSpot: (spot: Spot | null) => void
+  /** Bumped when A finds a /map addition with no place: its strip shows. */
+  spotFocus: number
+  /** Places other open /map additions hold in their edits, by record. */
+  claimed: Record<string, Spot>
+  /** Bumped when A can't accept yet: the "first" note flashes red. */
+  blockedFlash?: number
+  /** Opens another Queue item about the same listing, from a line of its
+   *  history. */
+  onOpenRow?: ((row: QueueItem) => void) | null
   /** A view-only session: no editing, no deciding. */
   readOnly: boolean
 }) {
   // Nothing on the item can be touched while Claude is revising it, and a
   // view-only session can never touch it.
   const revising = item.status === 'Revising' || readOnly
+  // Bryce checks first (queue-suggest.ts): decisions here are suggestions,
+  // and an item whose suggestion from this person waits is theirs to take
+  // back, not to change.
+  // A rule this person's own Fable chat drafted is theirs to decide: its
+  // buttons are those of full edit (modeFor). Asking Bryce stays as it is.
+  const checkMode = useContext(ModeContext)
+  const mode = modeFor(item, checkMode)
+  const me = useContext(MeContext)
+  const locked = isOpen(item) && suggestionLocks(item, mode)
+  const lockedFb = locked ? openSuggestion(item.forBryce) : null
+  const lockedMine = lockedFb !== null && lockedFb.by === me
+  const canAsk = checkMode === 'suggest' && !isWaiting(item.forBryce)
+  const sendBackTo = sendBackTarget(item, mode, me)
+  const askButton = canAsk ? (
+    <button
+      className={styles.ghost}
+      onClick={() => setAskingFor(item.id)}
+      title={`A question for ${CHECKER_NAME} about this item. It waits in ${CHECKER_NAME}'s list until it is answered.`}
+    >
+      <Icon src={ICON.question} size={12} />
+      Ask {CHECKER_NAME}
+    </button>
+  ) : null
+  // Set aside with "Review again in a week": when it comes back. Until
+  // then its fields edit into the draft, as an open item's do.
+  const later = setAsideUntil(item)
+  const draftable = isOpen(item) || Boolean(later)
   const nothingToApply = item.type === 'Change' && item.changes.length === 0
   const reason = d.chip ?? d.other.trim()
   // The reasons open in the bar at the bottom, which then grows over the
@@ -3612,6 +10016,31 @@ function Detail({
   const declineRef = useRef<HTMLElement>(null)
   const actionsRef = useRef<HTMLDivElement>(null)
   const rejecting = d.mode === 'reject'
+  // The panel beside the item stops above this bar, however tall the bar
+  // is at rest: a teammate's has two rows, which hid the line under the
+  // chat box ("Start over", "Show Fable the site", 10 Dec 2026). The
+  // reasons Reject opens are left out, so the panel doesn't jump then.
+  const rejectingRef = useRef(rejecting)
+  // Before the bar is measured again (a layout effect runs first).
+  useLayoutEffect(() => {
+    rejectingRef.current = rejecting
+  }, [rejecting])
+  useEffect(() => {
+    const bar = actionsRef.current
+    const box = bar?.parentElement
+    if (!bar || !box || typeof ResizeObserver === 'undefined') return
+    const measure = () => {
+      if (rejectingRef.current) return
+      box.style.setProperty('--q-actions-h', `${bar.offsetHeight}px`)
+    }
+    measure()
+    const watch = new ResizeObserver(measure)
+    watch.observe(bar)
+    return () => {
+      watch.disconnect()
+      box.style.removeProperty('--q-actions-h')
+    }
+  }, [item.id])
   useEffect(() => {
     if (!rejecting) return
     const frame = requestAnimationFrame(() => {
@@ -3624,18 +10053,20 @@ function Detail({
     return () => cancelAnimationFrame(frame)
   }, [rejecting, item.id])
   // Reject sends the rejection reply as the page shows it for that reason.
-  const rejectWith = (chip: string | null) =>
+  // `typed`: dictated words that just went into the reason box, before the
+  // page has them (Enter while it listens).
+  const rejectWith = (chip: string | null, typed?: string) =>
     act('reject', {
-      reason: chip ?? reason,
+      reason: chip ?? (typed === undefined ? reason : typed.trim()),
       rejectReply: rejectReplyFor({
         chips: item.rejectChips,
         drafts: item.rejectDrafts,
         edited: d.decline,
-        chip: chip ?? d.chip,
-        typed: d.other,
+        chip: chip ?? (typed === undefined ? d.chip : null),
+        typed: typed ?? d.other,
       }),
     })
-  const editCount = Object.keys(d.edits).length
+  const reasonRef = useRef<RejectReasonControl>(null)
   const original: Record<string, unknown> =
     item.type === 'Change'
       ? {
@@ -3644,7 +10075,68 @@ function Detail({
         }
       : (live?.fields ?? item.fields ?? {})
   const types = new Map((live?.schema ?? []).map(f => [f.name, f]))
-  const editsToSave = () => coerceEdits(d.edits, original, types)
+  // An edit to Grant min or Grant max puts the new figure into the card's
+  // Grant size wording too (queue-grant-size.ts).
+  const setD = (patch: Partial<Draft>) =>
+    setDraft(
+      patch.edits
+        ? { ...patch, edits: withGrantWords(d.edits, patch.edits, original) }
+        : patch
+    )
+  const editsToSave = () => coerceEdits(activeEdits(d), original, types)
+  // An addition's fields as its field list shows them. An applied one
+  // shows what its decision wrote, over the record as read: a read made
+  // before the decision (or Comb's snapshot, until a fresh read lands)
+  // holds the old values (8 Oct 2026: a published event's list showed the
+  // submitted 209-character Description, not Fable's that went out).
+  // An addition already published or a change already applied, opened
+  // from Done today, keeps its fields editable, each save written straight
+  // onto the live listing (Bryce, 21 Oct 2026: "make fields in the today
+  // view editable", for every kind). A value on its way shows at once; a
+  // failed one goes back, with the error under the fields.
+  const [fixing, setFixing] = useState<{
+    id: string
+    fields: Record<string, unknown>
+    error: string | null
+  }>({ id: '', fields: {}, error: null })
+  const fixNow = fixing.id === item.id ? fixing : null
+  const canFix = Boolean(onFix)
+  const fixWith = (edits: Record<string, unknown>) => {
+    if (!onFix) return
+    const id = item.id
+    setFixing(prev => ({
+      id,
+      fields: { ...(prev.id === id ? prev.fields : {}), ...edits },
+      error: null,
+    }))
+    void onFix(edits).then(error =>
+      setFixing(prev => {
+        if (prev.id !== id) return prev
+        const fields = { ...prev.fields }
+        for (const k of Object.keys(edits)) delete fields[k]
+        return { id, fields, error }
+      })
+    )
+  }
+  // A fixed Grant min or max takes the card's wording with it, as an edit
+  // before the decision does.
+  const fix = onFix
+    ? (field: string, text: string) =>
+        fixWith(
+          coerceEdits(
+            withGrantWords({}, { [field]: text }, shownFields),
+            original,
+            types
+          )
+        )
+    : null
+  // The fixes on their way, as the change rows hold values: text.
+  const fixText = editsAsText(fixNow?.fields ?? {})
+  const shownFields: Record<string, unknown> = {
+    ...(live?.fields ?? item.fields ?? {}),
+    ...(item.status === 'Applied' ? (item.edits ?? {}) : {}),
+    ...fixNow?.fields,
+  }
   // What Fable changed on the listing straight in Airtable from the chat
   // (its replies carry it): listed with a change's fields, marked on an
   // addition's (Bryce, 4 Oct 2026).
@@ -3658,6 +10150,94 @@ function Detail({
       !COMPUTED_TYPES.has(types.get(c.field)?.type ?? '')
   )
   const fableFields = new Map(fableChanges.map(c => [c.field, c]))
+  // The fields Fable would change, from its field check after a Publish or
+  // Unsure verdict, or a one-off pass on Don't publish (queue-field-flags.ts,
+  // FLAG_VERDICTS): under the verdict while the item
+  // can still be edited, and marked on the fields themselves while open.
+  const flagCheck =
+    item.type === 'Add' && FLAG_VERDICTS.has(item.verdict ?? '') && draftable
+      ? (item.fieldFlags ?? null)
+      : null
+  const flagLive = live?.fields ?? item.fields ?? {}
+  const canFlagField = (k: string) =>
+    !HOUSEKEEPING.test(k) && !COMPUTED_TYPES.has(types.get(k)?.type ?? '')
+  // What a logo field holds on the record now, for a proposed logo: its
+  // link, file name and size (undefined until the record has been read).
+  const pictureNow = (k: string): PictureHeld | undefined => {
+    if (!live) return undefined
+    const v = live.fields[k]
+    const url = Array.isArray(v) && typeof v[0] === 'string' ? v[0] : null
+    if (!url) return null
+    const meta = attachmentMeta.get(url)
+    return { url, filename: meta?.filename ?? null, size: meta?.size ?? null }
+  }
+  const flagged = new Set(
+    flagCheck
+      ? [
+          ...shownFlags(flagCheck.flags, flagLive, d.edits, canFlagField)
+            .filter(x => x.state === 'open')
+            .map(x => x.flag.field),
+          ...shownPictures(
+            flagCheck.pictures,
+            pictureNow,
+            item.preparedLogos ?? [],
+            canFlagField
+          )
+            .filter(x => x.state === 'open')
+            .map(x => x.flag.field),
+        ]
+      : []
+  )
+  // The proposed fields Fable changed: Accept leaves them as they are.
+  const fableKept =
+    item.type === 'Change'
+      ? item.changes.map(c => c.field).filter(k => fableFields.has(k))
+      : []
+
+  // Proposed fields left out with the cross (Bryce, 15 Oct 2026: "I want
+  // to be able to delete a suggested field change"): Accept leaves them as
+  // the listing has them. An applied change shows the ones it left out.
+  const leftOut = draftable
+    ? d.leftOut
+    : item.status === 'Applied'
+      ? (item.leftOut ?? [])
+      : []
+  // Proposed fields whose column is no longer in Airtable (an old row's,
+  // queue-retired.ts): Apply leaves them out and writes the rest. An
+  // applied item shows the ones it left out.
+  const gone =
+    item.status === 'Applied'
+      ? (item.gone ?? [])
+      : item.type === 'Change' && isOpen(item)
+        ? goneFields(
+            item.targetTable ?? '',
+            item.changes.map(c => c.field),
+            live?.schema ?? []
+          )
+        : []
+  // The proposal's fields can be edited or left out only while it waits;
+  // once applied, they are fixed straight on the listing (canFix).
+  const canChange = draftable && !revising
+  // The edits a change's fields show: the draft's while it waits; once
+  // applied, the ones that went out with it (Bryce, 15 Oct 2026: an applied
+  // change showed its proposals again, not the values Apply wrote), and
+  // any fix on its way.
+  const shownEdits = draftable ? d.edits : { ...appliedEdits(item), ...fixText }
+  // An edit to the field waits with it, unsent, and comes back with it.
+  const leaveOut = (field: string, out: boolean) => {
+    const rest = d.leftOut.filter(k => k !== field)
+    setD(
+      out
+        ? {
+            leftOut: [...rest, field],
+            editing: d.editing === field ? null : d.editing,
+          }
+        : { leftOut: rest }
+    )
+  }
+  const leftCount = item.changes.filter(
+    c => leftOut.includes(c.field) && !fableFields.has(c.field)
+  ).length
 
   // Fields edited beyond what a change proposes (Bryce, 5 Oct 2026: "I
   // want a way of editing other random fields too"), each a row under the
@@ -3667,15 +10247,44 @@ function Detail({
   const extraEdits: Record<string, string> =
     item.type !== 'Change'
       ? {}
-      : isOpen(item)
+      : draftable
         ? d.edits
-        : item.status === 'Applied' && item.before
-          ? Object.fromEntries(
-              Object.entries(editsAsText(item.edits ?? {})).filter(
-                ([k]) => k in item.before!
-              )
-            )
-          : {}
+        : {
+            ...(item.status === 'Applied' && item.before
+              ? Object.fromEntries(
+                  Object.entries(editsAsText(item.edits ?? {})).filter(
+                    ([k]) => k in item.before!
+                  )
+                )
+              : {}),
+            ...Object.fromEntries(
+              Object.entries(fixText).filter(([k]) => !proposedFields.has(k))
+            ),
+          }
+  // A change to a listing on a page kept in a manual order moves it with
+  // the Position box, which stands in for its Sort field (Bryce, 13 Dec
+  // 2026: "make position appear here"), unless the proposal or Fable
+  // already changes Sort. The box shows once it is asked for (picked from
+  // "Edit another field", or P) or Sort is edited.
+  const placeableChange =
+    item.type === 'Change' &&
+    Boolean(item.targetTable && item.targetRecord) &&
+    keepsOrder(live?.schema ?? []) &&
+    !proposedFields.has(SORT_FIELD) &&
+    !fableFields.has(SORT_FIELD)
+  const [placing, setPlacing] = useState<{
+    id: string
+    open: boolean
+  } | null>(null)
+  const placingNow = placing?.id === item.id ? placing : null
+  const placeShown =
+    placeableChange && (SORT_FIELD in extraEdits || placingNow !== null)
+  // P on a change asks for the box; once it shows, P opens its list.
+  const [seenPlaceFocus, setSeenPlaceFocus] = useState(placeFocus)
+  if (placeFocus !== seenPlaceFocus) {
+    setSeenPlaceFocus(placeFocus)
+    if (placeableChange && !placeShown) setPlacing({ id: item.id, open: true })
+  }
   const extraFields =
     item.type !== 'Change'
       ? []
@@ -3685,12 +10294,71 @@ function Detail({
         ].filter(
           k =>
             !proposedFields.has(k) &&
-            !UNPICKABLE_TYPES.has(types.get(k)?.type ?? '')
+            !fableFields.has(k) &&
+            !UNPICKABLE_TYPES.has(types.get(k)?.type ?? '') &&
+            !(placeableChange && k === SORT_FIELD)
         )
   const extraWas = (k: string): unknown =>
-    isOpen(item) ? live?.fields[k] : item.before?.[k]
+    draftable || !item.before || !(k in item.before)
+      ? live?.fields[k]
+      : item.before[k]
+  // A field Fable changed from the chat: its picture is shown as it is;
+  // anything else can be edited like a field picked with E, from Fable's
+  // value. A decided change shows the edit that went out with it.
+  const fableRow = (c: FableChange) => {
+    if (touchesPicture(c)) {
+      return (
+        <FableChangeRow
+          key={`fable:${c.field}`}
+          change={c}
+          page={item.page}
+          live={live?.fields[c.field]}
+          cap={c.field === cap.field ? cap.cap : undefined}
+        />
+      )
+    }
+    const edit = shownEdits[c.field]
+    return (
+      <ExtraChangeRow
+        key={`fable:${c.field}`}
+        field={c.field}
+        page={item.page}
+        info={types.get(c.field)}
+        was={c.from}
+        fable={c}
+        edit={edit}
+        editing={d.editing === c.field}
+        canEdit={(!revising && draftable) || canFix}
+        cap={c.field === cap.field ? cap.cap : undefined}
+        onEditing={on => setD({ editing: on ? c.field : null })}
+        onFix={fix ? text => fix(c.field, text) : undefined}
+        onEdit={text => {
+          const edits = { ...d.edits }
+          if (text === null) delete edits[c.field]
+          else edits[c.field] = text
+          setD({ editing: null, edits })
+        }}
+      />
+    )
+  }
   // What the picker offers: the record's other fields that can be typed
-  // into, in the table's order.
+  // into, in the table's order. Sort, on a page kept in a manual order, is
+  // Position, with where the listing sits now once the page's order is
+  // read (only when the list is opened: it is a read of the whole page).
+  const [orderFor, setOrderFor] = useState('')
+  const pageOrder = usePageOrder(
+    placeableChange && orderFor === item.id ? item.targetTable : null
+  )
+  const placeNow = (): string =>
+    pageOrder === undefined
+      ? 'Reading the page…'
+      : pageOrder === null
+        ? friendly(show(live?.fields[SORT_FIELD]))
+        : placeText(
+            pageOrder,
+            item.targetRecord ?? '',
+            sortValue(shownFields[SORT_FIELD])
+          )
   const pickable =
     item.type !== 'Change' || !live
       ? null
@@ -3702,17 +10370,24 @@ function Detail({
               !UNPICKABLE_TYPES.has(f.type) &&
               !proposedFields.has(f.name) &&
               !fableFields.has(f.name) &&
-              !extraFields.includes(f.name)
+              !extraFields.includes(f.name) &&
+              !(placeShown && f.name === SORT_FIELD)
           )
-          .map(f => ({
-            name: f.name,
-            value: friendly(show(live.fields[f.name])),
-          }))
+          .map(f =>
+            placeableChange && f.name === SORT_FIELD
+              ? { name: f.name, label: 'Position', value: placeNow() }
+              : { name: f.name, value: friendly(show(live.fields[f.name])) }
+          )
   const pickField = (name: string) => {
+    if (placeableChange && name === SORT_FIELD) {
+      setPlacing({ id: item.id, open: true })
+      return
+    }
     // A box is ticked or unticked at once; anything else opens its editor.
     if (types.get(name)?.type === 'checkbox') {
       const was = live?.fields[name] === true
-      setD({ edits: { ...d.edits, [name]: was ? 'false' : 'true' } })
+      if (fix) fix(name, was ? 'false' : 'true')
+      else setD({ edits: { ...d.edits, [name]: was ? 'false' : 'true' } })
     } else {
       setD({ editing: name })
     }
@@ -3721,10 +10396,47 @@ function Detail({
 
   // An addition to a page kept in a manual order gets the Position
   // picker, which stands in for its Sort field.
-  const placeable =
-    item.type === 'Add' &&
-    (live?.schema ?? []).some(f => f.name === SORT_FIELD && f.type === 'number')
-  const sortWas = (live?.fields ?? item.fields ?? {})[SORT_FIELD]
+  const placeable = item.type === 'Add' && keepsOrder(live?.schema ?? [])
+  const sortWas = shownFields[SORT_FIELD]
+  const unplaced = unplacedAdd(item, live, activeEdits(d))
+  // An open /map addition gets the map strip, which stands in for its x
+  // and y fields. It goes out at the strip's suggested spot unless the
+  // record or the edits already place it.
+  const spotted = wantsSpot(item) && draftable && Boolean(item.targetRecord)
+  const going = spotted
+    ? withSpot(activeEdits(d), live?.fields ?? item.fields ?? {}, spot)
+    : activeEdits(d)
+  const unfilled = unfilledAdd(item, live, going)
+  // Accept as the page shows it. A suggested one carries the "why" note,
+  // when there is one, as its reason (queue-suggest.ts), so Bryce reads it
+  // on his card.
+  const acceptNow = () => {
+    const why = d.note.trim()
+    return act('accept', {
+      edits: withLeftOut(coerceEdits(going, original, types), d.leftOut),
+      keep: fableKept,
+      ...(mode === 'suggest' && why ? { reason: why } : {}),
+    })
+  }
+  // A pressed while one of those is missing: the note saying so flashes
+  // red for a moment (Bryce, 5 Nov 2026). A new key restarts the flash on
+  // each press; it clears when the animation ends, so the note never
+  // flashes just by appearing.
+  const [flash, setFlash] = useState<number | null>(null)
+  const [seenFlash, setSeenFlash] = useState(blockedFlash)
+  if (blockedFlash !== seenFlash) {
+    setSeenFlash(blockedFlash)
+    setFlash(blockedFlash)
+  }
+  const blockedNote = (id: string, text: React.ReactNode) => (
+    <span
+      key={`${id}-${flash ?? 'still'}`}
+      className={`${styles.note} ${flash !== null ? styles.noteFlash : ''}`}
+      onAnimationEnd={() => setFlash(null)}
+    >
+      {text}
+    </span>
+  )
 
   const hasCard =
     item.type === 'Change' && Boolean(item.targetTable && item.targetRecord)
@@ -3738,18 +10450,26 @@ function Detail({
   const excerptBlock = excerpt ? (
     <section className={styles.block}>
       <h3 className={styles.h3}>
-        {item.source === 'Broom' ? 'What Broom found' : 'What they wrote'}
+        {item.source === 'Broom'
+          ? 'What Broom found'
+          : item.source === CHAT_SOURCE
+            ? chatHeading(item.chatBy)
+            : item.filedBy
+              ? filedHeading(item.filedBy)
+              : 'What they wrote'}
       </h3>
       {item.source === 'Broom' ? (
         <div className={styles.finding}>
-          <p className={styles.findingLead}>{splitExcerpt(excerpt).lead}</p>
+          <p className={styles.findingLead}>
+            {linkify(splitExcerpt(excerpt).lead)}
+          </p>
           {splitExcerpt(excerpt).detail && (
             // Broom's evidence, folded away: the summary is what gets
             // read (Bryce, 11 Sept 2026); the rest is there on a click.
             <details className={styles.findingMore}>
               <summary>Details</summary>
               <p className={styles.findingDetail}>
-                {splitExcerpt(excerpt).detail}
+                {linkify(splitExcerpt(excerpt).detail ?? '')}
               </p>
             </details>
           )}
@@ -3770,7 +10490,7 @@ function Detail({
     item.rejectReply || wantsRejectReply(item) ? (
       <section className={styles.block}>
         <h3 className={styles.h3}>
-          Reply{item.replyTo ? ` to ${item.replyTo}` : ''}
+          Reply{item.replyTo ? ` to ${replyWho(item)}` : ''}
         </h3>
         {item.rejectReply?.text &&
           (item.source === 'Discord' ? (
@@ -3791,9 +10511,7 @@ function Detail({
                 {item.sourceLink ? (
                   <>
                     {' '}
-                    <a href={item.sourceLink} target="_blank" rel="noreferrer">
-                      on Discord
-                    </a>
+                    <a href={discordAppLink(item.sourceLink)}>on Discord</a>
                   </>
                 ) : (
                   ' on Discord'
@@ -3840,10 +10558,13 @@ function Detail({
     item.rejectDrafts,
     d.mode === 'reject' ? d.focusChip : null
   )
+  // The box exists for an open item with someone to reply to who doesn't
+  // already have a decline; it shows once there is a decline to put in it
+  // (one written for a reason, an edit, or Fable's from the chat).
+  const hasDeclineBox =
+    isOpen(item) && Boolean(item.replyTo) && !item.declinedBefore
   const showDecline =
-    isOpen(item) &&
-    Boolean(item.replyTo) &&
-    (declineChip !== null || d.decline !== null)
+    hasDeclineBox && (declineChip !== null || d.decline !== null)
   const declineFromReason =
     d.mode === 'reject' && d.other.trim() !== '' && d.decline === null
   const declineText =
@@ -3855,6 +10576,11 @@ function Detail({
         <p className={styles.note}>
           Fable writes this one from your reason when you reject.
         </p>
+      ) : item.source === 'Discord' ? (
+        // The same box as the accept's Discord reply above it: click to
+        // copy, no typing here (Bryce, 15 Oct 2026: "why do these have
+        // different buttons?").
+        <CopyBox text={declineText} />
       ) : d.editingDecline ? (
         <textarea
           ref={fitToText}
@@ -3873,6 +10599,7 @@ function Detail({
             }
           }}
           onBlur={e => {
+            if (leftThePage(e)) return
             const text = e.target.value
             setD({
               editingDecline: false,
@@ -3893,12 +10620,18 @@ function Detail({
       )}
       {!declineFromReason && (
         <p className={styles.note}>
-          {d.decline !== null || !declineChip
-            ? 'Reject saves this'
-            : `Reject for “${declineChip}” saves this`}
-          {item.source === 'Discord'
-            ? ' here to copy into Discord. Nothing is sent.'
-            : ' as a Gmail draft. Nothing is sent.'}
+          {mode === 'suggest' ? (
+            suggestReplyNote(item)
+          ) : (
+            <>
+              {d.decline !== null || !declineChip
+                ? 'Reject'
+                : `Reject for “${declineChip}”`}
+              {item.source === 'Discord'
+                ? ' copies this, ready to paste in Discord. Nothing is sent.'
+                : ' saves this as a Gmail draft. Nothing is sent.'}
+            </>
+          )}
         </p>
       )}
     </section>
@@ -3911,7 +10644,9 @@ function Detail({
           {showDecline
             ? `Reply if you ${item.type === 'Add' ? 'publish' : 'accept'}`
             : 'Reply draft'}
-          {item.replyTo ? `${showDecline ? ' ·' : ''} to ${item.replyTo}` : ''}
+          {item.replyTo
+            ? `${showDecline ? ' ·' : ''} to ${replyWho(item)}`
+            : ''}
           {item.source === 'Discord' &&
             d.reply !== null &&
             d.reply !== item.replyDraft && (
@@ -3943,7 +10678,11 @@ function Detail({
                 e.currentTarget.blur()
               }
             }}
-            onBlur={e => setD({ editingReply: false, reply: e.target.value })}
+            onBlur={e => {
+              if (!leftThePage(e)) {
+                setD({ editingReply: false, reply: e.target.value })
+              }
+            }}
           />
         ) : (
           <ReplyDraft
@@ -3953,7 +10692,20 @@ function Detail({
             onEdit={() => setD({ editingReply: true })}
           />
         )}
-        {item.source !== 'Discord' && (
+        {item.source === 'Discord' ? (
+          isOpen(item) && (
+            <p className={styles.note}>
+              {mode === 'suggest' ? (
+                suggestReplyNote(item)
+              ) : (
+                <>
+                  {acceptLabel(item, activeEdits(d), d.leftOut)} copies this,
+                  ready to paste in Discord. Nothing is sent.
+                </>
+              )}
+            </p>
+          )
+        ) : (
           <p className={styles.note}>
             {item.replyStatus === 'Saved' ? (
               <>
@@ -3971,7 +10723,11 @@ function Detail({
             ) : item.replyStatus === 'Failed' ? (
               `The draft could not be saved${item.error ? `: ${item.error}` : '.'}`
             ) : isOpen(item) ? (
-              `${acceptLabel(item)} saves this as a Gmail draft. Nothing is sent.`
+              mode === 'suggest' ? (
+                suggestReplyNote(item)
+              ) : (
+                `${acceptLabel(item, activeEdits(d), d.leftOut)} saves this as a Gmail draft. Nothing is sent.`
+              )
             ) : (
               replyLabel(item)
             )}
@@ -3980,26 +10736,403 @@ function Detail({
       </section>
     ) : null
 
-  const replyBlock =
-    item.status === 'Rejected' ? (
-      rejectReplyBlock
-    ) : acceptBlock || declineBlock ? (
-      <div className={styles.replies}>
-        {acceptBlock}
-        {declineBlock}
-      </div>
+  // A Form row the Mac could write no reply for says why, where the draft
+  // would be, instead of leaving the spot empty (Bryce, 8 Oct 2026: "please
+  // tell me in the listing (same place)").
+  const noReplyBlock =
+    item.noReply && !item.replyDraft ? (
+      <section className={styles.block}>
+        <h3 className={styles.h3}>No reply draft</h3>
+        <p className={styles.note}>
+          {item.noReply === 'no email'
+            ? 'The form came in without an email address, so there’s no one to reply to.'
+            : 'The form left an email address, but its Airtable notification isn’t in Gmail, so there’s no thread to reply in yet. The Mac looks again every 6 hours.'}
+        </p>
+      </section>
     ) : null
+
+  // He already answered them by hand in the request's thread: no draft on
+  // either decision, and the item says so where the replies would be (Bryce,
+  // 12 Oct 2026, after a second decline nearly went to someone he had
+  // already answered).
+  const alreadyBlock = item.alreadyReplied ? (
+    <section className={styles.block}>
+      <h3 className={styles.h3}>
+        Already replied{item.replyTo ? ` to ${item.replyTo}` : ''}
+      </h3>
+      <p className={styles.note}>
+        You replied by hand on {item.alreadyReplied.date}
+        {item.alreadyReplied.link && (
+          <>
+            {' · '}
+            <a href={item.alreadyReplied.link} target="_blank" rel="noreferrer">
+              see your reply
+            </a>
+          </>
+        )}
+        {isOpen(item)
+          ? `, so ${acceptLabel(item)} and Reject save no new draft.`
+          : ', so no new draft was saved.'}
+      </p>
+    </section>
+  ) : null
+
+  // Brought back after a decline with no word from them since: they have
+  // the decline, and a second one never goes (Bryce, 20 Oct 2026).
+  const declinedBlock =
+    item.declinedBefore && isOpen(item) ? (
+      <section className={styles.block}>
+        <h3 className={styles.h3}>If you reject it again</h3>
+        <p className={styles.note}>
+          They already have your decline
+          {item.declinedBefore.date ? ` from ${item.declinedBefore.date}` : ''},
+          so Reject saves no new draft.
+        </p>
+      </section>
+    ) : null
+
+  const replyBlock = alreadyBlock ? (
+    alreadyBlock
+  ) : item.status === 'Rejected' ? (
+    (rejectReplyBlock ?? noReplyBlock)
+  ) : acceptBlock || declineBlock || declinedBlock ? (
+    <div className={styles.replies}>
+      {acceptBlock}
+      {declineBlock ?? declinedBlock}
+    </div>
+  ) : (
+    noReplyBlock
+  )
+
+  // A declined addition the Mac deleted a day later: only its saved copy
+  // is left until Reopen rebuilds it.
+  const recordGone =
+    !isOpen(item) && item.declined && item.status !== 'Rejected'
+
+  // Brought back after a decline (queue-reopen.ts): their reply on top,
+  // with Fable's one line on whether it changes the call; or, when Bryce
+  // reopened it himself, how it came back.
+  const pushback = isOpen(item) ? item.pushback : null
+  // Back from "Review again in a week" (Bryce, 20 Oct 2026: "I need to know
+  // if something is coming back a week later").
+  const back = backFrom(item)
+  // A question he asked them before deciding (queue-asked.ts): their answer
+  // on top once it is in; until then, where the question stands.
+  const question = isOpen(item) ? askedNow(item) : null
+  const asked = item.asked
+  const reviewed = question === 'answered' ? reviewNow(item) : null
+  // Fable's review with their answer goes at the foot of the chat, in the
+  // order things happened, and the review the item showed before it stays
+  // at the panel's head (Bryce, 25 Nov 2026, on Fangcun AI: "The original
+  // review should be at the top"). Null for a review the Mac kept no
+  // pair for: that one is still the panel's head, as before.
+  const answered = answeredReview(item)
+  // A chat panel on this item: the Mac's, or else the team's.
+  const teamChat = chatAgent === null ? chatTeam : null
+  const chatShown = chatAgent !== null || teamChat !== null
+  // With no chat panel on this item (the Mac went away, say), no panel can
+  // say its reply ended: nothing is being written here, as far as this
+  // page can tell.
+  useEffect(() => {
+    if (!chatShown) onReplying?.(null)
+  }, [chatShown, item.id, onReplying])
+  const answeredWhere = chatShown
+    ? 'at the bottom of the chat'
+    : 'under the first one'
+  // "Open in Gmail" for this person: the Mac's links are into the owner's
+  // Gmail, so a teammate's searches their own (queue-source.ts, mailHref).
+  const gmail = (
+    link: string | null,
+    person: { from: string | null } | { to: string | null },
+    at: string | null
+  ) => mailHref({ link, owner, mailbox, person, at })
+  const answerLink = asked?.answer
+    ? gmail(asked.answer.link, { from: asked.answer.from }, asked.answer.at)
+    : null
+  const sentLink = asked
+    ? gmail(asked.sentLink, { to: asked.to }, asked.sentAt)
+    : null
+  const askedBlock =
+    !question || !asked ? null : question === 'answered' && asked.answer ? (
+      <section className={`${styles.block} ${styles.pushback}`}>
+        <h3 className={`${styles.h3} ${styles.withIcon}`}>
+          <Icon src={ICON.requests} size={12} />
+          {asked.answer.who || 'They'} answered your question
+          {asked.answer.at && (
+            <span className={styles.when}>{ago(asked.answer.at)}</span>
+          )}
+          {answerLink && (
+            <a
+              className={styles.pushbackLink}
+              href={answerLink}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Open in Gmail
+            </a>
+          )}
+        </h3>
+        {asked.text && (
+          <p className={styles.found}>
+            <span className={styles.foundLabel}>You asked</span> {asked.text}
+          </p>
+        )}
+        <p className={styles.pushbackText}>
+          {asked.answer.text ||
+            'Their email has no text of its own. Open it in Gmail.'}
+        </p>
+        {reviewed && (
+          <p className={styles.pushbackTake}>
+            <span className={styles.withIcon}>
+              <Icon src={ICON.stars} size={12} />
+              Fable
+            </span>{' '}
+            {reviewed === 'done'
+              ? answered
+                ? `reviewed it again with their answer · the new review is ${answeredWhere}`
+                : 'reviewed it again with their answer, so the verdict here is the new one'
+              : 'is reviewing it again with their answer…'}
+          </p>
+        )}
+      </section>
+    ) : (
+      <>
+        <p className={`${styles.note} ${styles.withIcon} ${styles.returnNote}`}>
+          <Icon
+            src={
+              question === 'draft'
+                ? ICON.mail
+                : question === 'waiting'
+                  ? ICON.sent
+                  : ICON.timer
+            }
+            size={12}
+          />
+          {question === 'draft'
+            ? 'Your question is saved as a draft in Gmail, not sent yet · once you send it, this item waits out of the way until they answer'
+            : question === 'waiting'
+              ? `Waiting on them · you asked on ${dayMonth(asked.sentAt as string)} · it comes back when ${asked.elsewhere ? 'you paste their answer into the chat' : 'they answer'}, or on ${dayMonth(waitEnds(asked, addedDates(item)) as string)} if they don't`
+              : `No answer · you asked on ${dayMonth(asked.sentAt as string)} and they haven't replied`}
+          {sentLink && (
+            <a
+              className={styles.pushbackLink}
+              href={sentLink}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Open in Gmail
+            </a>
+          )}
+        </p>
+        {asked.text && (
+          <p className={styles.found}>
+            <span className={styles.foundLabel}>You asked</span> {asked.text}
+          </p>
+        )}
+      </>
+    )
+  // Looking back on a decided item: the question he waited on before
+  // deciding, how long, and whether they answered (queue-asked.ts,
+  // waitedBefore).
+  const waited = isOpen(item) ? null : waitedBefore(item)
+  // Their answer once they gave one, else the question he sent.
+  const waitedAnswer = waited?.answered ? waited.asked.answer : null
+  const waitedLink = waited
+    ? ((waitedAnswer
+        ? gmail(waitedAnswer.link, { from: waitedAnswer.from }, waitedAnswer.at)
+        : null) ??
+      gmail(waited.asked.sentLink, { to: waited.asked.to }, waited.sentAt))
+    : null
+  const waitedBlock = waited ? (
+    <section className={`${styles.block} ${styles.pushback}`}>
+      <h3 className={`${styles.h3} ${styles.withIcon}`}>
+        <Icon src={ICON.timer} size={12} />
+        {waited.days === null
+          ? 'You waited on them before deciding'
+          : `You waited ${waitedFor(waited.days)} on them before deciding`}
+        {waitedLink && (
+          <a
+            className={styles.pushbackLink}
+            href={waitedLink}
+            target="_blank"
+            rel="noreferrer"
+          >
+            Open in Gmail
+          </a>
+        )}
+      </h3>
+      <p className={styles.found}>
+        <span className={styles.foundLabel}>
+          You asked on {dayMonth(waited.sentAt)}
+        </span>{' '}
+        {waited.asked.text || 'Your question has no text of its own.'}
+      </p>
+      {waited.answered && waited.asked.answer ? (
+        <>
+          <p className={styles.found}>
+            <span className={styles.foundLabel}>
+              {waited.asked.answer.who || 'They'} answered
+              {waited.asked.answer.at
+                ? ` on ${dayMonth(waited.asked.answer.at)}`
+                : ''}
+            </span>
+          </p>
+          <p className={styles.pushbackText}>
+            {waited.asked.answer.text ||
+              'Their email has no text of its own. Open it in Gmail.'}
+          </p>
+        </>
+      ) : (
+        <p className={styles.found}>
+          <span className={styles.foundLabel}>No answer</span>{' '}
+          {waited.endedAt
+            ? `by the time you decided on ${dayMonth(waited.endedAt)}`
+            : 'before you decided'}
+        </p>
+      )}
+    </section>
+  ) : null
+  const pushbackLink = pushback
+    ? gmail(pushback.link, { from: pushback.from }, pushback.at)
+    : null
+  const returnBlock = pushback ? (
+    <section className={`${styles.block} ${styles.pushback}`}>
+      <h3 className={`${styles.h3} ${styles.withIcon}`}>
+        <Icon src={ICON.requests} size={12} />
+        {pushback.name || pushback.from || 'They'} replied to your decline
+        {pushback.at && <span className={styles.when}>{ago(pushback.at)}</span>}
+        {pushbackLink && (
+          <a
+            className={styles.pushbackLink}
+            href={pushbackLink}
+            target="_blank"
+            rel="noreferrer"
+          >
+            Open in Gmail
+          </a>
+        )}
+      </h3>
+      <p className={styles.pushbackText}>{pushback.text}</p>
+      <p className={styles.pushbackTake}>
+        <span
+          className={`${styles.withIcon} ${
+            pushback.changes === 'yes'
+              ? styles.yes
+              : pushback.changes === 'no'
+                ? styles.no
+                : pushback.changes === 'unsure'
+                  ? styles.maybe
+                  : ''
+          }`}
+        >
+          <Icon src={ICON.stars} size={12} />
+          Fable
+        </span>{' '}
+        {pushback.take ?? 'is reading their reply…'}
+      </p>
+    </section>
+  ) : item.reopened && isOpen(item) ? (
+    <p className={`${styles.note} ${styles.withIcon} ${styles.returnNote}`}>
+      <Icon src={ICON.reopen} size={12} />
+      Brought back {ago(item.reopened.at)}
+      {item.reopened.rebuilt
+        ? ' · the listing was rebuilt from the saved copy, unpublished'
+        : ''}
+      {item.reopened.logo === 'wanted'
+        ? ' · Fable is finding its logo'
+        : item.reopened.logo === 'none'
+          ? ' · no logo found, add one before Publish'
+          : ''}
+    </p>
+  ) : back ? (
+    <p className={`${styles.note} ${styles.withIcon} ${styles.returnNote}`}>
+      <Icon src={ICON.clock} size={12} />
+      Back after a week · you set it aside on {dayMonth(back)}
+      {item.type === 'Add' && item.targetRecord
+        ? ' · Fable reviewed it again'
+        : ' · not checked again since'}
+    </p>
+  ) : null
 
   // The side panel: the verdict with its reasons, and under it the chat
   // with Fable (when the Mac agent is up), which is there for every item.
   const hasVerdict = Boolean(item.verdict) || item.reasons.length > 0
-  const showAside = hasVerdict || chatAgent !== null
+  // What Fable checked on public pages before its verdict on a requested
+  // change (queue-checked.ts). A rule has none.
+  const checked = item.type === 'Rule' ? [] : (item.checked ?? [])
+  const showAside = hasVerdict || checked.length > 0 || chatShown
   // Where Comb found the listing: the "Source:" line of its own Airtable
   // comment, read here as it is in Airtable (Bryce, 17 Sept 2026).
   const found =
     item.source === 'Comb' && item.sourceExcerpt
       ? foundLabel(item.sourceExcerpt)
       : null
+  const foundHref =
+    item.source === 'Comb' && item.sourceExcerpt
+      ? foundLink(item.sourceExcerpt)
+      : null
+  // The post is what Q opens, so its key sits beside it.
+  const foundText = foundHref ? (
+    <>
+      <a
+        className={styles.foundLink}
+        href={foundHref}
+        target="_blank"
+        rel="noreferrer"
+      >
+        {found}
+      </a>
+      {source?.kind !== 'saved' && <kbd>Q</kbd>}
+    </>
+  ) : (
+    found
+  )
+  // A saved copy in place of a source this person can't open: a button in
+  // the head, and the copy itself under it (queue-source.ts).
+  const saved = source?.kind === 'saved' ? source : null
+  const savedSays = saved ? savedWords(saved.place) : null
+  const privateLink = (url: string | null | undefined) =>
+    Boolean(saved && url && !onHost(url, 'airtable.com') && url !== saved.href)
+  // Where Q takes this person when it isn't the owner's own link: a
+  // teammate's own copy of a form's email, in their Gmail. The head's link
+  // to that email goes there too.
+  const ownHref =
+    source?.kind === 'link' && source.href !== sourceHref(item)
+      ? source.href
+      : null
+  const savedBlock =
+    saved && savedSays && sourceShown ? (
+      <section className={styles.block} data-saved-source>
+        <h3 className={styles.h3}>{savedSays.heading}</h3>
+        <p className={styles.note}>
+          {saved.text
+            ? savedSays.note
+            : saved.place === 'form'
+              ? savedSays.note
+              : 'No copy was saved. Use Ask Bryce if you need to see it.'}
+        </p>
+        {saved.text && (
+          <blockquote className={`${styles.quote} ${styles.savedText}`}>
+            {saved.text}
+          </blockquote>
+        )}
+        {saved.href && savedSays.linkLabel && (
+          <p className={styles.note}>
+            <a
+              className={styles.withIcon}
+              href={saved.href}
+              target="_blank"
+              rel="noreferrer"
+            >
+              <Icon src={linkIcon(saved.href)} size={12} />
+              {savedSays.linkLabel}
+            </a>
+          </p>
+        )}
+      </section>
+    ) : null
+
+  const nav = navPage(item)
 
   return (
     <div
@@ -4016,38 +11149,122 @@ function Detail({
         )}
         <div className={styles.detailHead}>
           <div className={styles.pills}>
-            <span className={styles.pill}>
-              <Icon src={sourceIcon(item)} size={12} />
-              {item.source}
-            </span>
+            {/* Every rule's source is Teach (all 210 rule rows by
+                11 Dec 2026), so a rule shows its rulebook in its place
+                (Bryce: "Is the teach part redundant?"). */}
+            {isRule(item) ? (
+              <RuleBookTag item={item} />
+            ) : (
+              <span className={styles.source}>
+                <Icon src={sourceIcon(item)} size={12} />
+                {teamFinder(item)
+                  ? `Team find · ${sourceWord(item)}`
+                  : item.source}
+              </span>
+            )}
             {/* The verdict heads the panel on the right, so it is not
                 repeated here. */}
-            {item.page && (
+            {/* Not on a rule: its page is only where the decision that
+                taught it was made, and most rules apply on every page
+                (Bryce, 11 Dec 2026: "surely some rules apply to multiple
+                resource pages"). How it came about names that page. */}
+            {item.page && !isRule(item) && (
               // The live page, landing on this record's card (every card
               // carries its record id as an anchor) so the change can be
               // checked on the site.
               <a
-                className={styles.pageTag}
+                className={nav ? styles.pageNav : styles.pageTag}
                 href={livePageUrl(item)}
                 target="_blank"
                 rel="noreferrer"
-                title="Opens the live card and copies the listing's name (D)"
+                title="Opens the live card and copies the listing's name"
                 onClick={() => copyListingName(item)}
               >
-                {pageLabel(item)}
+                {nav ? (
+                  // A small copy of the page's item in the site's nav
+                  // (Bryce, 29 Oct 2026), with "recurring" where the nav
+                  // shows its count.
+                  <>
+                    <span className={styles.pageTagIcon}>
+                      <Icon
+                        className="color-teal-800"
+                        src={`/images/icons/${nav.icon}`}
+                        size={12}
+                      />
+                    </span>
+                    {nav.title}
+                    {item.targetTable === RECURRING_TABLE && (
+                      <span className={styles.pageTagNote}>recurring</span>
+                    )}
+                  </>
+                ) : (
+                  pageLabel(item)
+                )}
+                <kbd>D</kbd>
               </a>
             )}
             <span className={styles.when}>{ago(item.createdAt)}</span>
             <div className={styles.links}>
-              {item.sourceLink && (
+              {/* A form's own link is its record in Airtable; the email it
+                  arrived as sits beside it, and is what Q opens. When the
+                  row's own link already IS that email (a correction the Mac
+                  turned into a new listing), the button below opens it, so
+                  this one is left out rather than shown twice (Bryce,
+                  18 Nov 2026: "There are two buttons here"). */}
+              {saved && savedSays && (
+                <button
+                  type="button"
+                  className={`${styles.linkButton} ${styles.withIcon}`}
+                  aria-expanded={sourceShown}
+                  onClick={() => onSourceShown(!sourceShown)}
+                >
+                  <Icon
+                    src={
+                      saved.place === 'dm' || saved.place === 'discord'
+                        ? ICON.discord
+                        : saved.place === 'slack'
+                          ? ICON.external
+                          : ICON.mail
+                    }
+                    size={12}
+                  />
+                  {savedSays.heading}
+                  <kbd>Q</kbd>
+                </button>
+              )}
+              {item.emailLink &&
+                item.emailLink !== item.sourceLink &&
+                !privateLink(item.emailLink) &&
+                sourceHref(item) === item.emailLink && (
+                  <a
+                    href={ownHref ?? item.emailLink}
+                    target="_blank"
+                    rel="noreferrer"
+                    className={styles.withIcon}
+                  >
+                    <Icon src={linkIcon(item.emailLink)} size={12} />
+                    {linkLabel(item.emailLink)}
+                    <kbd>Q</kbd>
+                  </a>
+                )}
+              {item.sourceLink && !privateLink(item.sourceLink) && (
                 <a
-                  href={item.sourceLink}
+                  href={
+                    ownHref && sourceHref(item) === item.sourceLink
+                      ? ownHref
+                      : item.sourceLink
+                  }
                   target="_blank"
                   rel="noreferrer"
                   className={styles.withIcon}
                 >
                   <Icon src={linkIcon(item.sourceLink)} size={12} />
                   {linkLabel(item.sourceLink)}
+                  {/* Q opens the email or Discord message, never Airtable;
+                      a Comb find's Q is its Source link instead. */}
+                  {!saved && sourceHref(item) === item.sourceLink && (
+                    <kbd>Q</kbd>
+                  )}
                 </a>
               )}
             </div>
@@ -4056,26 +11273,76 @@ function Detail({
               with no panel it sits here instead. */}
           {found && !showAside && (
             <p className={styles.found}>
-              <span className={styles.foundLabel}>Source</span> {found}
+              <span className={styles.foundLabel}>Source</span> {foundText}
             </p>
           )}
           {/* With a card on show the heading only repeats what Broom found
               (or the record's name), so it is left out. */}
           {!showsCard && (
-            <h2 className={styles.title}>{splitTitle(item).heading}</h2>
+            <h2 className={styles.title}>
+              {isRule(item) ? bareRuleTitle(item) : splitTitle(item).heading}
+            </h2>
           )}
         </div>
 
+        {returnBlock}
+        {savedBlock}
+
+        {/* Keyed by the item so its state starts afresh on another one.
+            The field picker further down is keyed the same way and sits
+            beside this card, so each says what it is: two children of one
+            parent must not share a key. */}
+        <ForBryceCard
+          key={`for-bryce:${item.id}`}
+          item={item}
+          asking={askingFor === item.id}
+          onAsking={on => setAskingFor(on ? item.id : null)}
+          onForBryce={onForBryce}
+          focusTick={askFocus}
+          note={d.note}
+          onNote={readOnly ? undefined : note => setDraft({ note })}
+          noteTick={noteTick}
+          onSendBack={onSendBack ?? undefined}
+        />
+        {askedBlock}
+        {waitedBlock}
+        {item.passed && isOpen(item) && (
+          <p
+            className={`${styles.note} ${styles.withIcon} ${styles.returnNote}`}
+          >
+            <Icon src={ICON.clock} size={12} />
+            Passed · it {item.passed.how} on {passedDay(item.passed.on)}, before
+            you decided it · only the reply is left, so Reject it with a reason
+            to draft their decline
+          </p>
+        )}
+
         {/* The record as the site shows it, with the proposed change laid
-            over it, so the effect of Accept is visible. */}
+            over it, so the effect of Accept is visible. A field Fable already
+            changed is left as the record holds it – Apply keeps Fable's – so
+            the card does not show a proposal that will never land (12 Oct
+            2026: AI Safety Purdue's card kept the proposed wordmark after
+            Fable had put the bare mark on the listing). */}
         {hasCard && (
           <div className={styles.cardRow}>
             <SitePreview
               table={item.targetTable ?? ''}
               record={item.targetRecord ?? ''}
               edits={{
-                ...Object.fromEntries(item.changes.map(c => [c.field, c.to])),
-                ...editsToSave(),
+                ...Object.fromEntries(
+                  item.changes
+                    .filter(
+                      c =>
+                        !fableFields.has(c.field) && !leftOut.includes(c.field)
+                    )
+                    .map(c => [c.field, c.to])
+                ),
+                // An applied change shows the edits that went out with it.
+                ...(isOpen(item)
+                  ? editsToSave()
+                  : item.status === 'Applied'
+                    ? item.edits
+                    : null),
               }}
             />
             <div className={styles.cardRowText}>{excerptBlock}</div>
@@ -4103,21 +11370,33 @@ function Detail({
           (live || item.fields) && (
             <>
               <div className={styles.cardRow}>
-                <SitePreview
-                  table={item.targetTable ?? ''}
-                  record={item.targetRecord ?? ''}
-                  edits={editsToSave()}
-                />
+                {recordGone ? (
+                  // No card to build: the record is gone.
+                  <section className={styles.block}>
+                    <p className={styles.note}>
+                      The listing was deleted a day after the decline; these are
+                      its fields as saved then. Reopen rebuilds it.
+                    </p>
+                  </section>
+                ) : (
+                  <SitePreview
+                    table={item.targetTable ?? ''}
+                    record={item.targetRecord ?? ''}
+                    edits={editsToSave()}
+                  />
+                )}
                 <Fields
                   part="main"
                   item={item}
-                  fields={live?.fields ?? item.fields ?? {}}
+                  fields={shownFields}
                   schema={live?.schema ?? []}
                   fable={fableFields}
+                  flagged={flagged}
                   onImage={onImage}
                   d={d}
                   setD={setD}
                   readOnly={readOnly}
+                  onFix={fix}
                 />
               </div>
               {placeable && (
@@ -4128,9 +11407,17 @@ function Detail({
                   name={splitTitle(item).name ?? item.title}
                   value={SORT_FIELD in d.edits ? d.edits[SORT_FIELD] : sortWas}
                   edited={SORT_FIELD in d.edits}
-                  canEdit={!revising && isOpen(item)}
+                  canEdit={(!revising && draftable) || canFix}
+                  unseen={!placeSeen && !fix && !(SORT_FIELD in d.edits)}
+                  onOpen={fix ? undefined : onPlaceSeen}
                   focusTick={placeFocus}
                   onChange={sort => {
+                    if (fix) {
+                      if (sort !== sortValue(sortWas)) {
+                        fix(SORT_FIELD, String(sort))
+                      }
+                      return
+                    }
                     // Back where the record has it is not an edit.
                     const edits = { ...d.edits }
                     if (sort === sortValue(sortWas)) delete edits[SORT_FIELD]
@@ -4142,118 +11429,229 @@ function Detail({
               <Fields
                 part="rest"
                 item={item}
-                fields={live?.fields ?? item.fields ?? {}}
+                fields={shownFields}
                 schema={live?.schema ?? []}
                 fable={fableFields}
-                omit={placeable ? SORT_FIELD : undefined}
+                flagged={flagged}
+                omit={[
+                  ...(placeable ? [SORT_FIELD] : []),
+                  ...(spotted && !recordGone ? ['x', 'y'] : []),
+                ]}
                 onImage={onImage}
                 d={d}
                 setD={setD}
                 readOnly={readOnly}
+                onFix={fix}
               />
+              {spotted && !recordGone && item.targetRecord && (
+                <MapSpot
+                  // One strip for every /map addition, so the map is not
+                  // drawn again on each (MapSpot.tsx).
+                  key="map-spot"
+                  record={item.targetRecord}
+                  {...pinOf(
+                    shownFields,
+                    d.edits,
+                    splitTitle(item).name ?? item.title
+                  )}
+                  spot={spotOf(shownFields, activeEdits(d))}
+                  edited={'x' in d.edits || 'y' in d.edits}
+                  claimed={claimed}
+                  canEdit={!revising}
+                  focusTick={spotFocus}
+                  onSuggest={onSpot}
+                  onMove={to =>
+                    setD({
+                      edits: { ...d.edits, x: String(to.x), y: String(to.y) },
+                    })
+                  }
+                  onReset={() => {
+                    const edits = { ...d.edits }
+                    delete edits.x
+                    delete edits.y
+                    setD({ edits })
+                  }}
+                />
+              )}
             </>
           )}
 
         {item.type === 'Change' &&
           (nothingToApply &&
           fableChanges.length === 0 &&
-          extraFields.length === 0 ? (
+          extraFields.length === 0 &&
+          !placeShown ? (
             <p className={styles.note}>
-              No field change proposed. Accept says the flag was right and you
-              have dealt with it, and clears it in Airtable; Reject clears it as
-              wrong; edit a field yourself; or ask Fable for a change.
+              {item.source === 'Broom'
+                ? 'No field change proposed. Accept says the flag was right and you have dealt with it, and clears it in Airtable; Reject clears it as wrong; edit a field yourself; or ask Fable for a change.'
+                : item.targetRecord
+                  ? 'No field change proposed. Edit a field yourself or ask Fable for a change; Mark done once you have dealt with it another way; Reject if nothing needs doing.'
+                  : 'No listing matched, so there is nothing to change here. Ask Fable which listing it is and to fix it, or fix it in Airtable, then Mark done; Reject if nothing needs doing.'}
             </p>
           ) : (
-            <div className={styles.diff}>
-              {item.changes.map(c => (
-                <div key={c.field} className={styles.diffRow}>
-                  <span className={styles.label}>
-                    <FieldIcon
+            // The rows keep a column for their crosses while they can show.
+            <div
+              className={`${styles.diff} ${canChange ? styles.droppable : ''}`}
+            >
+              {item.changes.map(c => {
+                // A proposed field Fable has since changed on the record
+                // shows Fable's value in its place, once; Accept keeps it.
+                if (fableFields.has(c.field)) {
+                  return fableRow(fableFields.get(c.field)!)
+                }
+                if (gone.includes(c.field)) {
+                  return (
+                    <LeftOutRow
+                      key={c.field}
+                      change={c}
+                      edit={undefined}
                       page={item.page}
-                      name={c.field}
-                      value={show(c.to)}
-                      size={12}
+                      live={undefined}
+                      open={false}
+                      onPutBack={null}
+                      mark="column deleted"
                     />
-                    {c.field}
-                  </span>
-                  <span className={styles.from}>
-                    {(() => {
-                      const pic = pictureOf(c.from, live?.fields[c.field], {
-                        pictureField: touchesPicture(c),
-                        open: isOpen(item),
-                      })
-                      return pic ? (
-                        <Picture key={pic.url ?? ''} {...pic} />
-                      ) : (
-                        friendly(show(c.from))
-                      )
-                    })()}
-                  </span>
-                  <span className={styles.arrow}>
-                    <Icon src={ICON.arrow} size={12} />
-                  </span>
-                  <span className={styles.to}>
-                    {(() => {
-                      // A proposed picture is shown, not its JSON, and
-                      // is not typed over: it is taken or refused whole.
-                      if (c.field in d.edits || d.editing === c.field) {
-                        return null
+                  )
+                }
+                if (leftOut.includes(c.field)) {
+                  return (
+                    <LeftOutRow
+                      key={c.field}
+                      change={c}
+                      edit={draftable ? d.edits[c.field] : undefined}
+                      page={item.page}
+                      live={live?.fields[c.field]}
+                      open={draftable}
+                      onPutBack={
+                        canChange
+                          ? () => leaveOut(c.field, false)
+                          : canFix && !LISTING_SWITCHES.has(c.field)
+                            ? () => fixWith({ [c.field]: c.to })
+                            : null
                       }
-                      const pic = pictureOf(c.to, null, {
-                        pictureField: touchesPicture(c),
-                      })
-                      return pic ? (
-                        <Picture key={pic.url ?? ''} {...pic} />
-                      ) : null
-                    })() ??
-                      (d.editing === c.field ? (
-                        <textarea
-                          ref={fitToText}
-                          onInput={e => fitToText(e.currentTarget)}
-                          className={styles.input}
-                          rows={2}
-                          autoFocus
-                          defaultValue={d.edits[c.field] ?? show(c.to)}
-                          onKeyDown={e => {
-                            if (e.key === 'Escape') {
-                              e.preventDefault()
-                              setD({ editing: null })
-                            } else if (isDoneKey(e)) {
-                              e.preventDefault()
-                              e.currentTarget.blur()
-                            }
-                          }}
-                          onBlur={e => {
-                            // Closing the box without changing anything is
-                            // not an edit.
-                            const text = e.target.value
-                            const edits = { ...d.edits }
-                            if (text === show(c.to)) delete edits[c.field]
-                            else edits[c.field] = text
-                            setD({ editing: null, edits })
-                          }}
-                        />
-                      ) : (
-                        <EditableValue
-                          text={friendly(
-                            c.field in d.edits ? d.edits[c.field] : show(c.to)
-                          )}
-                          edited={c.field in d.edits}
-                          canEdit={!revising}
-                          onEdit={() => setD({ editing: c.field })}
-                        />
-                      ))}
-                  </span>
-                </div>
-              ))}
-              {fableChanges.map(c => (
-                <FableChangeRow
-                  key={`fable:${c.field}`}
-                  change={c}
-                  page={item.page}
-                  live={live?.fields[c.field]}
-                />
-              ))}
+                    />
+                  )
+                }
+                return (
+                  <div key={c.field} className={styles.diffRow}>
+                    <span className={styles.label}>
+                      <FieldIcon
+                        page={item.page}
+                        name={c.field}
+                        value={show(c.to)}
+                        size={12}
+                      />
+                      {c.field}
+                    </span>
+                    <span className={styles.from}>
+                      {(() => {
+                        const pic = pictureOf(c.from, live?.fields[c.field], {
+                          pictureField: touchesPicture(c),
+                          open: draftable,
+                        })
+                        return pic ? (
+                          <Picture
+                            key={pic.url ?? ''}
+                            {...pic}
+                            onWhite={showsOnWhite(c.field)}
+                          />
+                        ) : (
+                          friendly(show(c.from))
+                        )
+                      })()}
+                    </span>
+                    <span className={styles.arrow}>
+                      <Icon src={ICON.arrow} size={12} />
+                    </span>
+                    <span className={styles.to}>
+                      {(() => {
+                        // A proposed picture is shown, not its JSON, and
+                        // is not typed over: it is taken or refused whole.
+                        if (c.field in shownEdits || d.editing === c.field) {
+                          return null
+                        }
+                        const pic = pictureOf(c.to, null, {
+                          pictureField: touchesPicture(c),
+                        })
+                        return pic ? (
+                          <Picture
+                            key={pic.url ?? ''}
+                            {...pic}
+                            onWhite={showsOnWhite(c.field)}
+                          />
+                        ) : null
+                      })() ??
+                        (d.editing === c.field ? (
+                          <FieldEditor
+                            info={types.get(c.field)}
+                            value={shownEdits[c.field] ?? editText(c.to)}
+                            cap={c.field === cap.field ? cap.cap : undefined}
+                            onCancel={() => setD({ editing: null })}
+                            onSave={text => {
+                              if (fix) {
+                                setD({ editing: null })
+                                if (
+                                  text !==
+                                  (shownEdits[c.field] ?? editText(c.to))
+                                ) {
+                                  fix(c.field, text)
+                                }
+                                return
+                              }
+                              // Closing the box without changing anything is
+                              // not an edit.
+                              const edits = { ...d.edits }
+                              if (text === editText(c.to)) delete edits[c.field]
+                              else edits[c.field] = text
+                              setD({ editing: null, edits })
+                            }}
+                          />
+                        ) : (
+                          <>
+                            <EditableValue
+                              text={friendly(
+                                c.field in shownEdits
+                                  ? shownEdits[c.field]
+                                  : show(c.to)
+                              )}
+                              edited={c.field in shownEdits}
+                              mark={
+                                <EditedByFable
+                                  change={c}
+                                  source={item.source}
+                                />
+                              }
+                              canEdit={
+                                canChange ||
+                                (canFix && !LISTING_SWITCHES.has(c.field))
+                              }
+                              onEdit={() => setD({ editing: c.field })}
+                            />
+                            {c.field === cap.field && (
+                              <Counted
+                                text={
+                                  c.field in shownEdits
+                                    ? shownEdits[c.field]
+                                    : show(c.to)
+                                }
+                                cap={cap.cap}
+                              />
+                            )}
+                          </>
+                        ))}
+                    </span>
+                    {canChange && d.editing !== c.field && (
+                      <DropButton
+                        field={c.field}
+                        onDrop={() => leaveOut(c.field, true)}
+                      />
+                    )}
+                  </div>
+                )
+              })}
+              {fableChanges
+                .filter(c => !proposedFields.has(c.field))
+                .map(fableRow)}
               {extraFields.map(k => (
                 <ExtraChangeRow
                   key={`extra:${k}`}
@@ -4263,9 +11661,10 @@ function Detail({
                   was={extraWas(k)}
                   edit={extraEdits[k]}
                   editing={d.editing === k}
-                  canEdit={!revising}
+                  canEdit={canChange || canFix}
                   cap={k === cap.field ? cap.cap : undefined}
                   onEditing={on => setD({ editing: on ? k : null })}
+                  onFix={fix ? text => fix(k, text) : undefined}
                   onEdit={text => {
                     const edits = { ...d.edits }
                     if (text === null) delete edits[k]
@@ -4277,86 +11676,320 @@ function Detail({
             </div>
           ))}
 
-        {item.type === 'Change' && (
+        {placeShown && item.targetTable && item.targetRecord && (
+          <Position
+            key={`place:${item.id}`}
+            table={item.targetTable}
+            record={item.targetRecord}
+            name={splitTitle(item).name ?? item.title}
+            value={
+              SORT_FIELD in extraEdits
+                ? extraEdits[SORT_FIELD]
+                : shownFields[SORT_FIELD]
+            }
+            edited={SORT_FIELD in extraEdits}
+            canEdit={canChange || canFix}
+            tag="This"
+            verb={fix ? 'Saving' : 'Applying'}
+            openOnMount={placingNow?.open ?? false}
+            onOpen={() => {
+              if (placingNow?.open) setPlacing({ id: item.id, open: false })
+            }}
+            focusTick={placeFocus}
+            onChange={sort => {
+              if (fix) {
+                if (sort !== sortValue(shownFields[SORT_FIELD])) {
+                  fix(SORT_FIELD, String(sort))
+                }
+                return
+              }
+              // Back where the listing has it is not an edit.
+              const edits = { ...d.edits }
+              if (sort === sortValue(live?.fields[SORT_FIELD])) {
+                delete edits[SORT_FIELD]
+              } else edits[SORT_FIELD] = String(sort)
+              setD({ edits })
+            }}
+          />
+        )}
+
+        {gone.length > 0 && (
+          <p className={styles.note}>
+            {item.status === 'Applied'
+              ? goneNote(item.targetTable ?? '', gone)
+              : `Apply leaves ${gone.join(', ')} out: ${
+                  gone.length === 1 ? 'that column is' : 'those columns are'
+                } no longer in Airtable.`}
+          </p>
+        )}
+
+        {/* A correction no listing matched has no fields to pick from. */}
+        {item.type === 'Change' && Boolean(item.targetRecord) && (
           <FieldPicker
-            key={item.id}
+            key={`field-picker:${item.id}`}
             fields={pickable}
-            canEdit={!revising}
+            canEdit={!revising || canFix}
             focusTick={fieldFocus}
             onPick={pickField}
+            onOpen={placeableChange ? () => setOrderFor(item.id) : undefined}
           />
         )}
 
         {item.type === 'Rule' && (
-          <section className={styles.block}>
-            <h3 className={styles.h3}>What changes for the bots</h3>
-            <p className={styles.summary}>
-              {item.summary ?? 'No summary was written for this rule.'}
-            </p>
-            {item.appliesTo && (
-              <p className={styles.note}>Applies to: {item.appliesTo}</p>
-            )}
-          </section>
+          <RuleCard
+            key={`rule:${item.id}`}
+            item={item}
+            internal={d.keepInternal ?? item.rulePublicChoice === 'internal'}
+            onInternal={keepInternal => setD({ keepInternal })}
+            disabled={d.busy || !isOpen(item)}
+            publicEdit={
+              onSavePublic && !readOnly && isOpen(item)
+                ? publicEditOf(d, setD, onSavePublic)
+                : null
+            }
+            wordingEdit={
+              onSaveRule && !readOnly && isOpen(item)
+                ? wordingEditOf(d, setD, onSaveRule)
+                : null
+            }
+          />
         )}
 
         {(hasCard || !excerptBlock) && replyBlock}
 
-        {(item.error || d.error) && (
-          <p className={styles.error}>{d.error ?? item.error}</p>
+        {(item.error || d.error || fixNow?.error) && (
+          <p className={styles.error}>
+            {fixNow?.error ?? d.error ?? item.error}
+          </p>
         )}
+
+        <History
+          key={`history:${item.id}`}
+          item={item}
+          record={item.type === 'Rule' ? null : item.targetRecord}
+          onOpen={onOpenRow}
+        />
       </div>
 
       {showAside && (
+        // Colored only by a verdict: a Rule's bullets are the lessons it was
+        // learned from, not a "Don't publish" (Bryce, 13 Oct 2026).
         <aside
-          className={`${styles.detailAside} ${hasVerdict ? verdictClass(item) : ''}`}
+          className={`${styles.detailAside} ${item.verdict ? verdictClass(item) : ''}`}
           data-chat-scroll
         >
           {found && (
             <div className={styles.asideFound}>
               <span className={styles.verdictKicker}>Source</span>
-              <span>{found}</span>
+              <span>{foundText}</span>
             </div>
           )}
-          {item.verdict && (
-            <div className={styles.verdictHead}>
-              <span className={styles.verdictKicker}>Fable says</span>
-              <span className={`${styles.verdictBig} ${styles.withIcon}`}>
-                <Icon src={verdictIcon(item)} size={16} />
-                {verdictWord(item)}
-              </span>
+          {(answered ||
+            item.verdict ||
+            (item.type === 'Rule'
+              ? ruleReasonsShown(item.reasons)
+              : item.reasons
+            ).length > 0 ||
+            checked.length > 0) && (
+            // Fable's verdict and its reasons in a box of their own: the
+            // chat can change them, so they must not read as one more
+            // message in it (Bryce, 9 Dec 2026).
+            <div className={styles.verdictBox}>
+              {answered ? (
+                // The review before their answer, in its own color when the one
+                // with their answer (the panel's color) differs from it.
+                <>
+                  <div
+                    className={`${styles.verdictHead} ${
+                      answered.before.verdict !== item.verdict
+                        ? verdictClass(answered.before)
+                        : ''
+                    }`}
+                  >
+                    <span className={styles.verdictKicker}>Fable says</span>
+                    <span className={`${styles.verdictBig} ${styles.withIcon}`}>
+                      <Icon src={verdictIcon(answered.before)} size={16} />
+                      {verdictWord(answered.before)}
+                    </span>
+                    <span className={styles.verdictRevised}>
+                      {answered.after.verdict === answered.before.verdict
+                        ? `Reviewed again with their answer, ${answeredWhere}`
+                        : `Changed to “${verdictWord(answered.after)}” with their answer, ${answeredWhere}`}
+                    </span>
+                  </div>
+                  <ul className={styles.reasons}>
+                    {answered.before.reasons.map((r, i) => (
+                      <li key={i}>{r}</li>
+                    ))}
+                  </ul>
+                </>
+              ) : (
+                item.verdict && (
+                  <div className={styles.verdictHead}>
+                    <span className={styles.verdictKicker}>
+                      {item.flagUndo ? 'Fable now says' : 'Fable says'}
+                      {/* When its last review ran (9 Dec 2026, Bryce: "put a
+                      thing showing when the last pass was"); after two
+                      weeks the Mac has Fable look again. */}
+                      {item.reviewedAt && (
+                        <span
+                          className={`${styles.when} ${styles.kickerWhen}`}
+                          title={reviewedTitle(item.reviewedAt)}
+                        >
+                          reviewed {ago(item.reviewedAt)}
+                        </span>
+                      )}
+                    </span>
+                    <span className={`${styles.verdictBig} ${styles.withIcon}`}>
+                      <Icon src={verdictIcon(item)} size={16} />
+                      {verdictWord(item)}
+                    </span>
+                    {flagRevisedNote(item) && (
+                      <span className={styles.verdictRevised}>
+                        {flagRevisedNote(item)}
+                      </span>
+                    )}
+                  </div>
+                )
+              )}
+              {!answered &&
+                item.reasons.length > 0 &&
+                (item.type === 'Rule' ? (
+                  // A rule's bullets are the decisions it was learned from,
+                  // under a heading that folds them away. Its key must differ
+                  // from the Chat's below (a sibling keyed by the item id):
+                  // sharing one left every rule visited stacked in the panel
+                  // (18 Oct 2026).
+                  <RuleReasons
+                    key={`reasons:${item.id}`}
+                    reasons={item.reasons}
+                  />
+                ) : (
+                  <ul className={styles.reasons}>
+                    {item.reasons.map((r, i) => (
+                      <li key={i}>{r}</li>
+                    ))}
+                  </ul>
+                ))}
+              {checked.length > 0 && (
+                // Keyed by the item, so a claim opened on one item does not
+                // stay open on the next.
+                <Checked key={`checked:${item.id}`} claims={checked} />
+              )}
             </div>
           )}
-          {item.reasons.length > 0 && (
-            <ul className={styles.reasons}>
-              {item.reasons.map((r, i) => (
-                <li key={i}>{r}</li>
-              ))}
-            </ul>
+          {flagCheck && (
+            <FieldFlags
+              check={flagCheck}
+              live={flagLive}
+              edits={d.edits}
+              canEdit={!revising}
+              canEditField={canFlagField}
+              cap={descriptionCap(item)}
+              onSetEdits={edits => setD({ edits })}
+              pictureNow={pictureNow}
+              prepared={item.preparedLogos ?? []}
+              renderPicture={(url, name) => (
+                <Picture
+                  key={url ?? name ?? ''}
+                  url={url}
+                  fallback={null}
+                  name={name}
+                />
+              )}
+              onUsePicture={async flag => {
+                onImage(
+                  flag.field,
+                  await writePicture(
+                    item.id,
+                    flag.field,
+                    { prepared: flag.to.file },
+                    'upload'
+                  )
+                )
+              }}
+              onUndoPicture={async flag => {
+                const urls = await undoPicture(item.id, flag.field)
+                if (urls) onImage(flag.field, urls)
+              }}
+              canUndoPicture={field => {
+                const st = imageStash.get(`${item.id}/${field}`)
+                return Boolean(st && !st.redo)
+              }}
+            />
           )}
-          {chatAgent && (
+          {/* With the Mac off there is no chat: the review with their
+              answer goes under the first one instead. */}
+          {answered && !chatShown && (
+            <AnsweredReviewCard
+              review={answered.after}
+              item={item}
+              decided={decidedOf(item)}
+              onFlag={onFlag}
+            />
+          )}
+          {chatShown && (
             <Chat
               key={item.id}
               item={item}
               agent={chatAgent}
+              team={teamChat}
+              teammates={chatTeammates}
+              // Bryce checks first (queue-suggest.ts): what the chat puts
+              // on the page goes with their suggestion, and while one of
+              // theirs waits on the item nothing on it changes.
+              checkFirst={mode === 'suggest'}
+              locked={locked}
               edits={d.edits}
               reply={d.reply ?? item.replyDraft}
+              decline={
+                hasDeclineBox ? { text: declineText, edited: d.decline } : null
+              }
+              // Whether a field can be edited at all, open or not: a
+              // decided item's cards stay, read-only (`decided`).
               canEditField={k =>
-                isOpen(item) &&
                 !HOUSEKEEPING.test(k) &&
                 !COMPUTED_TYPES.has(types.get(k)?.type ?? '')
               }
+              decided={decidedOf(item)}
+              // A decision waiting for Fable's reply was made on the item
+              // as it was: whatever the chat puts on it stops that decision
+              // (queue-chat-replying.ts).
               onSetEdits={edits => {
-                if (isOpen(item)) setD({ edits })
+                if (isOpen(item) && !locked) {
+                  setD({ edits })
+                  if (replyWait) onWaitOverrun?.()
+                }
               }}
               onSetReply={text => {
-                if (isOpen(item)) setD({ reply: text })
+                if (isOpen(item) && !locked) {
+                  setD({ reply: text })
+                  if (replyWait) onWaitOverrun?.()
+                }
+              }}
+              onSetDecline={text => {
+                if (isOpen(item) && !locked) {
+                  setD({ decline: text, editingDecline: false })
+                  if (replyWait) onWaitOverrun?.()
+                }
               }}
               onWrote={onWrote}
+              onRowChanged={onRowChanged}
+              onReplying={onReplying}
+              onFlag={onFlag}
               onFableChanges={list => {
-                setFable({ id: item.id, list })
-                if (list.length) onFable?.()
+                // The same list again (every history load sends one) keeps
+                // the state as it is, so the page does not re-render for it.
+                setFable(prev =>
+                  prev.id === item.id &&
+                  JSON.stringify(prev.list) === JSON.stringify(list)
+                    ? prev
+                    : { id: item.id, list }
+                )
+                onFable?.(list.map(c => c.field))
               }}
               focusTick={chatFocus}
+              dictate={chatAgent !== null && chatDictate}
             />
           )}
         </aside>
@@ -4367,31 +12000,84 @@ function Detail({
           // A decision opened from Done today: what was decided, and Undo.
           <div className={styles.buttons}>
             <span
-              className={`${styles.withIcon} ${item.status === 'Rejected' ? styles.no : styles.yes}`}
+              className={`${styles.withIcon} ${isRejected(item) ? styles.no : styles.yes}`}
             >
-              <Icon
-                src={item.status === 'Rejected' ? ICON.x : ICON.check}
-                size={12}
-              />
+              <Icon src={doneIcon(item)} size={12} />
               {doneLabel(item)}
             </span>
+            {later && <span className={styles.note}>{laterNote(item)}</span>}
             {item.rejectReason && (
               <span className={styles.note}>{item.rejectReason}</span>
             )}
             {replyLabel(item) && (
               <span className={styles.note}>{replyLabel(item)}</span>
             )}
-            <span className={styles.note}>{ago(item.decidedAt)}</span>
-            {onUndo && (
+            <span className={styles.note}>
+              {ago(decidedAtOf(item))}
+              <DecidedBy item={item} lead=" · " />
+            </span>
+            {item.reopening && <ReopeningTag reopening={item.reopening} />}
+            {askButton}
+            {onReopen && takeBack(item) === 'reopen' ? (
               <button
                 className={styles.ghost}
                 disabled={undoing}
-                onClick={onUndo}
+                onClick={onReopen}
+                title="Bring it back: the listing is rebuilt if it was deleted"
               >
+                <Icon src={ICON.reopen} size={12} />
+                {undoing ? 'Reopening…' : 'Reopen'} <kbd>B</kbd>
+              </button>
+            ) : (
+              onUndo &&
+              takeBack(item) === 'undo' && (
+                <button
+                  className={styles.ghost}
+                  disabled={undoing}
+                  onClick={onUndo}
+                >
+                  <Icon src={ICON.undo} size={12} />
+                  {undoing ? 'Undoing…' : 'Undo'}
+                </button>
+              )
+            )}
+          </div>
+        ) : replyWait ? (
+          <div className={styles.buttons}>
+            <span className={`${styles.note} ${styles.withIcon}`}>
+              <Icon src={ICON.timer} size={12} />
+              {replyWait}. If the reply changes this item, it comes back to you
+              instead.
+            </span>
+            {onCancelWait && (
+              <button className={styles.ghost} onClick={onCancelWait}>
                 <Icon src={ICON.undo} size={12} />
-                {undoing ? 'Undoing…' : 'Undo'}
+                Cancel
               </button>
             )}
+          </div>
+        ) : lockedFb && !lockedMine ? (
+          <p className={styles.note}>
+            {`${firstName(lockedFb.by)} suggested ${suggestWord(lockedFb.did, item.type)} · waiting for ${CHECKER_NAME}. It can’t be changed until ${CHECKER_NAME} decides it.`}
+          </p>
+        ) : lockedFb ? (
+          <div className={styles.buttons}>
+            <span className={styles.note}>
+              You suggested {suggestWord(lockedFb.did, item.type)} · waiting for{' '}
+              {CHECKER_NAME}. Take it back to change anything.
+            </span>
+            <button
+              className={styles.ghost}
+              disabled={d.busy}
+              onClick={() =>
+                void onForBryce('withdraw').then(
+                  error => error && setD({ error })
+                )
+              }
+            >
+              <Icon src={ICON.undo} size={12} />
+              Take back
+            </button>
           </div>
         ) : readOnly ? (
           <p className={styles.note}>
@@ -4403,8 +12089,98 @@ function Detail({
             <Icon src={ICON.timer} size={12} />
             Claude is revising this{item.note ? ` (“${item.note}”)` : ''}.
           </p>
+        ) : d.mode === 'delete' ? (
+          <div className={`${styles.panel} ${motion.fade}`}>
+            <p className={styles.note}>
+              {mode === 'suggest'
+                ? `Suggest deleting it? Nothing is deleted until ${CHECKER_NAME} confirms.`
+                : deleteAsk(item)}
+            </p>
+            <div className={styles.buttons}>
+              <button
+                autoFocus
+                className={`${styles.button} ${styles.danger}`}
+                disabled={d.busy}
+                onClick={() => act('delete')}
+              >
+                <Icon src={ICON.trash} size={12} />
+                {d.busy
+                  ? mode === 'suggest'
+                    ? 'Suggesting…'
+                    : 'Deleting…'
+                  : mode === 'suggest'
+                    ? 'Suggest delete'
+                    : 'Delete for good'}{' '}
+                <kbd>↵</kbd>
+              </button>
+              <button
+                className={styles.ghost}
+                disabled={d.busy}
+                onClick={() => setD({ mode: 'idle' })}
+              >
+                Cancel <kbd>Esc</kbd>
+              </button>
+              {replyHolds && !d.busy && blockedNote('reply', REPLY_HOLDS)}
+            </div>
+          </div>
+        ) : d.mode === 'why' ? (
+          // Bryce checks first: why it should go, before a suggested Publish
+          // or Apply (Bryce, 5 Dec 2026), as a reject carries its reason.
+          // The note shows on his card in From Rob. Optional (Bryce, 7 Dec
+          // 2026: "make the Accept text box … optional, not necessary"):
+          // Enter and the button suggest with or without one, and an empty
+          // note sends no reason. Its own key: React would otherwise reuse
+          // the idle bar's note box in this place, and the box would open
+          // without the cursor in it.
+          <div key="why" className={`${styles.panel} ${motion.fade}`}>
+            <input
+              autoFocus
+              className={`${styles.input} ${styles.whyNote}`}
+              value={d.note}
+              disabled={d.busy}
+              placeholder={`Why? A short note for ${CHECKER_NAME} (optional)`}
+              aria-label={`Why, a short note for ${CHECKER_NAME} (optional)`}
+              onChange={e => setD({ note: e.target.value })}
+              onKeyDown={e => {
+                if (e.key === 'Enter') {
+                  e.preventDefault()
+                  if (!d.busy) acceptNow()
+                } else if (e.key === 'Escape' && !d.busy) {
+                  e.stopPropagation()
+                  setD({ mode: 'idle' })
+                }
+              }}
+            />
+            <div className={styles.buttons}>
+              <button
+                className={`${styles.button} ${styles.primary}`}
+                disabled={d.busy}
+                onClick={acceptNow}
+              >
+                <Icon
+                  src={item.type === 'Add' ? ICON.plus : ICON.check}
+                  size={12}
+                />
+                {d.busy
+                  ? 'Suggesting…'
+                  : suggestLabel(
+                      mode,
+                      acceptLabel(item, activeEdits(d), d.leftOut)
+                    )}{' '}
+                <kbd>↵</kbd>
+              </button>
+              <button
+                className={styles.ghost}
+                disabled={d.busy}
+                onClick={() => setD({ mode: 'idle' })}
+              >
+                Cancel <kbd>Esc</kbd>
+              </button>
+              {replyHolds && !d.busy && blockedNote('reply', REPLY_HOLDS)}
+            </div>
+          </div>
         ) : d.mode === 'reject' ? (
-          <div className={styles.panel}>
+          <div className={`${styles.panel} ${motion.fade}`}>
             <div className={styles.chips}>
               {item.rejectChips.map((chip, i) => (
                 // Picking a reason IS the rejection: no Confirm step after
@@ -4427,43 +12203,45 @@ function Detail({
                   <span>{chip}</span>
                 </button>
               ))}
-              {/* Focused as the panel opens, so a reason can be typed
-                  straight away (Bryce, 24 Sept 2026). While it is still
-                  empty the number keys keep picking a chip, and Esc
-                  cancels the reject as it does outside the box. */}
-              <input
-                autoFocus
-                className={`${styles.input} ${styles.other}`}
-                placeholder="Other reason…"
+              <RejectReason
+                control={reasonRef}
                 value={d.other}
-                onChange={e => setD({ other: e.target.value, chip: null })}
-                onKeyDown={e => {
-                  if (e.metaKey || e.ctrlKey || e.altKey) return
-                  const chip = d.other
-                    ? undefined
-                    : item.rejectChips[Number(e.key) - 1]
-                  if (/^[1-9]$/.test(e.key) && chip && !d.busy) {
-                    e.preventDefault()
-                    setD({ chip })
-                    rejectWith(chip)
-                  } else if (e.key === 'Enter' && !d.busy) {
-                    e.preventDefault()
-                    rejectWith(null)
-                  } else if (e.key === 'Escape' && !d.busy) {
-                    e.stopPropagation()
-                    setD({ mode: 'idle', chip: null, other: '' })
-                  }
+                onChange={other => setD({ other, chip: null })}
+                chips={item.rejectChips}
+                busy={d.busy}
+                agent={chatDictate ? chatAgent : null}
+                itemId={item.id}
+                onPick={chip => {
+                  setD({ chip })
+                  rejectWith(chip)
                 }}
+                onReject={typed => {
+                  if (typed !== undefined) setD({ other: typed, chip: null })
+                  rejectWith(null, typed)
+                }}
+                onCancel={() => setD({ mode: 'idle', chip: null, other: '' })}
               />
             </div>
             <div className={styles.buttons}>
               <button
                 className={`${styles.button} ${styles.danger}`}
                 disabled={d.busy}
-                onClick={() => rejectWith(null)}
+                // While the reason box listens, its words go in first.
+                onClick={() =>
+                  reasonRef.current
+                    ? reasonRef.current.reject()
+                    : rejectWith(null)
+                }
               >
                 <Icon src={ICON.x} size={12} />
-                {d.busy ? 'Rejecting…' : 'Confirm reject'} <kbd>↵</kbd>
+                {d.busy
+                  ? mode === 'suggest'
+                    ? 'Suggesting…'
+                    : 'Rejecting…'
+                  : mode === 'suggest'
+                    ? 'Suggest reject'
+                    : 'Confirm reject'}{' '}
+                <kbd>↵</kbd>
               </button>
               <button
                 className={styles.ghost}
@@ -4472,20 +12250,56 @@ function Detail({
               >
                 Cancel <kbd>Esc</kbd>
               </button>
+              {replyHolds && !d.busy && blockedNote('reply', REPLY_HOLDS)}
             </div>
           </div>
         ) : (
           <div className={styles.buttons}>
+            {mode === 'suggest' && (
+              <input
+                className={`${styles.input} ${styles.suggestNote}`}
+                value={d.note}
+                disabled={d.busy}
+                placeholder={`Note for ${CHECKER_NAME}, optional`}
+                aria-label={`Note for ${CHECKER_NAME}`}
+                onChange={e => setD({ note: e.target.value })}
+              />
+            )}
             <button
               className={`${styles.button} ${styles.primary}`}
-              disabled={d.busy}
-              onClick={() => act('accept', { edits: editsToSave() })}
+              disabled={
+                d.busy ||
+                Boolean(item.passed) ||
+                unplaced ||
+                unfilled.length > 0
+              }
+              title={
+                item.passed
+                  ? passedBlock(item.passed)
+                  : unplaced
+                    ? NO_PLACE
+                    : unfilled.length > 0
+                      ? fillFirst(unfilled)
+                      : undefined
+              }
+              // Bryce checks first: it asks why first (the panel above).
+              onClick={() =>
+                mode === 'suggest' ? setD({ mode: 'why' }) : acceptNow()
+              }
             >
               <Icon
                 src={item.type === 'Add' ? ICON.plus : ICON.check}
                 size={12}
               />
-              {d.busy ? 'Applying…' : acceptLabel(item, d.edits)} <kbd>A</kbd>
+              {d.busy
+                ? mode === 'suggest'
+                  ? 'Suggesting…'
+                  : 'Applying…'
+                : suggestLabel(
+                    mode,
+                    acceptLabel(item, activeEdits(d), d.leftOut)
+                  )}{' '}
+              <kbd>A</kbd>
             </button>
             <button
               className={`${styles.button} ${styles.danger}`}
@@ -4493,12 +12307,85 @@ function Detail({
               onClick={() => setD({ mode: 'reject' })}
             >
               <Icon src={ICON.x} size={12} />
-              Reject <kbd>R</kbd>
+              {suggestLabel(mode, 'Reject')} <kbd>R</kbd>
             </button>
-            {editCount > 0 && (
+            {/* Someone else's suggestion: back to them to change, with the
+                note above, instead of a decision (queue-suggest.ts,
+                SentBack). */}
+            {onSendBack && sendBackTo && (
+              <button
+                className={styles.ghost}
+                disabled={d.busy}
+                title={`Back to ${firstName(sendBackTo.by)} with your note, to change and suggest again. Nothing changes on the site.`}
+                onClick={onSendBack}
+              >
+                <Icon src={ICON.sendBack} size={12} />
+                {/* Without "to Rob", so the bar keeps to one line (Bryce,
+                    11 Dec 2026); the card above and the tooltip name him. */}
+                Send back <kbd>B</kbd>
+              </button>
+            )}
+            <button
+              className={styles.ghost}
+              disabled={d.busy}
+              title="Out of the list for a week, then back for another look"
+              onClick={() => act('later')}
+            >
+              <Icon src={ICON.clock} size={12} />
+              {suggestLabel(mode, 'Review again in a week')} <kbd>W</kbd>
+            </button>
+            {waitChoice(item) && (
+              <button
+                className={styles.ghost}
+                disabled={d.busy}
+                title={
+                  waitChoice(item) === 'stop'
+                    ? 'Back in its place in the list now'
+                    : "You've asked them something outside email: out of the list until you paste their answer into the chat"
+                }
+                onClick={() => onWait(waitChoice(item) === 'wait')}
+              >
+                <Icon src={ICON.sent} size={12} />
+                {waitChoice(item) === 'stop'
+                  ? 'Stop waiting'
+                  : 'Waiting on them'}{' '}
+                <kbd>G</kbd>
+              </button>
+            )}
+            <button
+              className={styles.ghost}
+              disabled={d.busy}
+              title="Gone for good, as if deleted in Airtable: no reply, nothing for Fable to learn, no Undo"
+              onClick={() => setD({ mode: 'delete' })}
+            >
+              <Icon src={ICON.trash} size={12} />
+              {suggestLabel(mode, 'Delete')} <kbd>X</kbd>
+            </button>
+            {askButton}
+            {replyHolds &&
+              !recordWaits &&
+              !d.busy &&
+              blockedNote('reply', REPLY_HOLDS)}
+            {recordWaits && !d.busy && blockedNote('record', RECORD_NOT_READ)}
+            {item.passed &&
+              !d.busy &&
+              blockedNote('passed', passedBlock(item.passed))}
+            {!item.passed &&
+              unplaced &&
+              !d.busy &&
+              blockedNote(
+                'place',
+                <>
+                  Pick its position on the page first <kbd>P</kbd>
+                </>
+              )}
+            {!item.passed &&
+              unfilled.length > 0 &&
+              !d.busy &&
+              blockedNote('fill', fillFirst(unfilled))}
+            {leftCount > 0 && (
               <span className={styles.note}>
-                {editCount === 1 ? '1 edit goes' : `${editCount} edits go`} with
-                it
+                {leftCount === 1 ? '1 field' : `${leftCount} fields`} left out
               </span>
             )}
           </div>
@@ -4526,25 +12413,12 @@ function isImageList(v: unknown): v is string[] {
   )
 }
 
-// Fields nobody edits from here: Airtable's own bookkeeping by name, and
-// any column Airtable computes (formulas, lookups, counts, timestamps) by
-// type. Left out of the list (Bryce, 11 Sept 2026: "only the fields I may
-// plausibly want to edit").
-const HOUSEKEEPING =
-  /^(created|date added|last modified|created time|record id|submitter's email)$/i
-const COMPUTED_TYPES = new Set([
-  'formula',
-  'rollup',
-  'lookup',
-  'multipleLookupValues',
-  'count',
-  'autoNumber',
-  'createdTime',
-  'lastModifiedTime',
-  'createdBy',
-  'lastModifiedBy',
-  'button',
-])
+// Fields nobody edits from here (HOUSEKEEPING, COMPUTED_TYPES: Airtable's
+// own bookkeeping by name, and any column Airtable computes by type) are
+// left out of the list. The two rules are in queue-fields.ts, which the
+// site reads too when it works out what this page showed of a record.
+/** Accept and Undo set these; a fix after the decision leaves them be. */
+const LISTING_SWITCHES = new Set(['Publish?', 'Hide?'])
 
 // The icon the site's own card draws beside a field's value, so the grid
 // reads the way the card does (Bryce, 17 Sept 2026: "where we have icons
@@ -4574,8 +12448,16 @@ const SHARED_ICONS: Record<string, string> = {
   category: 'category',
 }
 const PAGE_ICONS: Record<string, Record<string, string>> = {
-  '/funding': { type: 'tag' },
+  // The card shows the deadline inside the open status line.
+  '/funding': {
+    type: 'tag',
+    deadline: 'form-check',
+    'who can apply': 'team',
+    'grant size (display)': 'grant-size',
+  },
+  '/advisors': { "who it's for": 'team', 'focus areas': 'target' },
   '/founders': { type: 'tag' },
+  '/map': { category: 'tag' },
   '/media-channels': { type: 'computer' },
   '/self-study': { type: 'type', 'course type': 'type' },
 }
@@ -4615,6 +12497,17 @@ function fieldIcon(
       ? '/images/icons/form-check.svg'
       : '/images/icons/form-pause.svg'
   }
+  if (page === '/funding' && key === 'application status') {
+    return FUNDER_STATUS_ICONS[value] ?? null
+  }
+  if (page === '/map' && key === 'status') {
+    return value === 'Active'
+      ? MAP_STATUS_ICONS.active
+      : MAP_STATUS_ICONS.inactive
+  }
+  if (page === '/advisors' && key === 'applications') {
+    return ADVISOR_APPLICATIONS_ICONS[value] ?? null
+  }
   const file = PAGE_ICONS[page ?? '']?.[key] ?? SHARED_ICONS[key]
   return file ? `/images/icons/${file}.svg` : null
 }
@@ -4643,7 +12536,7 @@ function typePills(
   return (
     <span className={styles.typePills}>
       {types.map(t => (
-        // The site's colour class names its variable: color-orange → --orange.
+        // The site's colour class names its variable: color-orange-300 → --orange-300.
         <span
           key={t}
           className={styles.typePill}
@@ -4700,6 +12593,33 @@ function isBlank(v: unknown): boolean {
   )
 }
 
+/** The mark on a proposed field whose value Fable's review changed from
+ *  what the flag asked for (Bryce, 28 Nov 2026, on Concordia AI, where
+ *  Broom asked for three categories and Fable kept two: "put edited by
+ *  Fable next to the field that Fable edited"); hovering it shows what the
+ *  flag asked for. */
+function EditedByFable({
+  change,
+  source,
+}: {
+  change: ProposedChange
+  source: string
+}) {
+  if (change.asked === undefined) return null
+  return (
+    <em
+      className={styles.byFable}
+      title={`${source} asked for: ${
+        touchesPicture(change)
+          ? 'another picture'
+          : friendly(show(change.asked))
+      }`}
+    >
+      edited by Fable
+    </em>
+  )
+}
+
 /** The mark on a field Fable changed straight in Airtable from the chat;
  *  hovering it shows what the field held before. */
 function ByFable({ change }: { change?: FableChange }) {
@@ -4716,23 +12636,35 @@ function ByFable({ change }: { change?: FableChange }) {
   )
 }
 
-/** A field Fable changed on the listing from the chat, among a change's
- *  fields: it is on the record already, so it is shown, not edited, and
- *  Accept does not write it again. */
+/** A picture Fable changed on the listing from the chat, among a change's
+ *  fields (in the place of the proposed one when the proposal names it):
+ *  it is on the record already, so it is shown, not edited, and Accept
+ *  neither writes it again nor writes the proposal over it. Fable's other
+ *  fields are ExtraChangeRows, which can be edited. */
 function FableChangeRow({
   change,
   page,
   live,
+  cap,
 }: {
   change: FableChange
   page: string | null
   /** The record's field now, for a fresh link to the new picture. */
   live: unknown
+  cap?: number
 }) {
   const pictureField = touchesPicture(change)
   const side = (v: unknown, open: boolean) => {
     const pic = pictureOf(v, live, { pictureField, open })
-    return pic ? <Picture key={pic.url ?? ''} {...pic} /> : friendly(show(v))
+    return pic ? (
+      <Picture
+        key={pic.url ?? ''}
+        {...pic}
+        onWhite={showsOnWhite(change.field)}
+      />
+    ) : (
+      friendly(show(v))
+    )
   }
   return (
     <div className={styles.diffRow}>
@@ -4753,10 +12685,91 @@ function FableChangeRow({
         {side(change.to, true)}
         <em
           className={styles.byFable}
-          title="Fable changed this in Airtable from the chat, so it is on the record already."
+          title="Fable changed this in Airtable from the chat, so it is on the record already. Apply keeps it."
         >
           by Fable
         </em>
+        {cap !== undefined && <Counted text={show(change.to)} cap={cap} />}
+      </span>
+    </div>
+  )
+}
+
+/** A proposed field left out with the cross (Bryce, 15 Oct 2026: "I want
+ *  to be able to delete a suggested field change"): what the listing keeps
+ *  reads as it is, the proposal is crossed out, and Put back brings it back
+ *  while the item is open. Accept does not write it. A field whose column
+ *  is no longer in Airtable reads the same way, marked "column deleted",
+ *  with nothing to put back. */
+function LeftOutRow({
+  change,
+  edit,
+  page,
+  live,
+  open,
+  onPutBack,
+  mark = 'left out',
+}: {
+  change: ProposedChange
+  /** The page's edit to the proposed value, kept for Put back. */
+  edit: string | undefined
+  page: string | null
+  /** The record's field now, for a fresh link to the picture it keeps. */
+  live: unknown
+  open: boolean
+  /** Null when it cannot come back: view only. On an applied change it
+   *  writes the proposed value onto the listing now. */
+  onPutBack: (() => void) | null
+  /** Why it is not written, beside the crossed-out value. */
+  mark?: string
+}) {
+  const pictureField = touchesPicture(change)
+  const from = pictureOf(change.from, live, { pictureField, open })
+  const value = edit ?? change.to
+  const to = pictureOf(value, null, { pictureField })
+  return (
+    <div className={`${styles.diffRow} ${styles.leftOut}`}>
+      <span className={styles.label}>
+        <FieldIcon
+          page={page}
+          name={change.field}
+          value={show(change.from)}
+          size={12}
+        />
+        {change.field}
+      </span>
+      <span className={styles.from}>
+        {from ? (
+          <Picture
+            key={from.url ?? ''}
+            {...from}
+            onWhite={showsOnWhite(change.field)}
+          />
+        ) : (
+          friendly(show(change.from))
+        )}
+      </span>
+      <span className={styles.arrow}>
+        <Icon src={ICON.arrow} size={12} />
+      </span>
+      <span className={styles.to}>
+        <span className={styles.leftOutValue}>
+          {to ? (
+            <Picture
+              key={to.url ?? ''}
+              {...to}
+              onWhite={showsOnWhite(change.field)}
+            />
+          ) : (
+            friendly(show(value))
+          )}
+        </span>
+        <em className={styles.leftOutMark}>{mark}</em>
+        {onPutBack && (
+          <button type="button" className={styles.putBack} onClick={onPutBack}>
+            {open ? 'Put back' : 'Apply now'}
+          </button>
+        )}
       </span>
     </div>
   )
@@ -4782,24 +12795,32 @@ function editText(v: unknown): string {
 
 /** A field edited beyond what a change proposes: what the record holds,
  *  the arrow, and the edit, which opens its field's own editor on a click
- *  and can be dropped again with the cross. */
+ *  and can be dropped again with the cross. A field Fable changed from the
+ *  chat is one too, from what it held before Fable to Fable's value, which
+ *  can be edited the same way (Bryce, 12 Oct 2026: "I'm unable to edit
+ *  these fields created by Fable"). */
 function ExtraChangeRow({
   field,
   page,
   info,
   was,
+  fable,
   edit,
   editing,
   canEdit,
   cap,
   onEditing,
   onEdit,
+  onFix,
 }: {
   field: string
   page: string | null
   info: FieldInfo | undefined
-  /** The record's value now (before Accept, on a decided change). */
+  /** The record's value now (before Accept, on a decided change); for a
+   *  field Fable changed, what it held before Fable. */
   was: unknown
+  /** Fable's change to the field, whose value the edit starts from. */
+  fable?: FableChange
   /** The edit as text; undefined while the field is only open. */
   edit: string | undefined
   editing: boolean
@@ -4809,12 +12830,20 @@ function ExtraChangeRow({
   /** The new text, or null to drop the edit (also when it is back to
    *  what the record holds). */
   onEdit: (text: string | null) => void
+  /** A change already applied: a new value goes straight onto the
+   *  listing, and there is no edit to drop. */
+  onFix?: (text: string) => void
 }) {
   const box = info?.type === 'checkbox'
-  const base = box ? (was === true ? 'true' : 'false') : editText(was)
+  const now = fable ? fable.to : was
+  const base = box ? (now === true ? 'true' : 'false') : editText(now)
   const value = edit ?? base
   // Back to what the record holds is not an edit.
-  const save = (text: string) => onEdit(text === base ? null : text)
+  const save = (text: string) => {
+    if (!onFix) return onEdit(text === base ? null : text)
+    onEditing(false)
+    if (text !== value) onFix(text)
+  }
   let to: React.ReactNode
   if (editing && !box) {
     to = (
@@ -4863,22 +12892,37 @@ function ExtraChangeRow({
       </span>
       <span className={styles.to}>
         {to}
-        {edit !== undefined && cap !== undefined && !editing && (
-          <Counted text={edit} cap={cap} />
-        )}
-        {canEdit && edit !== undefined && !editing && (
-          <button
-            type="button"
-            className={styles.dropEdit}
-            title={`Leave ${field} as it is`}
-            aria-label={`Leave ${field} as it is`}
-            onClick={() => onEdit(null)}
+        {fable && edit === undefined && !editing && (
+          <em
+            className={styles.byFable}
+            title="Fable changed this in Airtable from the chat, so it is on the record already. Apply keeps it, unless you edit it."
           >
-            <Icon src="/images/icons/x-small.svg" size={12} />
-          </button>
+            by Fable
+          </em>
         )}
+        {cap !== undefined && !editing && <Counted text={value} cap={cap} />}
       </span>
+      {canEdit && !onFix && edit !== undefined && !editing && (
+        <DropButton field={field} onDrop={() => onEdit(null)} />
+      )}
     </div>
+  )
+}
+
+/** The cross at the end of a change's row, shown on the row's hover like
+ *  the pencil: the field stays as the listing has it – a proposed field is
+ *  left out, an edit beyond the proposal dropped. */
+function DropButton({ field, onDrop }: { field: string; onDrop: () => void }) {
+  return (
+    <button
+      type="button"
+      className={styles.dropEdit}
+      title={`Leave ${field} as it is`}
+      aria-label={`Leave ${field} as it is`}
+      onClick={onDrop}
+    >
+      <Icon src="/images/icons/x-small.svg" size={12} />
+    </button>
   )
 }
 
@@ -4889,26 +12933,45 @@ function Fields({
   schema,
   omit,
   fable,
+  flagged,
   onImage,
   d,
   setD,
   readOnly,
+  onFix,
 }: {
   /** "main" is name, link, description and the pictures, which sit beside
    *  the card; "rest" is every other field, under it. */
   part: 'main' | 'rest'
-  item: QueueItem
+  /** The item, or what stands in for one: a listing found by its id. */
+  item: Pick<QueueItem, 'id' | 'page' | 'targetTable' | 'status'>
   fields: Record<string, unknown>
   schema: FieldInfo[]
-  /** A field shown elsewhere on the item (Sort, by the Position picker). */
-  omit?: string
+  /** Fields shown elsewhere on the item (Sort, by the Position picker; x
+   *  and y, by the map strip). */
+  omit?: string[]
   /** Fields Fable changed on the record from the chat: marked "by Fable". */
   fable?: Map<string, FableChange>
+  /** Fields Fable's field check would change, still open: marked
+   *  "flagged" (the verdict panel has the value and the reason). */
+  flagged?: Set<string>
   onImage: (field: string, urls: string[]) => void
   d: Draft
   setD: (patch: Partial<Draft>) => void
   readOnly: boolean
+  /** A published addition opened from Done today: a saved field goes
+   *  straight onto the live listing, not into the draft. */
+  onFix?: ((field: string, text: string) => void) | null
 }) {
+  const flagMark = (k: string) =>
+    flagged?.has(k) ? (
+      <em
+        className={styles.byFable}
+        title="Fable would change this field: its panel has the new value and the reason"
+      >
+        flagged
+      </em>
+    ) : null
   // With the table's field list we show every column, empty ones included,
   // in the table's order (name, link and description first); without it,
   // only what the snapshot carries.
@@ -4925,11 +12988,7 @@ function Fields({
   // here – still leaves empty (Bryce, 17 Sept 2026: two events went out
   // with no Cost, "I had missed that"). Its name goes orange and bold where
   // it sits; and it is listed even before the table's field list arrives.
-  const current: Record<string, unknown> = { ...all }
-  for (const [k, v] of Object.entries(d.edits)) {
-    current[k] = v === 'false' ? false : v
-  }
-  const missing = missingFields(item.page, current)
+  const missing = neededLeft(item.page, item.targetTable, all, d.edits, schema)
   const missingSet = new Set(missing)
   for (const k of missing) if (!(k in all)) all[k] = null
   const entries = Object.entries(all)
@@ -4939,9 +12998,9 @@ function Fields({
   const editable = ([k]: [string, unknown]) =>
     !HOUSEKEEPING.test(k) && !COMPUTED_TYPES.has(types.get(k) ?? '')
   const rest = entries.filter(
-    e => !seen.has(e[0]) && e[0] !== omit && editable(e)
+    e => !seen.has(e[0]) && !omit?.includes(e[0]) && editable(e)
   )
-  const revising = item.status === 'Revising' || readOnly
+  const revising = item.status === 'Revising' || (readOnly && !onFix)
   // The description's length against its page's cap, as the chat's edit
   // card counts it (Bryce, 24 Sept 2026).
   const cap = descriptionCap(item)
@@ -4981,6 +13040,11 @@ function Fields({
           onSave={text => {
             // Saving what was already there is not an edit.
             const same = text === (empty ? '' : show(v))
+            if (onFix) {
+              setD({ editing: null })
+              if (!same) onFix(k, text)
+              return
+            }
             const edits = { ...d.edits }
             if (same) delete edits[k]
             else edits[k] = text
@@ -5016,8 +13080,12 @@ function Fields({
             <input
               type="checkbox"
               checked={on}
-              disabled={revising}
+              disabled={revising || (Boolean(onFix) && LISTING_SWITCHES.has(k))}
               onChange={e => {
+                if (onFix) {
+                  onFix(k, e.target.checked ? 'true' : 'false')
+                  return
+                }
                 // Back to how it was is not an edit.
                 const edits = { ...d.edits }
                 if (e.target.checked === (v === true)) delete edits[k]
@@ -5062,6 +13130,7 @@ function Fields({
       >
         {e[0]}
         <ByFable change={fable?.get(e[0])} />
+        {flagMark(e[0])}
       </span>
       <span className={styles.value}>
         {valueOf(e)}
@@ -5096,6 +13165,7 @@ function Fields({
         <span className={styles.label}>
           {k}
           <ByFable change={fable?.get(k)} />
+          {flagMark(k)}
         </span>
         <span className={styles.value}>{valueOf(e, icon)}</span>
       </div>
@@ -5186,26 +13256,9 @@ function ImageSlot({
     setError(null)
     setBusy(what)
     try {
-      const res = await fetch(UPLOAD_API, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: itemId, field, ...body }),
-      })
-      const data = (await res.json()) as {
-        urls?: string[]
-        attachments?: AttachmentInfo[]
-        previous?: PreviousImage | null
-        error?: string
-      }
-      if (!res.ok || !data.urls)
-        throw new Error(data.error ?? `HTTP ${res.status}`)
-      rememberAttachments({ [field]: data.attachments ?? [] })
-      stashImage(stashKey, {
-        file: data.previous ?? null,
-        redo: what === 'undo',
-      })
+      const urls = await writePicture(itemId, field, body, what)
       setTick(t => t + 1)
-      onDone(data.urls)
+      onDone(urls)
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     } finally {
@@ -5298,7 +13351,7 @@ function ImageSlot({
                   width={56}
                   height={56}
                   unoptimized
-                  className={styles.thumb}
+                  className={`${styles.thumb} ${showsOnWhite(field) ? styles.thumbOnWhite : ''}`}
                   // An expired link shows the plain box, not a broken
                   // picture; the next live read brings a fresh one.
                   onError={() => setDeadThumbs(prev => [...prev, src])}
@@ -5385,16 +13438,20 @@ function ImageSlot({
   )
 }
 
-/** The right control for a field's Airtable type: a dropdown of the
- *  field's own options, toggle chips for a multi-select, a date or number
- *  input, else a text box. Values travel as text (lists comma-joined) and
- *  coerceEdits turns them back into the field's shape. */
 /** The count under a description; none while it is empty. */
 function Counted({ text, cap }: { text: string; cap: number }) {
   const n = text.trim().length
   return n ? <CharCount n={n} cap={cap} /> : null
 }
 
+/** The right control for a field's Airtable type: a dropdown of the
+ *  field's own options, toggle chips for a multi-select, a date or number
+ *  input, else a text box. Values travel as text (lists comma-joined) and
+ *  coerceEdits turns them back into the field's shape. A proposed change's
+ *  new value opens in it too (Bryce, 7 Oct 2026: a select field "should be
+ *  a dropdown"), and a capped field's count stays live while typing (5 Oct
+ *  2026: "Editing a field that has a character limit should always show
+ *  it"). */
 function FieldEditor({
   info,
   value,
@@ -5446,9 +13503,16 @@ function FieldEditor({
         defaultValue={value}
         onKeyDown={esc}
         onChange={e => save(e.target.value)}
-        onBlur={e => save(e.target.value)}
+        onBlur={e => {
+          if (!leftThePage(e)) save(e.target.value)
+        }}
       >
         <option value="">—</option>
+        {/* A value that is not one of the field's options stays listed,
+            or the box would open on "—" and blank the field on close. */}
+        {value && !choices.includes(value) && (
+          <option value={value}>{value}</option>
+        )}
         {choices.map(c => (
           <option key={c} value={c}>
             {c}
@@ -5507,7 +13571,9 @@ function FieldEditor({
           esc(e)
           if (e.key === 'Enter') save((e.target as HTMLInputElement).value)
         }}
-        onBlur={e => save(e.target.value)}
+        onBlur={e => {
+          if (!leftThePage(e)) save(e.target.value)
+        }}
       />
     )
   }
@@ -5530,7 +13596,9 @@ function FieldEditor({
             save(e.currentTarget.value)
           }
         }}
-        onBlur={e => save(e.target.value)}
+        onBlur={e => {
+          if (!leftThePage(e)) save(e.target.value)
+        }}
       />
       {cap !== undefined && <Counted text={typed} cap={cap} />}
     </>
@@ -5549,6 +13617,7 @@ function EditableValue({
   body,
   icon,
   edited,
+  mark,
   canEdit,
   muted,
   onEdit,
@@ -5560,10 +13629,14 @@ function EditableValue({
   /** The site's icon for the field, drawn before the value. */
   icon?: React.ReactNode
   edited: boolean
+  /** Shown in the place of "edited" when the value is not his edit (the
+   *  "edited by Fable" mark on a Broom field Fable's review changed). */
+  mark?: React.ReactNode
   canEdit: boolean
   muted?: boolean
   onEdit: () => void
 }) {
+  const marked = edited ? <em className={styles.edited}>edited</em> : mark
   const shown = href ? (
     <a href={href} target="_blank" rel="noreferrer">
       {text}
@@ -5576,6 +13649,7 @@ function EditableValue({
       <>
         {icon}
         {shown}
+        {marked}
       </>
     )
   return (
@@ -5599,7 +13673,7 @@ function EditableValue({
       <span className={styles.editText}>
         {icon}
         {shown}
-        {edited && <em className={styles.edited}>edited</em>}
+        {marked}
         <span className={styles.editHint}>
           <Icon src={ICON.pencil} size={12} />
         </span>
@@ -5617,13 +13691,15 @@ function linkify(text: string): React.ReactNode[] {
   let last = 0
   for (const m of text.matchAll(LINK_RE)) {
     const i = m.index ?? 0
+    // A link that ends a sentence or a quote leaves that mark outside it.
+    const url = m[0].replace(/[.,;:!?'"]+$/, '')
     if (i > last) out.push(text.slice(last, i))
     out.push(
-      <a key={i} href={m[0]} target="_blank" rel="noreferrer">
-        {m[0]}
+      <a key={i} href={url} target="_blank" rel="noreferrer">
+        {url}
       </a>
     )
-    last = i + m[0].length
+    last = i + url.length
   }
   if (last < text.length) out.push(text.slice(last))
   return out
@@ -5744,20 +13820,25 @@ function CopyReply({ text, className }: { text: string; className?: string }) {
   )
 }
 
-/** The conversation the request came from, in Discord. */
+/** The conversation the request came from, opened in the Discord app,
+ *  where the reply is pasted (Bryce, 15 Oct 2026: "it could open the
+ *  specific thread"). */
 function OpenOnDiscord({
   href,
   className,
+  onOpen,
 }: {
   href: string
   className?: string
+  onOpen?: () => void
 }) {
+  const app = discordAppLink(href)
   return (
     <a
       className={className ?? styles.ghost}
-      href={href}
-      target="_blank"
-      rel="noreferrer"
+      href={app}
+      {...(app === href ? { target: '_blank', rel: 'noreferrer' } : {})}
+      onClick={onOpen}
     >
       <Icon src={ICON.external} size={16} />
       Open on Discord
@@ -5800,16 +13881,1072 @@ function ReplyDraft({
   )
 }
 
+/** A rule, bare (Bryce, 18 Oct 2026: "I find each Rule page too text
+ *  heavy, please reduce it to just the bare essentials"): the first
+ *  sentence of what changes, one line on the test on his past decisions
+ *  with its counts as labels, and only the results that need him (goes
+ *  against him, can't tell) spelled out. The rest of the summary, Fable's
+ *  take on the test, every other result, where it applies and the exact
+ *  wording wait behind one Details fold. */
+function RuleCard({
+  item,
+  internal,
+  onInternal,
+  disabled,
+  publicEdit,
+  wordingEdit,
+}: {
+  item: QueueItem
+  /** The wording for the public listing policy stays off the page. */
+  internal: boolean
+  onInternal: (internal: boolean) => void
+  disabled: boolean
+  publicEdit: PublicEdit | null
+  wordingEdit: WordingEdit | null
+}) {
+  const { lead, rest } = leadSentence(
+    item.summary ?? 'No summary was written for this rule.'
+  )
+  const from = item.ruleInstant
+  const test = item.ruleTest
+  const others =
+    test?.results.filter(
+      r => r.outcome !== 'breaks' && r.outcome !== 'unclear'
+    ) ?? []
+  // A listing-policy row is only its wording: no test runs on it, and the
+  // rest of the summary just retells the change, so the wording shows
+  // open with nothing else (Bryce, 17 Nov 2026).
+  const policy = item.rulePublicPolicy
+  const hasDetails =
+    !policy &&
+    (Boolean(rest) ||
+      Boolean(test?.summary) ||
+      others.length > 0 ||
+      Boolean(item.appliesTo) ||
+      Boolean(item.ruleWording))
+  const wording = (
+    <RuleWording item={item} edit={wordingEdit} disabled={disabled} />
+  )
+  // A rule that came by way of a teammate: drawn from its edits, the thing
+  // Apply writes, with the words written about them kept apart
+  // (queue-rule-edits.ts).
+  if (item.ruleMark) {
+    return (
+      <section className={styles.block}>
+        <RuleOriginBlock origin={item.ruleOrigin} />
+        <p className={styles.note}>{ruleMarkLine(item.ruleMark)}</p>
+        {!policy &&
+          (test ? (
+            <RuleTestStat test={test} />
+          ) : (
+            <p className={styles.note}>Not tested on your past decisions.</p>
+          ))}
+        <RuleNeedsYou test={test} />
+        {/* The words Apply writes, folded: the box above says what the rule
+            is for, and the wording is long (Bryce, 11 Dec 2026: "let's move
+            this under a drop-down"). The test line stays above it. */}
+        {item.ruleEdits ? (
+          <details className={styles.findingMore}>
+            <summary>
+              Exact wording
+              <WordingMark
+                hand={item.ruleHand}
+                edit={wordingEdit}
+                indexes={item.ruleEdits.map((_, i) => i)}
+              />
+            </summary>
+            <div className={styles.block}>
+              <p className={styles.note}>
+                This is what Apply writes, read from the rule’s own edits.
+              </p>
+              <RuleEdits
+                edits={item.ruleEdits}
+                edit={wordingEdit}
+                disabled={disabled}
+                heads={false}
+              />
+            </div>
+          </details>
+        ) : (
+          <RuleEdits edits={item.ruleEdits} />
+        )}
+        {item.rulePublic && (
+          <PublicWording
+            wording={item.rulePublic}
+            internal={internal}
+            onInternal={onInternal}
+            disabled={disabled}
+            edit={publicEdit}
+          />
+        )}
+        <RulePublicEdits edits={item.rulePublicEdits} />
+      </section>
+    )
+  }
+  return (
+    <section className={styles.block}>
+      <RuleOriginBlock
+        origin={item.ruleOrigin}
+        // Drafted minutes after one decision: until the Mac has written how
+        // it came about, the listing it came from.
+        fallback={
+          from?.listing
+            ? `From your decision on ${from.listing}${from.page ? ` (${from.page})` : ''}.`
+            : null
+        }
+      />
+      <p className={styles.summary}>{lead}</p>
+      {policy ? (
+        // The policy check's rows change aisafety.com/listing-policy only;
+        // replay.py skips them, so there is no test line at all.
+        wording
+      ) : !test ? (
+        <p className={styles.note}>
+          Not tested yet. The Mac tests it on your past decisions within a few
+          minutes.
+        </p>
+      ) : (
+        <RuleTestStat test={test} />
+      )}
+      <RuleNeedsYou test={test} />
+      {item.rulePublic && (
+        // Outside the fold: Apply puts these words on the public page, so
+        // they are always read first.
+        <PublicWording
+          wording={item.rulePublic}
+          internal={internal}
+          onInternal={onInternal}
+          disabled={disabled}
+          edit={publicEdit}
+        />
+      )}
+      {hasDetails && (
+        <details className={styles.findingMore}>
+          <summary>Details</summary>
+          <div className={styles.block}>
+            {rest && <p className={styles.ruleMore}>{rest}</p>}
+            {test?.summary && <p className={styles.ruleMore}>{test.summary}</p>}
+            {others.length > 0 && (
+              <ul className={styles.ruleTest}>
+                {others.map(r => (
+                  <RuleTestLine key={r.row} result={r} />
+                ))}
+              </ul>
+            )}
+            {item.appliesTo && (
+              <p className={styles.note}>Applies to {item.appliesTo}</p>
+            )}
+            {wording}
+          </div>
+        </details>
+      )}
+    </section>
+  )
+}
+
+/** How a rule came about, and a button to the Queue item it came from
+ *  (Bryce, 11 Dec 2026, on a rule Rob proposed: "I don't want to read the
+ *  massive box of text. Maybe we should have a paragraph explaining how the
+ *  rule came about. Also, it would be good to have a button which goes to
+ *  the listing … in queue"). The words are the Mac's summary of the rows
+ *  (queue-rule-story.ts), never what Apply writes. The button is the
+ *  Queue's "#rec…" address, which the page opens like any other: the item
+ *  under Additions or Changes, or opened among the decisions. It opens in a
+ *  new browser tab, so the rule and the listing are a tab apart (Bryce,
+ *  11 Dec 2026: "so I can easily flick between the listing and the
+ *  rule"). */
+function RuleOriginBlock({
+  origin,
+  fallback = null,
+}: {
+  origin: RuleOrigin | null | undefined
+  fallback?: string | null
+}) {
+  const text = origin?.text ?? fallback
+  if (!text && !origin?.row) return null
+  return (
+    <div className={styles.ruleOrigin}>
+      <h3 className={styles.h3}>How it came about</h3>
+      {text && <p className={styles.summary}>{text}</p>}
+      {origin?.row && (
+        <a
+          className={`${styles.button} ${styles.ruleOriginOpen}`}
+          href={originHref(origin.row)}
+          target="_blank"
+          rel="noopener"
+        >
+          {originButtonLabel(origin)}
+          <Icon src={ICON.arrow} size={12} />
+          {/* C opens it too, from anywhere on the rule (the key handler). */}
+          <kbd>C</kbd>
+        </a>
+      )}
+    </div>
+  )
+}
+
+/** The Queue page opened on one item: what the rule card's button and C
+ *  open in a new tab. */
+function originHref(row: string): string {
+  return `/admin/queue#${row}`
+}
+
+/** Where a marked rule came from, in a line over its edits. */
+function ruleMarkLine(mark: RuleMark): string {
+  const whose = mark.name ? `${firstName(mark.name)}’s` : 'a teammate’s'
+  if (mark.own) {
+    return 'Proposed in your Fable chat, so it’s yours to apply.'
+  }
+  return mark.chat
+    ? `Proposed in ${whose} Fable chat.`
+    : `Drafted from ${mark.name ? `a decision ${firstName(mark.name)} made` : 'a teammate’s decision'}.`
+}
+
+/** What Apply writes for a rule, read off its edits (queue-rule-edits.ts):
+ *  for each, the file, the words that go in and the words they replace.
+ *  Laid out like the wording of any rule. With `edit`, the words that go
+ *  in open for typing on a click (Bryce, 9 Dec 2026). */
+function RuleEdits({
+  edits,
+  hand = null,
+  edit = null,
+  disabled = false,
+  heads = true,
+}: {
+  edits: RuleEdit[] | null | undefined
+  hand?: HandEdit | null
+  edit?: WordingEdit | null
+  disabled?: boolean
+  /** Each edit under its own "Exact wording" heading; off inside the
+   *  card's fold, whose summary is that heading. */
+  heads?: boolean
+}) {
+  if (!edits) {
+    return (
+      <p className={styles.error}>
+        This rule’s edits could not be read, so there is nothing to show of what
+        Apply would write. Reject it, or ask in the chat for it to be written
+        again.
+      </p>
+    )
+  }
+  return (
+    <>
+      {edits.map((e, i) => {
+        const shown = shownEdit(e)
+        return (
+          <Fragment key={i}>
+            {heads && <WordingHead hand={hand} edit={edit} indexes={[i]} />}
+            <p className={styles.note}>In {shown.file}</p>
+            {!editChanges(e) ? (
+              <p className={styles.note}>This edit changes nothing.</p>
+            ) : shown.in ? (
+              <Wording
+                text={shown.in}
+                ruleEdit={e}
+                index={i}
+                edit={edit}
+                disabled={disabled}
+              />
+            ) : (
+              <p className={styles.note}>
+                Nothing is added: it only takes words out.
+              </p>
+            )}
+            {shown.out && (
+              <>
+                <h3 className={styles.h3}>Replaces</h3>
+                <blockquote className={`${styles.quote} ${styles.from}`}>
+                  <RuleText text={shown.out} />
+                </blockquote>
+              </>
+            )}
+          </Fragment>
+        )
+      })}
+    </>
+  )
+}
+
+/** The box for retyping what one of a rule's edits puts in its file, as
+ *  the card passes it to Wording. Null where the words can't be edited (a
+ *  decided rule, a view-only admin). */
+interface WordingEdit {
+  /** The edit whose box is open, by its place in the rule's edits. */
+  editing: number | null
+  /** His words not on the row yet: being saved, or refused. */
+  text: { index: number; text: string } | null
+  error: string | null
+  onEdit: (index: number) => void
+  onSave: (index: number, text: string) => void
+  onCancel: () => void
+}
+
+/** The box for a rule's wording, wired to the item's draft. */
+function wordingEditOf(
+  d: Draft,
+  setD: (patch: Partial<Draft>) => void,
+  onSave: (index: number, text: string) => void
+): WordingEdit {
+  return {
+    editing: d.editingRule,
+    text: d.ruleText,
+    error: d.ruleError,
+    onEdit: index => setD({ editingRule: index, ruleError: null }),
+    onSave,
+    onCancel: () =>
+      setD({ editingRule: null, ruleText: null, ruleError: null }),
+  }
+}
+
+/** The "Exact wording" heading, with who typed it when someone did, and
+ *  "saving" while words for one of `indexes` are on their way. */
+function WordingHead({
+  hand,
+  edit,
+  indexes,
+}: {
+  hand: HandEdit | null | undefined
+  edit: WordingEdit | null
+  indexes: number[]
+}) {
+  return (
+    <h3 className={styles.h3}>
+      Exact wording
+      <WordingMark hand={hand} edit={edit} indexes={indexes} />
+    </h3>
+  )
+}
+
+/** Beside "Exact wording": "saving" while words for one of `indexes` are
+ *  on their way, else who typed them when someone did. */
+function WordingMark({
+  hand,
+  edit,
+  indexes,
+}: {
+  hand: HandEdit | null | undefined
+  edit: WordingEdit | null
+  indexes: number[]
+}) {
+  const saving =
+    edit?.text != null &&
+    edit.editing !== edit.text.index &&
+    indexes.includes(edit.text.index)
+  if (saving) return <em className={styles.edited}>saving</em>
+  if (!hand) return null
+  return (
+    <em className={styles.edited}>
+      edited by {hand.by ? firstName(hand.by) : 'hand'}
+    </em>
+  )
+}
+
+/** A rule's words as its rulebook (Markdown) reads them: **bold**,
+ *  *italic* and `code` drawn, line breaks kept, never a link (the box is
+ *  a click target for editing). The edit box itself keeps the marks as
+ *  typed, since those are what the file holds. */
+function RuleText({ text }: { text: string }) {
+  const kids = useMemo(() => parseInline(text, false), [text])
+  return <>{drawInline(kids)}</>
+}
+
+/** The words one of a rule's edits puts in its file (`text`, as the card
+ *  shows them), and with `edit` the box for retyping them: a click opens
+ *  them as they will be written in the file, and closing the box saves
+ *  them on the rule (Bryce, 9 Dec 2026: "Let's make the exact rules
+ *  editable manually"). Esc puts the saved words back. */
+function Wording({
+  text,
+  ruleEdit,
+  index,
+  edit,
+  disabled,
+}: {
+  text: string
+  ruleEdit: RuleEdit | null | undefined
+  index: number
+  edit: WordingEdit | null
+  disabled: boolean
+}) {
+  // Esc puts the saved words back: the blur that follows must not save
+  // what was typed.
+  const cancelled = useRef(false)
+  const box = ruleEdit ? editBoxText(ruleEdit) : null
+  const mine = edit?.text?.index === index ? edit.text.text : null
+  const saving = mine !== null && edit?.editing !== index
+  const shown = saving ? mine : text
+  // An edit that only takes words out has nothing to type over; the chat
+  // can still change it.
+  const canType = Boolean(edit) && box !== null
+  return (
+    <>
+      {edit && edit.editing === index && canType ? (
+        <textarea
+          ref={fitToText}
+          onInput={e => fitToText(e.currentTarget)}
+          className={`${styles.input} ${styles.publicInput}`}
+          aria-label="The rule’s exact wording"
+          rows={(mine ?? box ?? '').split('\n').length}
+          autoFocus
+          defaultValue={mine ?? box ?? ''}
+          onKeyDown={e => {
+            if (e.key === 'Escape') {
+              // Not the page's Esc, which would blur the box (a save) or
+              // close the pop-up.
+              e.preventDefault()
+              e.stopPropagation()
+              cancelled.current = true
+              edit.onCancel()
+            } else if (isDoneKey(e)) {
+              e.preventDefault()
+              e.currentTarget.blur()
+            }
+          }}
+          onFocus={() => {
+            cancelled.current = false
+          }}
+          onBlur={e => {
+            if (!cancelled.current && !leftThePage(e)) {
+              edit.onSave(index, e.target.value)
+            }
+          }}
+        />
+      ) : canType &&
+        !disabled &&
+        edit?.editing == null &&
+        edit?.text == null ? (
+        // One box at a time, and none while words are being saved.
+        <blockquote
+          className={`${styles.quote} ${styles.quoteEditable}`}
+          role="button"
+          tabIndex={0}
+          title="Click to edit"
+          onClick={() => edit?.onEdit(index)}
+          onKeyDown={e => {
+            if (e.key === 'Enter') {
+              e.preventDefault()
+              edit?.onEdit(index)
+            }
+          }}
+        >
+          <RuleText text={shown} />
+          <span className={styles.draftHint}>
+            <Icon src={ICON.pencil} size={12} />
+          </span>
+        </blockquote>
+      ) : (
+        <blockquote className={styles.quote}>
+          <RuleText text={shown} />
+        </blockquote>
+      )}
+      {edit?.error && edit.editing === index && (
+        <p className={styles.error}>{edit.error}</p>
+      )}
+    </>
+  )
+}
+
+/** A marked rule's edits to the public listing policy, as they would be
+ *  written there (only when it is applied with that choice). */
+function RulePublicEdits({ edits }: { edits: RuleEdit[] | null | undefined }) {
+  if (!edits || edits.length === 0) return null
+  return (
+    <>
+      <p className={styles.note}>
+        On the public listing policy, Apply would write exactly this:
+      </p>
+      <RuleEdits edits={edits} />
+    </>
+  )
+}
+
+const RULE_OUTCOMES = ['breaks', 'unclear', 'fixes', 'keeps'] as const
+
+/** The rule as it will read in the rulebook, and the words it replaces when
+ *  it rewrites one (9 Sept 2026: no diffs on the card). With `edit`, the
+ *  words open for typing on a click, as they will be written in the file:
+ *  one box for each edit that puts words in, so a rule that writes in
+ *  several places shows each place's words on their own (9 Dec 2026). */
+function RuleWording({
+  item,
+  edit = null,
+  disabled = false,
+}: {
+  item: QueueItem
+  edit?: WordingEdit | null
+  disabled?: boolean
+}) {
+  const typable = (item.ruleEdits ?? []).flatMap((e, i) => {
+    const box = editBoxText(e)
+    return box === null ? [] : [{ e, i, box }]
+  })
+  return (
+    <>
+      {typable.length > 1 ? (
+        <>
+          <WordingHead
+            hand={item.ruleHand}
+            edit={edit}
+            indexes={typable.map(t => t.i)}
+          />
+          {typable.map(t => (
+            <Wording
+              key={t.i}
+              text={readable(t.box)}
+              ruleEdit={t.e}
+              index={t.i}
+              edit={edit}
+              disabled={disabled}
+            />
+          ))}
+        </>
+      ) : (
+        item.ruleWording && (
+          <>
+            <WordingHead
+              hand={item.ruleHand}
+              edit={edit}
+              indexes={typable.map(t => t.i)}
+            />
+            <Wording
+              text={item.ruleWording}
+              ruleEdit={typable[0]?.e ?? null}
+              index={typable[0]?.i ?? 0}
+              edit={typable.length === 1 ? edit : null}
+              disabled={disabled}
+            />
+          </>
+        )
+      )}
+      {item.ruleWas && (
+        <>
+          <h3 className={styles.h3}>Replaces</h3>
+          <blockquote className={`${styles.quote} ${styles.from}`}>
+            <RuleText text={item.ruleWas} />
+          </blockquote>
+        </>
+      )}
+    </>
+  )
+}
+
+/** One line on the test on his past decisions, its counts as labels. */
+function RuleTestStat({ test }: { test: RuleTest }) {
+  return (
+    <p className={styles.ruleStat}>
+      <span>{ruleTestShort(test)}</span>
+      {RULE_OUTCOMES.filter(o => test.counts[o] > 0).map(o => (
+        <span key={o} className={styles.ruleTestOutcome} data-outcome={o}>
+          {OUTCOME_LABEL[o]} {test.counts[o]}
+        </span>
+      ))}
+    </p>
+  )
+}
+
+/** The test results that need him, spelled out: where the rule goes
+ *  against one of his past decisions, or Fable can't tell. */
+function RuleNeedsYou({ test }: { test: RuleTest | null }) {
+  const needsYou =
+    test?.results.filter(
+      r => r.outcome === 'breaks' || r.outcome === 'unclear'
+    ) ?? []
+  if (needsYou.length === 0) return null
+  return (
+    <ul className={styles.ruleTest}>
+      {needsYou.map(r => (
+        <RuleTestLine key={r.row} result={r} />
+      ))}
+    </ul>
+  )
+}
+
+/** A rule drafted minutes after one decision, as it pops up centered over
+ *  the dimmed page: the listing it came from, the rule itself (its title),
+ *  the first sentence of its summary, its exact wording and any it
+ *  replaces, its test with the results that need him, any wording for the
+ *  public listing policy (always in view, as Apply publishes it), and the
+ *  decision. Enough to decide on the card (Bryce, 19 Nov 2026); the Rules
+ *  tab adds the background and the chat. */
+function RulePopUp({
+  item,
+  draft,
+  rejecting,
+  lift,
+  onRejecting,
+  onInternal,
+  publicEdit,
+  wordingEdit,
+  onApply,
+  onReject,
+  onOpen,
+  onClose,
+}: {
+  item: QueueItem
+  draft: Draft
+  rejecting: boolean
+  /** How far to sit above the corner, in px: the decision toast's height
+   *  while one shows, so the two never overlap. */
+  lift: number
+  onRejecting: (on: boolean) => void
+  onInternal: (internal: boolean) => void
+  publicEdit: PublicEdit | null
+  wordingEdit: WordingEdit | null
+  onApply: () => void
+  onReject: (reason: string) => void
+  onOpen: () => void
+  onClose: () => void
+}) {
+  const from = item.ruleInstant
+  const { lead } = leadSentence(
+    item.summary ?? 'No summary was written for this rule.'
+  )
+  const test = item.ruleTest
+  return (
+    <aside
+      className={styles.rulePop}
+      aria-label="New rule from your decision"
+      style={{ '--pop-lift': `${lift}px` } as React.CSSProperties}
+    >
+      <div className={styles.rulePopHead}>
+        <span className={styles.rulePopFrom}>
+          New rule from {from?.listing ?? 'your decision'}
+          {from?.page ? ` (${from.page})` : ''}
+        </span>
+        <button
+          className={styles.toastClose}
+          aria-label="Dismiss"
+          title="Dismiss. It stays on the Rules tab."
+          onClick={onClose}
+        >
+          <Icon src={ICON.x} size={12} />
+        </button>
+      </div>
+      {/* The rule itself comes first (Bryce, 17 Nov 2026: "This should show
+          the actual rule being proposed as well"). The summary's first
+          sentence is often the story of his decision, which on its own
+          never said what would change. */}
+      {/* Only the middle scrolls, so a long wording never pushes the
+          buttons out of reach. */}
+      <div className={styles.rulePopBody}>
+        {/* The rulebook right over the rule, as a kicker. */}
+        <div>
+          <RuleBookTag item={item} />
+          <p className={styles.rulePopLead}>{bareRuleTitle(item)}</p>
+        </div>
+        {item.ruleMark ? (
+          // A rule that came by way of a teammate: what Apply writes, read
+          // off its edits, never the words written about them.
+          <>
+            <p className={styles.note}>
+              {ruleMarkLine(item.ruleMark)} This is what Apply writes, read from
+              the rule’s own edits.
+            </p>
+            <RuleEdits
+              edits={item.ruleEdits}
+              hand={item.ruleHand}
+              edit={wordingEdit}
+              disabled={draft.busy}
+            />
+          </>
+        ) : (
+          <>
+            {item.summary && <p className={styles.rulePopWhy}>{lead}</p>}
+            {/* The words that go into the rulebook, on the card itself, so
+                Apply never needs V first (Bryce, 19 Nov 2026). */}
+            <RuleWording item={item} edit={wordingEdit} disabled={draft.busy} />
+          </>
+        )}
+        {/* A listing-policy row is only its wording: no test runs on it. */}
+        {!item.rulePublicPolicy &&
+          (test ? (
+            <RuleTestStat test={test} />
+          ) : (
+            <p className={styles.note}>Being tested on your past decisions…</p>
+          ))}
+        <RuleNeedsYou test={test} />
+        {item.rulePublic && (
+          <PublicWording
+            wording={item.rulePublic}
+            internal={
+              draft.keepInternal ?? item.rulePublicChoice === 'internal'
+            }
+            onInternal={onInternal}
+            disabled={draft.busy}
+            edit={publicEdit}
+          />
+        )}
+        {item.ruleMark && <RulePublicEdits edits={item.rulePublicEdits} />}
+        {draft.error && <p className={styles.error}>{draft.error}</p>}
+      </div>
+      {rejecting ? (
+        <div className={styles.chips}>
+          {item.rejectChips.map((chip, i) => (
+            <button
+              key={chip}
+              className={styles.chip}
+              disabled={draft.busy}
+              onClick={() => onReject(chip)}
+            >
+              {i < 9 && <kbd>{i + 1}</kbd>}
+              <span>{chip}</span>
+            </button>
+          ))}
+          <button className={styles.ghost} onClick={() => onRejecting(false)}>
+            Cancel
+          </button>
+        </div>
+      ) : (
+        <div className={styles.buttons}>
+          <button
+            className={`${styles.button} ${styles.primary}`}
+            disabled={draft.busy}
+            onClick={onApply}
+          >
+            <Icon src={ICON.check} size={12} />
+            Apply <kbd>A</kbd>
+          </button>
+          <button
+            className={`${styles.button} ${styles.danger}`}
+            disabled={draft.busy}
+            onClick={() => onRejecting(true)}
+          >
+            <Icon src={ICON.x} size={12} />
+            Reject <kbd>R</kbd>
+          </button>
+          <button className={styles.ghost} onClick={onOpen}>
+            View <kbd>V</kbd>
+          </button>
+        </div>
+      )}
+    </aside>
+  )
+}
+
+/** The box for retyping a rule's public wording, as the card passes it to
+ *  PublicWording. Null where the words can't be edited (a decided rule, a
+ *  view-only admin). */
+interface PublicEdit {
+  editing: boolean
+  /** His words not on the row yet: being saved, or refused. */
+  text: string | null
+  error: string | null
+  onEdit: () => void
+  onSave: (text: string) => void
+  onCancel: () => void
+}
+
+/** The box for a rule's public wording, wired to the item's draft. */
+function publicEditOf(
+  d: Draft,
+  setD: (patch: Partial<Draft>) => void,
+  onSave: (text: string) => void
+): PublicEdit {
+  return {
+    editing: d.editingPublic,
+    text: d.publicText,
+    error: d.publicError,
+    onEdit: () => setD({ editingPublic: true, publicError: null }),
+    onSave,
+    onCancel: () =>
+      setD({ editingPublic: false, publicText: null, publicError: null }),
+  }
+}
+
+/** The sentence a rule brings for aisafety.com/listing-policy, shown in
+ *  full wherever the rule can be applied (its card and the pop-up): one
+ *  Apply covers the rule and these words, so they are never behind a fold.
+ *  A click opens them for typing, as written on the page, and closing the
+ *  box saves them on the rule (Bryce, 27 Nov 2026: "make the listing policy
+ *  section editable by me"). The tick keeps the rule and leaves the public
+ *  page as it is. */
+function PublicWording({
+  wording,
+  internal,
+  onInternal,
+  disabled,
+  edit,
+}: {
+  wording: RulePublic
+  internal: boolean
+  onInternal: (internal: boolean) => void
+  disabled: boolean
+  edit: PublicEdit | null
+}) {
+  // Esc puts the saved words back: the blur that follows must not save
+  // what was typed.
+  const cancelled = useRef(false)
+  const saving = Boolean(edit && edit.text !== null && !edit.editing)
+  const shown = saving && edit?.text != null ? edit.text : wording.wording
+  // A rule that changes the page in several places, or only takes words
+  // out, is changed in the chat instead (publicBoxText).
+  const canType = Boolean(edit) && !internal && wording.text !== null
+  return (
+    <div className={styles.rulePublic}>
+      <h3 className={styles.h3}>
+        {internal
+          ? 'Stays off the public listing policy'
+          : 'Also goes on the public listing policy'}
+        {saving && <em className={styles.edited}>saving</em>}
+      </h3>
+      {edit?.editing && canType ? (
+        <textarea
+          ref={fitToText}
+          onInput={e => fitToText(e.currentTarget)}
+          className={`${styles.input} ${styles.publicInput}`}
+          aria-label="Wording for the public listing policy"
+          rows={(edit.text ?? wording.text ?? '').split('\n').length}
+          autoFocus
+          defaultValue={edit.text ?? wording.text ?? ''}
+          onKeyDown={e => {
+            if (e.key === 'Escape') {
+              // Not the page's Esc, which would blur the box (a save) or
+              // close the pop-up.
+              e.preventDefault()
+              e.stopPropagation()
+              cancelled.current = true
+              edit.onCancel()
+            } else if (isDoneKey(e)) {
+              e.preventDefault()
+              e.currentTarget.blur()
+            }
+          }}
+          onFocus={() => {
+            cancelled.current = false
+          }}
+          onBlur={e => {
+            if (!cancelled.current && !leftThePage(e)) {
+              edit.onSave(e.target.value)
+            }
+          }}
+        />
+      ) : canType && !disabled && !saving ? (
+        <blockquote
+          className={`${styles.quote} ${styles.quoteEditable}`}
+          role="button"
+          tabIndex={0}
+          title="Click to edit"
+          onClick={edit?.onEdit}
+          onKeyDown={e => {
+            if (e.key === 'Enter') {
+              e.preventDefault()
+              edit?.onEdit()
+            }
+          }}
+        >
+          <RuleText text={shown} />
+          <span className={styles.draftHint}>
+            <Icon src={ICON.pencil} size={12} />
+          </span>
+        </blockquote>
+      ) : (
+        <blockquote
+          className={`${styles.quote} ${internal ? styles.from : ''}`}
+        >
+          {shown}
+        </blockquote>
+      )}
+      {edit?.error && <p className={styles.error}>{edit.error}</p>}
+      {wording.was && !internal && (
+        <>
+          <h3 className={styles.h3}>Replaces</h3>
+          <blockquote className={`${styles.quote} ${styles.from}`}>
+            {wording.was}
+          </blockquote>
+        </>
+      )}
+      <label className={styles.check}>
+        <input
+          type="checkbox"
+          checked={internal}
+          disabled={disabled}
+          onChange={e => onInternal(e.target.checked)}
+        />
+        <span>Keep it internal</span>
+      </label>
+    </div>
+  )
+}
+
+/** The aside's bullets on a rule: what it came from, open to begin with
+ *  and folded on a click (Bryce, 18 Oct 2026: "make the where it came from
+ *  show by default"). The
+ *  policy check's "Accept puts it on …" line is left out, as the card
+ *  says so itself. */
+/** What Fable checked before its verdict on a requested change: one line
+ *  per claim, what the request said and how it fared. What the public
+ *  pages say, and where, folds out on a click (Bryce, 27 Nov 2026, on a
+ *  rebrand request whose two claims filled the panel: "This what fable
+ *  check section is way too big. I won't read all this."). Words from the
+ *  web, so they are shown as plain text (queue-checked.ts). */
+function Checked({ claims }: { claims: CheckedClaim[] }) {
+  return (
+    <div className={styles.checked}>
+      <span className={styles.verdictKicker}>What Fable checked</span>
+      <ul className={styles.checkedList}>
+        {claims.map((c, i) => {
+          const fared = supportsWord(c.supports)
+          const names = sourceLabels(c.sources)
+          return (
+            <li key={i}>
+              <details className={styles.checkedClaim}>
+                <summary>
+                  {c.claim ?? 'Claim'}
+                  {fared && (
+                    <span className={styles.checkedFared}> · {fared}</span>
+                  )}
+                </summary>
+                <div className={styles.checkedFound}>
+                  <span>{c.found}</span>
+                  {c.sources.length > 0 && (
+                    <span className={styles.checkedSources}>
+                      {c.sources.map((href, j) => (
+                        <a
+                          key={href}
+                          className={styles.checkedSource}
+                          href={href}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title={href}
+                        >
+                          {names[j]}
+                        </a>
+                      ))}
+                    </span>
+                  )}
+                </div>
+              </details>
+            </li>
+          )
+        })}
+      </ul>
+    </div>
+  )
+}
+
+/** A rule's lessons as the panel lists them: the line saying where Accept
+ *  puts it is left out, and so is the team chat's note that the rule waits
+ *  for an Apply, which every rule from a chat does (Bryce, 11 Dec 2026, on
+ *  "It is never applied by itself": "That's kind of redundant"). */
+function ruleReasonsShown(reasons: string[]): string[] {
+  return reasons
+    .filter(r => !/^Accept puts it on /i.test(r))
+    .map(r =>
+      r.replace(
+        /\s*It (?:is never applied by itself|goes in only when someone presses Apply)\./,
+        ''
+      )
+    )
+}
+
+function RuleReasons({ reasons }: { reasons: string[] }) {
+  const shown = ruleReasonsShown(reasons)
+  if (shown.length === 0) return null
+  return (
+    <details className={styles.findingMore} open>
+      <summary>Where it came from ({shown.length})</summary>
+      <ul className={styles.reasons}>
+        {shown.map((r, i) => (
+          <li key={i}>{r}</li>
+        ))}
+      </ul>
+    </details>
+  )
+}
+
+function RuleTestLine({ result: r }: { result: RuleTestResult }) {
+  return (
+    <li className={styles.ruleTestLine}>
+      <span className={styles.ruleTestOutcome} data-outcome={r.outcome}>
+        {OUTCOME_LABEL[r.outcome]}
+      </span>
+      <span>
+        <strong className={styles.ruleTestTitle}>{r.title}</strong>
+        {r.taught && <span className={styles.note}> (taught it)</span>}
+        {' \u2013 '}
+        {r.why}
+      </span>
+    </li>
+  )
+}
+
+/** A tab with nothing left: "You're done!", with fireworks when the last
+ *  decision has just landed, and the way on to a tab that still has some.
+ *  The heading sets off another round. */
+function TabDone({
+  kind,
+  done,
+  waiting,
+  cheer,
+  onCheered,
+  onAgain,
+  onNext,
+}: {
+  kind: Kind
+  /** Decided today on this tab. */
+  done: number
+  waiting: Record<Kind, number>
+  /** The round of fireworks to play, if any. */
+  cheer: number | null
+  onCheered: () => void
+  onAgain: () => void
+  onNext: (kind: Kind) => void
+}) {
+  const at = KINDS.findIndex(k => k.key === kind)
+  const next = [...KINDS.slice(at + 1), ...KINDS.slice(0, at)].find(
+    k => waiting[k.key] > 0
+  )
+  const label = KINDS[at].label.toLowerCase()
+  return (
+    <div className={styles.tabDone}>
+      {cheer !== null && <Fireworks key={`fw-${cheer}`} onDone={onCheered} />}
+      {done > 0 ? (
+        <button
+          key={`title-${cheer ?? 'still'}`}
+          className={`${styles.tabDoneTitle} ${cheer !== null ? styles.tabDonePop : ''}`}
+          onClick={onAgain}
+          title="Again!"
+        >
+          You&rsquo;re done!
+        </button>
+      ) : (
+        <p className={styles.tabDoneTitle}>All clear</p>
+      )}
+      <p className={styles.tabDoneNote}>
+        No {label} waiting
+        {done > 0 && ` \u00b7 ${done} decided today`}
+      </p>
+      {next ? (
+        <button
+          className={`${styles.button} ${styles.primary}`}
+          onClick={() => onNext(next.key)}
+        >
+          On to {next.label}
+          <span className={styles.segCount}>{waiting[next.key]}</span>
+        </button>
+      ) : (
+        <p className={styles.tabDoneNote}>The whole queue is clear.</p>
+      )}
+    </div>
+  )
+}
+
 function DoneList({
   items,
+  kind,
   activeId,
   search,
   busyFor,
   errorFor,
   onUndo,
+  onReopen,
   onOpen,
+  fable,
 }: {
   items: QueueItem[]
+  /** The tab it was opened from: its section comes first. */
+  kind: Kind
   /** The decision picked in the search results: marked and scrolled to. */
   activeId: string | null
   /** The search in the box: `items` are its matches only. */
@@ -5818,8 +14955,16 @@ function DoneList({
   errorFor: (id: string) => string | null
   /** Null for a view-only session: decisions are shown, not undone. */
   onUndo: ((item: QueueItem) => void) | null
+  /** Bring a declined addition back (null for a view-only session). */
+  onReopen: ((item: QueueItem) => void) | null
   /** Open a decision: the item as it was decided. */
   onOpen: (id: string) => void
+  /** The decisions Fable is answering on, or has answered since they were
+   *  last open: they go first, under "Fable chats", with the list's teal
+   *  bar (Bryce, 26 Nov 2026: "If something in here has a Fable chat
+   *  active or unread, a bit like our normal system it should be
+   *  separated out so I can see it"). Once read, back in their place. */
+  fable: Record<string, FableMark>
 }) {
   const listRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -5828,6 +14973,132 @@ function DoneList({
       ?.querySelector<HTMLElement>(`[data-id="${activeId}"]`)
       ?.scrollIntoView({ block: 'nearest' })
   }, [activeId])
+  const chats = items.filter(i => fable[i.id])
+  const rest = items.filter(i => !fable[i.id])
+  // Additions, Changes and Rules apart, the tab it was opened from first
+  // (Bryce, 11 Dec 2026: "we should have a rules section in done today …
+  // additions and changes should be split into their own sections as
+  // well … maybe the done today should differ depending on where it's
+  // clicked from"). Every decision of the day stays in reach.
+  const groups = [
+    ...KINDS.filter(k => k.key === kind),
+    ...KINDS.filter(k => k.key !== kind),
+  ]
+    .map(k => ({
+      key: k.key,
+      label: k.label,
+      items: rest.filter(i => kindOf(i) === k.key),
+    }))
+    .filter(g => g.items.length > 0)
+  const row = (item: QueueItem) => (
+    <div
+      key={item.id}
+      data-id={item.id}
+      className={`${styles.doneRow} ${styles.doneRowOpen} ${item.id === activeId ? styles.doneRowActive : ''} ${fable[item.id] ? styles.rowFable : ''} ${fable[item.id] === 'answering' ? styles.rowFableLive : ''}`}
+      role="button"
+      tabIndex={0}
+      title={
+        fable[item.id]
+          ? `${FABLE_MARK_TITLE[fable[item.id]]}. Open it`
+          : 'Open it'
+      }
+      onClick={() => onOpen(item.id)}
+      onKeyDown={e => {
+        if (e.key === 'Enter' && e.target === e.currentTarget) {
+          e.preventDefault()
+          onOpen(item.id)
+        }
+      }}
+    >
+      {item.logo ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img className={styles.rowLogo} src={item.logo} alt="" />
+      ) : (
+        <span className={`${styles.rowLogo} ${styles.rowLogoEmpty}`}>
+          <Icon src={rowIcon(item)} />
+        </span>
+      )}
+      <span className={styles.rowBody}>
+        <span className={styles.rowTitle}>
+          <Marked
+            text={
+              isRule(item)
+                ? bareRuleTitle(item)
+                : (splitTitle(item).name ?? item.title)
+            }
+            search={search}
+          />
+        </span>
+        <span className={styles.rowMeta}>
+          {/* A rule: its rulebook, never "Teach" (every rule is one) or
+              the page it was taught on (11 Dec 2026). */}
+          {isRule(item) ? (
+            ruleBookOf(item) && <span>{ruleBookOf(item)?.name}</span>
+          ) : (
+            <>
+              {sourceWord(item) && <span>{sourceWord(item)}</span>}
+              {item.page && <span>{pageLabel(item)}</span>}
+            </>
+          )}
+          <span
+            className={`${styles.withIcon} ${isRejected(item) ? styles.no : styles.yes}`}
+          >
+            <Icon src={doneIcon(item)} size={12} />
+            {doneLabel(item)}
+          </span>
+          {item.rejectReason && <span>{item.rejectReason}</span>}
+          {replyLabel(item) && <span>{replyLabel(item)}</span>}
+          <span>{ago(decidedAtOf(item))}</span>
+          <DecidedBy item={item} />
+          {item.reopening && <ReopeningTag reopening={item.reopening} />}
+        </span>
+      </span>
+      {/* The buttons act on their own, without opening the item. */}
+      <span className={styles.doneActions} onClick={e => e.stopPropagation()}>
+        {errorFor(item.id) && (
+          <span className={styles.error}>{errorFor(item.id)}</span>
+        )}
+        {item.source === 'Discord' &&
+          (item.status === 'Rejected'
+            ? discordRejectText(item)
+            : item.replyDraft) && (
+            <>
+              <CopyReply
+                text={
+                  (item.status === 'Rejected'
+                    ? discordRejectText(item)
+                    : item.replyDraft) ?? ''
+                }
+              />
+              {item.sourceLink && <OpenOnDiscord href={item.sourceLink} />}
+            </>
+          )}
+        {onReopen && takeBack(item) === 'reopen' ? (
+          <button
+            className={styles.ghost}
+            disabled={busyFor(item.id)}
+            onClick={() => onReopen(item)}
+            title="Bring it back: the listing is rebuilt if it was deleted (B)"
+          >
+            <Icon src={ICON.reopen} size={12} />
+            {busyFor(item.id) ? 'Reopening…' : 'Reopen'}
+          </button>
+        ) : (
+          onUndo &&
+          takeBack(item) === 'undo' && (
+            <button
+              className={styles.ghost}
+              disabled={busyFor(item.id)}
+              onClick={() => onUndo(item)}
+            >
+              <Icon src={ICON.undo} size={12} />
+              {busyFor(item.id) ? 'Undoing…' : 'Undo'}
+            </button>
+          )
+        )}
+      </span>
+    </div>
+  )
   return (
     <div className={styles.detailInner}>
       <h2 className={`${styles.title} ${styles.withIcon}`}>
@@ -5836,10 +15107,6 @@ function DoneList({
         </span>
         Done today
       </h2>
-      <p className={styles.note}>
-        Published listings and field changes reach the site within about three
-        minutes.
-      </p>
       {search && (
         <p className={styles.note}>
           {items.length
@@ -5848,91 +15115,26 @@ function DoneList({
         </p>
       )}
       <div className={styles.doneList} ref={listRef}>
-        {items.map(item => (
-          <div
-            key={item.id}
-            data-id={item.id}
-            className={`${styles.doneRow} ${styles.doneRowOpen} ${item.id === activeId ? styles.doneRowActive : ''}`}
-            role="button"
-            tabIndex={0}
-            title="Open it"
-            onClick={() => onOpen(item.id)}
-            onKeyDown={e => {
-              if (e.key === 'Enter' && e.target === e.currentTarget) {
-                e.preventDefault()
-                onOpen(item.id)
-              }
-            }}
-          >
-            {item.logo ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img className={styles.rowLogo} src={item.logo} alt="" />
-            ) : (
-              <span className={`${styles.rowLogo} ${styles.rowLogoEmpty}`}>
-                <Icon src={sourceIcon(item)} />
+        {chats.length > 0 && (
+          <>
+            <div className={styles.doneGroupHead}>
+              <span className={styles.groupIcon}>
+                <Icon src={ICON.stars} size={16} />
               </span>
-            )}
-            <span className={styles.rowBody}>
-              <span className={styles.rowTitle}>
-                <Marked
-                  text={splitTitle(item).name ?? item.title}
-                  search={search}
-                />
-              </span>
-              <span className={styles.rowMeta}>
-                {item.source !== 'Comb' && <span>{item.source}</span>}
-                {item.page && <span>{pageLabel(item)}</span>}
-                <span
-                  className={`${styles.withIcon} ${item.status === 'Rejected' ? styles.no : styles.yes}`}
-                >
-                  <Icon
-                    src={item.status === 'Rejected' ? ICON.x : ICON.check}
-                    size={12}
-                  />
-                  {doneLabel(item)}
-                </span>
-                {item.rejectReason && <span>{item.rejectReason}</span>}
-                {replyLabel(item) && <span>{replyLabel(item)}</span>}
-                <span>{ago(item.decidedAt)}</span>
-              </span>
-            </span>
-            {/* The buttons act on their own, without opening the item. */}
-            <span
-              className={styles.doneActions}
-              onClick={e => e.stopPropagation()}
-            >
-              {errorFor(item.id) && (
-                <span className={styles.error}>{errorFor(item.id)}</span>
-              )}
-              {item.source === 'Discord' &&
-                (item.status === 'Rejected'
-                  ? discordRejectText(item)
-                  : item.replyDraft) && (
-                  <>
-                    <CopyReply
-                      text={
-                        (item.status === 'Rejected'
-                          ? discordRejectText(item)
-                          : item.replyDraft) ?? ''
-                      }
-                    />
-                    {item.sourceLink && (
-                      <OpenOnDiscord href={item.sourceLink} />
-                    )}
-                  </>
-                )}
-              {onUndo && (
-                <button
-                  className={styles.ghost}
-                  disabled={busyFor(item.id)}
-                  onClick={() => onUndo(item)}
-                >
-                  <Icon src={ICON.undo} size={12} />
-                  {busyFor(item.id) ? 'Undoing…' : 'Undo'}
-                </button>
-              )}
-            </span>
-          </div>
+              Fable chats
+              <span className={styles.groupCount}>{chats.length}</span>
+            </div>
+            {chats.map(row)}
+          </>
+        )}
+        {groups.map(g => (
+          <Fragment key={g.key}>
+            <div className={styles.doneGroupHead}>
+              {g.label}
+              <span className={styles.groupCount}>{g.items.length}</span>
+            </div>
+            {g.items.map(row)}
+          </Fragment>
         ))}
       </div>
     </div>

@@ -1,6 +1,15 @@
 import type { NextConfig } from 'next'
 
 const nextConfig: NextConfig = {
+  // How long one page may take to build, in seconds (Next's default is 60).
+  // When Airtable answers 429 it wants 30 seconds of quiet, and the build's
+  // fetch waits 30 to 60 seconds before asking again (BUILD_RETRY in
+  // src/lib/data/airtable.ts). At 60 seconds Next gave up on the page in the
+  // middle of that wait and started it over, which sent a fresh burst of
+  // requests and tripped the limit again: three rounds of that failed the
+  // production build on 17 Nov 2026. Five minutes covers the first three
+  // waits, so a rate-limited page sits the cool-off out and then finishes.
+  staticPageGenerationTimeout: 300,
   env: {
     // Timestamp when this build started. Used by /api/check-rebuild to decide
     // whether Airtable has been edited since the last deploy.
@@ -8,6 +17,21 @@ const nextConfig: NextConfig = {
   },
   async redirects() {
     return [
+      // Old domains that used to sit on a separate shared-hosting account, which only redirected them
+      // (closed 29 Nov 2026 so it can't be broken into). They now point at this Vercel project, and
+      // every page on them lands where the old redirect sent it. The first match wins, so map. comes
+      // before the bare domain.
+      ...[
+        { host: 'map\\.aisafety\\.world', to: '/map' },
+        { host: '(www\\.)?aisafety\\.world', to: '/map' },
+        { host: '(www\\.)?aisafety\\.careers', to: '/jobs' },
+        { host: '(www\\.)?aisafety\\.training', to: '/training' },
+      ].map(({ host, to }) => ({
+        source: '/:path*',
+        has: [{ type: 'host' as const, value: host }],
+        destination: `https://aisafety.com${to}`,
+        permanent: true,
+      })),
       // Vercel's edge routing serves the homepage under its internal alias
       // /index (Next itself 404s it — try `next start`). Left reachable it's
       // a duplicate page for search engines and lets a public request
@@ -18,6 +42,13 @@ const nextConfig: NextConfig = {
       {
         source: '/founder-toolkit',
         destination: '/founders',
+        permanent: true,
+      },
+      // The page with every newsletter is /newsletter (each newsletter's own
+      // page sits under it, /newsletter/events); the plural is an easy guess.
+      {
+        source: '/newsletters/:path*',
+        destination: '/newsletter/:path*',
         permanent: true,
       },
       // Admin routes renamed: /admin/assistant -> /admin/chatbot.
@@ -52,11 +83,6 @@ const nextConfig: NextConfig = {
       { source: '/courses', destination: '/self-study', permanent: true },
       { source: '/funders', destination: '/funding', permanent: true },
       {
-        source: '/volunteer-projects',
-        destination: '/projects',
-        permanent: true,
-      },
-      {
         source: '/stay-informed',
         destination: '/media-channels',
         permanent: true,
@@ -65,6 +91,18 @@ const nextConfig: NextConfig = {
         source: '/learn-and-stay-informed',
         destination: '/media-channels',
         permanent: true,
+      },
+      // /projects (Volunteer projects) was retired on 19 October 2026: few of
+      // the people it sent to listing contacts went on to help. Temporary on
+      // purpose, because a rebuilt projects page is on the way and should be
+      // able to take the address back without browsers remembering /about.
+      // The page's code is still in src/app/projects for that rebuild.
+      // /volunteer-projects was its Webflow-era alias.
+      { source: '/projects', destination: '/about', permanent: false },
+      {
+        source: '/volunteer-projects',
+        destination: '/about',
+        permanent: false,
       },
       // /media used to redirect to /media-channels (a Webflow-era alias). It
       // is the press and media page since September 2026; /press is its
@@ -82,6 +120,21 @@ const nextConfig: NextConfig = {
         destination:
           'https://www.every.org/aisafetycom?donateTo=aisafetycom#/donate/card',
         permanent: false,
+      },
+    ]
+  },
+  async headers() {
+    return [
+      // An org's private page (/stats/<token>): its address never goes out
+      // in a Referer, not even on the logo requests that start before the
+      // page's own meta tag is read, and it's never indexed, its 404s
+      // included.
+      {
+        source: '/stats/:path*',
+        headers: [
+          { key: 'Referrer-Policy', value: 'no-referrer' },
+          { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
+        ],
       },
     ]
   },

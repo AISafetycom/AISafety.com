@@ -25,10 +25,25 @@ interface PageRelabels {
 }
 
 const RELABELLED_FILTERS: Record<string, PageRelabels> = {
+  Communities: {
+    options: {
+      // Was "Local" until December 2026, when the new Type filter took over
+      // local vs global and this option came to mean meeting in person.
+      Platform: {
+        'In person': 'Local',
+      },
+    },
+  },
   Funding: {
     options: {
-      // Was "Yes" / "No" until 6 September 2026.
-      'Application status': { Open: 'Yes', Closed: 'No' },
+      // Was "Yes" / "No" until 6 September 2026, then "Open" / "Closed" until
+      // the October 2026 redesign split closed into two options. The old "No"
+      // carries on as "Not currently accepting applications"; "Invite only,
+      // no applications" is new and logs under its own name.
+      'Application status': {
+        'Applications open': 'Yes',
+        'Not currently accepting applications': 'No',
+      },
     },
   },
   Jobs: {
@@ -37,6 +52,13 @@ const RELABELLED_FILTERS: Record<string, PageRelabels> = {
       'Remote or on-site': 'Work location',
       // Was "Role type" until the directory-template rollout (September 2026).
       Type: 'Role type',
+    },
+    options: {
+      // The job data's "Outreach" label became "Communications" (the list
+      // was updated 16 November 2026), so its clicks keep the old history.
+      'Skill set': {
+        Communications: 'Outreach',
+      },
     },
   },
 }

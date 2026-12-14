@@ -4,6 +4,7 @@ import { useState } from 'react'
 import type { CitationRef, ListingType } from '@/lib/assistant/types'
 import Icon from '@/components/Icon'
 import styles from './Assistant.module.css'
+import { withUtm } from '@/lib/utm'
 
 interface Props {
   citation: CitationRef
@@ -27,8 +28,6 @@ function TypeIcon({ type }: { type: ListingType }) {
       return <Icon src="/images/icons/book.svg" size={16} />
     case 'founder-resource':
       return <Icon src="/images/icons/rocket.svg" size={16} />
-    case 'project':
-      return <Icon src="/images/icons/clipboard.svg" size={16} />
     case 'media-channel':
       return <Icon src="/images/icons/megaphone.svg" size={16} />
     case 'org':
@@ -46,7 +45,11 @@ function metaSummary(c: CitationRef): string {
     if (c.meta.workLocation) parts.push(c.meta.workLocation)
     if (c.meta.minimumExperience) parts.push(c.meta.minimumExperience)
   } else if (c.type === 'funder') {
-    if (c.meta.acceptingApplications) parts.push(c.meta.acceptingApplications)
+    // The card's status line. Chats saved before 27 October 2026 (the
+    // visitor's open tab, the admin log) carry the old wording under
+    // acceptingApplications instead.
+    const status = c.meta.applications || c.meta.acceptingApplications
+    if (status) parts.push(status)
   } else if (c.type === 'community') {
     if (c.meta.platform) parts.push(c.meta.platform)
   } else if (c.type === 'course') {
@@ -70,10 +73,10 @@ export default function CitationCard({ citation, note, onClick }: Props) {
   // lands somewhere useful and the user gets the full listing for context:
   //   - "#" — a listing with no link of its own (e.g. a community with no
   //     website or join link).
-  //   - mailto: — volunteer projects expose only the contact's email; the user
-  //     should read the project on the Projects page before emailing anyone.
   // The assistant is also prompted to point to the resource page in these cases.
-  const href = isExternal ? citation.url : citation.pageUrl || citation.url
+  const href = isExternal
+    ? withUtm(citation.url, 'Chatbot')
+    : citation.pageUrl || citation.url
   const summary = metaSummary(citation)
   const [imgFailed, setImgFailed] = useState(false)
   const showLogo = citation.logo && !imgFailed

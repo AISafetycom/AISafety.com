@@ -1,43 +1,11 @@
 /* The Queue's own look. Bryce works in this page for long stretches, so it
    is built for triage rather than to match the admin's teal card stack
-   (his call, 9 Sept 2026): a light, calm surface by default with a dark
-   option, one item in focus, short labels, generous spacing. The palette is
-   scoped to .queue so nothing here leaks into the rest of the admin. */
+   (his call, 9 Sept 2026): a calm dark surface, one item in focus, short
+   labels, generous spacing. Dark only since 8 Oct 2026 (Bryce: "Let's get
+   rid of light mode"). The palette is scoped to .queue so nothing here leaks
+   into the rest of the admin. */
 
 .queue {
-  --q-bg: #f6f5f1;
-  --q-panel: #ffffff;
-  --q-panel-2: #faf9f6;
-  --q-border: #e7e4dc;
-  --q-border-strong: #d6d2c8;
-  --q-text: #1f2328;
-  --q-text-2: #4b5157;
-  --q-muted: #7a8188;
-  --q-accent: #0f766e;
-  --q-accent-text: #ffffff;
-  --q-accent-soft: #e4f3ef;
-  --q-danger: #b42318;
-  --q-danger-soft: #fdecea;
-  --q-warn: #9a5b00;
-  --q-warn-soft: #fff4e0;
-  --q-sel: #eaf4f1;
-  --q-shadow: 0 1px 2px rgba(20, 24, 28, 0.06);
-
-  margin: 0;
-  /* Height is set from JS to fill the viewport below the admin header. */
-  min-height: 320px;
-  overflow: hidden;
-  background: var(--q-bg);
-  color: var(--q-text);
-  font-family: var(--font-inter), Inter, system-ui, sans-serif;
-  font-size: 14px;
-  line-height: 1.5;
-  letter-spacing: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.dark {
   --q-bg: #15171b;
   --q-panel: #1d2025;
   --q-panel-2: #22262c;
@@ -53,8 +21,23 @@
   --q-danger-soft: #3a1f1f;
   --q-warn: #f0b458;
   --q-warn-soft: #3a2d14;
+  --q-ask: #ff9554;
+  --q-ask-soft: #3d2416;
   --q-sel: #1f2c2a;
   --q-shadow: none;
+
+  margin: 0;
+  /* Height is set from JS to fill the viewport below the admin header. */
+  min-height: 320px;
+  overflow: hidden;
+  background: var(--q-bg);
+  color: var(--q-text);
+  font-family: var(--font-inter), Inter, system-ui, sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+  letter-spacing: 0;
+  display: flex;
+  flex-direction: column;
 }
 
 .queue a {
@@ -258,10 +241,6 @@
   font-size: 13.5px;
 }
 
-.searchInput::placeholder {
-  color: var(--q-muted);
-}
-
 .searchKey {
   flex: none;
   margin: 0;
@@ -307,6 +286,131 @@
   background: var(--q-warn-soft);
   color: inherit;
   box-shadow: inset 0 -1px 0 var(--q-warn);
+}
+
+/* Past decisions in the search results (20 Oct 2026): quieter than the
+   live matches – a small muted heading, one muted line per decision, the
+   matched words underlined only. */
+.earlierGroup {
+  padding: 6px 0 8px;
+  border-top: 1px solid var(--q-border);
+}
+
+/* Top of the list: what the Mac's daily check took out this past week
+   because its date went by before it was decided (queue-passed.ts). */
+.takenOut {
+  padding: 10px 16px 12px;
+  border-bottom: 1px solid var(--q-border);
+  background: var(--q-warn-soft);
+  font-size: 13px;
+  color: var(--q-text);
+}
+
+.takenOutHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+  font-weight: 600;
+}
+
+.takenOutList {
+  margin: 6px 0 0;
+  padding: 0 0 0 18px;
+  line-height: 1.55;
+}
+
+.takenOutList a {
+  color: var(--q-accent);
+}
+
+.earlierHead {
+  padding: 6px 16px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--q-muted);
+}
+
+.earlierRow {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  width: 100%;
+  padding: 4px 16px 4px 14px;
+  border: none;
+  border-left: 3px solid transparent;
+  background: none;
+  text-align: left;
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--q-muted);
+  cursor: pointer;
+}
+
+.earlierRow:hover {
+  background: var(--q-sel);
+  color: var(--q-text-2);
+}
+
+.earlierRowActive,
+.earlierRowActive:hover {
+  background: var(--q-sel);
+  border-left-color: var(--q-border-strong);
+  color: var(--q-text-2);
+}
+
+.earlierName {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  mask-image: linear-gradient(to right, #000 85%, transparent);
+}
+
+.earlierName .mark {
+  background: none;
+  box-shadow: inset 0 -1px 0 var(--q-border-strong);
+}
+
+.earlierWhat {
+  flex: none;
+  font-size: 11.5px;
+}
+
+/* A listing found by the search (11 Dec 2026): its name and state on one
+   line, and, when the words are elsewhere, where, on a second. */
+.earlierRowWrap {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+
+.earlierExcerpt {
+  flex-basis: 100%;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: 11.5px;
+  mask-image: linear-gradient(to right, #000 85%, transparent);
+}
+
+.earlierExcerpt .mark {
+  background: none;
+  box-shadow: inset 0 -1px 0 var(--q-border-strong);
+}
+
+.earlierMore {
+  display: block;
+  padding: 4px 16px 0 17px;
+  font-size: 12px;
+  color: var(--q-muted);
+}
+
+button.earlierMore {
+  padding: 4px 16px 0 17px;
+  color: var(--q-accent);
 }
 
 /* Where the search found a word that is not on the row itself: one line,
@@ -644,8 +748,10 @@
   /* The chat below the verdict can run long: the panel scrolls on its
      own, the box to type in stays at its foot. The height leaves room for
      the two bars above and the Accept bar below, which otherwise covered
-     the foot and left "Start over" on its edge (Bryce, 24 Sept 2026). */
-  max-height: calc(100vh - 250px);
+     the foot and left "Start over" on its edge (Bryce, 24 Sept 2026).
+     --q-actions-h is that bar's height at rest (QueueAdmin.tsx): two rows
+     for a teammate, one (73px) for the owner. */
+  max-height: calc(100vh - 177px - var(--q-actions-h, 73px));
   overflow-y: auto;
 }
 
@@ -677,6 +783,24 @@
   color: var(--q-text);
 }
 
+/* Fable's verdict and its reasons, boxed off from the chat under them:
+   the chat can change them, so they read as the item's current verdict,
+   not one more message (Bryce, 9 Dec 2026). The box takes the verdict's
+   colour, as the panel's top edge does. */
+.verdictBox {
+  display: grid;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--q-border-strong);
+  border-radius: 8px;
+  background: var(--q-panel-2);
+}
+
+.detailAside:is(.yes, .maybe, .no) > .verdictBox {
+  border-color: color-mix(in srgb, currentColor 45%, transparent);
+  background: color-mix(in srgb, currentColor 7%, var(--aside-bg));
+}
+
 .verdictHead {
   display: grid;
   gap: 2px;
@@ -699,14 +823,86 @@
   color: inherit;
 }
 
+/* Under a verdict the chat updated: says the messages below came first. */
+.verdictRevised {
+  font-size: 13px;
+  font-style: italic;
+  line-height: 1.4;
+  color: var(--q-muted);
+}
+
 .detailAside .reasons {
   font-size: 13.5px;
   line-height: 1.5;
   color: var(--q-text);
 }
 
+/* What Fable checked before its verdict on a requested change (18 Nov
+   2026): under the reasons, one line per claim – what the request said
+   and how it fared. What the public pages say, and the links, fold out
+   on a click (27 Nov 2026: the open rows filled the panel). */
+.checked {
+  display: grid;
+  gap: 6px;
+}
+
+.checkedList {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--q-text);
+}
+
+.checkedClaim summary {
+  cursor: pointer;
+  color: var(--q-text);
+}
+
+.checkedClaim summary:hover .checkedFared {
+  color: var(--q-text);
+}
+
+.checkedFared {
+  color: var(--q-muted);
+}
+
+.checkedFound {
+  display: grid;
+  gap: 2px;
+  margin: 4px 0 6px;
+  color: var(--q-muted);
+}
+
+.checkedSources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  font-size: 12px;
+}
+
+/* The `a` outweighs `.queue a`'s teal. */
+a.checkedSource {
+  color: var(--q-muted);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+a.checkedSource:hover {
+  color: var(--q-text);
+}
+
 .detailTwoCol .actions {
   grid-column: 1 / -1;
+}
+
+/* The bar's text-only buttons sit a little closer, so a decision's buttons
+   keep to one line on a laptop (Bryce, 11 Dec 2026). */
+.actions .ghost {
+  padding: 0 10px;
 }
 
 @media (max-width: 1180px) {
@@ -724,6 +920,74 @@
   font-size: 15px;
 }
 
+/* A tab with nothing left (TabDone). */
+.tabDone {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 96px 40px;
+  text-align: center;
+}
+
+.tabDoneTitle {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--q-accent);
+  font: inherit;
+  font-size: 40px;
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+}
+
+button.tabDoneTitle {
+  cursor: pointer;
+}
+
+p.tabDoneTitle {
+  color: var(--q-text-2);
+  font-size: 28px;
+}
+
+.tabDonePop {
+  animation: tabDonePop 700ms cubic-bezier(0.2, 1.4, 0.4, 1) both;
+}
+
+@keyframes tabDonePop {
+  from {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.tabDoneNote {
+  margin: 0 0 14px;
+  color: var(--q-muted);
+  font-size: 15px;
+}
+
+/* Over the whole page, taking no clicks (Fireworks.tsx). */
+.fireworks {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  z-index: 50;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tabDonePop {
+    animation: none;
+  }
+}
+
 .detailHead {
   display: grid;
   gap: 10px;
@@ -736,19 +1000,18 @@
   flex-wrap: wrap;
 }
 
-.pill {
+/* Where the item came from (Comb, Broom, a form…): plain icon and text. */
+.source {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 2px 9px;
-  border-radius: 999px;
   font-size: 12px;
   font-weight: 500;
   color: var(--q-text-2);
-  border: 1px solid var(--q-border-strong);
 }
 
-/* The page, in the top row: the same small caps as the section headings. */
+/* The page, in the top row: the same small caps as the section headings.
+   Kept for a page the site does not list. */
 .pageTag {
   font-size: 12px;
   font-weight: 600;
@@ -757,9 +1020,60 @@
   color: var(--q-muted);
 }
 
+/* A page the site lists: a smaller copy of its item in the site's nav
+   (Navigation.module.css .nav-item and .nav-item-icon, scaled from 40px to
+   28px tall), without the count (Bryce, 29 Oct 2026). Named with its a,
+   so it outweighs the Queue's teal, underlined links. */
+a.pageNav {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 11px 0 2px;
+  border: 1px solid color-mix(in srgb, var(--teal-300) 30%, transparent);
+  border-radius: 14px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: -0.2px;
+  color: var(--white);
+  text-decoration: none;
+  transition: all var(--hover-transition);
+}
+
+a.pageNav:hover {
+  background-color: var(--teal-grey-850);
+  box-shadow: var(--shadow-dark);
+  text-decoration: none;
+}
+
+.pageTagIcon {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  width: 22px;
+  height: 22px;
+  background-color: var(--white);
+  border-radius: 11px;
+  box-shadow: var(--shadow-dark);
+}
+
+/* Where the nav shows its count: "recurring" for Training (recurring). */
+.pageTagNote {
+  font-weight: 400;
+  color: var(--teal-grey-300);
+}
+
 .when {
   font-size: 12px;
   color: var(--q-muted);
+}
+
+/* A listing found by its record id (ListingFound): whether it is on the
+   site, beside its page tag. */
+.listingState {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--q-text-2);
 }
 
 /* Where Comb found the listing: the Source line of its Airtable comment. */
@@ -772,6 +1086,19 @@
 
 .foundLabel {
   font-weight: 600;
+}
+
+/* The Source line links to the post itself when Comb kept its address;
+   underlined so it reads as a link in the verdict's colored panel. */
+.queue .foundLink {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 50%, transparent);
+  text-underline-offset: 2px;
+}
+
+.queue .foundLink:hover {
+  text-decoration-color: currentColor;
 }
 
 .title {
@@ -863,6 +1190,19 @@
   color: var(--q-muted);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.findingLead a,
+.findingDetail a {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--q-border-strong);
+  text-underline-offset: 2px;
+}
+
+.findingLead a:hover,
+.findingDetail a:hover {
+  text-decoration-color: currentColor;
 }
 
 /* The links sit at the right end of the pills row. */
@@ -996,6 +1336,12 @@
   border-radius: 8px;
 }
 
+/* While the rows can show their crosses, each keeps a last column for one,
+   so the columns line up whether a row has a cross or not. */
+.droppable .diffRow {
+  grid-template-columns: 150px minmax(0, 1fr) 16px minmax(0, 1fr) 16px;
+}
+
 .label {
   font-size: 12px;
   color: var(--q-muted);
@@ -1025,11 +1371,11 @@
   overflow-wrap: anywhere;
 }
 
+/* Same weight as the old value, so the two read side by side word for word. */
 .to {
   color: var(--q-text);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  font-weight: 500;
 }
 
 /* A change to a logo or image field: the picture itself, the site's dark
@@ -1058,6 +1404,11 @@
   background: #1c3334;
   padding: 6px;
   box-sizing: border-box;
+}
+
+/* /map's pin file sits on the map's white disc, so it shows on white. */
+.pictureOnWhite {
+  background: var(--white);
 }
 
 .pictureEmpty {
@@ -1149,10 +1500,12 @@
 /* One flex item holds the whole value as running text: the box's baseline
    is then the value's first line, so a row's label stays level with it,
    while inside, the icon, text, "edited" mark and pencil wrap like a
-   paragraph. */
+   paragraph. The box reaches 8px past its column on each side, so the text
+   inside gets the column's full width and wraps exactly like the old value
+   beside it (Bryce, 9 Nov 2026: "so that it's easy to compare the changes"). */
 .editable {
   display: inline-flex;
-  max-width: 100%;
+  max-width: calc(100% + 16px);
   padding: 2px 8px;
   margin: -2px -8px;
   border-radius: 6px;
@@ -1311,11 +1664,170 @@
   color: var(--q-muted);
 }
 
+/* Their reply to a decline, on top of the item it brought back, with
+   Fable's one line on it (20 Oct 2026). Amber like Unsure: it waits on a
+   decision. */
+.pushback {
+  padding: 12px 14px;
+  border: 1px solid var(--q-border-strong);
+  border-left: 3px solid var(--q-warn);
+  border-radius: 6px;
+  background: var(--q-panel);
+}
+
+.pushback .h3 {
+  flex-wrap: wrap;
+}
+
+.pushbackLink {
+  margin-left: auto;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--q-muted);
+}
+
+.pushbackText {
+  margin: 0;
+  color: var(--q-text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.pushbackTake {
+  margin: 0;
+  font-size: 13px;
+  color: var(--q-text-2);
+}
+
+/* Brought back after a decline, or back from "Review again in a week". */
+.returnNote {
+  display: flex;
+}
+
 .summary {
   margin: 0;
   font-size: 15px;
   line-height: 1.55;
   color: var(--q-text);
+}
+
+/* How a rule came about, at the top of its card, and the button to the
+   item it came from (RuleOriginBlock, 11 Dec 2026): read before the rule's
+   own words, so it sits in a box of its own like Fable's verdict. */
+.ruleOrigin {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--q-border-strong);
+  border-radius: 8px;
+  background: var(--q-panel-2);
+}
+
+.ruleOriginOpen {
+  justify-self: start;
+}
+
+/* A long listing name wraps onto a second line inside the button, which
+   grows with it instead of spilling over its border (Bryce, 11 Dec 2026:
+   "bug", on IntelliSym2027's long name). With .queue, to outweigh .button's
+   fixed height, which comes later in this file. */
+.queue .ruleOriginOpen {
+  height: auto;
+  min-height: 36px;
+  padding-block: 8px;
+  line-height: 1.35;
+}
+
+/* A link drawn as a button: the page's teal link colour and hover
+   underline must not reach it, so it hovers like every other button (its
+   border brightens). */
+.queue .ruleOriginOpen,
+.queue .ruleOriginOpen:hover {
+  color: var(--q-text);
+  text-decoration: none;
+}
+
+/* "Exact wording" in a fold's summary: the saving / edited-by mark keeps
+   its own case. */
+.findingMore summary .edited {
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+/* A rule's one line on its test (RuleCard): how many past decisions, then
+   each outcome's count as its small coloured label. */
+.ruleStat {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  font-size: 14px;
+  color: var(--q-text-2);
+}
+
+/* The rest of a rule's summary and Fable's take, behind Details. */
+.ruleMore {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--q-text-2);
+}
+
+/* A rule's test on past decisions (RuleCard): one line per decision
+   it would have changed, its outcome as a small coloured label. */
+.ruleTest {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 8px;
+}
+
+.ruleTestLine {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: baseline;
+  gap: 10px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--q-text-2);
+  overflow-wrap: anywhere;
+}
+
+.ruleTestTitle {
+  font-weight: 600;
+  color: var(--q-text);
+}
+
+.ruleTestOutcome {
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--q-muted);
+  border: 1px solid var(--q-border-strong);
+}
+
+.ruleTestOutcome[data-outcome='breaks'] {
+  color: var(--q-danger);
+  background: var(--q-danger-soft);
+  border-color: transparent;
+}
+
+.ruleTestOutcome[data-outcome='unclear'] {
+  color: var(--q-warn);
+  background: var(--q-warn-soft);
+  border-color: transparent;
+}
+
+.ruleTestOutcome[data-outcome='fixes'] {
+  color: var(--q-accent);
+  background: var(--q-accent-soft);
+  border-color: transparent;
 }
 
 .siteFrame {
@@ -1325,16 +1837,27 @@
   max-width: 100%;
   padding: 20px;
   border-radius: 12px;
-  background: var(--teal-900);
+  background: var(--teal-grey-900);
   color: var(--white);
 }
 
-/* The site's card is an <a>: the queue's link colour and hover underline
-   must not reach the text inside it. */
+/* The site's card title is an <a>: the queue's link colour and hover
+   underline must not reach it. */
 .queue .siteFrame a,
 .queue .siteFrame a:hover {
   color: inherit;
   text-decoration: none;
+}
+
+/* The card's text can be selected: the title link's box stretched over the
+   card lets the pointer through to the words beneath, and SitePreview's
+   useSelectableCard opens the link from a plain click anywhere on it. */
+.siteFrame h3 a::after {
+  pointer-events: none;
+}
+
+.siteFrame :global(.card) {
+  cursor: pointer;
 }
 
 /* Change items: the card sits beside what Broom found. */
@@ -1394,6 +1917,10 @@
   border-radius: 8px;
   background: var(--q-panel);
   border: 1px solid var(--q-border);
+}
+
+.thumbOnWhite {
+  background: var(--white);
 }
 
 .thumbEmpty {
@@ -1524,8 +2051,7 @@
 
 /* A training or event Type as the site's pill: the type's colour (the
    site's own variable, set per pill as --pill) as text, a 30% border and a
-   12% wash. The site's colours are made for its dark cards, so on the light
-   panel the text is darkened to read while the wash keeps the hue. */
+   12% wash, as on the site's own dark cards. */
 .typePills {
   display: inline-flex;
   flex-wrap: wrap;
@@ -1542,14 +2068,8 @@
   font-size: 12.5px;
   font-weight: 600;
   letter-spacing: -0.2px;
-  color: color-mix(in srgb, var(--pill) 45%, #1f2328);
-  border: 1px solid color-mix(in srgb, var(--pill) 60%, transparent);
-  background: color-mix(in srgb, var(--pill) 18%, transparent);
-}
-
-.dark .typePill {
   color: var(--pill);
-  border-color: color-mix(in srgb, var(--pill) 30%, transparent);
+  border: 1px solid color-mix(in srgb, var(--pill) 30%, transparent);
   background: color-mix(in srgb, var(--pill) 12%, transparent);
 }
 
@@ -1621,6 +2141,79 @@
   margin: 0;
   font-size: 13px;
   color: var(--q-muted);
+}
+
+/* A listing's history in the Queue (queue-history.ts): who decided or
+   edited what, newest first, under the folding heading the findings use.
+   Quiet, like the search's Earlier rows: what happened reads first, the
+   name and the day stay muted. */
+.history {
+  margin-top: 4px;
+}
+
+.historyList {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.historyLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  width: 100%;
+  padding: 2px 0;
+  border: none;
+  background: none;
+  text-align: left;
+  font: inherit;
+  font-size: 13px;
+  color: var(--q-muted);
+}
+
+/* A line from another item of the same listing opens that item. */
+button.historyLine {
+  cursor: pointer;
+}
+
+button.historyLine:hover .historyWhat {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.historyWhat {
+  color: var(--q-text-2);
+}
+
+.historyAll {
+  padding: 4px 0 0;
+  border: none;
+  background: none;
+  font: inherit;
+  font-size: 12px;
+  color: var(--q-accent);
+  cursor: pointer;
+}
+
+/* A pressed while something is still missing: the note saying what goes
+   red, holds, then fades back. A colour change only, so it stays on with
+   reduced motion. */
+.noteFlash {
+  animation: noteFlash 1.4s ease-out;
+}
+
+@keyframes noteFlash {
+  0%,
+  55% {
+    color: var(--q-danger);
+  }
+  100% {
+    color: var(--q-muted);
+  }
 }
 
 .error {
@@ -1799,12 +2392,70 @@ select.input {
   resize: none;
 }
 
-.other {
-  width: auto;
+/* The reject panel's reason box, with the dictation mic inside it at the
+   right (16 Nov 2026); the mic is the chat's, sat in the pill.
+
+   The box grows with its text (18 Nov 2026): wider first, up to the panel's
+   width, then onto more lines. `::after` is a hidden copy of the text in the
+   same grid cell as the textarea, so the copy sets the size and the textarea
+   fills it. The two must wrap alike, hence every text and box property here
+   is shared. One line is 32px high, a chip's height, and the corners are a
+   chip's too, so one line still reads as a pill. */
+.otherBox {
+  position: relative;
+  display: inline-grid;
   min-width: 240px;
-  height: 32px;
-  padding: 0 12px;
-  border-radius: 999px;
+  max-width: 100%;
+}
+
+.otherBox::after,
+.other {
+  grid-area: 1 / 1;
+  box-sizing: border-box;
+  min-width: 0;
+  margin: 0;
+  padding: 5px 12px;
+  border-width: 1px;
+  border-style: solid;
+  border-radius: 16px;
+  font: inherit;
+  font-size: 14px;
+  line-height: 20px;
+  letter-spacing: normal;
+  word-spacing: normal;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.otherBox::after {
+  content: attr(data-value) ' ';
+  visibility: hidden;
+  border-color: transparent;
+  pointer-events: none;
+}
+
+.other {
+  width: 100%;
+  height: auto;
+  overflow: hidden;
+  resize: none;
+}
+
+.otherBoxMic::after,
+.otherBoxMic .other {
+  padding-right: 36px;
+}
+
+.otherBox .chatMic {
+  right: 3px;
+  bottom: 3px;
+  border-radius: 50%;
+}
+
+/* The keys while it listens, or why it didn't, on a line of their own
+   under the reasons. */
+.otherNote {
+  flex-basis: 100%;
 }
 
 .linkButton {
@@ -1847,6 +2498,25 @@ select.input {
   flex: 1;
 }
 
+/* Decisions with a Fable chat at work or unread go first, under a heading
+   of their own, as "Fable chats" heads the list (Bryce, 26 Nov 2026). The
+   same letters as the list's section heads. */
+.doneGroupHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 2px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--q-text);
+}
+
+.doneGroupHead:not(:first-child) {
+  margin-top: 12px;
+}
+
 /* The decision picked in the search results, marked as a list row is. */
 .doneRowActive {
   background: var(--q-sel);
@@ -1881,6 +2551,12 @@ select.input {
   z-index: 20;
   /* slides up from below the window edge, and back down at the end */
   animation: toastIn 0.26s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  /* a click outside its buttons opens the item, as a list row does */
+  cursor: pointer;
+}
+
+.toast:hover {
+  background: var(--q-sel);
 }
 
 .toastLeaving {
@@ -1914,6 +2590,151 @@ select.input {
   .toastLeaving {
     animation: none;
   }
+}
+
+/* A rule drafted from the decision he just made, shown once as a card in
+   the bottom-left corner: clear of the decision toast (centred) and of
+   the chat (right). */
+.rulePop {
+  /* Centered over the dimmed page (Bryce, 19 Nov 2026: "it might as well
+     pop up centered and bigger"). Inset with auto margins centers it in the
+     room left above the decision toast: --pop-lift is the toast's height
+     while one shows (set by the page). */
+  position: fixed;
+  inset: 24px 24px calc(24px + var(--pop-lift, 0px));
+  margin: auto;
+  height: fit-content;
+  transition: bottom 0.2s ease;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: min(560px, calc(100vw - 48px));
+  max-height: calc(100vh - 48px - var(--pop-lift, 0px));
+  /* .rulePopBody scrolls instead, keeping the head and buttons in view */
+  overflow: hidden;
+  padding: 18px 22px 22px;
+  background: var(--q-panel);
+  color: var(--q-text);
+  border: 1px solid var(--q-border-strong);
+  border-radius: 14px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.5);
+  font-size: 15px;
+  /* over its shade, which is over the admin header (z-index 50) */
+  z-index: 53;
+  animation: rulePopIn 0.26s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+/* The page behind a rule card, header included, dimmed while it shows
+   (Bryce, 19 Nov 2026). The decision toast stays above it, so Undo is
+   still in reach. */
+.rulePopShade {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.5);
+  z-index: 52;
+}
+
+.toastOverShade {
+  z-index: 53;
+}
+
+.rulePop p,
+.rulePop blockquote {
+  margin: 0;
+}
+
+.rulePopHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.rulePopFrom {
+  color: var(--q-text-2);
+  font-size: 13.5px;
+  overflow-wrap: anywhere;
+}
+
+.rulePopLead {
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+/* Everything between the head and the buttons: the part that scrolls when
+   the wording is long. */
+.rulePopBody {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* Quotes stand out from the card, which shares their usual background. */
+.rulePop .quote {
+  background: var(--q-panel-2);
+}
+
+/* The summary's first sentence, under the rule: lighter, so the rule is
+   what he reads first. */
+.rulePopWhy {
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+@keyframes rulePopIn {
+  from {
+    transform: translateY(12px) scale(0.97);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rulePop {
+    animation: none;
+    transition: none;
+  }
+}
+
+/* Wording for the public listing policy that a rule brings with it. */
+.rulePublic {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* The public wording opens for typing on a click (27 Nov 2026): the reply
+   draft's pencil, and its side line darkens on hover. */
+.quoteEditable {
+  position: relative;
+  padding-right: 44px;
+  cursor: text;
+}
+
+.quoteEditable:hover,
+.quoteEditable:focus-visible {
+  border-left-color: var(--q-text-2);
+  background: var(--q-panel-2);
+  outline: none;
+}
+
+/* Its box as tall as the words were, so the buttons below stay put when it
+   opens and closes: a click on Apply lands where it was aimed. */
+.publicInput {
+  padding: 9px 13px;
+  line-height: 1.5;
+}
+
+.quoteEditable:hover .draftHint,
+.quoteEditable:focus-visible .draftHint {
+  opacity: 1;
 }
 
 /* The verdict mark: a filled circle in the accent (or the danger colour
@@ -1996,6 +2817,11 @@ select.input {
   margin-right: 8px;
 }
 
+/* The Discord reply went on the clipboard with the decision. */
+.toastCopied {
+  color: var(--q-accent);
+}
+
 .toastUndo {
   display: inline-flex;
   align-items: center;
@@ -2017,17 +2843,23 @@ select.input {
   border-color: var(--q-border-strong);
 }
 
+/* Over the admin header (z-index 50) too, and scrolling when the card is
+   taller than the window, so its first lines are never hidden. */
 .help {
   position: fixed;
   inset: 0;
   background: rgba(0, 0, 0, 0.35);
   display: flex;
-  align-items: center;
   justify-content: center;
-  z-index: 30;
+  padding: 16px;
+  overflow-y: auto;
+  z-index: 51;
 }
 
+/* Auto margins center the card when it fits and let it start at the top
+   when it does not. */
 .helpCard {
+  margin: auto 0;
   width: 420px;
   padding: 20px 22px;
   background: var(--q-panel);
@@ -2079,13 +2911,20 @@ select.input {
   }
 
   .fieldRow,
-  .diffRow {
+  .diffRow,
+  .droppable .diffRow {
     grid-template-columns: 1fr;
     gap: 4px;
   }
 
   .arrow {
     transform: rotate(90deg);
+  }
+
+  /* The row's cross sits on the field name's line. */
+  .dropEdit {
+    grid-row: 1;
+    grid-column: 1;
   }
 }
 
@@ -2103,6 +2942,23 @@ select.input {
   gap: 14px;
   padding-top: 4px;
   border-top: 1px solid var(--q-border);
+}
+
+/* Someone else's chat on the item, among this one's messages: a rule down
+   its left and a heading with whose chat it is. */
+.chatOther {
+  display: grid;
+  gap: 14px;
+  padding-left: 12px;
+  border-left: 2px solid var(--q-border-strong);
+}
+
+.chatOtherHead {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--q-muted);
 }
 
 .chatMsg {
@@ -2147,8 +3003,72 @@ select.input {
   padding-left: 18px;
 }
 
+.chatFable ol {
+  margin: 0 0 8px;
+  padding-left: 22px;
+}
+
 .chatFable li {
   margin: 2px 0;
+}
+
+/* The rest of Fable's Markdown (18 Nov 2026): a list under a bullet, a
+   paragraph under one, a quote, a rule, a table – all in the panel's own
+   quiet lines. */
+.chatFable li > ul,
+.chatFable li > ol {
+  margin: 2px 0 0;
+}
+
+.chatFable li > p {
+  margin: 4px 0;
+}
+
+.chatFable blockquote {
+  margin: 0 0 8px;
+  padding: 2px 0 2px 10px;
+  border-left: 3px solid var(--q-border-strong);
+  color: var(--q-text-2);
+}
+
+.chatFable blockquote > :last-child {
+  margin-bottom: 0;
+}
+
+.chatFable hr {
+  margin: 10px 0;
+  border: 0;
+  border-top: 1px solid var(--q-border-strong);
+}
+
+.chatTableWrap {
+  margin: 0 0 8px;
+  overflow-x: auto;
+}
+
+.chatTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.chatTable th,
+.chatTable td {
+  padding: 4px 10px 4px 0;
+  border-bottom: 1px solid var(--q-border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.chatTable th {
+  font-weight: 600;
+  color: var(--q-text-2);
+  border-bottom-color: var(--q-border-strong);
+}
+
+.chatTable tr:last-child td {
+  border-bottom: 0;
 }
 
 .chatFable code {
@@ -2443,6 +3363,11 @@ select.input {
   content: '✓';
 }
 
+/* A decided item's card whose values did not go with the decision. */
+.chatCardFoot .chatTool.chatNotApplied::before {
+  content: '·';
+}
+
 /* Files in the chat (20 Sept 2026): the dashed frame while one is dragged
    over the panel, the clip in the box, the chips waiting to go, and the
    pictures and files shown under a sent message. */
@@ -2478,6 +3403,149 @@ select.input {
 .chatAttach:hover {
   background: var(--q-border);
   color: var(--q-text);
+}
+
+/* F, beside the paperclip, as the search box shows / (29 Oct 2026). */
+.chatBoxKeyed .chatInput {
+  padding-right: 62px;
+}
+
+.chatKey {
+  position: absolute;
+  right: 36px;
+  bottom: 10px;
+  margin: 0;
+  pointer-events: none;
+}
+
+.chatInput:focus ~ .chatKey,
+.chatInput:not(:placeholder-shown) ~ .chatKey {
+  display: none;
+}
+
+/* Stop, beside the paperclip while Fable answers; with something typed
+   it is Send instead (18 Nov 2026), in the same place and the same teal. */
+.chatBoxAnswering .chatInput {
+  padding-right: 68px;
+}
+
+.chatStop,
+.chatSend {
+  position: absolute;
+  right: 35px;
+  bottom: 5px;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--q-accent);
+  cursor: pointer;
+}
+
+.chatStop:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.chatStopSquare {
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  background: var(--q-accent-text);
+}
+
+.chatSend {
+  color: var(--q-accent-text);
+}
+
+/* Dictation (5 Nov 2026): the mic left of the paperclip, a red dot whose
+   ring grows with his voice while it listens, a spinner while the Mac turns
+   it into words, and the keys under the box. */
+.chatBoxMic.chatBoxKeyed .chatInput {
+  padding-right: 92px;
+}
+
+.chatBoxMic.chatBoxAnswering .chatInput {
+  padding-right: 98px;
+}
+
+.chatBoxMic .chatKey {
+  right: 66px;
+}
+
+.chatBoxMic .chatStop,
+.chatBoxMic .chatSend {
+  right: 65px;
+}
+
+.chatMic {
+  position: absolute;
+  right: 35px;
+  bottom: 5px;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--q-muted);
+  cursor: pointer;
+}
+
+.chatMic:hover {
+  background: var(--q-border);
+  color: var(--q-text);
+}
+
+.chatMic:disabled {
+  cursor: default;
+}
+
+.chatMicOn,
+.chatMicOn:hover {
+  border-radius: 50%;
+  background: var(--q-danger-soft);
+}
+
+.chatMicDot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--q-danger);
+  box-shadow: 0 0 0 calc(var(--level, 0) * 6px) var(--q-danger-soft);
+  transition: box-shadow 80ms linear;
+}
+
+.chatMicBusy {
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--q-muted);
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+.chatDictating {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--q-muted);
+}
+
+.chatDictating::before {
+  content: '';
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin-right: 2px;
+  border-radius: 50%;
+  background: var(--q-danger);
+  animation: chatPulse 1.2s ease-in-out infinite;
 }
 
 .chatFiles,
@@ -2599,18 +3667,20 @@ button.chatFileChip:hover {
   transform: scaleX(-1);
 }
 
-/* A field edited beyond what a change proposes: the cross drops the edit,
-   shown on the row's hover like the pencil. */
+/* The cross at the end of a change's row: a proposed field is left out, an
+   edit beyond the proposal dropped. Shown on the row's hover like the
+   pencil, level with the value's first line. */
 .dropEdit {
   display: inline-flex;
   align-items: center;
-  margin-left: 8px;
+  align-self: start;
+  justify-self: end;
+  margin-top: 3px;
   padding: 2px;
   border: 0;
   border-radius: 4px;
   background: none;
   color: var(--q-muted);
-  vertical-align: middle;
   cursor: pointer;
   opacity: 0;
   transition: opacity 120ms;
@@ -2623,4 +3693,316 @@ button.chatFileChip:hover {
 
 .dropEdit:hover {
   color: var(--q-danger);
+}
+
+/* No hover on a touch screen: the cross is always there. */
+@media (hover: none) {
+  .dropEdit {
+    opacity: 1;
+  }
+}
+
+/* A proposed field left out with the cross (Bryce, 15 Oct 2026: "I want to
+   be able to delete a suggested field change"): what the listing keeps
+   reads as it is, and the proposal is crossed out and faded. */
+.leftOut .from {
+  color: var(--q-text);
+  text-decoration: none;
+}
+
+.leftOut .arrow {
+  opacity: 0.4;
+}
+
+.leftOutValue {
+  color: var(--q-muted);
+  text-decoration: line-through;
+  opacity: 0.6;
+}
+
+.leftOutMark {
+  margin-left: 8px;
+  font-size: 12px;
+  font-style: normal;
+  color: var(--q-warn);
+  white-space: nowrap;
+}
+
+.putBack {
+  margin-left: 8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 12px;
+  color: var(--q-muted);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.putBack:hover,
+.putBack:focus-visible {
+  color: var(--q-text);
+}
+
+/* ─── Bryce checks first (queue-suggest.ts) ──────────────────────────── */
+
+/* A suggestion or a question on the item, above its fields: the call
+   first, in the accent colour (it is the thing to confirm), then what came
+   with it. */
+.forBryce {
+  border-left: 3px solid var(--q-accent);
+  margin-bottom: 16px;
+  gap: 8px;
+}
+
+.forBryceHead {
+  margin: 0;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 14px;
+  font-weight: 600;
+  /* It is an h3, and the site's h3 pulls letters 1.1px together for its
+     22px headings, far too tight at this size. */
+  letter-spacing: 0;
+  color: var(--q-text);
+}
+
+.forBryceText {
+  color: var(--q-text-2);
+  white-space: pre-wrap;
+}
+
+/* On a list row: who suggested what, brighter than the rest of the line
+   like Urgent's reason. */
+.forBryceTag {
+  color: var(--q-accent);
+  font-weight: 600;
+}
+
+/* A suggestion's call in its colour, as a Fable verdict's: teal go (Publish,
+   Apply), red no (Reject, Delete), amber later. Bryce, 9 Dec 2026: "make it
+   more obvious what Rob suggested … Maybe a big color". */
+.toneGo {
+  --tone: var(--q-accent);
+  --tone-soft: var(--q-accent-soft);
+}
+
+.toneNo {
+  --tone: var(--q-danger);
+  --tone-soft: var(--q-danger-soft);
+}
+
+.toneLater {
+  --tone: var(--q-warn);
+  --tone-soft: var(--q-warn-soft);
+}
+
+/* A question (asked or answered) in orange, its own colour apart from the
+   calls. Bryce, 9 Dec 2026: "Let's make Rob asked orange". */
+.toneAsk {
+  --tone: var(--q-ask);
+  --tone-soft: var(--q-ask-soft);
+}
+
+/* The card above the fields: tinted all over, like Fable's panel. */
+.forBryce.toneGo,
+.forBryce.toneNo,
+.forBryce.toneLater,
+.forBryce.toneAsk {
+  border-left: 5px solid var(--tone);
+  background: var(--tone-soft);
+}
+
+/* A question card's heading ("Rob asked") in its colour too. */
+.forBryce.toneAsk .forBryceHead {
+  color: var(--tone);
+}
+
+/* Its heading: who and when small above, the call big below. */
+.suggestHead {
+  display: grid;
+  gap: 2px;
+  color: var(--tone);
+}
+
+.suggestHead .when,
+.kickerWhen {
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 400;
+}
+
+/* "Fable says" and when its last review ran (9 Dec 2026). */
+.kickerWhen {
+  margin-left: 6px;
+}
+
+/* On a list row: a pill in the call's colour. */
+.forBryceCall {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--tone-soft);
+  color: var(--tone);
+}
+
+/* The suggester's note, ahead of the buttons it goes with. */
+.suggestNote {
+  flex: 1 1 220px;
+  max-width: 360px;
+  height: 36px;
+  resize: none;
+}
+
+/* The note for whoever suggested it, on their card, that goes with the
+   decision (Decided, 9 Dec 2026). */
+.noteForThem {
+  max-width: 560px;
+  min-height: 56px;
+  background: var(--q-bg);
+}
+
+/* A decision back to whoever suggested it: the call they made, when the
+   decision went another way, stands out in plain text. */
+.decidedOther {
+  color: var(--q-text);
+  font-weight: 600;
+}
+
+.decidedNote {
+  display: grid;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.decidedLabel {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--q-text-2);
+}
+
+.decidedChanges {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.decidedChanges li {
+  display: grid;
+  gap: 2px;
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: var(--q-panel);
+}
+
+.decidedField {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--q-text-2);
+}
+
+.decidedValue {
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--q-text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* A long value that shares too little to read word by word: theirs, then
+   the decided one, each under a name. */
+.decidedValue:has(.decidedWho) {
+  display: grid;
+  gap: 2px;
+}
+
+.decidedWho {
+  margin-top: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--q-muted);
+}
+
+.decidedCut {
+  color: var(--q-muted);
+  text-decoration: line-through;
+}
+
+.decidedNew,
+.decidedTo {
+  color: var(--q-accent);
+}
+
+.decidedArrow {
+  color: var(--q-muted);
+}
+
+/* Their suggestions decided as suggested: a line at the top of their list,
+   in the teal of a Publish. */
+.confirmedLine {
+  background: var(--q-accent-soft);
+}
+
+.confirmedOpen {
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  color: var(--q-accent);
+  cursor: pointer;
+  text-align: left;
+}
+
+.confirmedOpen:hover {
+  text-decoration: underline;
+}
+
+/* The decider's note on a History line, on a line of its own. */
+.historyNote {
+  flex-basis: 100%;
+  color: var(--q-text-2);
+  white-space: pre-wrap;
+}
+
+/* Why a suggested Publish or Apply should go, in its own panel as a
+   reject's reason is. */
+.whyNote {
+  width: 100%;
+  max-width: 560px;
+  height: 36px;
+}
+
+/* The saved copy of a source a teammate can't open (queue-source.ts): a
+   long thread or newsletter scrolls inside its box instead of pushing the
+   item down the page. */
+.savedText {
+  max-height: 360px;
+  overflow-y: auto;
+}
+
+/* "Show Fable the site" under the chat box (10 Dec 2026), in the hint row
+   beside Start over, shown only where the Send to Fable extension is
+   installed: the link, then while it records, a red dot with the count,
+   Send to Fable and Stop. */
+
+.chatSite .chatLink:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.chatRecDot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 5px;
+  border-radius: 50%;
+  background: var(--q-danger);
+  vertical-align: 1px;
 }

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import Script from 'next/script'
-import Icon from '@/components/Icon'
+import Button from '@/components/Button'
 import MapControls from '@/components/MapControls'
 import styles from './page.module.css'
 import { Community } from '@/lib/data/communities'
@@ -11,9 +11,11 @@ import {
   trackListingClick,
   trackListingHover,
   trackCardsButtonClick,
+  trackEvent,
 } from '@/lib/analytics'
 import { withUtm } from '@/lib/utm'
 import { MAPBOX_GL_CSS_URL, MAPBOX_GL_JS_URL } from '@/lib/communities-map'
+import { SHOW_ONLINE_EVENT } from '@/lib/community-tabs'
 
 interface CommunitiesMapProps {
   communities: Community[]
@@ -21,11 +23,184 @@ interface CommunitiesMapProps {
 
 const INITIAL_CENTER: [number, number] = [0, 30]
 const INITIAL_ZOOM = 1.5
+// The invisible layer that picks up hover and taps on pins (see pinHitArea).
+const PIN_HIT_LAYER = 'community-pin-hits'
+
+// Basemap layers left off the map: the ocean and sea names ("North Atlantic
+// Ocean"), the seafloor shading, so the sea is one flat color, and the pale
+// glow drawn under the borders. Mapbox Standard has no switch for any of them
+// alone (one switch covers every place name), so they're dropped by layer.
+const HIDDEN_BASEMAP_LAYERS = [
+  'water-line-label',
+  'water-point-label',
+  'water-depth',
+  'admin-0-boundary-bg',
+  'admin-1-boundary-bg',
+]
+const BORDER_LAYERS = [
+  'admin-0-boundary',
+  'admin-1-boundary',
+  'admin-0-boundary-disputed',
+]
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 declare global {
   interface Window {
     mapboxgl: any
+  }
+}
+
+// A #rrggbb color from globals.css at the given opacity, as rgba(): Mapbox
+// can't read CSS color-mix().
+function withOpacity(hex: string, opacity: number) {
+  if (!/^#[0-9a-f]{6}$/i.test(hex))
+    throw new Error(
+      `[communities map] Expected a #rrggbb color from globals.css, got "${hex}"`
+    )
+  const n = parseInt(hex.slice(1), 16)
+  return `rgba(${n >> 16}, ${(n >> 8) & 255}, ${n & 255}, ${opacity})`
+}
+
+// The basemap's lit layers that this map colors, made to show their config
+// color exactly. The style's dusk light would otherwise darken and tint them,
+// as it did the land.
+function restyleBasemapLayer(layer: any) {
+  if (layer.id === 'water')
+    return {
+      ...layer,
+      paint: {
+        ...layer.paint,
+        'fill-color': ['config', 'colorWater'],
+        'fill-emissive-strength': 1,
+      },
+    }
+  if (BORDER_LAYERS.includes(layer.id))
+    return {
+      ...layer,
+      paint: {
+        ...layer.paint,
+        'line-color': ['config', 'colorAdminBoundaries'],
+        'line-emissive-strength': 1,
+      },
+    }
+  // Every name on the map (places, mountains and deserts, points of
+  // interest), which Mapbox otherwise colors several ways, lightens under the
+  // dusk light and rings with a grey halo.
+  if (layer.type === 'symbol' && layer.layout?.['text-field'])
+    return {
+      ...layer,
+      paint: {
+        ...layer.paint,
+        'text-color': ['config', 'colorPlaceLabels'],
+        'text-halo-width': 0,
+        'text-emissive-strength': 1,
+      },
+    }
+  return layer
+}
+
+// Puts the map in the site's colors (globals.css) and drops the ocean names
+// and seafloor shading. The Mapbox Studio style supplies the shapes; its
+// colors are replaced here so the map matches the page around it.
+function applySiteLook(map: any) {
+  const palette = getComputedStyle(document.documentElement)
+  const color = (name: string) => palette.getPropertyValue(name).trim()
+  // Land is the Studio style's own country fill. Full emissive strength keeps
+  // the dusk light from tinting it navy, so it shows exactly --teal-800.
+  map.setPaintProperty('country-boundaries', 'fill-color', color('--teal-800'))
+  map.setPaintProperty(
+    'country-boundaries',
+    'fill-outline-color',
+    color('--teal-800')
+  )
+  map.setPaintProperty('country-boundaries', 'fill-emissive-strength', 1)
+  const basemap = map.getStyle().imports?.find((i: any) => i.id === 'basemap')
+  if (!basemap?.data) {
+    console.warn(
+      '[communities map] The style has no embedded basemap, so its colors and ocean names were left as they are'
+    )
+    return
+  }
+  map.updateImport('basemap', {
+    ...basemap,
+    config: {
+      ...basemap.config,
+      // The page background, so the map blends into the page.
+      colorWater: color('--teal-900'),
+      // The guide's alt border color: --teal-300 at 30%.
+      colorAdminBoundaries: withOpacity(color('--teal-300'), 0.3),
+      colorPlaceLabels: color('--teal-grey-300'),
+    },
+    data: {
+      ...basemap.data,
+      layers: basemap.data.layers
+        .filter((l: any) => !HIDDEN_BASEMAP_LAYERS.includes(l.id))
+        .map(restyleBasemapLayer),
+    },
+  })
+}
+
+// The communities that get a pin: local ones (tied to a place, whether they
+// meet in person or online) with coordinates.
+function toMapPins(communities: Community[]) {
+  return communities
+    .filter(
+      c =>
+        c.latitude !== null &&
+        c.longitude !== null &&
+        c.scope === 'Local' &&
+        // Inactive communities are left off the map on purpose; they stay
+        // in the cards below, where the Activity level filter shows them.
+        c.activityLevel !== 'Inactive'
+    )
+    .map(c => {
+      const typeStr = c.type.join(' ').toLowerCase()
+      let locationType = 'city'
+      if (typeStr.includes('country')) locationType = 'country'
+      else if (typeStr.includes('continent') || typeStr.includes('global'))
+        locationType = 'continent'
+      return {
+        // Airtable record id — lets analytics join map interactions back
+        // to the exact source record.
+        id: c.id,
+        name: c.name,
+        description: c.description,
+        type: locationType,
+        coordinates: [c.longitude!, c.latitude!] as [number, number],
+        location: c.location || '',
+        link: c.joinLink,
+        logo: c.logo || '',
+      }
+    })
+}
+
+type MapPin = ReturnType<typeof toMapPins>[number]
+
+function toFeatureCollection(pins: MapPin[]) {
+  return {
+    type: 'FeatureCollection' as const,
+    features: pins.map((pin, index) => ({
+      type: 'Feature' as const,
+      id: index,
+      properties: {
+        id: index,
+        // Distinct name on purpose — `id` above is the feature index
+        // that the hover/tap state machine keys on; `recordId` is the
+        // Airtable record id that analytics reports.
+        recordId: pin.id,
+        name: pin.name,
+        description: pin.description,
+        type: pin.type,
+        link: pin.link,
+        location: pin.location,
+        logo: pin.logo,
+        hover: false,
+      },
+      geometry: {
+        type: 'Point' as const,
+        coordinates: pin.coordinates,
+      },
+    })),
   }
 }
 
@@ -38,8 +213,15 @@ export default function CommunitiesMap({ communities }: CommunitiesMapProps) {
   // ready. Without these refs the browser may garbage-collect the decoded
   // bitmap and the first tooltip hover still pays the decode cost.
   const preloadedLogosRef = useRef<HTMLImageElement[]>([])
+  // The newest list from the server. The map is built once, so a page refresh
+  // (preview mode's auto-refresh after an Airtable edit) reaches the pins only
+  // through updatePinsRef, which the map sets once its pins are on.
+  const communitiesRef = useRef(communities)
+  const updatePinsRef = useRef<((next: Community[]) => void) | null>(null)
   const [scriptLoaded, setScriptLoaded] = useState(false)
   const [pinsLoaded, setPinsLoaded] = useState(false)
+  // True when Mapbox couldn't start in this browser (no WebGL).
+  const [mapFailed, setMapFailed] = useState(false)
 
   function initMap() {
     if (!mapContainerRef.current || !tooltipRef.current || !window.mapboxgl)
@@ -50,47 +232,33 @@ export default function CommunitiesMap({ communities }: CommunitiesMapProps) {
     const mapContainer = mapContainerRef.current
     const tooltip = tooltipRef.current
 
-    const mapCommunities = communities
-      .filter(
-        c =>
-          c.latitude !== null &&
-          c.longitude !== null &&
-          !c.type.every(t => t.toLowerCase() === 'online') &&
-          // Inactive communities are left off the map on purpose; they stay
-          // in the cards below, where the Activity level filter shows them.
-          c.activityLevel !== 'Inactive'
-      )
-      .map(c => {
-        const typeStr = c.type.join(' ').toLowerCase()
-        let locationType = 'city'
-        if (typeStr.includes('country')) locationType = 'country'
-        else if (typeStr.includes('continent') || typeStr.includes('global'))
-          locationType = 'continent'
-        return {
-          // Airtable record id — lets analytics join map interactions back
-          // to the exact source record.
-          id: c.id,
-          name: c.name,
-          description: c.description,
-          type: locationType,
-          coordinates: [c.longitude!, c.latitude!] as [number, number],
-          location: c.location || '',
-          link: c.joinLink,
-          logo: c.logo || '',
-        }
-      })
-
     mapboxgl.accessToken =
       'pk.eyJ1IjoiYWxpZ25tZW50ZWNvc3lzdGVtZGV2ZWxvcG1lbnQiLCJhIjoiY201YnNnbnpzNTEyNTJtcHYzMWVhand6OSJ9._HknM4VVUlEU6mbv8NagGw'
 
-    const map = new mapboxgl.Map({
-      container: mapContainer,
-      style:
-        'mapbox://styles/alignmentecosystemdevelopment/cmh1t3h6u00e401st9gu75gvq',
-      center: INITIAL_CENTER,
-      zoom: INITIAL_ZOOM,
-      logoPosition: 'bottom-right',
-    })
+    let map: any
+    try {
+      map = new mapboxgl.Map({
+        container: mapContainer,
+        style:
+          'mapbox://styles/alignmentecosystemdevelopment/cmh1t3h6u00e401st9gu75gvq',
+        center: INITIAL_CENTER,
+        zoom: INITIAL_ZOOM,
+        logoPosition: 'bottom-right',
+      })
+    } catch (error) {
+      // Mapbox throws here when the browser gives it no WebGL (switched off,
+      // or the graphics card is blocked). Uncaught, that error replaced the
+      // whole page with Next's "This page couldn't load" screen: a Brave
+      // user saw it on 7 December 2026. Only the map needs WebGL, so the map
+      // says so in its place and the cards below still work.
+      console.warn(
+        '[communities map] Mapbox could not start, so the page shows the cards without the map',
+        error
+      )
+      trackEvent('map_unavailable', { page: 'Communities' })
+      setMapFailed(true)
+      return
+    }
     mapRef.current = map
 
     // Read live so behavior adapts when the viewport is resized (e.g.
@@ -133,6 +301,9 @@ export default function CommunitiesMap({ communities }: CommunitiesMapProps) {
         map.once('style.load', () => resolve())
       }
     })
+    // Recolored on its own, not in the chain the pins wait on: a failure here
+    // is logged as an error and leaves Studio's colors, but the pins still load.
+    styleLoadPromise.then(() => applySiteLook(map))
 
     Promise.all([pinImagePromise, styleLoadPromise]).then(([pinImage]) => {
       // Mapbox rasterizes an added image once and then scales that bitmap on
@@ -181,10 +352,12 @@ export default function CommunitiesMap({ communities }: CommunitiesMapProps) {
             0,
             Math.PI * 2
           )
-          ctx.fillStyle = '#14b8a6'
+          // The palette's colors, read from globals.css, not hard-coded.
+          const palette = getComputedStyle(document.documentElement)
+          ctx.fillStyle = palette.getPropertyValue('--teal-400').trim()
           ctx.fill()
           ctx.lineWidth = dpr
-          ctx.strokeStyle = '#ffffff'
+          ctx.strokeStyle = palette.getPropertyValue('--white').trim()
           ctx.stroke()
         }
         return ctx.getImageData(0, 0, canvas.width, canvas.height)
@@ -196,6 +369,28 @@ export default function CommunitiesMap({ communities }: CommunitiesMapProps) {
           // Hovered pins get their own full-resolution raster too, instead
           // of GPU-upscaling the base image by 1.2.
           map.addImage(`pin-${type}-hover`, rasterizePin(width * 1.2), {
+            pixelRatio: dpr,
+          })
+        }
+      }
+
+      // Mapbox treats a pin's whole raster as the pin, so the transparent
+      // padding under the tip (as tall as the pin itself) used to pick up
+      // the cursor before it reached the pin. Hover and taps therefore
+      // listen on an invisible copy of each pin that ends at the tip: the
+      // pin's full width, from the top of its raster down to the tip.
+      function pinHitArea(cssWidth: number) {
+        const width = Math.round(cssWidth * dpr)
+        const height = Math.round(cssWidth * PIN_TIP_Y * dpr)
+        return { width, height, data: new Uint8Array(width * height * 4) }
+      }
+
+      for (const [type, width] of Object.entries(pinWidths)) {
+        if (!map.hasImage(`pin-hit-${type}`)) {
+          map.addImage(`pin-hit-${type}`, pinHitArea(width), {
+            pixelRatio: dpr,
+          })
+          map.addImage(`pin-hit-${type}-hover`, pinHitArea(width * 1.2), {
             pixelRatio: dpr,
           })
         }
@@ -218,38 +413,101 @@ export default function CommunitiesMap({ communities }: CommunitiesMapProps) {
         }
       }
 
-      const geojsonData = {
-        type: 'FeatureCollection' as const,
-        features: mapCommunities.map((community, index) => ({
-          type: 'Feature' as const,
-          id: index,
-          properties: {
-            id: index,
-            // Distinct name on purpose — `id` above is the feature index
-            // that the hover/tap state machine keys on; `recordId` is the
-            // Airtable record id that analytics reports.
-            recordId: community.id,
-            name: community.name,
-            description: community.description,
-            type: community.type,
-            link: community.link,
-            location: community.location,
-            logo: community.logo,
-            hover: false,
-          },
-          geometry: {
-            type: 'Point' as const,
-            coordinates: community.coordinates,
-          },
-        })),
-      }
+      // Read from the ref, not the render that started the map: a refresh
+      // may have brought a newer list while the style was loading.
+      let pins = toMapPins(communitiesRef.current)
+      // What the pins show, to tell a refresh with real changes from one
+      // with the same data (preview mode also refreshes on window focus).
+      let pinsKey = JSON.stringify(pins)
+      // `let`: replaced whole when the list changes. The handlers below
+      // read it by name, so they always see the current one.
+      let geojsonData = toFeatureCollection(pins)
 
-      map.addSource('communities', { type: 'geojson', data: geojsonData })
+      // Pins close together merge into one numbered bubble that splits up
+      // as the visitor zooms in (Melissa's feature matrix, 22 Nov 2026):
+      // Europe and North America were a heap of overlapping pins.
+      map.addSource('communities', {
+        type: 'geojson',
+        data: geojsonData,
+        cluster: true,
+        clusterRadius: 40,
+      })
+
+      // A bubble is drawn like the pin: the pin's teal gradient (--teal-400
+      // fading to --teal-500, the design system's alt gradient surface) in a
+      // white ring like the pin's white frame. Rasterized per size at the
+      // screen's pixel density, as the pins are, so it stays sharp.
+      const cssVar = (name: string) =>
+        getComputedStyle(document.documentElement).getPropertyValue(name).trim()
+      const bubbleRadii: Record<string, number> = { sm: 14, md: 18, lg: 22 }
+      const RING = 2
+      for (const [size, radius] of Object.entries(bubbleRadii)) {
+        if (map.hasImage(`bubble-${size}`)) continue
+        const side = Math.round((radius + RING) * 2 * dpr)
+        const canvas = document.createElement('canvas')
+        canvas.width = side
+        canvas.height = side
+        const ctx = canvas.getContext('2d')!
+        const c = side / 2
+        ctx.beginPath()
+        ctx.arc(c, c, c, 0, Math.PI * 2)
+        ctx.fillStyle = cssVar('--white')
+        ctx.fill()
+        // Same light-to-dark direction as pin.svg's radial gradient.
+        const gradient = ctx.createRadialGradient(
+          side * 0.39,
+          side * 0.22,
+          0,
+          side * 0.39,
+          side * 0.22,
+          side
+        )
+        gradient.addColorStop(0, cssVar('--teal-400'))
+        gradient.addColorStop(1, cssVar('--teal-500'))
+        ctx.beginPath()
+        ctx.arc(c, c, c - RING * dpr, 0, Math.PI * 2)
+        ctx.fillStyle = gradient
+        ctx.fill()
+        map.addImage(`bubble-${size}`, ctx.getImageData(0, 0, side, side), {
+          pixelRatio: dpr,
+        })
+      }
+      map.addLayer({
+        id: 'community-clusters',
+        type: 'symbol',
+        source: 'communities',
+        filter: ['has', 'point_count'],
+        layout: {
+          'icon-image': [
+            'step',
+            ['get', 'point_count'],
+            'bubble-sm',
+            10,
+            'bubble-md',
+            50,
+            'bubble-lg',
+          ],
+          'icon-allow-overlap': true,
+          'text-field': ['get', 'point_count_abbreviated'],
+          // Inter, the site's font, from Mapbox's font server.
+          'text-font': ['Inter Bold'],
+          // 13px, the size of .paragraph-xs-bold, the site's smallest text.
+          'text-size': 13,
+          'text-allow-overlap': true,
+        },
+        paint: {
+          'text-color': cssVar('--teal-900'),
+          // Full brightness: the basemap's dusk lighting would darken them.
+          'icon-emissive-strength': 1,
+          'text-emissive-strength': 1,
+        },
+      })
 
       map.addLayer({
         id: 'community-pins',
         type: 'symbol',
         source: 'communities',
+        filter: ['!', ['has', 'point_count']],
         layout: {
           'icon-image': [
             'concat',
@@ -265,31 +523,59 @@ export default function CommunitiesMap({ communities }: CommunitiesMapProps) {
         },
       })
 
-      // `idle` fires after tiles + pins have actually painted — much more
-      // accurate than hiding the loader when the layer is merely registered.
-      map.once('idle', () => {
-        setPinsLoaded(true)
-        // Warm the browser cache for every tooltip logo so the first hover
-        // doesn't show an empty image slot. Runs during idle time so it
-        // doesn't compete with the initial page render. We also call
-        // `.decode()` on each image and hold the reference — that forces
-        // the browser to decode the bitmap during preload (instead of on
-        // first hover) and prevents GC from evicting it.
-        const preloadLogos = () => {
-          mapCommunities.forEach(c => {
-            if (!c.logo) return
+      // The invisible hover and tap areas (see pinHitArea), sized to follow
+      // each pin, hovered or not. Its bottom edge is the tip, so it anchors
+      // at the bottom. It never hides the basemap's place names.
+      map.addLayer({
+        id: PIN_HIT_LAYER,
+        type: 'symbol',
+        source: 'communities',
+        filter: ['!', ['has', 'point_count']],
+        layout: {
+          'icon-image': [
+            'concat',
+            'pin-hit-',
+            ['get', 'type'],
+            ['case', ['boolean', ['get', 'hover'], false], '-hover', ''],
+          ],
+          'icon-anchor': 'bottom',
+          'icon-allow-overlap': true,
+          'icon-ignore-placement': true,
+        },
+      })
+
+      // Warm the browser cache for every tooltip logo so the first hover
+      // doesn't show an empty image slot. Runs during idle time so it
+      // doesn't compete with the page render. We also call `.decode()` on
+      // each image and hold the reference — that forces the browser to
+      // decode the bitmap during preload (instead of on first hover) and
+      // prevents GC from evicting it. Logos already warmed are skipped, so
+      // a refreshed list only fetches the new ones.
+      const preloadedLogoUrls = new Set<string>()
+      function preloadLogos() {
+        const run = () => {
+          pins.forEach(pin => {
+            if (!pin.logo || preloadedLogoUrls.has(pin.logo)) return
+            preloadedLogoUrls.add(pin.logo)
             const img = new window.Image()
             img.decoding = 'async'
-            img.src = c.logo
+            img.src = pin.logo
             img.decode().catch(() => {})
             preloadedLogosRef.current.push(img)
           })
         }
         if ('requestIdleCallback' in window) {
-          ;(window as any).requestIdleCallback(preloadLogos, { timeout: 2000 })
+          ;(window as any).requestIdleCallback(run, { timeout: 2000 })
         } else {
-          setTimeout(preloadLogos, 200)
+          setTimeout(run, 200)
         }
+      }
+
+      // `idle` fires after tiles + pins have actually painted — much more
+      // accurate than hiding the loader when the layer is merely registered.
+      map.once('idle', () => {
+        setPinsLoaded(true)
+        preloadLogos()
       })
 
       // Escapes text for both attribute values and element content.
@@ -339,7 +625,7 @@ export default function CommunitiesMap({ communities }: CommunitiesMapProps) {
       }
 
       // Desktop hover
-      map.on('mousemove', 'community-pins', (e: any) => {
+      map.on('mousemove', PIN_HIT_LAYER, (e: any) => {
         if (isMobile() || !e.features || e.features.length === 0) {
           if (!isMobile() && hoveredPinId !== null) {
             map.getCanvas().style.cursor = ''
@@ -379,7 +665,7 @@ export default function CommunitiesMap({ communities }: CommunitiesMapProps) {
         updateTooltipPosition(e, tooltip, mapContainer)
       })
 
-      map.on('mouseleave', 'community-pins', () => {
+      map.on('mouseleave', PIN_HIT_LAYER, () => {
         // Leaving before the dwell elapses means it wasn't a real hover.
         cancelHoverTimer()
         if (isMobile()) return
@@ -412,7 +698,7 @@ export default function CommunitiesMap({ communities }: CommunitiesMapProps) {
       // Click handler — desktop opens the listing directly. Mobile shows
       // the tooltip first so users can preview the info; tapping the
       // tooltip then opens the listing (handled below).
-      map.on('click', 'community-pins', (e: any) => {
+      map.on('click', PIN_HIT_LAYER, (e: any) => {
         if (!e.features || e.features.length === 0) return
         const feature = e.features[0]
 
@@ -467,6 +753,36 @@ export default function CommunitiesMap({ communities }: CommunitiesMapProps) {
         updateTooltipPosition(e, tooltip, mapContainer)
       })
 
+      // A bubble zooms in to where its pins split apart, on desktop and
+      // mobile alike.
+      map.on('click', 'community-clusters', (e: any) => {
+        const feature = e.features?.[0]
+        if (!feature) return
+        const count = feature.properties?.point_count
+        map
+          .getSource('communities')
+          .getClusterExpansionZoom(
+            feature.properties?.cluster_id,
+            (err: unknown, zoom: number) => {
+              if (err) {
+                console.warn('Community cluster zoom failed', err)
+                return
+              }
+              map.easeTo({ center: feature.geometry.coordinates, zoom })
+            }
+          )
+        trackEvent('map_cluster_click', {
+          page: 'Communities',
+          label: String(count ?? ''),
+        })
+      })
+      map.on('mouseenter', 'community-clusters', () => {
+        map.getCanvas().style.cursor = 'pointer'
+      })
+      map.on('mouseleave', 'community-clusters', () => {
+        map.getCanvas().style.cursor = ''
+      })
+
       // Tooltip tap → open listing. Registered unconditionally so it
       // still works if the viewport is resized to mobile after load.
       const handleTooltipClick = function (e: MouseEvent) {
@@ -512,7 +828,7 @@ export default function CommunitiesMap({ communities }: CommunitiesMapProps) {
             const canvasRect = clickedOnMapCanvas.getBoundingClientRect()
             const features = map.queryRenderedFeatures(
               [e.clientX - canvasRect.left, e.clientY - canvasRect.top],
-              { layers: ['community-pins'] }
+              { layers: [PIN_HIT_LAYER] }
             )
             clickedOnPin = features.length > 0
           } catch {
@@ -549,8 +865,29 @@ export default function CommunitiesMap({ communities }: CommunitiesMapProps) {
       document.addEventListener('click', handleDocumentClick)
       document.addEventListener('keydown', handleEscKey)
 
+      // A newer list from the server (preview mode's auto-refresh after an
+      // Airtable edit): swap the pins in place, keeping the zoom and position.
+      updatePinsRef.current = (next: Community[]) => {
+        const nextPins = toMapPins(next)
+        const nextKey = JSON.stringify(nextPins)
+        if (nextKey === pinsKey) return
+        pins = nextPins
+        pinsKey = nextKey
+        geojsonData = toFeatureCollection(pins)
+        // Pin numbers follow the list order, so an open tooltip may now
+        // belong to a different pin, or to one that's gone. Close it.
+        cancelHoverTimer()
+        hoveredPinId = null
+        tappedPinId = null
+        tooltip.style.display = 'none'
+        map.getCanvas().style.cursor = ''
+        setData(geojsonData)
+        preloadLogos()
+      }
+
       // Store cleanup function for useEffect teardown
       cleanupRef.current = () => {
+        updatePinsRef.current = null
         // A pending hover dwell must not fire after unmount.
         cancelHoverTimer()
         tooltip.removeEventListener('click', handleTooltipClick)
@@ -560,6 +897,12 @@ export default function CommunitiesMap({ communities }: CommunitiesMapProps) {
       }
     })
   }
+
+  // A refreshed page passes a new list; hand it to the map if it's up.
+  useEffect(() => {
+    communitiesRef.current = communities
+    updatePinsRef.current?.(communities)
+  }, [communities])
 
   useEffect(() => {
     // If the script was already loaded (e.g. cached from a previous visit),
@@ -612,6 +955,9 @@ export default function CommunitiesMap({ communities }: CommunitiesMapProps) {
 
   function handleViewOnline() {
     trackCardsButtonClick('Communities', 'View online communities')
+    // The button promises the online ones, so the list below switches back
+    // to its Online tab if it's on Local (CommunitiesClient listens).
+    window.dispatchEvent(new Event(SHOW_ONLINE_EVENT))
     if (mapContainerRef.current) {
       const mapRect = mapContainerRef.current.getBoundingClientRect()
       window.scrollTo({
@@ -652,33 +998,43 @@ export default function CommunitiesMap({ communities }: CommunitiesMapProps) {
       />
       <div ref={mapContainerRef} className={styles.mapContainer}>
         {!pinsLoaded && (
-          <div className={styles.mapLoading} aria-live="polite">
-            <div className={styles.mapSpinner} aria-hidden="true" />
-            <p className="paragraph-small">Loading map…</p>
+          <div
+            className={`${styles.mapLoading} border-plus-fill`}
+            aria-live="polite"
+          >
+            {mapFailed ? (
+              <p className="paragraph-small">
+                The map needs WebGL, which isn’t available in this browser.
+                Every community is listed below.
+              </p>
+            ) : (
+              <>
+                <div className={styles.mapSpinner} aria-hidden="true" />
+                <p className="paragraph-small">Loading map…</p>
+              </>
+            )}
           </div>
         )}
-        <button
+        <Button
           onClick={handleViewOnline}
-          className={`button-primary ${styles.mapButton}`}
+          className={styles.mapButton}
+          icon="/images/icons/arrow-down.svg"
         >
-          <p>View online communities</p>
-          <Icon
-            src="/images/icons/arrow-down.svg"
-            size={16}
-            className="color-teal-bright-400"
+          View online communities
+        </Button>
+        {!mapFailed && (
+          <MapControls
+            className={styles.mapControls}
+            onZoomIn={handleZoomIn}
+            onZoomOut={handleZoomOut}
+            onReset={handleResetView}
           />
-        </button>
-        <MapControls
-          className={styles.mapControls}
-          onZoomIn={handleZoomIn}
-          onZoomOut={handleZoomOut}
-          onReset={handleResetView}
-        />
+        )}
       </div>
       <div
         ref={tooltipRef}
         id="mapbox-tooltip"
-        className="paragraph-xs"
+        className="paragraph-xs border-plus-fill"
         style={{ display: 'none', position: 'fixed' }}
       />
     </>

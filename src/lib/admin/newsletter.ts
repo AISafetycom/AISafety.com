@@ -19,7 +19,8 @@
   Sending: AC's v1 API has no "send now" for an existing draft, so approval
   creates the sending campaign from the verified message (status 1, sdate
   sendDelayMinutes out, in the account's local time) and deletes the draft
-  shell (after the last wave, when it goes out in waves). Reads use the v3
+  shell — straight away for a whole-list send; an issue sent in waves keeps
+  it until its last wave has gone (see "Approve once"). Reads use the v3
   API; the writes use v1, the only API that can schedule a send (unlocked on
   the paid plan, 30 Aug 2026), except the stop calls (v3).
 
@@ -30,6 +31,11 @@
   rebuilds the text from the manifest, re-stamps the marker and writes the
   message back through the v3 API (which returns HTML byte-identical, checked
   10 Sept 2026). Same algorithm as ~/Newsletter/render.py `reorder_cards()`.
+  Since 16 Nov 2026 the manifest is stored off the email: ActiveCampaign
+  holds `<!--aisafety-cards-ref:<b>-->` and the JSON is on the Blob store
+  (src/lib/newsletter-cards-store.ts). Every function here still works on
+  the inline form: `cardsHtml()` puts it back after a read, and
+  `rewriteDraft()` stores it again before the write.
 
   Editing (16 Sept 2026): a funding card's "Consider applying if" line can be
   rewritten from the same panel. `setFitHtml()` swaps the line inside the
@@ -44,22 +50,23 @@
   clicked through in a real inbox before it goes to the list.
 
   Send safety (29 Sept 2026, before ~2,900 real readers join lists 6/7):
-  - one approval at a time per list + issue, whole list or any wave: an
+  - one approval at a time per list + issue, whole list or waves: an
     Upstash SET NX lock, held 15 minutes and released only when the approval
-    fails before `campaign_create`, so two tabs, a reload or two approvers
-    can't both send; card edits to the issue wait while it is held;
+    fails before `campaign_create` (or every campaign it made is known to be
+    deleted again), so two tabs, a reload or two approvers can't both send;
+    card edits to the issue wait while it is held;
   - the campaigns are read again, uncached, right before the create, and any
     campaign of the same issue on the list counts as "already sent" unless
     it is a draft or was stopped/disabled before reaching anyone; the email
     is read again too, and must be the one the checks passed;
-  - once `campaign_create` has been called, every error says "may have been
-    scheduled – don't press again": the create may have landed even when the
-    answer didn't;
+  - once `campaign_create` has been called, every error that can't be
+    confirmed says "may have been scheduled – don't press again": the create
+    may have landed even when the answer didn't;
   - `sendChecks()` refuses emails with missing footer tags, the wrong sender
     for the list, broken click-counter links, oversized HTML or an older issue
-    still waiting, and asks the approver to tick edited card text, leftover
-    words (TEST, TODO…) and dates already past;
-  - only production may send to (or edit drafts on) the real lists 6/7/8,
+    still waiting, and asks the approver to tick leftover words (TEST,
+    TODO…) and dates already past;
+  - only production may send to (or edit drafts on) the real lists 6/7/8/9,
     and while NEWSLETTER_WARMUP is on a send to more than
     MAX_UNSEGMENTED_SEND people must name a wave;
   - every real-list approval is recorded in Upstash for the send watcher.
@@ -71,40 +78,112 @@
     campaign carries the segment (`segmentid`), is named
     "<issue> · wave k/N", and is read back and deleted at once if AC didn't
     keep the segment (or can't be read back to show it did); Recent sends
-    flags a wave-named send without one. Waves go in order, one at a time,
-    each once the one before has finished and WAVE_MIN_GAP_HOURS have passed
-    (or the watcher's verdict on it isn't red) unless the approver types a
-    reason; the draft stays until the last wave, and card edits wait while a
-    wave is going out;
+    flags a wave-named send without one;
   - a real-list send goes out SEND_DELAY_MINUTES_REAL after approval, and
-    Recent sends can cancel it until then, then pause, stop or resume it
-    (stopSend); the owner is emailed about every real-list approval.
+    the page can cancel it until then, then pause, stop or resume it
+    (stopSend). The owner is emailed only when an approval may have gone out
+    despite an error (notifyApproval).
+
+  Approve once (8 Oct 2026): one press schedules every wave still to go,
+  k…N, instead of one press per wave (approveAndSend with `waves`):
+  - wave k starts at the later of sendDelayMinutes from now and the 18-hour
+    gap after wave k−1 finished (plus VERDICT_LEAD_MINUTES while the send
+    watcher's verdict on wave k−1 isn't in); each later wave starts
+    WAVE_SPACING_HOURS after the one before (WAVE_SPACING_MINUTES_TEST on
+    test lists 4/5). waveSchedule() in newsletter-warmup.ts is the rule,
+    shared with the page's confirm dialog;
+  - every wave's campaign is made exactly as one wave was before (name,
+    segment read back, tracklinks none, status 1), the soonest last, and
+    recorded for the watcher as it is made. All or nothing: when one fails,
+    every campaign the press made is deleted again, and only what can't be
+    confirmed gone answers "may have been scheduled";
+  - holds that need a typed reason: a red verdict on wave k−1, a finish
+    time AC doesn't give, and a verdict that should be in but isn't (the
+    watcher would cancel the wave); the 18-hour gap itself only sets the
+    time;
+  - the draft stays until the last wave has gone (the send watcher deletes
+    it then): a canceled wave is approved again from it. Card edits and the
+    draft's Delete wait while any wave of the issue is still to go out;
+  - canceling a wave (page) cancels the later scheduled waves of the issue
+    too, and the issue offers "Approve waves j–N" again. The send watcher
+    cancels the waves still scheduled after a red verdict, or when a wave
+    is about to start without a verdict on the one before (newsletter-
+    watch.ts), through cancelScheduledWave.
 */
 
 import { createHash } from 'node:crypto'
 import { Redis } from '@upstash/redis'
 import { newsletterApprovalMail, sendAdminMail } from '@/lib/admin/mail'
-import { ROOT_ADMINS } from '@/lib/admin/users'
 import {
+  FAIL_CLOSED_MINUTES,
+  HEALTH_CHECK_LISTS,
   MAX_UNSEGMENTED_SEND,
   NEWSLETTER_WARMUP,
+  VERDICT_LEAD_MINUTES,
+  WAVE_SPACING_HOURS,
+  WAVE_SPACING_MINUTES_TEST,
+  waveSchedule,
+  type WaveSlot,
+  wavesLabel,
 } from '@/lib/admin/newsletter-warmup'
 import {
   type CampaignClicks,
   LINKS_BASE,
   LIST_ID_RE,
+  noteSendTime,
+  noteTestCopy,
   readClicks,
 } from '@/lib/newsletter-clicks'
+import {
+  abHalves,
+  abListProblems,
+  abTestOf,
+  abVariants,
+  type AbHalf,
+  type AbTest,
+} from '@/lib/admin/newsletter-ab'
+import {
+  sameSubject,
+  setSubjectEdit,
+  subjectAfterEdit,
+  subjectEditOf,
+  subjectEditRefusal,
+  subjectProblems,
+  type SubjectEdit,
+} from '@/lib/admin/newsletter-subject'
+import { minReadersOnList } from '@/lib/newsletter-archive'
+import {
+  keepRemovalCopy,
+  readRemovalCopy,
+  readSectionCopy,
+} from '@/lib/admin/newsletter-removed'
+import {
+  CardsStoreError,
+  inlineCards,
+  storeCards,
+} from '@/lib/newsletter-cards-store'
+import { siteRowOf, type SiteRow } from '@/lib/admin/newsletter-site-rows'
+import { LinkError, newCardHref } from '@/lib/admin/newsletter-card-link'
 
 /** Re-exported for callers that already import them from here. */
-export { MAX_UNSEGMENTED_SEND, NEWSLETTER_WARMUP }
+export {
+  MAX_UNSEGMENTED_SEND,
+  NEWSLETTER_WARMUP,
+  VERDICT_LEAD_MINUTES,
+  WAVE_SPACING_HOURS,
+  WAVE_SPACING_MINUTES_TEST,
+  waveSchedule,
+  type WaveSlot,
+}
 
 const MARKER_RE = /<!--aisafety-issue:([0-9a-f]{16})-->/
-/** Minutes between approval and the send. On the real lists that is time to
- *  notice a mistake and cancel the send under Recent sends before anyone gets
- *  it; the test lists keep two, the practical minimum (AC rejects sdates in
- *  the past and runs its scheduler about once a minute). */
-const SEND_DELAY_MINUTES_REAL = 10
+/** Minutes between approval and the send. On the real lists that is a short
+ *  window to cancel the send under Recent sends before anyone gets it (one
+ *  since 23 Oct 2026, the owner's call; it was five). The test lists keep two
+ *  (AC rejects sdates in the past and runs its scheduler about once a
+ *  minute); a real-list time AC reads as past just sends at once
+ *  (`sendingNow`). */
+const SEND_DELAY_MINUTES_REAL = 1
 const SEND_DELAY_MINUTES_TEST = 2
 
 export function sendDelayMinutes(listId: string): number {
@@ -117,12 +196,67 @@ const FALLBACK_UTC_OFFSET = '-05:00'
 const SENDER_INFO =
   'AISafety.com, 2810 N Church St PMB 49028, Wilmington, DE 19802-4447, US'
 
-/** Wave k+1 waits this long after wave k finished sending: the send watcher
- *  judges each wave 18 hours after it ends, and a red verdict holds the next
- *  one. Sending sooner takes a typed reason, which is logged. */
+/** Wave k+1 starts no sooner than this after wave k finished sending: the
+ *  send watcher judges each wave 18 hours after it ends, and a red verdict
+ *  holds the next one (real lists; WAVE_SPACING_MINUTES_TEST on the test
+ *  lists, which the watcher never judges). */
 export const WAVE_MIN_GAP_HOURS = 18
 /** The shortest reason accepted for sending a held wave anyway. */
 const OVERRIDE_MIN_CHARS = 10
+const MINUTE_MS = 60_000
+const HOUR_MS = 60 * MINUTE_MS
+
+/** How one list's waves are timed. */
+export interface WaveTiming {
+  /** A wave starts no sooner than this after the one before it finished… */
+  gapMs: number
+  /** …plus this while the watcher's verdict on that wave isn't in. */
+  leadMs: number
+  /** The send watcher judges this list's waves (HEALTH_CHECK_LISTS), and
+   *  cancels the ones after a red or missing verdict. */
+  judged: boolean
+  /** From approval to the first send (sendDelayMinutes). */
+  delayMs: number
+  /** From one wave's start to the next one's. */
+  spacingMs: number
+}
+
+export function waveTiming(listId: string): WaveTiming {
+  const real = isRealList(listId)
+  const judged = HEALTH_CHECK_LISTS.includes(listId)
+  return {
+    gapMs: real
+      ? WAVE_MIN_GAP_HOURS * HOUR_MS
+      : WAVE_SPACING_MINUTES_TEST * MINUTE_MS,
+    leadMs: judged ? VERDICT_LEAD_MINUTES * MINUTE_MS : 0,
+    judged,
+    delayMs: sendDelayMinutes(listId) * MINUTE_MS,
+    spacingMs: real
+      ? WAVE_SPACING_HOURS * HOUR_MS
+      : WAVE_SPACING_MINUTES_TEST * MINUTE_MS,
+  }
+}
+
+/** Pure: when waves `from`…`waves` of an approval on `listId` start, at
+ *  `now` (epoch ms), given the earliest the first may start (`notBefore`,
+ *  WaveProgress.startFrom). */
+export function scheduleWaves(
+  listId: string,
+  from: number,
+  waves: number,
+  now: number,
+  notBefore: number | null
+): WaveSlot[] {
+  const t = waveTiming(listId)
+  return waveSchedule({
+    from,
+    waves,
+    now,
+    notBefore,
+    delayMs: t.delayMs,
+    spacingMs: t.spacingMs,
+  })
+}
 /** The saved segments that are waves, by name (~/Newsletter/waves.py makes
  *  them): "Newsletter wave 1" … "Newsletter wave N (everyone else)" for the
  *  real lists, and the test run's "SWEEP TEST wave …" for test lists 4/5. */
@@ -130,11 +264,17 @@ const WAVE_PREFIX_REAL = 'Newsletter wave '
 const WAVE_PREFIX_TEST = 'SWEEP TEST wave '
 
 /** The real newsletter lists: the campaign name each issue carries in front
- *  ("Events · Week 41, 2026") and the one sender allowed on it. */
+ *  ("Events · Week 41, 2026") and the one sender allowed on it. Updates
+ *  (list 9, since its move from Substack in November 2026) is the odd one:
+ *  its issues are a few paragraphs with no cards (so no card panel, no card
+ *  checks) and its subject is a headline, while its name is still
+ *  "Updates · Issue #5, 2026". Nothing here reads an issue's subject to
+ *  tell what issue it is: the name does that. */
 const REAL_LISTS: Record<string, { prefix: string; from: string }> = {
   '6': { prefix: 'Events', from: 'events@news.aisafety.com' },
   '7': { prefix: 'Training', from: 'training@news.aisafety.com' },
   '8': { prefix: 'Funding', from: 'funding@news.aisafety.com' },
+  '9': { prefix: 'Updates', from: 'updates@news.aisafety.com' },
 }
 /** Bryce's test lists (aliases only): exempt from the name/sender pairing,
  *  and sendable from any copy of the site. No other list can be sent to. */
@@ -167,20 +307,36 @@ function listRefusal(listId: string): string | null {
   }
   return TEST_LISTS.has(listId)
     ? null
-    : `list ${listId} isn’t a newsletter list (Events 6, Training 7, Funding 8, or test lists 4/5)`
+    : `list ${listId} isn’t a newsletter list (Events 6, Training 7, Funding 8, Updates 9, or test lists 4/5)`
 }
 
-/** One approval per list + issue + wave at a time; long enough to cover the
+/** One approval per list + issue at a time; long enough to cover the
  *  slowest approval and to make a second press soon after a sent one fail. */
 const APPROVE_LOCK_SECONDS = 15 * 60
+/** An approval of several waves makes no new campaign this long after it
+ *  began (the route allows 300 seconds): it takes back the ones it made
+ *  instead, leaving the rest of the time for that. */
+const PRESS_CREATE_BY_MS = 120_000
 /** Writes give up after this and are never retried (the write may have
  *  landed); reads give up after READ_TIMEOUT_MS per attempt. */
 const WRITE_TIMEOUT_MS = 25_000
 const READ_TIMEOUT_MS = 20_000
-/** Gmail clips an email at about 102 KB; stay well under it. */
-const MAX_HTML_BYTES = 90 * 1024
+/** Gmail clips an email at about 102 KB; stay under it. Measured on the email
+ *  as ActiveCampaign holds it and sends it, so since 16 Nov 2026 without the
+ *  card data, which is stored off the email (newsletter-cards-store.ts): it
+ *  used to count too, 18.9 KB of the week 46 Events issue's 120.6 KB, and
+ *  readers never see it. Google doesn't say whether "102 KB" means 102,000
+ *  or 104,448 bytes, and at send time ActiveCampaign adds the open pixel and
+ *  the filled-in merge tags (under 1 KB; its link tracking is off since
+ *  28 Sept 2026), so 100,000 bytes stays under either reading: 18 Events
+ *  cards fit. It was 96 KiB with the card data in (15 cards). The week 46
+ *  oversize trial (12 Nov 2026) sent 19 cards at 123 KB; Gmail's cut fell
+ *  below the last card, in the card data and the footer, and the bottom
+ *  cards were clicked as much as an unclipped issue's. Keep
+ *  SITE_MAX_HTML_BYTES in ~/Newsletter/issue.py in step. */
+const MAX_HTML_BYTES = 100_000
 /** How many campaigns one read covers (AC's page maximum). */
-const CAMPAIGN_READ_WINDOW = 100
+export const CAMPAIGN_READ_WINDOW = 100
 
 export function isNewsletterConfigured(): boolean {
   return Boolean(
@@ -233,22 +389,34 @@ function segmentId(id: string): string {
 }
 
 /** Gateway errors ActiveCampaign's edge returns for a few seconds at a time
- *  (a 502 page from Cloudflare, 25 Sept 2026), and its rate limit (429, five
- *  requests a second). Reads retry them; writes never retry, because a write
- *  may have landed before the error came back. */
-const TRANSIENT_STATUSES = new Set([429, 502, 503, 504])
+ *  (a 502 page from Cloudflare, 25 Sept 2026; an empty 511 from Cloudflare
+ *  when several reads arrive at once, 8 Oct 2026), and its rate limit (429,
+ *  five requests a second). Reads retry them; writes never retry, because a
+ *  write may have landed before the error came back. */
+const TRANSIENT_STATUSES = new Set([429, 502, 503, 504, 511])
 const READ_RETRY_DELAYS_MS = [1000, 3000]
 
+/** Tighter limits for a caller with less time than a page request (the send
+ *  watcher, which runs inside a two-minute function): `readMs` and
+ *  `writeMs` replace READ_TIMEOUT_MS and WRITE_TIMEOUT_MS, and `retry:
+ *  false` skips the read retries. */
+export interface CallLimits {
+  readMs?: number
+  writeMs?: number
+  retry?: boolean
+}
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function v3<T = any>(path: string): Promise<T> {
+async function v3<T = any>(path: string, limits: CallLimits = {}): Promise<T> {
+  const retryDelays = limits.retry === false ? [] : READ_RETRY_DELAYS_MS
   for (let attempt = 0; ; attempt++) {
     const res = await fetch(v3url(path), {
       headers: { 'Api-Token': apiKey() },
       cache: 'no-store',
-      signal: AbortSignal.timeout(READ_TIMEOUT_MS),
+      signal: AbortSignal.timeout(limits.readMs ?? READ_TIMEOUT_MS),
     })
     if (res.ok) return res.json() as Promise<T>
-    const delay = READ_RETRY_DELAYS_MS[attempt]
+    const delay = retryDelays[attempt]
     if (TRANSIENT_STATUSES.has(res.status) && delay !== undefined) {
       console.warn(
         `[newsletter] ActiveCampaign ${path.split('?')[0]}: ${res.status}, retrying in ${delay} ms`
@@ -287,12 +455,15 @@ async function v3put<T = any>(path: string, body: unknown): Promise<T> {
 
 /** DELETE through the v3 API (never retried, like every write). AC answers
  *  `{ succeeded: 1 }` or `{ succeeded: 0, message }` with a 200 either way. */
-async function v3delete(path: string): Promise<Record<string, unknown>> {
+async function v3delete(
+  path: string,
+  limits: CallLimits = {}
+): Promise<Record<string, unknown>> {
   const res = await fetch(v3url(path), {
     method: 'DELETE',
     headers: { 'Api-Token': apiKey() },
     cache: 'no-store',
-    signal: AbortSignal.timeout(WRITE_TIMEOUT_MS),
+    signal: AbortSignal.timeout(limits.writeMs ?? WRITE_TIMEOUT_MS),
   })
   if (!res.ok) {
     throw new Error(
@@ -360,7 +531,8 @@ const sentListIds = new Map<string, string[]>()
  *  write: one attempt, WRITE_TIMEOUT_MS, never retried. */
 async function v1answer(
   action: string,
-  fields: Record<string, string | number>
+  fields: Record<string, string | number>,
+  limits: CallLimits = {}
 ): Promise<Record<string, unknown>> {
   const qs = new URLSearchParams({
     api_action: action,
@@ -373,7 +545,7 @@ async function v1answer(
     method: 'POST',
     body,
     cache: 'no-store',
-    signal: AbortSignal.timeout(WRITE_TIMEOUT_MS),
+    signal: AbortSignal.timeout(limits.writeMs ?? WRITE_TIMEOUT_MS),
   })
   if (!res.ok) {
     // AC's gateway errors are whole HTML pages; the status says enough.
@@ -396,13 +568,21 @@ async function v1report(
     ...params,
   })
   try {
-    const res = await fetch(`${base()}/admin/api.php?${qs}`, {
-      cache: 'no-store',
-      signal: AbortSignal.timeout(READ_TIMEOUT_MS),
-    })
-    if (!res.ok) throw new Error(`HTTP ${res.status}`)
-    const out = (await res.json()) as Record<string, unknown>
-    return Number(out.result_code) === 1 ? out : null
+    // A busy or gateway answer is tried again, as v3 reads are.
+    for (let attempt = 0; ; attempt++) {
+      const res = await fetch(`${base()}/admin/api.php?${qs}`, {
+        cache: 'no-store',
+        signal: AbortSignal.timeout(READ_TIMEOUT_MS),
+      })
+      const delay = READ_RETRY_DELAYS_MS[attempt]
+      if (!res.ok && TRANSIENT_STATUSES.has(res.status) && delay != null) {
+        await new Promise(r => setTimeout(r, delay))
+        continue
+      }
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      const out = (await res.json()) as Record<string, unknown>
+      return Number(out.result_code) === 1 ? out : null
+    }
   } catch (err) {
     console.warn(
       `[newsletter] ActiveCampaign ${action} unreadable: ${err instanceof Error ? err.message : String(err)}`
@@ -488,9 +668,9 @@ export interface DraftSummary {
   blocks: string[]
   /** What the approver must tick in the confirm dialog before it sends. */
   warnings: SendWarning[]
-  /** This issue already went (or is going) to this list as another
-   *  campaign — the whole list, or every one of its waves: Approve stays
-   *  off. */
+  /** This issue already went to this list as another campaign — the whole
+   *  list (sent or still to go), or every one of its waves, all finished:
+   *  Approve stays off. Waves still to go show under `waves` instead. */
   alreadySent: { campaignId: string; status: string } | null
   /** The list's warm-up waves and how far this issue has got through them;
    *  null when the list has none (then it can only go out whole). */
@@ -499,17 +679,36 @@ export interface DraftSummary {
   sendDelayMinutes: number
   /** Card edits may be saved into this draft from this copy of the site. */
   editable: boolean
-  /** The draft may be deleted from this copy of the site. */
+  /** The draft may be deleted from this copy of the site, now: not while a
+   *  send of the issue is still to go out (a canceled wave is approved
+   *  again from the draft). */
   deletable: boolean
-  /** Why card edits are off just now (a wave of the issue is going out and
-   *  shares this draft's email), or null. */
+  /** Why card edits are off just now (a send of the issue is scheduled or
+   *  going out and shares this draft's email), or null. */
   editLock: string | null
   /** The inbox preview line (the email's hidden preheader), as Gmail shows it
    *  after the subject. Null when the email has none. */
   preview: string | null
+  /** The subject can be rewritten on the page (newsletter-subject.ts):
+   *  whether it has been, and the subject the cards make. Null when its
+   *  subject isn't made from highlights (a closing alert, Updates, an A/B
+   *  test issue). */
+  subjectEdit: SubjectEdit | null
+  /** A subject line A/B test (newsletter-ab.ts): what each half of the list
+   *  sees in the inbox, as it would go out now. Null for a usual issue, or
+   *  when the test can't be made (its block says why). */
+  abTest: { a: AbHalf; b: AbHalf } | null
+  /** The last issue sent on its list ("Week 45, 2026") when the email's
+   *  design has changed since (designChangedSince): a Send test is worth it.
+   *  Null when it hasn't, or when that can't be told. */
+  designChangedSince: string | null
   /** The email's cards by section, in their current order — what the
    *  Reorder panel edits. Null for emails built before card markers existed. */
   cards: CardGroup[] | null
+  /** Cards taken out of it on this page, oldest first (Put back). */
+  removed: RemovedCard[]
+  /** Whole sections taken out of it on this page, oldest first. */
+  removedSections: RemovedSection[]
 }
 
 export interface SentSummary {
@@ -532,8 +731,6 @@ export interface SentSummary {
   scheduledAt: string | null
   sentAt: string | null
   sentTo: number
-  uniqueOpens: number | null
-  unsubscribes: number | null
   listNames: string[]
   /** The issue's name without any wave suffix. */
   baseName: string
@@ -543,14 +740,8 @@ export interface SentSummary {
    *  (or went) to the whole list. An approval deletes such a send at once,
    *  but not if it was cut off before its read back. */
   segmentLost: boolean
-  /** Rows of one issue on one list share this: they are shown together, and
-   *  the clicks (counted per issue) once for the lot. */
+  /** Rows of one issue on one list share this: they are shown together. */
   group: string
-  /** Clicks counted on aisafety.com (the email's links go through
-   *  /api/nl since 28 Sept 2026); zero for older sends, whose links went
-   *  through ActiveCampaign's tracker. Per issue: every wave of it carries
-   *  the same numbers. */
-  clicks: CampaignClicks
   /** What may be done to it from the page right now (approvers only). */
   actions: StopAction[]
 }
@@ -560,7 +751,7 @@ export interface SentSummary {
  *  paused one. */
 export type StopAction = 'cancel' | 'pause' | 'stop' | 'resume'
 
-/** One wave of the list, and this issue's send of it if it has gone. */
+/** One wave of the list, and this issue's campaign of it, if it has one. */
 export interface WaveInfo {
   wave: number
   waves: number
@@ -569,13 +760,19 @@ export interface WaveInfo {
   segmentId: string
   /** Active contacts on this list in the wave right now; null if unread. */
   count: number | null
+  /** This issue's campaign of the wave: sent, sending, or still to go. */
   sent: WaveSent | null
 }
 
-/** A wave this issue has sent (or is sending), with its numbers. */
+/** This issue's campaign of a wave — sent, going out, or scheduled — with
+ *  its numbers. */
 export interface WaveSent {
   campaignId: string
   status: string
+  /** When it starts (ISO), while it is scheduled or held. */
+  scheduledAt: string | null
+  /** It hasn't started, and an approver may cancel it from the page. */
+  canCancel: boolean
   /** When it finished sending (ISO), once it has. */
   finishedAt: string | null
   sent: number
@@ -600,15 +797,21 @@ export interface WavePlan {
    *  (send_amt over its waves): the rest are still to get it. */
   active: number | null
   reached: number
-  /** The wave that may go next, or null. */
+  /** The first wave the next approval schedules (it schedules that one and
+   *  every one after it), or null when none may be approved now. */
   next: number | null
-  /** The 18-hour gap after the previous wave ends at this instant (ISO);
-   *  sending sooner needs a typed reason. */
+  /** The gap after the previous wave ends at this instant (ISO). */
   notBefore: string | null
-  /** Other reasons the next wave is held that a typed reason can override
-   *  (the watcher flagged the previous wave red, say). */
+  /** The earliest the next wave may start (ISO): the gap, plus room for the
+   *  send watcher's verdict while it isn't in; null = as soon as approved.
+   *  The page's confirm dialog times the waves from it (waveSchedule). */
+  startFrom: string | null
+  /** Minutes from one wave's start to the next one's. */
+  spacingMinutes: number
+  /** Reasons the next wave is held that a typed reason can override (the
+   *  watcher flagged the previous wave red, say), as of the read. */
   holds: string[]
-  /** Why the next wave has to wait (the previous one is still sending). */
+  /** Why the next waves have to wait (one before them is still to go). */
   wait: string | null
   /** Why no further wave of this issue can go (a wave was stopped, the
    *  waves changed, it already went to the whole list). */
@@ -616,6 +819,9 @@ export interface WavePlan {
   /** It may still go to the whole list at once instead (small lists only
    *  while the warm-up is on). */
   wholeList: boolean
+  /** A wave of this issue is scheduled, sending, paused or held: the page
+   *  shows the schedule. */
+  going: boolean
 }
 
 // ActiveCampaign's campaign statuses (0 = draft is handled separately). 6 and
@@ -815,38 +1021,62 @@ export interface WaveHealth {
 }
 
 export interface WaveProgress {
+  /** The first wave the next approval schedules (it schedules every wave
+   *  from there to the last), or null when none may be approved now. */
   next: number | null
   /** Epoch ms when the gap after the previous wave ends. */
   notBefore: number | null
+  /** Epoch ms: the earliest the next wave may start — notBefore, plus the
+   *  timing's lead while the watcher's verdict on the previous wave isn't
+   *  in (waveSchedule's `notBefore`). Null: as soon as it is approved. */
+  startFrom: number | null
+  /** The watcher judges this list, and hasn't judged the previous wave yet
+   *  (holdsAt holds the next one once that is overdue). */
+  verdictPending: boolean
   holds: string[]
   wait: string | null
   blocked: string | null
-  /** Every wave went (or the issue went to the whole list). */
+  /** Every wave has gone and finished (or the issue went to the whole
+   *  list): there is nothing left to approve or to wait for. */
   done: boolean
+  /** A campaign of this issue hasn't finished: scheduled, sending, paused,
+   *  held, or a status this file doesn't know. */
+  going: boolean
   /** This issue's live campaign for each wave (index = wave − 1). */
   byWave: Array<IssueSend | null>
 }
 
-/** Pure: which wave of `waves` may go next, given this issue's live
+/** Sent, stopped or disabled: nothing more happens to it. */
+const FINISHED = new Set(['4', '5', '6'])
+/** The send watcher runs this often (vercel.json). */
+const WATCHER_EVERY_MINUTES = 10
+
+/** Pure: where this issue stands in the list's `waves` waves, given its live
  *  campaigns on the list (`live`, as sentOnList returns them) and the
- *  watcher's verdicts. Waves go in order; wave k+1 needs wave k finished
- *  (status 5) and WAVE_MIN_GAP_HOURS since then (see holdsAt). A wave that
- *  was stopped after reaching people ends the issue's run. `offset` is the
- *  account's UTC offset: a finish time written without a zone is read in
- *  it, never in the server's own zone. */
+ *  watcher's verdicts. An approval schedules every wave from `next` on;
+ *  `next` needs every wave before it finished sending (status 5), and the
+ *  first of them starts no sooner than `startFrom` (the timing's gap after
+ *  the previous wave finished, plus room for the watcher's verdict while
+ *  it isn't in). A wave that was stopped after reaching people ends the
+ *  issue's run. `offset` is the account's UTC offset: a finish time written
+ *  without a zone is read in it, never in the server's own zone. */
 export function waveProgress(
   waves: number,
   live: IssueSend[],
   health: Map<string, WaveHealth> = new Map(),
-  offset: string = FALLBACK_UTC_OFFSET
+  offset: string = FALLBACK_UTC_OFFSET,
+  timing: WaveTiming = waveTiming('6')
 ): WaveProgress {
   const out: WaveProgress = {
     next: null,
     notBefore: null,
+    startFrom: null,
+    verdictPending: false,
     holds: [],
     wait: null,
     blocked: null,
     done: false,
+    going: live.some(c => !FINISHED.has(c.status)),
     byWave: Array.from({ length: waves }, () => null),
   }
   const whole = live.find(c => waveOf(c.name) == null)
@@ -881,46 +1111,72 @@ export function waveProgress(
     out.blocked = `wave ${missing + 1} of this issue never went out, but wave ${highest} did – ask Claude before sending more`
     return out
   }
+  // A wave stopped (or disabled) after reaching people ends the run, whatever
+  // came after it.
+  const ended = out.byWave.findIndex(
+    c => c != null && (c.status === '4' || c.status === '6')
+  )
+  if (ended >= 0) {
+    const c = out.byWave[ended]!
+    out.blocked = `wave ${ended + 1} was ${statusLabel(c.status)} after reaching ${Number(c.send_amt ?? 0) || 'some'} people, so no further wave of this issue goes out (see ~/Newsletter/ROLLBACK.md)${out.going ? ' – cancel the waves still scheduled' : ''}`
+    return out
+  }
   if (highest === waves) {
-    out.done = true
+    // Every wave has its campaign: done once they have all finished.
+    out.done = !out.going
     return out
   }
   out.next = highest + 1
   if (highest === 0) return out
+  // Every wave before the next one has to have finished: the last of them
+  // that hasn't is the one to wait for.
+  const pending = out.byWave
+    .slice(0, highest)
+    .reverse()
+    .find(c => c != null && !FINISHED.has(c.status))
+  if (pending) {
+    out.wait = `${wavesLabel(out.next, waves)} can go once wave ${waveOf(pending.name)!.wave} has finished sending (it is ${statusLabel(pending.status)} now)`
+    return out
+  }
   const prev = out.byWave[highest - 1]!
-  if (prev.status === '4' || prev.status === '6') {
-    out.blocked = `wave ${highest} was ${statusLabel(prev.status)} after reaching ${Number(prev.send_amt ?? 0) || 'some'} people, so no further wave of this issue goes out (see ~/Newsletter/ROLLBACK.md)`
-    out.next = null
-    return out
-  }
-  if (prev.status !== '5') {
-    out.wait = `wave ${out.next} can go once wave ${highest} has finished sending (it is ${statusLabel(prev.status)} now)`
-    return out
-  }
   const finished = instantMs(prev.ldate ?? null, offset)
   if (Number.isNaN(finished))
     out.holds.push(
-      `ActiveCampaign doesn’t say when wave ${highest} finished, so the ${WAVE_MIN_GAP_HOURS}-hour gap can’t be checked`
+      `ActiveCampaign doesn’t say when wave ${highest} finished, so the gap after it can’t be checked`
     )
-  else out.notBefore = finished + WAVE_MIN_GAP_HOURS * 3_600_000
+  else out.notBefore = finished + timing.gapMs
   const h = health.get(prev.id)
+  out.verdictPending = timing.judged && h == null
   if (h?.verdict === 'red' && !h.smallSample)
     out.holds.push(
       `the send watcher flagged wave ${highest} red${h.reasons?.length ? `: ${h.reasons.join('; ')}` : ''}`
     )
+  out.startFrom =
+    out.notBefore == null
+      ? null
+      : out.notBefore + (out.verdictPending ? timing.leadMs : 0)
   return out
 }
 
-/** Pure: the holds on the next wave at `now`: the gap, if it hasn't passed,
- *  then the others. */
+/** Pure: what holds the next wave at `now` (a typed reason sends it
+ *  anyway): the progress's own holds, and a verdict on the previous wave
+ *  that the watcher should have given by now — without it the watcher would
+ *  cancel the wave before it starts (FAIL_CLOSED_MINUTES). The gap after
+ *  the previous wave holds nothing: it only sets the time (startFrom). */
 export function holdsAt(p: WaveProgress, now: Date): string[] {
-  const gap =
-    p.notBefore != null && now.getTime() < p.notBefore
-      ? [
-          `wave ${(p.next ?? 1) - 1} finished less than ${WAVE_MIN_GAP_HOURS} hours ago; wave ${p.next} is due from ${formatUtc(new Date(p.notBefore))}`,
-        ]
-      : []
-  return [...gap, ...p.holds]
+  const overdue =
+    p.verdictPending &&
+    p.next != null &&
+    p.notBefore != null &&
+    p.startFrom != null &&
+    p.startFrom - now.getTime() <=
+      (FAIL_CLOSED_MINUTES + WATCHER_EVERY_MINUTES) * MINUTE_MS
+  return overdue
+    ? [
+        ...p.holds,
+        `the send watcher hasn’t checked wave ${p.next! - 1} yet (it was due ${formatUtc(new Date(p.notBefore!))}), so it would cancel wave ${p.next} before it starts`,
+      ]
+    : p.holds
 }
 
 /** "8 October 2026, 14:32 UTC". */
@@ -930,7 +1186,7 @@ function formatUtc(d: Date): string {
 }
 
 /** Pure: what the page may do to a send in this state. Only the newsletter
- *  lists' single-list campaigns (lists 5–8); status 1 or 7 can only be
+ *  lists' single-list campaigns (lists 5–9); status 1 or 7 can only be
  *  canceled (AC deletes it), 2 paused, 3 stopped for good or resumed. */
 export function stopActionsFor(
   status: string,
@@ -943,7 +1199,7 @@ export function stopActionsFor(
   return []
 }
 
-const STOPPABLE_LISTS = new Set(['5', '6', '7', '8'])
+const STOPPABLE_LISTS = new Set(['5', '6', '7', '8', '9'])
 /** Scheduled, sending, paused, held: not finished, so a Stop button may
  *  still apply. */
 const STILL_GOING = new Set(['1', '2', '3', '7'])
@@ -978,22 +1234,36 @@ function statusLabel(status: string): string {
     : (STATUS_NAMES[status] ?? `status ${status}`)
 }
 
-async function campaignListIds(campaignId: string): Promise<string[]> {
+async function campaignListIds(
+  campaignId: string,
+  limits: CallLimits = {}
+): Promise<string[]> {
   const data = await v3<{ campaignLists: Array<{ list: string }> }>(
-    `campaigns/${acId(campaignId)}/campaignLists`
+    `campaigns/${acId(campaignId)}/campaignLists`,
+    limits
   )
   return (data.campaignLists ?? []).map(l => String(l.list))
 }
 
-async function campaignMessageIds(campaignId: string): Promise<string[]> {
+async function campaignMessageIds(
+  campaignId: string,
+  limits: CallLimits = {}
+): Promise<string[]> {
   const data = await v3<{ campaignMessages: Array<{ messageid: string }> }>(
-    `campaigns/${acId(campaignId)}/campaignMessages`
+    `campaigns/${acId(campaignId)}/campaignMessages`,
+    limits
   )
   return (data.campaignMessages ?? []).map(m => String(m.messageid))
 }
 
-async function message(messageId: string): Promise<RawMessage> {
-  const data = await v3<{ message: RawMessage }>(`messages/${acId(messageId)}`)
+async function message(
+  messageId: string,
+  limits: CallLimits = {}
+): Promise<RawMessage> {
+  const data = await v3<{ message: RawMessage }>(
+    `messages/${acId(messageId)}`,
+    limits
+  )
   return data.message
 }
 
@@ -1190,7 +1460,8 @@ async function readHealth(ids: string[]): Promise<Map<string, WaveHealth>> {
 async function waveSentInfo(
   c: RawCampaign,
   health: WaveHealth | undefined,
-  offset: string
+  offset: string,
+  listId: string
 ): Promise<WaveSent> {
   const [full, totals] = await Promise.all([
     sharedRead(`campaign:${c.id}`, 60_000, () =>
@@ -1219,6 +1490,11 @@ async function waveSentInfo(
   return {
     campaignId: c.id,
     status: statusLabel(full.status),
+    scheduledAt:
+      full.status === '1' || full.status === '7'
+        ? sdateInstant(full.sdate ?? null, offset)
+        : null,
+    canCancel: stopActionsFor(full.status, [listId]).includes('cancel'),
     finishedAt: Number.isNaN(finished)
       ? null
       : new Date(finished).toISOString(),
@@ -1237,27 +1513,64 @@ async function waveSentInfo(
 /** Pure: why card edits must wait, or null: a send of this issue that shares
  *  the draft's email (every wave is made from the draft's message) is still
  *  scheduled, sending, paused or held, and an edit would change what it
- *  sends after the checks were ticked. */
+ *  sends after the checks were ticked. With approve once that is from the
+ *  approval until the last wave has gone: the email is frozen as approved. */
 export function editLockFor(live: IssueSend[]): string | null {
-  const going = live.find(
-    c => isLiveCampaign(c) && !['4', '5', '6'].includes(c.status)
-  )
-  if (!going) return null
-  const w = waveOf(going.name)
-  return `${w ? `Wave ${w.wave} of this issue` : 'This issue'} (campaign ${going.id}) is ${statusLabel(going.status)} and uses this draft’s email, so card edits are off until it has finished sending`
+  const going = live
+    .filter(c => isLiveCampaign(c) && !FINISHED.has(c.status))
+    .sort((a, b) => (waveOf(a.name)?.wave ?? 0) - (waveOf(b.name)?.wave ?? 0))
+  if (going.length === 0) return null
+  if (going.length === 1) {
+    const [c] = going
+    const w = waveOf(c.name)
+    return `${w ? `Wave ${w.wave} of this issue` : 'This issue'} (campaign ${c.id}) is ${statusLabel(c.status)} and uses this draft’s email, so card edits are off until it has finished sending`
+  }
+  return `${capitalize(waveList(going.map(c => waveOf(c.name)?.wave ?? 0)))} of this issue are scheduled or going out and send this draft’s email as it was approved, so card edits are off until the last of them has gone (or the rest are canceled)`
+}
+
+/** Pure: why the issue's draft must stay, or null: waves of the issue are
+ *  still to go out (scheduled, sending, paused or held), and a canceled one
+ *  is approved again from the draft. Deleting it wouldn't stop them either:
+ *  they send the draft's message, which stays. */
+export function wavesStillToGo(live: IssueSend[]): string | null {
+  const going = live
+    .filter(
+      c =>
+        waveOf(c.name) != null && isLiveCampaign(c) && !FINISHED.has(c.status)
+    )
+    .map(c => waveOf(c.name)!.wave)
+  if (going.length === 0) return null
+  return `${capitalize(waveList(going))} of this issue ${going.length === 1 ? 'is' : 'are'} still to go out, and a canceled wave is approved again from this draft. Deleting it wouldn’t stop them: to stop the issue, cancel its waves (under Recent sends)`
+}
+
+/** Pure: "waves 2–4" for a run of numbers, "waves 2, 4" otherwise, "wave 3"
+ *  for one. */
+export function waveList(numbers: number[]): string {
+  const n = [...numbers].sort((a, b) => a - b)
+  if (n.length === 1) return `wave ${n[0]}`
+  const run = n.every((x, i) => i === 0 || x === n[i - 1] + 1)
+  return run ? wavesLabel(n[0], n[n.length - 1]) : `waves ${n.join(', ')}`
+}
+
+function capitalize(s: string): string {
+  return s.charAt(0).toUpperCase() + s.slice(1)
 }
 
 /** The list's waves and where this issue stands in them, for the page:
  *  null when the list has no waves. `live` = this issue's live campaigns on
  *  the list; `active` = the list's active contacts; `offset` = the
- *  account's UTC offset (accountUtcOffset). */
+ *  account's UTC offset (accountUtcOffset); `now` = the read's time, for
+ *  the holds. */
 async function wavePlanFor(
   listId: string,
   live: RawCampaign[],
   active: number | null,
-  offset: string
+  offset: string,
+  now: Date
 ): Promise<{ plan: WavePlan; progress: WaveProgress | null } | null> {
   const wholeList = warmupRefusal(listId, active, null) == null && !live.length
+  const timing = waveTiming(listId)
+  const spacingMinutes = Math.round(timing.spacingMs / MINUTE_MS)
   const empty = (error: string): { plan: WavePlan; progress: null } => ({
     plan: {
       error,
@@ -1266,10 +1579,13 @@ async function wavePlanFor(
       reached: 0,
       next: null,
       notBefore: null,
+      startFrom: null,
+      spacingMinutes,
       holds: [],
       wait: null,
       blocked: null,
       wholeList,
+      going: live.some(c => !FINISHED.has(c.status)),
     },
     progress: null,
   })
@@ -1288,21 +1604,29 @@ async function wavePlanFor(
   if ('error' in segs) return empty(segs.error)
   const waves = segs
   const waveIds = live.filter(c => waveOf(c.name)).map(c => c.id)
+  let healthUnread = false
   const [counts, health] = await Promise.all([
     waveCounts(listId, waves, active),
     readHealth(waveIds).catch(err => {
       console.warn(
         `[newsletter] reading the watcher's verdicts failed: ${err instanceof Error ? err.message : String(err)}`
       )
+      healthUnread = true
       return new Map<string, WaveHealth>()
     }),
   ])
-  const progress = waveProgress(waves.length, live, health, offset)
+  const progress = waveProgress(waves.length, live, health, offset, timing)
   const sent = await mapLimit(progress.byWave, 3, c =>
     c
-      ? waveSentInfo(c as RawCampaign, health.get(c.id), offset)
+      ? waveSentInfo(c as RawCampaign, health.get(c.id), offset, listId)
       : Promise.resolve(null)
   )
+  const iso = (ms: number | null) =>
+    ms == null ? null : new Date(ms).toISOString()
+  // Without the verdicts nothing tells a missing one from an unread one, and
+  // the approval would fail on the same read: wait rather than call the
+  // watcher late.
+  const unread = healthUnread && progress.next != null && progress.next > 1
   return {
     plan: {
       error: null,
@@ -1317,18 +1641,24 @@ async function wavePlanFor(
       active,
       reached: sent.reduce((n, s) => n + (s?.sent ?? 0), 0),
       next: progress.next,
-      notBefore:
-        progress.notBefore == null
-          ? null
-          : new Date(progress.notBefore).toISOString(),
-      holds: progress.holds,
-      wait: progress.wait,
+      notBefore: iso(progress.notBefore),
+      startFrom: iso(progress.startFrom),
+      spacingMinutes,
+      holds: unread ? progress.holds : holdsAt(progress, now),
+      wait: unread
+        ? 'the send watcher’s verdicts couldn’t be read just now – reload the page in a minute'
+        : progress.wait,
       blocked: progress.blocked,
       wholeList,
+      going: progress.going,
     },
     progress,
   }
 }
+
+/** How many campaigns ActiveCampaign held at the last read (its
+ *  meta.total), so Analytics can say when the read window left some out. */
+let campaignTotal: number | null = null
 
 /** The newest CAMPAIGN_READ_WINDOW campaigns, newest first. AC ignores
  *  `orders[cdate]` (it returned the OLDEST first, 29 Sept 2026) but honours
@@ -1341,6 +1671,7 @@ async function allCampaigns({ fresh = false } = {}): Promise<RawCampaign[]> {
       meta?: { total?: string | number }
     }>(`campaigns?limit=${CAMPAIGN_READ_WINDOW}&orders[id]=DESC`)
     const total = Number(data.meta?.total ?? 0)
+    campaignTotal = Number.isFinite(total) ? total : null
     if (total > CAMPAIGN_READ_WINDOW) {
       console.warn(
         `[newsletter] ActiveCampaign has ${total} campaigns; only the newest ${CAMPAIGN_READ_WINDOW} are read`
@@ -1349,6 +1680,79 @@ async function allCampaigns({ fresh = false } = {}): Promise<RawCampaign[]> {
     return data.campaigns ?? []
   }
   return fresh ? read() : sharedRead('campaigns', 5_000, read)
+}
+
+/** How far back Analytics reads campaigns, a page of CAMPAIGN_READ_WINDOW
+ *  at a time, at most. */
+export const CAMPAIGN_READ_MAX = 2_000
+/** Each later page starts this many campaigns before the one before ended,
+ *  so a campaign deleted between two page reads (an approval deletes an
+ *  issue's draft) can't push another one past both. */
+const CAMPAIGN_PAGE_OVERLAP = 10
+/** An issue's sending campaigns are made at most this long before it first
+ *  goes out (approve once makes every wave at the press, the first five
+ *  minutes later; a canceled wave approved again is made later still), so
+ *  reading back to a week before a range finds every send of the issues
+ *  first sent in it, and the earlier waves of any issue only some of whose
+ *  waves fall in it. */
+const MADE_BEFORE_FIRST_SEND_MS = 7 * 24 * HOUR_MS
+
+/** Pure: whether Analytics should read another, older page of campaigns:
+ *  ActiveCampaign holds more than the `read` so far (`total`, its
+ *  meta.total; null = unknown, read no more), `max` isn't reached, and the
+ *  oldest one read (`oldestMs`, its creation) isn't before `fromMs` (null =
+ *  all of them). */
+export function wantsOlderCampaigns(
+  read: number,
+  total: number | null,
+  oldestMs: number,
+  fromMs: number | null,
+  max: number = CAMPAIGN_READ_MAX
+): boolean {
+  if (total == null || read >= total || read >= max) return false
+  return fromMs == null || Number.isNaN(oldestMs) || oldestMs >= fromMs
+}
+
+/** The campaigns, newest first, back to the first one made before `fromMs`
+ *  (every one for null), at most about CAMPAIGN_READ_MAX. The newest page
+ *  is the one every other reader shares; the older ones are kept a minute.
+ *  `complete` is false when the cap stopped the read short of `fromMs`. */
+async function campaignsBackTo(
+  fromMs: number | null
+): Promise<{ campaigns: RawCampaign[]; complete: boolean }> {
+  const newest = await allCampaigns()
+  const byId = new Map(newest.map(c => [c.id, c]))
+  const oldest = () => {
+    const t = [...byId.values()]
+      .map(c => timeOfCampaign(c.cdate))
+      .filter(t => !Number.isNaN(t))
+      .reduce((a, b) => Math.min(a, b), Infinity)
+    return Number.isFinite(t) ? t : NaN
+  }
+  let end = newest.length
+  let exhausted = newest.length < CAMPAIGN_READ_WINDOW
+  while (
+    !exhausted &&
+    wantsOlderCampaigns(end, campaignTotal, oldest(), fromMs)
+  ) {
+    const offset = Math.max(0, end - CAMPAIGN_PAGE_OVERLAP)
+    const page = await sharedRead(`campaigns@${offset}`, 60_000, async () => {
+      const data = await v3<{ campaigns: RawCampaign[] }>(
+        `campaigns?limit=${CAMPAIGN_READ_WINDOW}&offset=${offset}&orders[id]=DESC`
+      )
+      return data.campaigns ?? []
+    })
+    // A newer page's copy of a campaign is the fresher one.
+    for (const c of page) if (!byId.has(c.id)) byId.set(c.id, c)
+    end = offset + page.length
+    exhausted = page.length < CAMPAIGN_READ_WINDOW
+  }
+  return {
+    campaigns: [...byId.values()].sort((a, b) => Number(b.id) - Number(a.id)),
+    complete:
+      exhausted ||
+      !wantsOlderCampaigns(end, campaignTotal, oldest(), fromMs, Infinity),
+  }
 }
 
 /** The checks `ac.py verify` runs, as a list of problems (empty = OK), on
@@ -1456,11 +1860,8 @@ export interface SendWarning {
   /** Stable while the finding is the same; changes when the text changes,
    *  so a tick given to older text doesn't count for newer text. */
   id: string
-  kind: 'edited' | 'words' | 'date'
+  kind: 'words' | 'date'
   text: string
-  /** Edited card text: as Pen wrote it, and now. */
-  from?: string
-  to?: string
 }
 
 export interface SendChecks {
@@ -1475,6 +1876,9 @@ const KNOWN_TAGS = new Set([
   'UNSUBSCRIBELINK',
   'WEBCOPY',
   'SENDER-INFO-SINGLELINE',
+  // The reader's settings key in the footer's "Manage subscriptions" link
+  // (src/lib/newsletter-manage.ts).
+  'MANAGE_KEY',
 ])
 /** Words a finished issue never contains (the 28 Sept 2026 Training
  *  rehearsal went out with "TEST" and "test" typed into two cards).
@@ -1578,7 +1982,11 @@ export function contentChecks(input: {
   name: string
   listId: string
   subject: string
+  /** The email with its card data inline, as the card code reads it. */
   html: string
+  /** The email as it is saved and sent (card data stored off it), for the
+   *  size limit. Defaults to `html`. */
+  sentHtml?: string
   text: string
   fromEmail: string
   replyTo: string | null
@@ -1625,36 +2033,18 @@ export function contentChecks(input: {
     blocks.push(`list ${listId} isn’t a newsletter list`)
   }
 
-  const bytes = Buffer.byteLength(html.replace(MARKER_RE, ''), 'utf8')
+  const bytes = Buffer.byteLength(
+    (input.sentHtml ?? html).replace(MARKER_RE, ''),
+    'utf8'
+  )
   if (bytes > MAX_HTML_BYTES)
     blocks.push(
-      `the email is ${Math.round(bytes / 1024)} KB, over the ${MAX_HTML_BYTES / 1024} KB limit (Gmail cuts emails off at about 102 KB) – shorten the issue`
+      `the email is ${Math.round(bytes / 1000)} KB, over the ${MAX_HTML_BYTES / 1000} KB limit (Gmail cuts emails off at about 102 KB) – shorten the issue`
     )
 
-  // Card text changed on this page since Pen wrote it.
-  const groups = cardGroups(html) ?? []
-  for (const g of groups) {
-    for (const c of g.cards) {
-      for (const f of c.fields) {
-        if (f.original == null) continue
-        warnings.push({
-          id: `edited:${g.id}:${c.key}:${f.name}:${shortHash(f.value)}`,
-          kind: 'edited',
-          text: `“${c.title}” – ${f.label}`,
-          from: f.original,
-          to: f.value,
-        })
-      }
-      if (c.fit != null && c.pipelineFit != null && c.fit !== c.pipelineFit)
-        warnings.push({
-          id: `edited:${g.id}:${c.key}:fit:${shortHash(c.fit)}`,
-          kind: 'edited',
-          text: `“${c.title}” – Consider applying if`,
-          from: c.pipelineFit,
-          to: c.fit || '(removed)',
-        })
-    }
-  }
+  // Card text changed by hand on this page isn't flagged: an edit is the
+  // approver's own choice (Bryce, 7 Oct 2026). A typo or a "test" left in
+  // it is still caught by the leftover-word check below.
 
   // Leftovers: TEST, TODO, {{…}}, merge tags we never use. Every place in
   // the subject and the email; the plain-text version (rebuilt from the same
@@ -1707,7 +2097,7 @@ export function contentChecks(input: {
       .filter(s => s.c)
       .map(s => [s.c as string, s.t])
   )
-  for (const g of groups) {
+  for (const g of cardGroups(html) ?? []) {
     for (const c of g.cards) {
       const lines = c.fields.length
         ? c.fields
@@ -1849,6 +2239,46 @@ async function linkListBlocks(html: string, text: string): Promise<string[]> {
   return out
 }
 
+/** Why a subject line A/B test issue can't go out as one: the marker,
+ *  the halves made from the email as it is now, and the second link list
+ *  (the same links as the email's own, so the halves' clicks count apart). */
+async function abBlocks(msg: RawMessage): Promise<string[]> {
+  const html = msg.html ?? ''
+  const test = abTestOf(html)
+  if (test == null) return []
+  if (test === 'malformed')
+    return ['the email’s A/B test note is unreadable – rebuild the issue']
+  const made = abVariants(
+    { subject: msg.subject, html, text: msg.text ?? '' },
+    test
+  )
+  if (typeof made === 'string') return [made]
+  const used = [...nlLinkRefs(html, msg.text ?? '').lists.keys()]
+  if (used.length !== 1 || used[0] !== test.p)
+    return [
+      `the email’s links use ${used.length === 1 ? `link list ${used[0]}` : `${used.length} link lists`}, not the A/B test’s ${test.p} – rebuild the issue`,
+    ]
+  const [p, s] = await Promise.all([
+    readLinkListRaw(test.p),
+    readLinkListRaw(test.s),
+  ])
+  return abListProblems(test, p, s)
+}
+
+/** What each half of an A/B test issue sees in the inbox, for the page;
+ *  null for a usual issue or one abBlocks refuses. */
+function abTestShown(msg: RawMessage): DraftSummary['abTest'] {
+  const html = msg.html ?? ''
+  const test = abTestOf(html)
+  if (test == null || test === 'malformed') return null
+  const made = abVariants(
+    { subject: msg.subject, html, text: msg.text ?? '' },
+    test
+  )
+  if (typeof made === 'string') return null
+  return abHalves(msg.subject, previewText(html), made.line)
+}
+
 /** Pure: an issue's place in its newsletter's run (year, then week or issue
  *  number), from "Events · Week 41, 2026" / "Funding · Issue #21, 2026".
  *  Null for names the pipeline didn't write. */
@@ -1903,22 +2333,32 @@ export async function listDrafts(): Promise<DraftSummary[]> {
   return mapLimit(pipeline, 3, async ({ c, messageIds, listIds, msg }) => {
     const listId = listIds.length === 1 ? listIds[0] : null
     const problems = draftProblems(c, listIds, messageIds, msg, null)
+    // The cards as the page shows them. Card data that can't be read leaves
+    // the panel empty for now; sendChecks blocks the send and says why.
+    const shown = await inlineCards(msg.html ?? '').catch(err => {
+      if (!(err instanceof CardsStoreError)) throw err
+      console.warn(
+        `[newsletter] draft ${c.id}: card data unreadable: ${err.detail}`
+      )
+      return null
+    })
     const sameList = pipeline
       .filter(
         o =>
           o.c.id !== c.id && o.listIds.length === 1 && o.listIds[0] === listId
       )
       .map(o => ({ id: o.c.id, name: o.c.name }))
-    const [activeContacts, checks, sent] = listId
+    const [activeContacts, checks, sent, designSince] = listId
       ? await Promise.all([
           activeContactCount(listId),
           sendChecks({ name: c.name, listId }, msg, sameList, now),
           sentOnList(campaigns, c.id, c.name, listId, null),
+          designChangedSince(campaigns, c.name, listId, msg.html ?? ''),
         ])
-      : [null, { blocks: [], warnings: [] }, []]
+      : [null, { blocks: [], warnings: [] }, [], null]
     const refusal = listId ? listRefusal(listId) : null
     const waved = listId
-      ? await wavePlanFor(listId, sent, activeContacts, offset)
+      ? await wavePlanFor(listId, sent, activeContacts, offset, now)
       : null
     const plan = waved?.plan ?? null
     // With usable waves the warm-up only rules out the whole list (the page
@@ -1928,8 +2368,9 @@ export async function listDrafts(): Promise<DraftSummary[]> {
       listId && !usableWaves
         ? warmupRefusal(listId, activeContacts, null)
         : null
-    // "Already sent": the whole list got it, or every wave did. With waves
-    // still to go, Approve stays on for the next one.
+    // "Already sent": the whole list got it, or every wave did and they have
+    // all finished. Waves still to go show as the issue's schedule instead,
+    // and Approve comes back for any that are canceled.
     const done =
       waved?.progress?.done === true
         ? (sent.find(s => waveOf(s.name) == null) ?? sent[0] ?? null)
@@ -1973,10 +2414,17 @@ export async function listDrafts(): Promise<DraftSummary[]> {
         listId != null &&
         (!isRealList(listId) || canWriteRealListsHere()) &&
         editLock == null,
-      deletable: deleteRefusal(listIds) == null,
+      // Not while a wave of the issue is still to go: a canceled wave is
+      // approved again from this draft (deleteDraft refuses then too).
+      deletable: deleteRefusal(listIds) == null && wavesStillToGo(sent) == null,
       editLock,
       preview: previewText(msg.html ?? ''),
-      cards: cardGroups(msg.html ?? ''),
+      subjectEdit: subjectEditOf(msg.html ?? ''),
+      abTest: abTestShown(msg),
+      designChangedSince: designSince,
+      cards: shown == null ? null : cardGroups(shown),
+      removed: shown == null ? [] : removedCards(shown),
+      removedSections: shown == null ? [] : removedSections(shown),
     }
     return row
   })
@@ -1991,13 +2439,24 @@ async function sendChecks(
   sameListDrafts: Array<{ id: string; name: string }>,
   now: Date
 ): Promise<SendChecks> {
-  const html = msg.html ?? ''
+  const sent = msg.html ?? ''
   const text = msg.text ?? ''
+  // The card checks read the card data; the size limit measures the email
+  // as it goes out, without it.
+  let html = sent
+  const cardBlocks: string[] = []
+  try {
+    html = await inlineCards(sent)
+  } catch (err) {
+    if (!(err instanceof CardsStoreError)) throw err
+    cardBlocks.push(err.detail)
+  }
   const own = contentChecks({
     name: draft.name,
     listId: draft.listId,
     subject: msg.subject ?? '',
     html,
+    sentHtml: sent,
     text,
     fromEmail: msg.fromemail ?? '',
     replyTo: msg.reply2 ?? null,
@@ -2005,8 +2464,13 @@ async function sendChecks(
   })
   return {
     blocks: [
+      ...cardBlocks,
       ...own.blocks,
-      ...(await linkListBlocks(html, text)),
+      ...(await linkListBlocks(sent, text)),
+      ...(await abBlocks(msg)),
+      // Highlights as the subject (newsletter-subject.ts): a subject that
+      // names the listings as they were before an edit.
+      ...subjectProblems(msg.subject ?? '', sent),
       ...olderIssueBlocks(draft.name, sameListDrafts),
     ],
     warnings: own.warnings,
@@ -2038,6 +2502,71 @@ export function previewText(html: string): string | null {
   if (!m) return null
   const text = stripHtml(m[1])
   return text || null
+}
+
+const DESIGN_RE = /<!--aisafety-design:([0-9a-f]{12})-->/
+
+/** The design fingerprint the pipeline stamps on each email since 12 Nov
+ *  2026 (~/Newsletter/design.py): the same sample issue drawn by the build's
+ *  code, so it changes only when the email is drawn differently (shell,
+ *  glow, footer, card layout), never with a week's listings or words. Null
+ *  for an email without one. */
+export function designOf(html: string): string | null {
+  return DESIGN_RE.exec(html)?.[1] ?? null
+}
+
+/** The newest issue, other than `draftName`'s own, that has reached readers
+ *  in the newsletter of the real list `listId`: its name without any wave
+ *  suffix ("Events · Week 45, 2026"), or null. */
+export function lastIssueSent(
+  campaigns: Array<{
+    id: string
+    name: string
+    status: string
+    send_amt?: string | null
+  }>,
+  draftName: string,
+  listId: string
+): string | null {
+  const real = REAL_LISTS[listId]
+  if (!real) return null
+  const prefix = `${real.prefix} · `
+  const own = baseIssueName(draftName)
+  const last = campaigns
+    .filter(c => {
+      const name = baseIssueName(c.name)
+      return reachedReaders(c) && name.startsWith(prefix) && name !== own
+    })
+    .sort((a, b) => Number(b.id) - Number(a.id))[0]
+  return last ? baseIssueName(last.name) : null
+}
+
+/** The last issue sent on the draft's list ("Week 45, 2026", without the
+ *  newsletter's name) when its design differs from the draft's: then a Send
+ *  test is worth it before approving (Bryce, 12 Nov 2026). Null when the
+ *  design is the same, when either email has no fingerprint (built before
+ *  12 Nov 2026), or when that issue can't be read just now: the note is a
+ *  hint, so it never holds the page up. */
+async function designChangedSince(
+  campaigns: RawCampaign[],
+  draftName: string,
+  listId: string,
+  html: string
+): Promise<string | null> {
+  const mine = designOf(html)
+  const last = mine ? lastIssueSent(campaigns, draftName, listId) : null
+  if (!mine || !last) return null
+  try {
+    const theirs = designOf(
+      (await sentIssueHtmlIn(campaigns, last, listId)) ?? ''
+    )
+    return theirs && theirs !== mine
+      ? last.slice(`${REAL_LISTS[listId].prefix} · `.length)
+      : null
+  } catch (err) {
+    console.warn(`[newsletter] design check skipped for ${draftName}`, err)
+    return null
+  }
 }
 
 /** An HTML fragment as one line of plain text: tags dropped, the entities
@@ -2073,24 +2602,38 @@ function escapeHtml(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 }
 
-/** The most recent sends (and anything scheduled or stuck), newest first. */
+/** escapeHtml, plus double quotes, for text inside a double-quoted
+ *  attribute such as a card's href. */
+function escapeAttr(s: string): string {
+  return escapeHtml(s).replace(/"/g, '&quot;')
+}
+
+/** The most recent sends (and anything scheduled or stuck), newest first.
+ *  Their opens, clicks and the rest are on /admin/analytics' Newsletters
+ *  tab (readSendStats). */
 export async function listRecent(limit = 12): Promise<SentSummary[]> {
   const [campaigns, names] = await Promise.all([allCampaigns(), listNames()])
   // A send that can still be canceled, paused, stopped or resumed stays on
   // the page however old it is: one held for ActiveCampaign's review for
   // days must keep its Cancel button.
-  const recent = campaigns
+  const sends = campaigns
     .filter(c => c.status in STATUS_NAMES)
     .sort((a, b) =>
       String(b.ldate ?? b.sdate ?? '').localeCompare(
         String(a.ldate ?? a.sdate ?? '')
       )
     )
-    .filter((c, i) => i < limit || STILL_GOING.has(c.status))
-  // Clicks are counted per issue: every wave of one shares its base name.
-  const [lists, clicks, offset] = await Promise.all([
+  const shown = sends.filter((c, i) => i < limit || STILL_GOING.has(c.status))
+  // Every send of an issue that's shown, so its row adds up all its waves
+  // (the newest 12 left out Training Week 41's first wave, 15 Oct 2026).
+  const issues = new Set(
+    shown.map(c => baseIssueName(c.name)).filter(n => n !== '')
+  )
+  const recent = sends.filter(
+    c => shown.includes(c) || issues.has(baseIssueName(c.name))
+  )
+  const [lists, offset] = await Promise.all([
     mapLimit(recent, 3, knownListIds),
-    readClicks([...new Set(recent.map(c => baseIssueName(c.name)))]),
     accountUtcOffset(campaigns),
   ])
   const rows = recent.map((c, i): SentSummary => {
@@ -2104,8 +2647,6 @@ export async function listRecent(limit = 12): Promise<SentSummary[]> {
       scheduledAt: sdateInstant(c.sdate, offset),
       sentAt: c.ldate,
       sentTo: Number(c.send_amt ?? 0),
-      uniqueOpens: c.uniqueopens == null ? null : Number(c.uniqueopens),
-      unsubscribes: c.unsubscribes == null ? null : Number(c.unsubscribes),
       listNames: listIds.map(id => names.get(id) ?? `list ${id}`),
       baseName,
       wave: waveOf(c.name),
@@ -2116,7 +2657,6 @@ export async function listRecent(limit = 12): Promise<SentSummary[]> {
         c.segmentid != null &&
         String(c.segmentid).trim() === '0',
       group: `${listIds.join(',')}|${baseName}`,
-      clicks: clicks.get(baseName) ?? { total: 0, links: [] },
       actions: stopActionsFor(c.status, listIds),
     }
   })
@@ -2189,6 +2729,27 @@ export interface CardInfo {
    *  email shows it (title, lines under it, description, rows at the
    *  bottom). Empty for drafts built before 25 Sept 2026. */
   fields: CardField[]
+  /** The lines this kind of card can show that this one lacks (2 Dec 2026),
+   *  which the editor offers as empty boxes; typing in one adds the line.
+   *  `at` = the index in `fields` the box sits before (fields.length = after
+   *  the last). */
+  slots: CardSlot[]
+  /** The manifest says the site's own card code drew this card: Funding
+   *  cards since 28 Oct 2026, unless PEN_CARDS switched them back to Pen's
+   *  wording. Events and Training cards never carry the flag (it would
+   *  change their emails); theirs come from the site since 2 Oct 2026. */
+  site: boolean
+  /** Where the card links, as the email has it: a click-counter link
+   *  (https://aisafety.com/api/nl/<list>/<n>), or the address itself in an
+   *  email built before click counting. Null when the card isn't a link. */
+  link: string | null
+}
+
+export interface CardSlot {
+  /** The name the line gets once added (`bgrant`, `mtime`…). */
+  name: string
+  label: string
+  at: number
 }
 
 export interface CardField {
@@ -2204,6 +2765,17 @@ export interface CardField {
   original: string | null
   /** The text carries a link, which a plain-text edit would drop. */
   hasLink: boolean
+  /** The row's icon (`calendar`, `paper`…); null for the title and the
+   *  description. Lets the listing check (newsletter-changes.ts) tell a
+   *  changed line from a row that changed shape. */
+  icon: string | null
+  /** A line added on this page to a card that lacked it (its text as built
+   *  is ''); emptying it takes it out again. */
+  added: boolean
+  /** The line of the site's listing this text is (newsletter-site-rows.ts),
+   *  which "Use this … on the site too" writes; null when the listing has
+   *  no such line. */
+  site: SiteRow | null
 }
 
 export interface CardGroup {
@@ -2211,6 +2783,14 @@ export interface CardGroup {
   id: string
   /** The section heading ("New events", "Closing in the next two weeks"…). */
   label: string
+  /** The heading as the pipeline built it: the same as `label` unless it
+   *  was edited on this page. What tells the sections apart (the
+   *  closing-soon count, a rebuild keeping the card order). */
+  builtLabel: string
+  /** The heading the email draws, which this page can rewrite (2 Dec
+   *  2026); null when the email draws none there (a split issue's single
+   *  section) or was built before headings could be edited. */
+  heading: { value: string; original: string | null } | null
   /** In document order. */
   cards: CardInfo[]
 }
@@ -2221,15 +2801,61 @@ interface ManifestCard {
   logo?: string | null
   /** Funding cards: Pen's "Consider applying if" HTML ('' when none). */
   fit?: string
+  /** Funding cards drawn by the site's funderCardProps (render.py, since
+   *  28 Oct 2026); absent on Pen-worded cards. */
+  site?: boolean
   /** Text as built, per field, recorded on the field's first edit. */
   o?: Record<string, string>
 }
 
 interface Manifest {
   v: number
-  groups: Array<{ id: string; label: string; cards: ManifestCard[] }>
-  /** The plain-text email as segments; card segments carry `c` = `gN:KEY`. */
-  text: Array<{ t: string; c?: string }>
+  /** `lo`: the heading as built, recorded on its first edit (setHeadingRaw). */
+  groups: Array<{
+    id: string
+    label: string
+    lo?: string
+    cards: ManifestCard[]
+  }>
+  /** The plain-text email as segments; card segments carry `c` = `gN:KEY`,
+   *  and an empty one `x` = `gN` where a removed section was. */
+  text: TextSegment[]
+  /** Cards taken out on this page, oldest first; a rebuild leaves them out
+   *  too (render.py `merge_removals()`). */
+  removed?: RemovedEntry[]
+  /** Whole sections taken out on this page (2 Dec 2026), oldest first; a
+   *  rebuild leaves them out too (render.py `merge_section_removals()`). */
+  removedSections?: RemovedSectionEntry[]
+}
+
+interface TextSegment {
+  t: string
+  c?: string
+  x?: string
+}
+
+/** A section on the manifest's `removedSections` list: `label` its heading
+ *  then, `built` its heading as built (what a rebuild finds it by), `b` the
+ *  name of its removal copy, `titles` its cards then. */
+interface RemovedSectionEntry {
+  g: string
+  label: string
+  built: string
+  b: string
+  titles: string[]
+}
+
+/** A card on the manifest's `removed` list. `p` (its place in Pen's order,
+ *  null when the manifest had no entry for it), `d` (its place in the email)
+ *  and `b` (the name of its removal copy) since 29 Oct 2026: an older entry
+ *  can't be put back from this page. */
+interface RemovedEntry {
+  g: string
+  key: string
+  title: string
+  p?: number | null
+  d?: number
+  b?: string
 }
 
 function readManifest(html: string): Manifest | null {
@@ -2284,6 +2910,7 @@ export function cardGroups(html: string): CardGroup[] | null {
       title: string
       logo: string | null
       fit: string | null
+      site: boolean
       o: Record<string, string>
     }
   >()
@@ -2293,10 +2920,32 @@ export function cardGroups(html: string): CardGroup[] | null {
         title: c.title,
         logo: typeof c.logo === 'string' && c.logo ? c.logo : null,
         fit: typeof c.fit === 'string' ? c.fit : null,
+        site: c.site === true,
         o: c.o && typeof c.o === 'object' ? c.o : {},
       })
+  const headings = new Map<string, string>()
+  for (const m of html.matchAll(HEADING_RE)) headings.set(m[1], m[2])
   const groups = new Map<string, CardGroup>(
-    manifest.groups.map(g => [g.id, { id: g.id, label: g.label, cards: [] }])
+    manifest.groups.map(g => {
+      const builtLabel = typeof g.lo === 'string' ? g.lo : g.label
+      const heading = headings.get(g.id)
+      return [
+        g.id,
+        {
+          id: g.id,
+          label: g.label,
+          builtLabel,
+          heading:
+            heading === undefined
+              ? null
+              : {
+                  value: stripHtml(heading),
+                  original: g.label !== builtLabel ? builtLabel : null,
+                },
+          cards: [],
+        },
+      ]
+    })
   )
   for (const b of cardBlocks(html)) {
     const g = groups.get(b.gid)
@@ -2304,13 +2953,18 @@ export function cardGroups(html: string): CardGroup[] | null {
     const meta = info.get(`${b.gid}:${b.key}`)
     const fit = FIT_HTML_RE.exec(b.raw)
     const pipelineFit = meta?.fit ?? null
+    const kind = cardKind(manifest, b.gid, b.key)
+    const fields = cardFields(b.raw, meta?.o ?? {}, kind)
     g.cards.push({
       key: b.key,
       title: meta?.title ?? b.key,
       logo: meta?.logo ?? null,
       fit: fit ? stripHtml(fit[1]) : pipelineFit != null ? '' : null,
       pipelineFit: pipelineFit != null ? stripHtml(pipelineFit) : null,
-      fields: cardFields(b.raw, meta?.o ?? {}, meta?.fit != null),
+      fields,
+      slots: meta ? cardSlots(b.raw, kind, fields) : [],
+      site: meta?.site ?? false,
+      link: cardLink(b.raw),
     })
   }
   const out = [...groups.values()].filter(g => g.cards.length > 0)
@@ -2359,6 +3013,322 @@ export function reorderHtml(
   return { html, text: rebuildText(manifest, order) }
 }
 
+/** A card the page can't take out; `detail` is written for the page (routes
+ *  send it, never a caught error's message). */
+export class RemoveCardError extends Error {
+  readonly detail: string
+  constructor(detail: string) {
+    super(detail)
+    this.detail = detail
+  }
+}
+
+/** What Put back needs to bring a removed card back, kept off the email (the
+ *  manifest goes to every reader, and an Events email is close to its 96 KB
+ *  limit): its block, its manifest entry and its text segment, as one JSON
+ *  file on the Blob store named by its content, like the link lists. */
+export interface RemovalCopy {
+  /** Where it is stored: `newsletter/removed/<b>.json`. */
+  path: string
+  /** The JSON, exactly as stored. */
+  body: string
+  /** Its name: the first 16 hex characters of its SHA-256. */
+  b: string
+}
+
+/** The JSON a removal copy holds. */
+export interface RemovedCopy {
+  v: number
+  g: string
+  key: string
+  block: string
+  card: ManifestCard | null
+  text: string | null
+}
+
+/** The i-th place (from 0) that isn't in `taken`: a card's place with the
+ *  section's removed cards still in it. */
+function fullPlace(i: number, taken: Set<number>): number {
+  for (let p = 0; ; p++) {
+    if (taken.has(p)) continue
+    if (i === 0) return p
+    i--
+  }
+}
+
+function placesOf(
+  removals: RemovedEntry[],
+  gid: string,
+  field: 'p' | 'd'
+): Set<number> {
+  const out = new Set<number>()
+  for (const r of removals) {
+    const v = r[field]
+    if (r.g === gid && typeof v === 'number' && Number.isInteger(v)) out.add(v)
+  }
+  return out
+}
+
+/** The manifest's `removed` list, as render.py `card_removals()` reads it. */
+function removalsOf(manifest: Manifest): RemovedEntry[] {
+  const removed = manifest.removed as unknown
+  return Array.isArray(removed)
+    ? removed.filter(
+        (r): r is RemovedEntry =>
+          !!r && typeof r === 'object' && !!(r as RemovedEntry).key
+      )
+    : []
+}
+
+/** Pure: the copy Put back needs, from the email before the card goes.
+ *  Mirrors render.py `removal_copy()` byte for byte (fixture
+ *  newsletter-card-put-back.json). */
+export function removalCopy(
+  html: string,
+  gid: string,
+  key: string
+): RemovalCopy {
+  const manifest = readManifest(html)
+  if (!manifest) throw new RemoveCardError('no card manifest in this email')
+  const block = cardBlocks(html).find(b => b.gid === gid && b.key === key)
+  if (!block) throw new RemoveCardError(`unknown card ${gid}:${key}`)
+  const group = manifest.groups.find(g => g.id === gid)
+  const card = group?.cards.find(c => c.key === key) ?? null
+  const seg = manifest.text.find(s => s.c === `${gid}:${key}`)
+  const copy: RemovedCopy = {
+    v: 1,
+    g: gid,
+    key,
+    block: block.raw,
+    card,
+    text: seg ? seg.t : null,
+  }
+  const body = JSON.stringify(copy)
+  const b = createHash('sha256').update(body, 'utf8').digest('hex').slice(0, 16)
+  return { path: `newsletter/removed/${b}.json`, body, b }
+}
+
+/** Pure: the email without one card — its block, its plain-text segment and
+ *  its manifest entry — with the plain text rebuilt in the cards' current
+ *  order, and the card added to the manifest's `removed` list so a rebuild
+ *  leaves it out too. The last card of a section can't go: its heading (or
+ *  the whole email) would have nothing under it. The entry names the card's
+ *  removal copy (`removalCopy()` on the same email), which must be stored
+ *  before this email goes anywhere. Mirrors render.py `remove_card()` byte
+ *  for byte (fixtures newsletter-card-remove.json, …-put-back.json). */
+export function removeCardHtml(
+  html: string,
+  gid: string,
+  key: string
+): { html: string; text: string } {
+  const manifest = readManifest(html)
+  if (!manifest) throw new RemoveCardError('no card manifest in this email')
+  const mine = cardBlocks(html).filter(b => b.gid === gid)
+  const block = mine.find(b => b.key === key)
+  if (!block) throw new RemoveCardError(`unknown card ${gid}:${key}`)
+  if (mine.length === 1)
+    throw new RemoveCardError(
+      'it’s the only card in its section, so it can’t be removed on its own'
+    )
+  const removals = removalsOf(manifest)
+  let title = key
+  let p: number | null = null
+  for (const g of manifest.groups) {
+    if (g.id !== gid) continue
+    const i = g.cards.findIndex(c => c.key === key)
+    if (i >= 0) {
+      title = g.cards[i].title || key
+      p = fullPlace(i, placesOf(removals, gid, 'p'))
+    }
+    g.cards = g.cards.filter(c => c.key !== key)
+  }
+  const d = fullPlace(mine.indexOf(block), placesOf(removals, gid, 'd'))
+  const { b } = removalCopy(html, gid, key)
+  manifest.text = manifest.text.filter(seg => seg.c !== `${gid}:${key}`)
+  manifest.removed = [
+    ...(manifest.removed ?? []),
+    { g: gid, key, title, p, d, b },
+  ]
+  const encoded = Buffer.from(JSON.stringify(manifest), 'utf8').toString(
+    'base64'
+  )
+  const out = (html.slice(0, block.start) + html.slice(block.end)).replace(
+    MANIFEST_RE,
+    () => `<!--aisafety-cards:${encoded}-->`
+  )
+  const order: Record<string, string[]> = {}
+  for (const b of cardBlocks(out)) (order[b.gid] ??= []).push(b.key)
+  return { html: out, text: rebuildText(manifest, order) }
+}
+
+/** A card the page can't put back; `detail` is written for the page. */
+export class PutBackError extends Error {
+  readonly detail: string
+  constructor(detail: string) {
+    super(detail)
+    this.detail = detail
+  }
+}
+
+/** Exactly one card block, nothing around it. */
+const ONE_CARD_RE = /^<!--card:(g\d+):([^>]+?)-->([\s\S]*?)<!--\/card-->$/
+
+/** Pure: the email with a removed card back where it was — its block in the
+ *  email, its manifest entry in Pen's order, its text segment — off the
+ *  `removed` list, and the plain text rebuilt in the cards' current order.
+ *  `copy` is its removal copy as read back (the caller checks it against the
+ *  entry's `b`). Mirrors render.py `restore_card()` byte for byte (fixture
+ *  newsletter-card-put-back.json). */
+export function restoreCardHtml(
+  html: string,
+  copy: RemovedCopy
+): { html: string; text: string } {
+  const manifest = readManifest(html)
+  if (!manifest) throw new PutBackError('no card manifest in this email')
+  const { g: gid, key } = copy
+  const removals = removalsOf(manifest)
+  const entry = removals.find(r => r.g === gid && r.key === key)
+  if (!entry)
+    throw new PutBackError(
+      `${gid}:${key} isn’t on this email’s list of removed cards`
+    )
+  const d = entry.d
+  if (typeof d !== 'number' || !Number.isInteger(d))
+    throw new PutBackError(
+      'it was removed before Put back existed, so its place wasn’t recorded'
+    )
+  const one = ONE_CARD_RE.exec(copy.block ?? '')
+  if (
+    !one ||
+    [...copy.block.matchAll(CARD_RE)].length !== 1 ||
+    one[1] !== gid ||
+    one[2] !== key
+  )
+    throw new PutBackError(`the saved copy isn’t the card ${gid}:${key}`)
+  const group = manifest.groups.find(g => g.id === gid)
+  const mine = cardBlocks(html).filter(b => b.gid === gid)
+  if (!group || mine.length === 0)
+    throw new PutBackError(`the section ${gid} isn’t in this email any more`)
+  if (mine.some(b => b.key === key))
+    throw new PutBackError('it’s in the email already')
+  const others = removals.filter(r => !(r.g === gid && r.key === key))
+  // Where the card goes among the `n` there now: its place minus the
+  // section's cards still out before it.
+  const place = (field: 'p' | 'd', at: number, n: number) => {
+    let ahead = 0
+    for (const v of placesOf(others, gid, field)) if (v < at) ahead++
+    return Math.min(Math.max(at - ahead, 0), n)
+  }
+  const at = place('d', d, mine.length)
+  const pos = at < mine.length ? mine[at].start : mine[mine.length - 1].end
+  let out = html.slice(0, pos) + copy.block + html.slice(pos)
+  if (copy.card != null) {
+    const cards = group.cards
+    const p = entry.p
+    const i =
+      typeof p === 'number' && Number.isInteger(p)
+        ? place('p', p, cards.length)
+        : cards.length
+    group.cards = [...cards.slice(0, i), copy.card, ...cards.slice(i)]
+  }
+  if (copy.text != null) {
+    const segs = manifest.text
+    const segAt = (k: string) => {
+      const n = segs.findIndex(s => s.c === `${gid}:${k}`)
+      return n >= 0 ? n : null
+    }
+    const keys = group.cards.map(c => c.key)
+    let where: number | null = null
+    const i = keys.indexOf(key)
+    if (i >= 0) {
+      // Beside its neighbour in Pen's order: after the one before it, else
+      // before the next one.
+      for (const k of keys.slice(0, i).reverse()) {
+        const n = segAt(k)
+        if (n != null) {
+          where = n + 1
+          break
+        }
+      }
+      if (where == null)
+        for (const k of keys.slice(i + 1)) {
+          const n = segAt(k)
+          if (n != null) {
+            where = n
+            break
+          }
+        }
+    }
+    if (where == null) {
+      const ns = segs.flatMap((s, n) =>
+        (s.c ?? '').split(':', 1)[0] === gid ? [n] : []
+      )
+      if (ns.length === 0)
+        throw new PutBackError(
+          `the text version has nothing for the section ${gid}`
+        )
+      where = ns[ns.length - 1] + 1
+    }
+    manifest.text = [
+      ...segs.slice(0, where),
+      { c: `${gid}:${key}`, t: copy.text },
+      ...segs.slice(where),
+    ]
+  }
+  const rest = (manifest.removed ?? []).filter(
+    r => !(r && typeof r === 'object' && r.g === gid && r.key === key)
+  )
+  if (rest.length > 0) manifest.removed = rest
+  else delete manifest.removed
+  const encoded = Buffer.from(JSON.stringify(manifest), 'utf8').toString(
+    'base64'
+  )
+  out = out.replace(MANIFEST_RE, () => `<!--aisafety-cards:${encoded}-->`)
+  const order: Record<string, string[]> = {}
+  for (const b of cardBlocks(out)) (order[b.gid] ??= []).push(b.key)
+  return { html: out, text: rebuildText(manifest, order) }
+}
+
+/** A card taken out of the email on this page, for the Removed list under
+ *  the Reorder panel. */
+export interface RemovedCard {
+  group: string
+  key: string
+  title: string
+  /** Its place and copy were recorded (removed since 29 Oct 2026, or kept
+   *  out of a rebuild since then), so Put back can bring it back. */
+  canPutBack: boolean
+}
+
+/** The cards on the manifest's `removed` list, oldest first. */
+export function removedCards(html: string): RemovedCard[] {
+  const manifest = readManifest(html)
+  if (!manifest) return []
+  return removalsOf(manifest).map(r => ({
+    group: r.g,
+    key: r.key,
+    title: r.title || r.key,
+    canPutBack:
+      typeof r.d === 'number' &&
+      Number.isInteger(r.d) &&
+      typeof r.b === 'string' &&
+      /^[0-9a-f]{16}$/.test(r.b),
+  }))
+}
+
+/** The `b` of a card's entry on the `removed` list, or null. */
+export function removalName(
+  html: string,
+  gid: string,
+  key: string
+): string | null {
+  const manifest = readManifest(html)
+  const r = manifest
+    ? removalsOf(manifest).find(e => e.g === gid && e.key === key)
+    : null
+  return r && typeof r.b === 'string' && /^[0-9a-f]{16}$/.test(r.b) ? r.b : null
+}
+
 /** The plain-text email from the manifest's segments, with each listed
  *  group's card segments in `order`. */
 function rebuildText(
@@ -2381,10 +3351,386 @@ function rebuildText(
     .join('')
 }
 
+/* ─── Section headings ──────────────────────────────────────────────── */
+
+// render.py draws each section heading as `<!--h:gN-->…<!--/h-->` (since 2
+// December 2026; a split issue's single section draws none). Bryce asked to
+// rewrite them here after issue #28 put a funder that was only new to
+// /funding under "Newly announced": "we need to be able to edit the header
+// to newly announced / newly added". `setHeadingRaw()` is the same algorithm
+// as render.py `set_heading()` — keep them in step (fixture
+// __fixtures__/newsletter-heading-edit.json, ~/Newsletter
+// tests/make_heading_fixture.py).
+const HEADING_RE = /<!--h:(g\d+)-->([\s\S]*?)<!--\/h-->/g
+
+/** A section heading in the plain-text version. Mirrors render.py
+ *  `heading_line()`. */
+function headingLine(label: string): string {
+  return `== ${label.toUpperCase()} ==`
+}
+
+/** The plain text's `== OLD ==` line of group `gid` becomes `== NEXT ==`:
+ *  the nth such line outside the cards, n = the groups before it with the
+ *  same label. Unchanged when it isn't there. */
+function setHeadingLine(
+  manifest: Manifest,
+  gid: string,
+  old: string,
+  next: string
+): void {
+  const at = manifest.groups.findIndex(g => g.id === gid)
+  let nth = manifest.groups.slice(0, at).filter(g => g.label === old).length
+  const want = headingLine(old)
+  for (const seg of manifest.text) {
+    if (seg.c) continue
+    const lines = seg.t.split('\n')
+    for (let i = 0; i < lines.length; i++) {
+      if (lines[i] !== want) continue
+      if (nth === 0) {
+        lines[i] = headingLine(next)
+        seg.t = lines.join('\n')
+        return
+      }
+      nth--
+    }
+  }
+}
+
+/** Pure: the email with one section's heading replaced by `headingHtml`
+ *  (an HTML fragment), the manifest's label following it (the heading as
+ *  built kept under `lo` on its first edit) and the plain-text email rebuilt
+ *  in the cards' current order. Mirrors render.py `set_heading()`. */
+export function setHeadingRaw(
+  html: string,
+  gid: string,
+  headingHtml: string
+): { html: string; text: string } {
+  const manifest = readManifest(html)
+  if (!manifest) throw new FieldError('no card manifest in this email')
+  const m = [...html.matchAll(HEADING_RE)].find(h => h[1] === gid)
+  if (!m || m.index === undefined)
+    throw new FieldError(`section ${gid} has no heading to edit`)
+  const group = manifest.groups.find(g => g.id === gid)
+  if (!group)
+    throw new FieldError(`section ${gid} is missing from the manifest`)
+  if (headingHtml !== m[2]) {
+    const next = stripHtml(headingHtml)
+    if (!Object.prototype.hasOwnProperty.call(group, 'lo'))
+      group.lo = group.label
+    setHeadingLine(manifest, gid, group.label, next)
+    group.label = next
+  }
+  const encoded = Buffer.from(JSON.stringify(manifest), 'utf8').toString(
+    'base64'
+  )
+  const start = m.index + `<!--h:${gid}-->`.length
+  const out = (
+    html.slice(0, start) +
+    headingHtml +
+    html.slice(start + m[2].length)
+  ).replace(MANIFEST_RE, () => `<!--aisafety-cards:${encoded}-->`)
+  const order: Record<string, string[]> = {}
+  for (const b of cardBlocks(out)) (order[b.gid] ??= []).push(b.key)
+  return { html: out, text: rebuildText(manifest, order) }
+}
+
+/** `setHeadingRaw()` for plain text from the page: whitespace collapsed,
+ *  escaped. A heading can't be emptied. */
+export function setHeadingHtml(
+  html: string,
+  gid: string,
+  heading: string
+): { html: string; text: string } {
+  const clean = heading.replace(/\s+/g, ' ').trim()
+  if (!clean) throw new FieldError('a heading can’t be empty')
+  return setHeadingRaw(html, gid, escapeHtml(clean))
+}
+
+/* ─── Removed sections ──────────────────────────────────────────────── */
+
+// Bryce, 2 Dec 2026: "I need to be able to delete an entire section", when
+// issue #28's "Recently closed" was down to its last card, which can't be
+// removed on its own. The section's heading, Pen's notes under it and its
+// cards leave the email, which keeps `<!--x:gN-->` where they were; the
+// plain text loses the heading's lines and the cards' segments (an empty
+// `{ t: '', x: gN }` segment holds the place); the manifest's group moves to
+// `removedSections`. What went is kept on the Blob store like a removed
+// card's copy, so Put back brings it back. `removeSectionHtml()` and
+// `sectionRemovalCopy()` are render.py `remove_section()` and
+// `section_copy()` byte for byte (fixture
+// __fixtures__/newsletter-section-remove.json, ~/Newsletter
+// tests/make_section_remove_fixture.py); `restoreSectionHtml()` is this
+// page's alone (a rebuild keeps a section out, never puts one back). Only a
+// section whose heading the email marks (builds since 2 Dec 2026) can go,
+// and never the last section with cards.
+const SECTION_OUT_RE = /<!--x:(g\d+)-->/
+const OPEN_TAG_RE = /^<[A-Za-z][A-Za-z0-9]*(?:\s[^<>]*)?>$/
+
+/** The JSON a section's removal copy holds. */
+export interface RemovedSectionCopy {
+  v: number
+  g: string
+  /** Its heading's element through its last card. */
+  html: string
+  /** Its manifest group as it was. */
+  group: Manifest['groups'][number]
+  /** Its heading's lines in the plain text, with Pen's notes under it. */
+  head: string
+  /** Its cards' plain-text segments. */
+  segs: TextSegment[]
+}
+
+/** Section `gid` of the email: `html.slice(start, end)` is its heading's
+ *  element through its last card, and its heading's line starts at `offset`
+ *  in text segment `si`. Throws RemoveCardError for a section that can't be
+ *  taken out. Mirrors render.py `_section_parts()`. */
+function sectionParts(
+  html: string,
+  gid: string
+): {
+  manifest: Manifest
+  gi: number
+  start: number
+  end: number
+  si: number
+  offset: number
+} {
+  const manifest = readManifest(html)
+  if (!manifest) throw new RemoveCardError('no card manifest in this email')
+  const gi = manifest.groups.findIndex(g => g.id === gid)
+  if (gi < 0) throw new RemoveCardError(`unknown section ${gid}`)
+  const cards = cardBlocks(html)
+  const mine = cards.filter(b => b.gid === gid)
+  if (mine.length === 0)
+    throw new RemoveCardError(`section ${gid} has no cards in this email`)
+  if (cards.every(b => b.gid === gid))
+    throw new RemoveCardError(
+      'it’s the only section with cards, so it can’t be removed'
+    )
+  const h = [...html.matchAll(HEADING_RE)].find(m => m[1] === gid)
+  if (!h || h.index === undefined)
+    throw new RemoveCardError(
+      'this email was built before a section could be removed here: rebuild it first'
+    )
+  const start = h.index > 0 ? html.lastIndexOf('<', h.index - 1) : -1
+  if (
+    start < 0 ||
+    h.index > mine[0].start ||
+    !OPEN_TAG_RE.test(html.slice(start, h.index))
+  )
+    throw new RemoveCardError(
+      `section ${gid}’s heading isn’t where it should be`
+    )
+  const end = mine[mine.length - 1].end
+  const span = html.slice(start, end)
+  if (
+    [...span.matchAll(HEADING_RE)].length !== 1 ||
+    SECTION_OUT_RE.test(span) ||
+    cardBlocks(span).some(b => b.gid !== gid)
+  )
+    throw new RemoveCardError(`section ${gid} isn’t in one piece in this email`)
+  // Its heading's line: the nth `== LABEL ==` outside the cards, n = the
+  // sections before it with the same label.
+  const label = manifest.groups[gi].label
+  let nth = manifest.groups.slice(0, gi).filter(g => g.label === label).length
+  const want = headingLine(label)
+  for (let si = 0; si < manifest.text.length; si++) {
+    const seg = manifest.text[si]
+    if (seg.c) continue
+    let offset = 0
+    for (const line of seg.t.split('\n')) {
+      if (line === want) {
+        if (nth === 0) return { manifest, gi, start, end, si, offset }
+        nth--
+      }
+      offset += line.length + 1
+    }
+  }
+  throw new RemoveCardError(
+    `the text version has no heading for section ${gid}`
+  )
+}
+
+function inSection(seg: TextSegment, gid: string): boolean {
+  return (seg.c ?? '').split(':', 1)[0] === gid
+}
+
+/** Pure: the copy Put back needs to bring section `gid` back, from the
+ *  email before it goes. Mirrors render.py `section_copy()` byte for byte. */
+export function sectionRemovalCopy(html: string, gid: string): RemovalCopy {
+  const { manifest, gi, start, end, si, offset } = sectionParts(html, gid)
+  const copy: RemovedSectionCopy = {
+    v: 1,
+    g: gid,
+    html: html.slice(start, end),
+    group: manifest.groups[gi],
+    head: manifest.text[si].t.slice(offset),
+    segs: manifest.text.filter(s => inSection(s, gid)),
+  }
+  const body = JSON.stringify(copy)
+  const b = createHash('sha256').update(body, 'utf8').digest('hex').slice(0, 16)
+  return { path: `newsletter/removed/${b}.json`, body, b }
+}
+
+/** Pure: the email without section `gid` (heading, notes, cards), with the
+ *  plain text rebuilt in the cards' current order. Its copy
+ *  (`sectionRemovalCopy()` on the same email) must be stored before this
+ *  email goes anywhere. Mirrors render.py `remove_section()` byte for byte. */
+export function removeSectionHtml(
+  html: string,
+  gid: string
+): { html: string; text: string } {
+  const { manifest, gi, start, end, si, offset } = sectionParts(html, gid)
+  const { b } = sectionRemovalCopy(html, gid)
+  const [group] = manifest.groups.splice(gi, 1)
+  const keep = manifest.text[si].t.slice(0, offset)
+  const segs: TextSegment[] = []
+  manifest.text.forEach((seg, n) => {
+    if (n === si) {
+      if (keep) segs.push({ t: keep })
+      segs.push({ t: '', x: gid })
+    } else if (!inSection(seg, gid)) segs.push(seg)
+  })
+  manifest.text = segs
+  manifest.removedSections = [
+    ...(manifest.removedSections ?? []),
+    {
+      g: gid,
+      label: group.label,
+      built: Object.prototype.hasOwnProperty.call(group, 'lo')
+        ? (group.lo as string)
+        : group.label,
+      b,
+      titles: group.cards.map(c => c.title || c.key),
+    },
+  ]
+  const encoded = Buffer.from(JSON.stringify(manifest), 'utf8').toString(
+    'base64'
+  )
+  const out = (
+    html.slice(0, start) +
+    `<!--x:${gid}-->` +
+    html.slice(end)
+  ).replace(MANIFEST_RE, () => `<!--aisafety-cards:${encoded}-->`)
+  const order: Record<string, string[]> = {}
+  for (const c of cardBlocks(out)) (order[c.gid] ??= []).push(c.key)
+  return { html: out, text: rebuildText(manifest, order) }
+}
+
+/** Pure: the email with a removed section back where it was — its heading
+ *  through its last card in place of `<!--x:gN-->`, its group back in the
+ *  manifest, its text back in place of its empty segment — off the
+ *  `removedSections` list, and the plain text rebuilt in the cards' current
+ *  order. `copy` is its removal copy as read back (the caller checks it
+ *  against the entry's `b`). Cards removed from it one by one before stay
+ *  on the `removed` list. Putting back what went last gives the email as it
+ *  was before, byte for byte. */
+export function restoreSectionHtml(
+  html: string,
+  copy: RemovedSectionCopy
+): { html: string; text: string } {
+  const manifest = readManifest(html)
+  if (!manifest) throw new PutBackError('no card manifest in this email')
+  const gid = copy.g
+  const entries = manifest.removedSections ?? []
+  if (!entries.some(r => r.g === gid))
+    throw new PutBackError(
+      `section ${gid} isn’t on this email’s list of removed sections`
+    )
+  if (manifest.groups.some(g => g.id === gid))
+    throw new PutBackError('that section is in the email already')
+  const mark = `<!--x:${gid}-->`
+  const at = html.indexOf(mark)
+  if (at < 0 || html.indexOf(mark, at + 1) >= 0)
+    throw new PutBackError('the email doesn’t say where that section was')
+  const blocks = cardBlocks(copy.html)
+  const heads = [...copy.html.matchAll(HEADING_RE)]
+  if (
+    blocks.length === 0 ||
+    blocks.some(b => b.gid !== gid) ||
+    heads.length !== 1 ||
+    heads[0][1] !== gid ||
+    copy.group?.id !== gid
+  )
+    throw new PutBackError(`the saved copy isn’t the section ${gid}`)
+  const here = new Set(cardBlocks(html).map(b => b.key))
+  const twice = blocks.find(b => here.has(b.key))
+  if (twice)
+    throw new PutBackError(
+      `one of its cards (${twice.key}) is in the email already, in another section`
+    )
+  const si = manifest.text.findIndex(s => !s.c && s.x === gid)
+  if (si < 0)
+    throw new PutBackError(
+      'the text version doesn’t say where that section was'
+    )
+  // Its heading's lines rejoin the text in front of them when that text was
+  // cut from the same segment (render.py writes a section's heading into
+  // the segment before its first card).
+  const prev = si > 0 ? manifest.text[si - 1] : null
+  const back: TextSegment[] = [...copy.segs]
+  if (prev && !prev.c && prev.x === undefined)
+    manifest.text[si - 1] = { ...prev, t: prev.t + copy.head }
+  else back.unshift({ t: copy.head })
+  manifest.text.splice(si, 1, ...back)
+  // Sections are numbered in the order the email draws them.
+  const n = Number(gid.slice(1))
+  const i = manifest.groups.findIndex(g => Number(g.id.slice(1)) > n)
+  manifest.groups.splice(i < 0 ? manifest.groups.length : i, 0, copy.group)
+  const rest = entries.filter(r => r.g !== gid)
+  if (rest.length > 0) manifest.removedSections = rest
+  else delete manifest.removedSections
+  const encoded = Buffer.from(JSON.stringify(manifest), 'utf8').toString(
+    'base64'
+  )
+  const out = (
+    html.slice(0, at) +
+    copy.html +
+    html.slice(at + mark.length)
+  ).replace(MANIFEST_RE, () => `<!--aisafety-cards:${encoded}-->`)
+  const order: Record<string, string[]> = {}
+  for (const c of cardBlocks(out)) (order[c.gid] ??= []).push(c.key)
+  return { html: out, text: rebuildText(manifest, order) }
+}
+
+/** A section taken out of the email on this page, for the Removed list
+ *  under the Reorder panel. */
+export interface RemovedSection {
+  group: string
+  label: string
+  /** Its cards' titles when it went. */
+  titles: string[]
+}
+
+/** The sections on the manifest's `removedSections` list, oldest first. */
+export function removedSections(html: string): RemovedSection[] {
+  const manifest = readManifest(html)
+  const list = manifest?.removedSections as unknown
+  if (!Array.isArray(list)) return []
+  return list
+    .filter(
+      (r): r is RemovedSectionEntry =>
+        !!r && typeof r === 'object' && typeof r.g === 'string'
+    )
+    .map(r => ({
+      group: r.g,
+      label: r.label || r.g,
+      titles: Array.isArray(r.titles) ? r.titles.map(String) : [],
+    }))
+}
+
+/** The `b` of a section's entry on the `removedSections` list, or null. */
+function sectionRemovalName(html: string, gid: string): string | null {
+  const manifest = readManifest(html)
+  const r = (manifest?.removedSections ?? []).find(e => e?.g === gid)
+  return r && typeof r.b === 'string' && /^[0-9a-f]{16}$/.test(r.b) ? r.b : null
+}
+
 /* ─── "Consider applying if" on funding cards ────────────────────────── */
 
-// Exactly what render.py funding_card() writes under the description, and
-// the matching plain-text line — change both sides together.
+// Exactly what render.py writes under the description (fit_div(), on the
+// site's funder cards and on Pen-worded ones alike), and the matching
+// plain-text line — change both sides together.
 const FIT_HTML_RE =
   /<div style="margin-top:12px;"><span style="font-weight:600;">Consider applying if<\/span>: ([\s\S]*?)<\/div>/
 const FIT_TEXT_PREFIX = '  Consider applying if: '
@@ -2522,14 +3868,37 @@ const ICON_LABELS: Record<string, string> = {
   'entry-high': 'Entry bar',
   paper: 'Applications',
   'paper-closed': 'Applications',
+  // A funder's status row (funding/card.ts STATUS_ICONS). All three keep the
+  // one label, which DATE_FIELD_LABELS checks for a passed deadline.
   'form-check': 'Accepting applications',
   'form-pause': 'Accepting applications',
+  'paper-with-x': 'Accepting applications',
+  team: 'Who can apply',
+  'grant-size': 'Grant size',
   target: 'Detail',
 }
 
-function fieldLabel(name: string, icon: string | undefined, funding: boolean) {
+function fieldLabel(
+  name: string,
+  icon: string | undefined,
+  funding: boolean,
+  value: string
+) {
   if (name === 'title') return 'Title'
   if (name === 'desc') return 'Description'
+  // A line added on this page is named after what it is.
+  const slot = SLOT_BY_NAME.get(name)
+  if (slot) return slot.label
+  // Since 26 Nov 2026 an event's Cost row has the money icon too (site PR
+  // 907), crossed out when free. Its values start "Free" or "Pay to attend";
+  // a training program's stipend values never do.
+  if (
+    (icon === 'money' || icon === 'money-off') &&
+    /^(free|pay)\b/i.test(value)
+  )
+    return 'Cost'
+  // Funding drafts built before 28 Oct 2026 have a Type row; the site's
+  // funder card, and Pen's fallback since (PEN_CARDS), have none.
   if (icon === 'tag') return funding ? 'Type' : 'Cost'
   // A timer line under an event's title is its time of day ("18:00 – 20:30",
   // events/card.ts); a training program's timer rows sit at the bottom (b…).
@@ -2541,21 +3910,25 @@ function fieldLabel(name: string, icon: string | undefined, funding: boolean) {
 function cardFields(
   raw: string,
   origs: Record<string, string>,
-  funding: boolean
+  kind: CardKind
 ): CardField[] {
   const out: CardField[] = []
   for (const m of raw.matchAll(FIELD_RE)) {
     const orig = origs[m[1]]
     const value = stripHtml(m[3])
+    const label = fieldLabel(m[1], m[2], kind === 'funding', value)
     out.push({
       name: m[1],
-      label: fieldLabel(m[1], m[2], funding),
+      label,
       value,
       original:
         typeof orig === 'string' && stripHtml(orig) !== value
           ? stripHtml(orig)
           : null,
       hasLink: /<a\s/i.test(m[3]),
+      icon: m[2] ?? null,
+      added: SLOT_BY_NAME.has(m[1]) && orig === '',
+      site: siteRowOf(kind, { name: m[1], label, value }),
     })
   }
   return out
@@ -2669,25 +4042,685 @@ export function setFieldsRaw(
 
 /** `setFieldsRaw()` for plain text from the editor: whitespace collapsed,
  *  escaped. A field can't be emptied (a line with no text would still show
- *  its icon). */
+ *  its icon), except a line added on this page, which goes again. A name
+ *  that is one of the card's empty slots (`cardSlots`) adds that line, with
+ *  the icon its text calls for; an added line's icon follows its text on
+ *  every edit ("Stipend" → "No stipend" crosses the money out). */
 export function setFieldsHtml(
   html: string,
   gid: string,
   key: string,
   values: Record<string, string>
 ): { html: string; text: string } {
-  const escaped: Record<string, string> = {}
+  const manifest = readManifest(html)
+  if (!manifest) throw new FieldError('no card manifest in this email')
+  const block = cardBlocks(html).find(b => b.gid === gid && b.key === key)
+  if (!block) throw new FieldError(`unknown card ${gid}:${key}`)
+  const entry = manifest.groups
+    .find(g => g.id === gid)
+    ?.cards.find(c => c.key === key)
+  const kind = cardKind(manifest, gid, key)
+  const present = new Map(
+    [...block.raw.matchAll(FIELD_RE)].map(m => [m[1], m[2] ?? null])
+  )
+  const isAdded = (name: string) =>
+    SLOT_BY_NAME.has(name) && entry?.o?.[name] === ''
+  const open = new Set(cardSlots(block.raw, kind, null).map(s => s.name))
+  const edits: Record<string, string> = {}
+  const icons: Record<string, string> = {}
+  const adds: Record<string, AddedRow> = {}
+  const removes: string[] = []
   for (const [name, value] of Object.entries(values)) {
     const clean = value.replace(/\s+/g, ' ').trim()
-    if (!clean) throw new FieldError(`the ${name} text can't be empty`)
-    escaped[name] = escapeHtml(clean)
+    const slot = SLOT_BY_NAME.get(name)
+    if (present.has(name)) {
+      if (!clean) {
+        if (!isAdded(name))
+          throw new FieldError(`the ${name} text can't be empty`)
+        removes.push(name)
+        continue
+      }
+      edits[name] = escapeHtml(clean)
+      if (slot && isAdded(name) && slot.icon(clean) !== present.get(name))
+        icons[name] = slot.icon(clean)
+    } else if (slot && open.has(name)) {
+      if (clean)
+        adds[name] = { icon: slot.icon(clean), html: escapeHtml(clean) }
+    } else {
+      throw new FieldError(`card ${gid}:${key} has no '${name}' text`)
+    }
   }
-  return setFieldsRaw(html, gid, key, escaped)
+  let out: { html: string; text: string } | null = null
+  if (removes.length > 0) out = removeAddedRowsRaw(html, gid, key, removes)
+  if (Object.keys(edits).length > 0)
+    out = setFieldsRaw(out?.html ?? html, gid, key, edits)
+  if (out)
+    for (const [name, icon] of Object.entries(icons))
+      out = {
+        html: swapRowIcon(out.html, gid, key, name, icon),
+        text: out.text,
+      }
+  if (Object.keys(adds).length > 0)
+    out = addRowsRaw(out?.html ?? html, gid, key, adds)
+  if (out) return out
+  // Nothing to write (an empty box left empty): the email as it is.
+  const order: Record<string, string[]> = {}
+  for (const b of cardBlocks(html)) (order[b.gid] ??= []).push(b.key)
+  return { html, text: rebuildText(manifest, order) }
+}
+
+/* ─── Lines added to a card ─────────────────────────────────────────── */
+
+// A card shows only the rows its listing has; the editor offers the others
+// as empty boxes (Bryce, 2 Dec 2026: "I want to be able to edit fields which
+// are missing … any field that may be displayed on the card"). A line typed
+// into one is added under a name of its own (`bgrant`, `mtime`…, never a
+// place like `b2`, so it keeps its name while other rows come and go), with
+// its text as built recorded as '' in the card's `o`: every other path (the
+// listing check, the edit counts, render.py `merge_fields`) then treats it
+// as an edit, and a rebuild adds it again unless the listing has that line
+// by then. Emptying the box takes the line out again. `addRowsRaw()` is the
+// same algorithm as render.py `add_rows()` — keep them in step (fixture
+// __fixtures__/newsletter-card-add-row.json, ~/Newsletter
+// tests/make_add_row_fixture.py). Taking a line out and its icon following
+// its text happen here only.
+
+type CardKind = 'funding' | 'events' | 'training'
+
+interface Slot {
+  /** The added line's field name; `m…` under the title, `b…` at the bottom. */
+  name: string
+  label: string
+  /** The icons that row can have on the site's card. */
+  icons: string[]
+  /** The icon the site's card would give this text. */
+  icon: (text: string) => string
+}
+
+interface AddedRow {
+  icon: string
+  /** The line's HTML fragment. */
+  html: string
+}
+
+const PLACE_SLOT: Slot = {
+  name: 'mplace',
+  label: 'Location',
+  icons: ['pin', 'computer'],
+  icon: t => (t.toLowerCase() === 'online' ? 'computer' : 'pin'),
+}
+const DATES_SLOT: Slot = {
+  name: 'mdate',
+  label: 'Dates',
+  icons: ['calendar'],
+  icon: () => 'calendar',
+}
+const APPLY_SLOT: Slot = {
+  name: 'bapply',
+  label: 'Applications',
+  icons: ['paper', 'paper-closed'],
+  icon: t => (/not yet open|closed/i.test(t) ? 'paper-closed' : 'paper'),
+}
+
+/** Each kind of card's possible rows, in the order the site's card builders
+ *  draw them (funding/card.ts funderMeta, events/card.ts and training/card.ts
+ *  titleMetaFor + bottomMetaFor). An event's Cost row had the tag icon
+ *  before 26 Nov 2026. Same list, order and icons as render.py SLOTS. */
+const SLOTS: Record<CardKind, Slot[]> = {
+  funding: [
+    {
+      name: 'bstatus',
+      label: 'Accepting applications',
+      icons: ['form-check', 'form-pause', 'paper-with-x'],
+      icon: t =>
+        /^not currently/i.test(t)
+          ? 'form-pause'
+          : /^invite only/i.test(t)
+            ? 'paper-with-x'
+            : 'form-check',
+    },
+    {
+      name: 'bwho',
+      label: 'Who can apply',
+      icons: ['team'],
+      icon: () => 'team',
+    },
+    {
+      name: 'bgrant',
+      label: 'Grant size',
+      icons: ['grant-size'],
+      icon: () => 'grant-size',
+    },
+  ],
+  events: [
+    PLACE_SLOT,
+    DATES_SLOT,
+    {
+      name: 'mtime',
+      label: 'Time',
+      icons: ['timer', 'timer-half'],
+      icon: () => 'timer',
+    },
+    { name: 'bhost', label: 'Host', icons: ['person'], icon: () => 'person' },
+    {
+      name: 'bcost',
+      label: 'Cost',
+      icons: ['money', 'money-off', 'tag'],
+      icon: t => (/^free/i.test(t) ? 'money-off' : 'money'),
+    },
+    APPLY_SLOT,
+  ],
+  training: [
+    PLACE_SLOT,
+    DATES_SLOT,
+    {
+      name: 'bstipend',
+      label: 'Stipend',
+      icons: ['money', 'money-off'],
+      icon: t => (/^no stipend/i.test(t) ? 'money-off' : 'money'),
+    },
+    {
+      name: 'bhours',
+      label: 'Time commitment',
+      icons: ['timer', 'timer-half'],
+      icon: t => (/^part/i.test(t) ? 'timer-half' : 'timer'),
+    },
+    {
+      name: 'bentry',
+      label: 'Entry bar',
+      icons: ['entry-low', 'entry-mid', 'entry-high'],
+      icon: t =>
+        /\blow\b/i.test(t)
+          ? 'entry-low'
+          : /\bhigh\b/i.test(t)
+            ? 'entry-high'
+            : 'entry-mid',
+    },
+    { name: 'bfocus', label: 'Focus', icons: ['target'], icon: () => 'target' },
+    APPLY_SLOT,
+  ],
+}
+
+const SLOT_BY_NAME = new Map(
+  Object.values(SLOTS)
+    .flat()
+    .map(s => [s.name, s])
+)
+
+/** The names an added line can have, for the card API's body check. */
+export const CARD_SLOT_NAMES: ReadonlySet<string> = new Set(SLOT_BY_NAME.keys())
+
+/** The icon the page gives a line typed into a slot (exported for tests). */
+export function slotIcon(name: string, text: string): string | null {
+  return SLOT_BY_NAME.get(name)?.icon(text.replace(/\s+/g, ' ').trim()) ?? null
+}
+
+const ROW_RE =
+  /<table cellpadding="0" cellspacing="0" role="presentation" style="margin-top:(\d+)px;"><tr><td width="16"[\s\S]*?<\/tr><\/table>/g
+const ROW_ICON_RE = /(\/icons\/)[a-z0-9-]+(\.png)/
+const FIELD_ONE_RE = new RegExp(FIELD_RE.source)
+const LINKED_CARD_END = '<!--[if !mso]><!--></a><!--<![endif]-->'
+
+/** Funding cards carry Pen's fit line in the manifest ('' = none);
+ *  otherwise the section's heading as built says training. Mirrors
+ *  render.py `card_kind()`. */
+function cardKind(manifest: Manifest, gid: string, key: string): CardKind {
+  const group = manifest.groups.find(g => g.id === gid)
+  const entry = group?.cards.find(c => c.key === key)
+  if (entry && entry.fit !== undefined) return 'funding'
+  const label = group?.lo || group?.label || ''
+  return label.toLowerCase().includes('training') ? 'training' : 'events'
+}
+
+interface Row {
+  start: number
+  end: number
+  margin: number
+  name: string
+  icon: string | null
+  inner: string
+}
+
+/** Every row on the card (icon + text line), in order. */
+function cardRows(card: string): Row[] {
+  const out: Row[] = []
+  for (const m of card.matchAll(ROW_RE)) {
+    const f = FIELD_ONE_RE.exec(m[0])
+    if (!f) continue
+    const start = m.index ?? 0
+    out.push({
+      start,
+      end: start + m[0].length,
+      margin: Number(m[1]),
+      name: f[1],
+      icon: f[2] ?? null,
+      inner: f[3],
+    })
+  }
+  return out
+}
+
+/** A row's place in SLOTS[kind]: by its own name for an added line, else the
+ *  first slot on its side of the card that takes its icon; null for a row
+ *  no slot covers (Pen's "target" detail lines). */
+function slotRank(
+  kind: CardKind,
+  name: string,
+  icon: string | null
+): number | null {
+  const slots = SLOTS[kind]
+  const own = slots.findIndex(s => s.name === name)
+  if (own >= 0) return own
+  const i = slots.findIndex(
+    s => s.name[0] === name[0] && icon !== null && s.icons.includes(icon)
+  )
+  return i >= 0 ? i : null
+}
+
+/** The slots this card lacks, where its editor shows them (`at` = the index
+ *  in `fields` the box sits before). None on a card without a description
+ *  (a "Recently closed" card), and lines under the title only next to
+ *  another one there (the header's layout changes without one). `fields`
+ *  null = names only. */
+function cardSlots(
+  raw: string,
+  kind: CardKind,
+  fields: CardField[] | null
+): CardSlot[] {
+  const names = [...raw.matchAll(FIELD_RE)].map(m => m[1])
+  if (!names.includes('desc')) return []
+  const rows = cardRows(raw)
+  const filled = new Set(rows.map(r => slotRank(kind, r.name, r.icon)))
+  const list = fields ?? names.map(name => ({ name }))
+  const at = (slot: Slot, rank: number) => {
+    const side = rows.filter(r => r.name[0] === slot.name[0])
+    const next = side.find(r => {
+      const s = slotRank(kind, r.name, r.icon)
+      return s !== null && s > rank
+    })
+    const near = next ?? side[side.length - 1]
+    const i = near ? list.findIndex(f => f.name === near.name) : -1
+    if (i < 0) return list.length
+    return next ? i : i + 1
+  }
+  return SLOTS[kind].flatMap((slot, rank) =>
+    filled.has(rank) ||
+    (slot.name[0] === 'm' && !rows.some(r => r.name[0] === 'm'))
+      ? []
+      : [{ name: slot.name, label: slot.label, at: at(slot, rank) }]
+  )
+}
+
+/** The card's text segment with `value` put next to the row it follows
+ *  (`after`) or precedes (`before`), both plain: as one more " · " part of
+ *  the line that has it (a row's own text may hold " · ", like "9 days ·
+ *  Starts 12 Oct 2026"), else as its own line before the description, else
+ *  before the link line, else at the end. Mirrors render.py `_add_plain()`. */
+function addPlain(
+  segment: string,
+  value: string,
+  after: string | null,
+  before: string | null,
+  desc: string
+): string {
+  const lines = segment.split('\n')
+  for (const [near, afterIt] of [
+    [after, true],
+    [before, false],
+  ] as const) {
+    if (!near) continue
+    const want = near.split(' · ')
+    for (let i = 0; i < lines.length; i++) {
+      if (!lines[i].startsWith('  ')) continue
+      const parts = lines[i].slice(2).split(' · ')
+      let at = -1
+      for (let j = 0; j + want.length <= parts.length; j++) {
+        if (want.every((w, k) => parts[j + k] === w)) {
+          at = j
+          break
+        }
+      }
+      if (at >= 0) {
+        parts.splice(afterIt ? at + want.length : at, 0, value)
+        lines[i] = '  ' + parts.join(' · ')
+        return lines.join('\n')
+      }
+    }
+  }
+  let at = lines.findIndex((l, i) => i > 0 && desc !== '' && l === '  ' + desc)
+  if (at < 0)
+    at = lines.findIndex((l, i) => i > 0 && /^ {2}https?:\/\//.test(l))
+  if (at < 0) {
+    at = lines.length
+    while (at > 1 && lines[at - 1] === '') at--
+  }
+  lines.splice(at, 0, '  ' + value)
+  return lines.join('\n')
+}
+
+/** The card's text segment with an added line's text taken out again: its
+ *  " · " parts, or its whole line when nothing else is on it. Unchanged when
+ *  it isn't there (the text version is a best effort). */
+function removePlain(segment: string, value: string): string {
+  const want = value.split(' · ')
+  const lines = segment.split('\n')
+  for (let i = 0; i < lines.length; i++) {
+    if (!lines[i].startsWith('  ') || lines[i].startsWith('* ')) continue
+    const parts = lines[i].slice(2).split(' · ')
+    for (let j = 0; j + want.length <= parts.length; j++) {
+      if (!want.every((w, k) => parts[j + k] === w)) continue
+      parts.splice(j, want.length)
+      if (parts.length > 0) lines[i] = '  ' + parts.join(' · ')
+      else lines.splice(i, 1)
+      return lines.join('\n')
+    }
+  }
+  return segment
+}
+
+/** The card with one row added where its slot goes: before the first row of
+ *  a later slot on its side of the card, else after that side's last row,
+ *  else (bottom rows only) at the end of the card. The new row is a copy of
+ *  a row already in the email with its margin, icon and text swapped; one
+ *  that becomes its side's first takes the old first row's margin, which
+ *  moves to 4px. Also returns the plain text of the rows it follows and
+ *  precedes. Mirrors render.py `_add_row()`. */
+function addRow(
+  html: string,
+  card: string,
+  kind: CardKind,
+  name: string,
+  row: AddedRow
+): { card: string; after: string | null; before: string | null } {
+  const side = name[0]
+  const all = cardRows(card)
+  const rows = all.filter(r => r.name[0] === side)
+  const rank = slotRank(kind, name, row.icon) ?? -1
+  const src = all.length > 0 ? card : html
+  const found = all.length > 0 ? all : cardRows(html)
+  if (found.length === 0)
+    throw new FieldError('there is no row in this email to copy')
+  const template = src.slice(found[0].start, found[0].end)
+  const build = (margin: number) =>
+    template
+      .replace(/style="margin-top:\d+px;"/, `style="margin-top:${margin}px;"`)
+      .replace(ROW_ICON_RE, (_, a: string, b: string) => `${a}${row.icon}${b}`)
+      .replace(
+        FIELD_ONE_RE,
+        () => `<!--f:${name}:${row.icon}-->${row.html}<!--/f-->`
+      )
+  const next = rows.find(r => {
+    const s = slotRank(kind, r.name, r.icon)
+    return s !== null && s > rank
+  })
+  if (next) {
+    const first = next === rows[0]
+    const old = card.slice(next.start, next.end)
+    const moved = first
+      ? old.replace(
+          `style="margin-top:${next.margin}px;"`,
+          'style="margin-top:4px;"'
+        )
+      : old
+    const prev = first ? null : rows[rows.indexOf(next) - 1]
+    return {
+      card:
+        card.slice(0, next.start) +
+        build(first ? next.margin : 4) +
+        moved +
+        card.slice(next.end),
+      after: prev ? stripHtml(prev.inner) : null,
+      before: stripHtml(next.inner),
+    }
+  }
+  if (rows.length > 0) {
+    const last = rows[rows.length - 1]
+    return {
+      card: card.slice(0, last.end) + build(4) + card.slice(last.end),
+      after: stripHtml(last.inner),
+      before: null,
+    }
+  }
+  if (side !== 'b')
+    throw new FieldError(
+      'a line under the title can only go next to another one'
+    )
+  let at = card.lastIndexOf(LINKED_CARD_END)
+  if (at < 0) at = card.lastIndexOf('</td></tr>')
+  if (at < 0) throw new FieldError('can’t find the end of the card')
+  return {
+    card: card.slice(0, at) + build(0) + card.slice(at),
+    after: null,
+    before: null,
+  }
+}
+
+/** The card, its manifest entry and segment, for the row edits below. */
+function rowEditTarget(html: string, gid: string, key: string) {
+  const manifest = readManifest(html)
+  if (!manifest) throw new FieldError('no card manifest in this email')
+  const block = cardBlocks(html).find(b => b.gid === gid && b.key === key)
+  if (!block) throw new FieldError(`unknown card ${gid}:${key}`)
+  const entry = manifest.groups
+    .find(g => g.id === gid)
+    ?.cards.find(c => c.key === key)
+  if (!entry)
+    throw new FieldError(`card ${gid}:${key} is missing from the manifest`)
+  const seg = manifest.text.find(s => s.c === `${gid}:${key}`)
+  return { manifest, block, entry, seg }
+}
+
+/** The email with `card` in place of the block, the manifest re-encoded and
+ *  the plain text rebuilt in the cards' current order. */
+function withCard(
+  html: string,
+  block: Block,
+  card: string,
+  manifest: Manifest
+): { html: string; text: string } {
+  const encoded = Buffer.from(JSON.stringify(manifest), 'utf8').toString(
+    'base64'
+  )
+  const out = (
+    html.slice(0, block.start) +
+    card +
+    html.slice(block.end)
+  ).replace(MANIFEST_RE, () => `<!--aisafety-cards:${encoded}-->`)
+  const order: Record<string, string[]> = {}
+  for (const b of cardBlocks(out)) (order[b.gid] ??= []).push(b.key)
+  return { html: out, text: rebuildText(manifest, order) }
+}
+
+/* ─── A card's link ─────────────────────────────────────────────────── */
+
+// The whole card is one link (`<a href="…" class="cardlink">`, and the same
+// href on the title for Outlook), and its plain-text segment ends with the
+// address on a line of its own. Changing it is this page's alone: render.py
+// draws the listing's link again on a rebuild (newsletter-card-link.ts).
+
+const CARD_LINK_RE = /<a href="([^"]+)" class="cardlink"/
+
+/** Pure: the card's link as the email has it, or null when the card isn't
+ *  a link. */
+function cardLink(raw: string): string | null {
+  const m = CARD_LINK_RE.exec(raw)
+  return m ? m[1].replace(/&amp;/g, '&') : null
+}
+
+/** Pure: the email with one card's link swapped for `href` everywhere the
+ *  card has it, and in its plain-text segment. Throws FieldError for an
+ *  unknown card or one that isn't a link. */
+export function setCardLinkRaw(
+  html: string,
+  gid: string,
+  key: string,
+  href: string
+): { html: string; text: string } {
+  const manifest = readManifest(html)
+  if (!manifest) throw new FieldError('no card manifest in this email')
+  const block = cardBlocks(html).find(b => b.gid === gid && b.key === key)
+  if (!block) throw new FieldError(`unknown card ${gid}:${key}`)
+  const old = cardLink(block.raw)
+  if (!old) throw new FieldError('this card isn’t a link')
+  const card = block.raw
+    .split(`href="${escapeAttr(old)}"`)
+    .join(`href="${escapeAttr(href)}"`)
+  const seg = manifest.text.find(s => s.c === `${gid}:${key}`)
+  if (seg) {
+    const lines = seg.t.split('\n')
+    const at = lines.findIndex(l => l.trim() === old)
+    if (at >= 0) lines[at] = lines[at].replace(old, href)
+    seg.t = at >= 0 ? lines.join('\n') : seg.t.replace(old, href)
+  }
+  return withCard(html, block, card, manifest)
+}
+
+/** Pure: lines added to one card — `rows` maps slot names to an icon and an
+ *  HTML fragment, added in their slots' order — each recorded as built
+ *  empty in the card's manifest entry and put in its plain-text segment,
+ *  and the plain text rebuilt. Throws FieldError for an unknown card, a
+ *  name that isn't one of the card's slots, a slot the card already fills,
+ *  or a line under the title on a card with none. Mirrors render.py
+ *  `add_rows()` byte for byte. */
+export function addRowsRaw(
+  html: string,
+  gid: string,
+  key: string,
+  rows: Record<string, AddedRow>
+): { html: string; text: string } {
+  const { manifest, block, entry, seg } = rowEditTarget(html, gid, key)
+  const kind = cardKind(manifest, gid, key)
+  const order = SLOTS[kind].map(s => s.name)
+  const desc = [...block.raw.matchAll(FIELD_RE)].find(m => m[1] === 'desc')
+  const descText = desc ? stripHtml(desc[3]) : ''
+  const rank = (n: string) => order.indexOf(n)
+  let card = block.raw
+  for (const name of Object.keys(rows).sort((a, b) => rank(a) - rank(b))) {
+    if (!order.includes(name))
+      throw new FieldError(`a ${kind} card has no '${name}' line`)
+    const want = slotRank(kind, name, null)
+    if (cardRows(card).some(r => slotRank(kind, r.name, r.icon) === want))
+      throw new FieldError(`card ${gid}:${key} already has its '${name}' line`)
+    const r = addRow(html, card, kind, name, rows[name])
+    card = r.card
+    entry.o ??= {}
+    entry.o[name] = ''
+    if (seg)
+      seg.t = addPlain(
+        seg.t,
+        stripHtml(rows[name].html),
+        r.after,
+        r.before,
+        descText
+      )
+  }
+  return withCard(html, block, card, manifest)
+}
+
+/** Pure: lines added on this page taken out of one card again, with their
+ *  text in the plain-text segment and their `o` entry; the next row on that
+ *  side takes a removed first row's margin. Site only. */
+function removeAddedRowsRaw(
+  html: string,
+  gid: string,
+  key: string,
+  names: string[]
+): { html: string; text: string } {
+  const { manifest, block, entry, seg } = rowEditTarget(html, gid, key)
+  let card = block.raw
+  for (const name of names) {
+    if (entry.o?.[name] !== '')
+      throw new FieldError(`the ${name} line wasn’t added here`)
+    const rows = cardRows(card)
+    const row = rows.find(r => r.name === name)
+    if (!row) throw new FieldError(`card ${gid}:${key} has no '${name}' text`)
+    const side = rows.filter(r => r.name[0] === name[0])
+    const next = side[side.indexOf(row) + 1]
+    card =
+      next && side[0] === row
+        ? card.slice(0, row.start) +
+          card.slice(row.end, next.start) +
+          card
+            .slice(next.start, next.end)
+            .replace(
+              `style="margin-top:${next.margin}px;"`,
+              `style="margin-top:${row.margin}px;"`
+            ) +
+          card.slice(next.end)
+        : card.slice(0, row.start) + card.slice(row.end)
+    delete entry.o[name]
+    if (Object.keys(entry.o).length === 0) delete entry.o
+    if (seg) seg.t = removePlain(seg.t, stripHtml(row.inner))
+  }
+  return withCard(html, block, card, manifest)
+}
+
+/** The email with an added line's icon swapped (its row's image and its
+ *  marker); the text version is unchanged. */
+function swapRowIcon(
+  html: string,
+  gid: string,
+  key: string,
+  name: string,
+  icon: string
+): string {
+  const block = cardBlocks(html).find(b => b.gid === gid && b.key === key)
+  const row = block && cardRows(block.raw).find(r => r.name === name)
+  if (!block || !row) return html
+  const old = block.raw.slice(row.start, row.end)
+  const next = old
+    .replace(ROW_ICON_RE, (_, a: string, b: string) => `${a}${icon}${b}`)
+    .replace(`<!--f:${name}:${row.icon}-->`, `<!--f:${name}:${icon}-->`)
+  const card = block.raw.slice(0, row.start) + next + block.raw.slice(row.end)
+  return html.slice(0, block.start) + card + html.slice(block.end)
 }
 
 /** Edit text on one card inside a draft — any of its fields, and on funding
  *  cards the "Consider applying if" line — in one write: verify, rewrite
  *  HTML + text, re-stamp, write back, re-check. Returns the cards. */
+/** The cards of a pipeline draft as they read in ActiveCampaign now, after
+ *  the same checks as approval: for the listing check on the approval page
+ *  (newsletter-changes.ts). Throws DraftProblemError when the draft fails
+ *  them or carries no card markers. */
+export async function draftCardGroups(
+  draftId: string,
+  knownMessageId?: string
+): Promise<CardGroup[]> {
+  const { problems, msg } = await readDraft(draftId, null, knownMessageId)
+  if (problems.length > 0 || !msg)
+    throw new DraftProblemError(
+      problems.length > 0 ? problems : ['no message on the draft']
+    )
+  const groups = cardGroups(await cardsHtml(msg.html ?? ''))
+  if (!groups) throw new DraftProblemError(['this email has no card markers'])
+  return groups
+}
+
+/** The email with its card data inline (inlineCards), card data that can't
+ *  be read or stored becoming a problem the page shows. */
+async function cardsHtml(html: string): Promise<string> {
+  try {
+    return await inlineCards(html)
+  } catch (err) {
+    if (err instanceof CardsStoreError)
+      throw new DraftProblemError([err.detail])
+    throw err
+  }
+}
+
+/** The email as it is saved to ActiveCampaign: its card data stored off it
+ *  (storeCards). Throws DraftProblemError when that fails, before anything
+ *  is written. */
+async function storedCardsHtml(html: string): Promise<string> {
+  try {
+    return await storeCards(html)
+  } catch (err) {
+    if (err instanceof CardsStoreError)
+      throw new DraftProblemError([err.detail])
+    throw err
+  }
+}
+
 export async function editDraftCard(
   draftId: string,
   gid: string,
@@ -2715,15 +4748,101 @@ export async function editDraftCard(
   )
 }
 
+/** Point one card of a draft at the address `url` (Rob, 9 Dec 2026), the
+ *  same way as a text edit: verify, store the click counter's list for the
+ *  new link, rewrite HTML + text, re-stamp, write back, re-check. Returns
+ *  the cards. Throws FieldError (with the page's line) for an address that
+ *  isn't one or a card that isn't a link. */
+export async function editDraftCardLink(
+  draftId: string,
+  gid: string,
+  key: string,
+  url: string,
+  knownMessageId?: string
+): Promise<{ cards: CardGroup[] }> {
+  return rewriteDraft(
+    draftId,
+    async body => {
+      const block = cardBlocks(body).find(b => b.gid === gid && b.key === key)
+      if (!block) throw new FieldError(`unknown card ${gid}:${key}`)
+      const old = cardLink(block.raw)
+      if (!old) throw new FieldError('this card isn’t a link')
+      let href: string
+      try {
+        href = await newCardHref(old, url)
+      } catch (err) {
+        if (err instanceof LinkError) throw new FieldError(err.detail)
+        throw err
+      }
+      return setCardLinkRaw(body, gid, key, href)
+    },
+    `card ${gid}:${key} link changed`,
+    knownMessageId
+  )
+}
+
+/** Rewrite one section heading inside a draft (2 Dec 2026), the same way as
+ *  a card edit: verify, rewrite HTML + text, re-stamp, write back,
+ *  re-check. Returns the cards. */
+export async function editDraftHeading(
+  draftId: string,
+  gid: string,
+  heading: string,
+  knownMessageId?: string
+): Promise<{ cards: CardGroup[] }> {
+  return rewriteDraft(
+    draftId,
+    body => setHeadingHtml(body, gid, heading),
+    `section ${gid} heading edited`,
+    knownMessageId
+  )
+}
+
+/** Rewrite a draft's subject (10 Dec 2026), or with null take that edit out
+ *  again so the subject is the one its cards make (newsletter-subject.ts).
+ *  The same way as a card edit: verify, note the edit in the email's
+ *  subject marker, re-stamp, write the email and the subject back in one
+ *  save, re-check. The email's text is untouched. */
+export async function editDraftSubject(
+  draftId: string,
+  subject: string | null,
+  knownMessageId?: string
+): Promise<{ subject: string; subjectEdit: SubjectEdit }> {
+  if (subject !== null) {
+    const why = subjectEditRefusal(subject)
+    if (why) throw new FieldError(why)
+  }
+  // Filled by the change below (a holder, so TypeScript follows it).
+  const made: { edit: SubjectEdit | null } = { edit: null }
+  const out = await rewriteDraft(
+    draftId,
+    body => {
+      const html = setSubjectEdit(body, subject)
+      if (html == null)
+        throw new FieldError(
+          'this email’s subject isn’t made from its highlights, so it can’t be edited here'
+        )
+      made.edit = subjectEditOf(html)
+      return { html, text: null }
+    },
+    subject === null ? 'subject edit taken out' : 'subject edited',
+    knownMessageId
+  )
+  if (!made.edit)
+    throw new Error('the subject marker is missing after the edit')
+  return { subject: out.subject, subjectEdit: made.edit }
+}
+
 /** Move the cards of a draft into `order` ({ groupId: keys }) inside
  *  ActiveCampaign: verify the draft first (same checks as approval), rewrite
  *  the message HTML + text, re-stamp the content marker, write it back, and
- *  re-check the live message. Returns the new card order. */
+ *  re-check the live message. Returns the new card order, and the subject
+ *  (a highlights line names its listings in the email's order). */
 export async function reorderDraft(
   draftId: string,
   order: Record<string, string[]>,
   knownMessageId?: string
-): Promise<{ cards: CardGroup[] }> {
+): Promise<{ cards: CardGroup[]; subject: string }> {
   return rewriteDraft(
     draftId,
     body => reorderHtml(body, order),
@@ -2732,6 +4851,122 @@ export async function reorderDraft(
       .join(' ')}`,
     knownMessageId
   )
+}
+
+/** A draft's cards after an edit, the cards and sections taken out of it,
+ *  and its subject, which follows the cards when it is the issue's
+ *  highlights line (newsletter-subject.ts). */
+export interface DraftCards {
+  cards: CardGroup[]
+  removed: RemovedCard[]
+  removedSections: RemovedSection[]
+  subject: string
+}
+
+/** Take one card out of a draft, the same way as a reorder: verify, rewrite
+ *  HTML + text, re-stamp, write back, re-check. The copy Put back needs is
+ *  stored first (newsletter-removed.ts), so the email never names a copy
+ *  that isn't there; when it can't be, the card stays in. Returns the cards
+ *  left. The listing's Newsletter tick is the route's job
+ *  (newsletter-listing.ts), once this has gone through. */
+export async function removeDraftCard(
+  draftId: string,
+  gid: string,
+  key: string,
+  knownMessageId?: string
+): Promise<DraftCards> {
+  return rewriteDraft(
+    draftId,
+    async body => {
+      const out = removeCardHtml(body, gid, key)
+      await keepRemovalCopy(removalCopy(body, gid, key))
+      return out
+    },
+    `card ${gid}:${key} removed`,
+    knownMessageId
+  )
+}
+
+/** Bring a removed card back into a draft where it was (Put back, 29 Oct
+ *  2026), the same way as a reorder: verify, read the card's removal copy
+ *  back, rewrite HTML + text, re-stamp, write back, re-check. The edit locks
+ *  apply as to every edit. Returns the cards. The listing's Newsletter tick
+ *  is the route's job, once this has gone through. */
+export async function putBackDraftCard(
+  draftId: string,
+  gid: string,
+  key: string,
+  knownMessageId?: string
+): Promise<DraftCards> {
+  return rewriteDraft(
+    draftId,
+    async body => {
+      const b = removalName(body, gid, key)
+      if (!b)
+        throw new PutBackError(
+          removedCards(body).some(r => r.group === gid && r.key === key)
+            ? 'it was removed before Put back existed, so this page can’t bring it back; a rebuild with --put-back can'
+            : 'it isn’t on this email’s list of removed cards (put back already?)'
+        )
+      return restoreCardHtml(body, await readRemovalCopy(b, gid, key))
+    },
+    `card ${gid}:${key} put back`,
+    knownMessageId
+  )
+}
+
+/** Take a whole section out of a draft (2 Dec 2026), the same way as a
+ *  card: verify, store the copy Put back needs (when it can't be stored,
+ *  the section stays in), rewrite HTML + text, re-stamp, write back,
+ *  re-check. Returns the cards left and the record ids of the section's
+ *  cards, whose Newsletter ticks are the route's job. */
+export async function removeDraftSection(
+  draftId: string,
+  gid: string,
+  knownMessageId?: string
+): Promise<DraftCards & { keys: string[] }> {
+  let keys: string[] = []
+  const out = await rewriteDraft(
+    draftId,
+    async body => {
+      const out = removeSectionHtml(body, gid)
+      await keepRemovalCopy(sectionRemovalCopy(body, gid))
+      keys = cardBlocks(body)
+        .filter(b => b.gid === gid)
+        .map(b => b.key)
+      return out
+    },
+    `section ${gid} removed`,
+    knownMessageId
+  )
+  return { ...out, keys }
+}
+
+/** Bring a removed section back into a draft where it was, the same way as
+ *  a card. Returns the cards and the record ids of the section's cards,
+ *  whose Newsletter ticks are the route's job. */
+export async function putBackDraftSection(
+  draftId: string,
+  gid: string,
+  knownMessageId?: string
+): Promise<DraftCards & { keys: string[] }> {
+  let keys: string[] = []
+  const out = await rewriteDraft(
+    draftId,
+    async body => {
+      const b = sectionRemovalName(body, gid)
+      if (!b)
+        throw new PutBackError(
+          'it isn’t on this email’s list of removed sections (put back already?)'
+        )
+      const copy = await readSectionCopy(b, gid)
+      keys = cardBlocks(copy.html).map(c => c.key)
+      return restoreSectionHtml(body, copy)
+    },
+    `section ${gid} put back`,
+    knownMessageId
+  )
+  return { ...out, keys }
 }
 
 /** Set one funding card's "Consider applying if" line inside a draft
@@ -2756,10 +4991,15 @@ export async function editDraftFit(
  *  answers with. Two round trips when the page passes the message id. */
 async function rewriteDraft(
   draftId: string,
-  change: (body: string) => { html: string; text: string },
+  /** `text` null: the plain-text version stays as it is. */
+  change: (
+    body: string
+  ) =>
+    | { html: string; text: string | null }
+    | Promise<{ html: string; text: string | null }>,
   logLine: string,
   knownMessageId?: string
-): Promise<{ cards: CardGroup[] }> {
+): Promise<DraftCards> {
   // The campaigns are read alongside the draft (uncached: an approval may
   // have scheduled a wave a moment ago).
   const [{ campaign, problems, messageId, msg, listIds }, campaigns] =
@@ -2792,27 +5032,52 @@ async function rewriteDraft(
     baseIssueName(campaign.name)
   )
   if (approving) throw new DraftProblemError([approving])
-  const body = (msg.html ?? '').replace(MARKER_RE, '')
-  const { html, text } = change(body)
+  const body = (await cardsHtml(msg.html ?? '')).replace(MARKER_RE, '')
+  const changed = await change(body)
+  const text = changed.text ?? msg.text ?? ''
+  // A draft built before 16 Nov 2026 (card data inline) moves to the stored
+  // form on its first edit.
+  const html = await storedCardsHtml(changed.html)
   const stamped = `<!--aisafety-issue:${contentDigest(html)}-->` + html
+  // Highlights as the subject: the line counts the cards in the email, so a
+  // card removed, put back or moved changes it, and it is saved in the same
+  // write (newsletter-subject.ts). Null leaves the subject alone.
+  const subject = subjectAfterEdit(msg.subject ?? '', html)
   const stored = await v3put<{ message?: RawMessage }>(
     `messages/${acId(messageId)}`,
-    { message: { html: stamped, text } }
+    {
+      message: { html: stamped, text, ...(subject != null ? { subject } : {}) },
+    }
   )
-  const liveHtml =
-    typeof stored.message?.html === 'string'
-      ? stored.message.html
-      : ((await message(messageId)).html ?? '')
+  const live =
+    typeof stored.message?.html === 'string' &&
+    (subject == null || typeof stored.message.subject === 'string')
+      ? stored.message
+      : await message(messageId)
+  const liveHtml = live.html ?? ''
   const m = MARKER_RE.exec(liveHtml)
   if (!m || m[1] !== contentDigest(liveHtml)) {
     throw new Error(
       `message ${messageId} failed verification after the edit — check the ActiveCampaign dashboard`
     )
   }
-  const cards = cardGroups(liveHtml)
+  if (subject != null && !sameSubject(live.subject ?? '', subject)) {
+    throw new Error(
+      `message ${messageId} kept the subject “${live.subject ?? ''}” after the edit, not “${subject}” — check the ActiveCampaign dashboard`
+    )
+  }
+  const shown = await cardsHtml(liveHtml)
+  const cards = cardGroups(shown)
   if (!cards) throw new Error('card markers missing after the edit')
-  console.info(`[newsletter] draft ${draftId} ${logLine}`)
-  return { cards }
+  console.info(
+    `[newsletter] draft ${draftId} ${logLine}${subject != null ? `; subject now “${subject}”` : ''}`
+  )
+  return {
+    cards,
+    removed: removedCards(shown),
+    removedSections: removedSections(shown),
+    subject: subject ?? msg.subject ?? '',
+  }
 }
 
 /* ─── Analytics: sends in a date range ────────────────────────────────── */
@@ -2820,78 +5085,218 @@ async function rewriteDraft(
 export interface SendStats {
   id: string
   name: string
-  /** 'Events', 'Training', 'Funding' — the list's name without the site's. */
+  /** 'Events', 'Training', 'Funding', 'Updates'. */
   newsletter: string
+  /** When the issue first went out (its first send's start, ISO): the date
+   *  the past issues pages give it. */
   sentAt: string | null
-  delivered: number
+  /** Emails ActiveCampaign sent (send_amt), bounced ones included. */
+  sent: number
   opens: number | null
   unsubscribes: number | null
-  clicks: CampaignClicks
+  /** Addresses that don't exist: ActiveCampaign sends them nothing more. */
+  hardBounces: number | null
+  /** Turned away for now (a full mailbox, a server down): tried again on
+   *  the next send. */
+  softBounces: number | null
+  /** Readers who pressed "Report spam", where their mail service tells the
+   *  sender (Yahoo, Outlook, AOL and others; Gmail tells nobody about one
+   *  reader). Null when ActiveCampaign's report for a send didn't load. */
+  spamComplaints: number | null
+  /** Null when the click counts couldn't be read: unknown, not zero. */
+  clicks: CampaignClicks | null
   /** How many waves the numbers add up (0 = one whole-list send). */
   waves: number
+  /** How many waves the issue was sent in, by its waves' names ("wave 2/4"):
+   *  more than `waves` when some were canceled, are still to go, or fell
+   *  outside the campaigns read. 0 for a whole-list send. */
+  wavesPlanned: number
+  /** A send of it that reached readers but hasn't finished (still going,
+   *  paused, or stopped partway), or a wave of it still scheduled. Null once
+   *  every send has finished. */
+  unfinished: 'sending' | 'paused' | 'stopped' | 'scheduled' | null
 }
 
-/** The sent issues of the real newsletter lists (test lists left out) whose
- *  send finished inside [startMs, endMs], newest first, with the clicks
- *  counted on aisafety.com. An issue sent in waves is one row: its waves'
- *  numbers added up, its clicks (counted per issue) once. For
- *  /admin/analytics' Newsletters tab. */
+export interface SendStatsResult {
+  issues: SendStats[]
+  /** The range reaches back past the newest CAMPAIGN_READ_MAX campaigns,
+   *  which is as far as Analytics reads: when the oldest one read was made
+   *  (ISO). An issue first sent before then may be missing. Null when every
+   *  campaign the range needs was read. */
+  readFrom: string | null
+}
+
+/** The issues that reached readers on the real newsletter lists and first
+ *  went out inside [startMs, endMs], newest first, with the clicks counted
+ *  on aisafety.com. An issue sent in waves is one row with every wave added
+ *  up, however the range falls across them: its clicks are counted per
+ *  issue and can't be split by wave or by date. Practice sends to the lists
+ *  while they held only the team's own addresses (under the list's floor,
+ *  minReadersOnList: the past issues pages' rule) are left out. For /admin/analytics' Newsletters
+ *  tab. */
 export async function readSendStats(range: {
   startMs: number | null
   endMs: number | null
-}): Promise<SendStats[]> {
-  const [campaigns, names] = await Promise.all([allCampaigns(), listNames()])
-  const inRange = campaigns.filter(c => {
-    if (c.status !== '5') return false
-    const at = Date.parse(c.ldate ?? c.sdate ?? '')
-    if (Number.isNaN(at)) return false
-    return (
-      (range.startMs == null || at >= range.startMs) &&
-      (range.endMs == null || at <= range.endMs)
-    )
-  })
-  const lists = await mapLimit(inRange, 3, async c => {
-    const known = sentListIds.get(c.id)
-    if (known) return known
-    const ids = await campaignListIds(c.id)
-    sentListIds.set(c.id, ids)
-    return ids
-  })
-  const real = inRange
-    .map((c, i) => ({
-      c,
-      listId: lists[i][0] ?? '',
-      list: names.get(lists[i][0] ?? '') ?? '',
-    }))
-    .filter(
-      ({ c, list }, i) =>
-        lists[i].length === 1 &&
-        list !== '' &&
-        !/\(test\)/i.test(list) &&
-        c.name !== ''
-    )
-  const clicks = await readClicks([
-    ...new Set(real.map(({ c }) => baseIssueName(c.name))),
+}): Promise<SendStatsResult> {
+  const { campaigns, complete } = await campaignsBackTo(
+    range.startMs == null ? null : range.startMs - MADE_BEFORE_FIRST_SEND_MS
+  )
+  const offset = await accountUtcOffset(campaigns)
+  const startOf = (c: RawCampaign) =>
+    instantMs((c.sdate || c.ldate) ?? null, offset)
+  const inRange = (at: number) =>
+    Number.isNaN(at)
+      ? range.startMs == null && range.endMs == null
+      : (range.startMs == null || at >= range.startMs) &&
+        (range.endMs == null || at <= range.endMs)
+  // Issues carry their newsletter's name in front ("Events · Week 41,
+  // 2026"; sendChecks holds every real-list send to it). An issue first
+  // sent in the range has a send that started in it: only those names'
+  // lists are read, so a short range costs a few reads, not one per send.
+  const prefixes = Object.values(REAL_LISTS).map(l => `${l.prefix} · `)
+  const named = campaigns.filter(c =>
+    prefixes.some(p => baseIssueName(c.name).startsWith(p))
+  )
+  // Every send that reached readers, finished or not: a wave stopped after
+  // 1,200 people still went to them.
+  const reached = named.filter(c => reachedReaders(c))
+  const names = new Set(
+    reached.filter(c => inRange(startOf(c))).map(c => baseIssueName(c.name))
+  )
+  const wanted = reached.filter(c => names.has(baseIssueName(c.name)))
+  // Waves of those issues still to go (approve once schedules them all).
+  const toGo = named.filter(
+    c =>
+      (c.status === '1' || c.status === '7') && names.has(baseIssueName(c.name))
+  )
+  const [lists, toGoLists] = await Promise.all([
+    mapLimit(wanted, 3, knownListIds),
+    mapLimit(toGo, 3, knownListIds),
   ])
-  return sumIssues(real).map(({ rows, list }) => {
+  const real = wanted
+    .map((c, i) => ({ c, listId: lists[i].length === 1 ? lists[i][0] : '' }))
+    .filter(({ listId }) => isRealList(listId))
+    .map(r => ({ ...r, list: REAL_LISTS[r.listId].prefix }))
+  const scheduled = new Set(
+    toGo.flatMap((c, i) =>
+      toGoLists[i].map(l => `${l}|${baseIssueName(c.name)}`)
+    )
+  )
+  const kept = sumIssues(real)
+    .map(g => {
+      // First send: when the earliest wave started, as sentIssuesOn has it.
+      const starts = g.rows.map(r => startOf(r.c)).filter(t => !Number.isNaN(t))
+      return {
+        ...g,
+        first: starts.length ? Math.min(...starts) : NaN,
+        sent: g.rows.reduce((n, r) => n + (Number(r.c.send_amt ?? 0) || 0), 0),
+      }
+    })
+    .filter(
+      g => g.sent >= minReadersOnList(g.rows[0].listId) && inRange(g.first)
+    )
+    .sort((a, b) => (b.first || 0) - (a.first || 0))
+  const keptRows = kept.flatMap(g => g.rows)
+  const [clicks, reports] = await Promise.all([
+    readClicks([...new Set(kept.map(g => baseIssueName(g.rows[0].c.name)))]),
+    mapLimit(keptRows, 3, ({ c }) => spamReport(c)),
+  ])
+  const reportOf = new Map(keptRows.map(({ c }, i) => [c.id, reports[i]]))
+  const issues = kept.map(({ rows, list, first, sent }): SendStats => {
+    const listId = rows[0].listId
     const newest = rows[0].c
     const name = baseIssueName(newest.name)
     const sum = (pick: (c: RawCampaign) => string | null | undefined) => {
       const vals = rows.map(r => pick(r.c)).filter(v => v != null)
       return vals.length === 0 ? null : vals.reduce((n, v) => n + Number(v), 0)
     }
+    // One wave's report missing leaves the issue's count unknown, not short.
+    const complaints = rows.map(r =>
+      countOrNull(reportOf.get(r.c.id)?.spam_complaints)
+    )
+    const statuses = new Set(rows.map(r => r.c.status))
+    const waveNames = rows.map(r => waveOf(r.c.name))
     return {
       id: newest.id,
       name,
-      newsletter: list.replace(/^AISafety\.com\s+/i, ''),
-      sentAt: newest.ldate ?? newest.sdate,
-      delivered: sum(c => c.send_amt ?? '0') ?? 0,
+      newsletter: list,
+      sentAt: Number.isNaN(first) ? null : new Date(first).toISOString(),
+      sent,
       opens: sum(c => c.uniqueopens),
       unsubscribes: sum(c => c.unsubscribes),
-      clicks: clicks.get(name) ?? { total: 0, links: [] },
-      waves: rows.filter(r => waveOf(r.c.name) != null).length,
+      hardBounces: sum(c => c.hardbounces),
+      softBounces: sum(c => c.softbounces),
+      spamComplaints: complaints.some(n => n == null)
+        ? null
+        : complaints.reduce((n: number, v) => n + v!, 0),
+      // readClicks answers every name it was asked for, or none when the
+      // read failed.
+      clicks: clicks.get(name) ?? null,
+      waves: new Set(waveNames.filter(w => w != null).map(w => w.wave)).size,
+      wavesPlanned: Math.max(0, ...waveNames.map(w => w?.waves ?? 0)),
+      unfinished: statuses.has('2')
+        ? 'sending'
+        : statuses.has('3')
+          ? 'paused'
+          : statuses.has('4')
+            ? 'stopped'
+            : scheduled.has(`${listId}|${name}`)
+              ? 'scheduled'
+              : null,
     }
   })
+  const oldest = campaigns
+    .map(c => timeOfCampaign(c.cdate))
+    .filter(t => !Number.isNaN(t))
+    .reduce((a, b) => Math.min(a, b), Infinity)
+  return {
+    issues,
+    readFrom:
+      !complete && Number.isFinite(oldest)
+        ? new Date(oldest).toISOString()
+        : null,
+  }
+}
+
+/** A send's v1 unsubscription report, for its spam complaints (the field is
+ *  there even at zero: read live from campaigns 165 and 166, 29 Sept 2026).
+ *  Kept an hour once the send is three days old, when its numbers have
+ *  mostly settled, else a minute. A failed read isn't kept: null, and the
+ *  next load tries again. */
+async function spamReport(
+  c: RawCampaign
+): Promise<Record<string, unknown> | null> {
+  const finished = timeOfCampaign(c.ldate)
+  const settled =
+    c.status === '5' &&
+    !Number.isNaN(finished) &&
+    Date.now() - finished > 72 * HOUR_MS
+  return sharedRead(
+    `spamtotals:${c.id}`,
+    settled ? 60 * 60_000 : 60_000,
+    async () => {
+      const report = await v1report('campaign_report_unsubscription_totals', {
+        campaignid: c.id,
+      })
+      if (!report) throw new Error('no report')
+      return report
+    }
+  ).catch(() => null)
+}
+
+/** A campaign's cdate (it carries the account's offset) as epoch ms; NaN
+ *  when unreadable. */
+function timeOfCampaign(cdate: string | null | undefined): number {
+  const at = Date.parse(cdate ?? '')
+  return Number.isNaN(at) ? NaN : at
+}
+
+/** A count ActiveCampaign sent as a string or number; null when it's
+ *  missing or not a number. */
+function countOrNull(v: unknown): number | null {
+  return v == null || String(v).trim() === '' || Number.isNaN(Number(v))
+    ? null
+    : Number(v)
 }
 
 /** Pure: sends grouped per list + issue (base name), each group newest
@@ -2947,6 +5352,15 @@ export async function sentIssueHtml(
   const campaigns = await sharedRead('web-campaigns', 30_000, () =>
     allCampaigns({ fresh: true })
   )
+  return sentIssueHtmlIn(campaigns, name, listId)
+}
+
+/** sentIssueHtml on a campaign list already read (the approval page's). */
+async function sentIssueHtmlIn(
+  campaigns: RawCampaign[],
+  name: string,
+  listId: string
+): Promise<string | null> {
   const candidates = campaigns
     .filter(c => baseIssueName(c.name) === name && reachedReaders(c))
     .sort((a, b) => Number(b.id) - Number(a.id))
@@ -2955,11 +5369,62 @@ export async function sentIssueHtml(
       campaignListIds(c.id),
       campaignMessageIds(c.id),
     ])
-    if (!lists.includes(listId) || messages.length !== 1) continue
+    // A subject line A/B test went out as two messages with the same body
+    // (newsletter-ab.ts): either one is the issue.
+    if (!lists.includes(listId) || messages.length === 0 || messages.length > 2)
+      continue
     const html = (await message(messages[0])).html ?? ''
     if (MARKER_RE.test(html)) return html
   }
   return null
+}
+
+/** An issue that has reached readers on a real list: its name without any
+ *  wave suffix ("Events · Week 41, 2026"), when it first went out there, as
+ *  an ISO instant (null when ActiveCampaign gives no readable date), and
+ *  how many it has gone to so far, every wave added up. */
+export interface SentIssue {
+  name: string
+  sentAt: string | null
+  readers: number
+}
+
+/** The issues that have reached readers on the real list `listId`, among
+ *  the newest CAMPAIGN_READ_WINDOW campaigns, newest first: for the past
+ *  issues page and feed (src/lib/newsletter-archive-store.ts), which keep
+ *  their own record of the ones older than that. An issue sent in waves is
+ *  one entry, dated by its first wave. Shares sentIssueHtml's half-minute
+ *  campaigns read; a sent campaign's lists are read once and remembered. */
+export async function sentIssuesOn(listId: string): Promise<SentIssue[]> {
+  if (!isRealList(listId) || !isNewsletterConfigured()) return []
+  const campaigns = await sharedRead('web-campaigns', 30_000, () =>
+    allCampaigns({ fresh: true })
+  )
+  const prefix = `${REAL_LISTS[listId].prefix} · `
+  const reached = campaigns.filter(
+    c => reachedReaders(c) && baseIssueName(c.name).startsWith(prefix)
+  )
+  const [lists, offset] = await Promise.all([
+    mapLimit(reached, 3, knownListIds),
+    accountUtcOffset(campaigns),
+  ])
+  const issues = new Map<string, { first: number; readers: number }>()
+  reached.forEach((c, i) => {
+    if (!lists[i].includes(listId)) return
+    const name = baseIssueName(c.name)
+    const at = instantMs(c.sdate ?? c.ldate, offset)
+    const issue = issues.get(name) ?? { first: NaN, readers: 0 }
+    if (!Number.isNaN(at) && !(issue.first <= at)) issue.first = at
+    issue.readers += Number(c.send_amt ?? 0) || 0
+    issues.set(name, issue)
+  })
+  return [...issues.entries()]
+    .map(([name, { first, readers }]) => ({
+      name,
+      sentAt: Number.isNaN(first) ? null : new Date(first).toISOString(),
+      readers,
+    }))
+    .sort((a, b) => (b.sentAt ?? '').localeCompare(a.sentAt ?? ''))
 }
 
 /** The message HTML as a subscriber will see it, with AC's personalisation
@@ -2973,18 +5438,24 @@ export async function previewHtml(
   let id = messageId
   if (!id) {
     const messageIds = await campaignMessageIds(campaignId)
-    if (messageIds.length !== 1) return null
+    // Two for a subject line A/B test (newsletter-ab.ts): the same body.
+    if (messageIds.length === 0 || messageIds.length > 2) return null
     id = messageIds[0]
   }
   const msg = await message(id).catch(() => null)
   if (!msg) return null
   const html = msg.html ?? ''
   if (!MARKER_RE.test(html)) return null
-  return html
-    .replace(MARKER_RE, '')
-    .replace(/%UNSUBSCRIBELINK%/g, '#')
-    .replace(/%WEBCOPY%/g, '#')
-    .replace(/%SENDER-INFO-SINGLELINE%/g, SENDER_INFO)
+  return (
+    html
+      .replace(MARKER_RE, '')
+      .replace(/%UNSUBSCRIBELINK%/g, '#')
+      .replace(/%WEBCOPY%/g, '#')
+      .replace(/%SENDER-INFO-SINGLELINE%/g, SENDER_INFO)
+      // A preview has no reader: "Manage subscriptions" opens the plain page.
+      .replace(/#k=%MANAGE_KEY%/g, '')
+      .replace(/%MANAGE_KEY%/g, '')
+  )
 }
 
 /** AC stores sdate in the account's local time. Read the current UTC offset
@@ -3043,7 +5514,11 @@ export async function sendTestCopy(
   to: string,
   knownMessageId?: string
 ): Promise<{ to: string }> {
-  const { problems, messageId } = await readDraft(draftId, null, knownMessageId)
+  const { campaign, problems, messageId } = await readDraft(
+    draftId,
+    null,
+    knownMessageId
+  )
   if (problems.length > 0 || !messageId) {
     throw new DraftProblemError(
       problems.length > 0 ? problems : ['no message on the draft']
@@ -3062,6 +5537,15 @@ export async function sendTestCopy(
     )
   }
   console.info(`[newsletter] test copy of draft ${draftId} sent`)
+  // Its clicks are set aside until the issue goes out (newsletter-clicks.ts).
+  // The copy has gone either way, so a failed note is only logged.
+  try {
+    await noteTestCopy(baseIssueName(campaign.name))
+  } catch (err) {
+    console.error(
+      `[newsletter] noting the test copy of draft ${draftId} failed, so its clicks will count: ${err instanceof Error ? err.message : String(err)}`
+    )
+  }
   return { to }
 }
 
@@ -3090,10 +5574,12 @@ function deleteRefusal(listIds: string[]): string | null {
  *  `delete_draft()`'s refusals: the campaign must still be a draft and every
  *  message on it must carry the pipeline's marker, so a wrong id can never
  *  take out a scheduled or sent campaign, or one built by hand. Refused
- *  while an approval of the issue is running or has just scheduled it. Only
- *  the campaign goes: a wave already sent was made from this same message.
- *  The pipeline's next build of the issue finds the draft gone and makes a
- *  new one. `deleted: false` = it was already gone. */
+ *  while an approval of the issue is running or has just scheduled it, and
+ *  while a wave of the issue is still to go out (a canceled wave is
+ *  approved again from the draft). Only the campaign goes: every wave is
+ *  made from this same message. The pipeline's next build of the issue
+ *  finds the draft gone and makes a new one. `deleted: false` = it was
+ *  already gone. */
 export async function deleteDraft(
   draftId: string,
   by: string
@@ -3127,6 +5613,13 @@ export async function deleteDraft(
       'this draft wasn’t built by the pipeline (no content marker), so it isn’t deleted from here',
     ])
   }
+  const campaigns = await allCampaigns({ fresh: true })
+  for (const l of new Set(listIds)) {
+    const why = wavesStillToGo(
+      await sentOnList(campaigns, id, campaign.name, l, null)
+    )
+    if (why) throw new DraftProblemError([why])
+  }
   for (const l of new Set(listIds)) {
     const approving = await approvalEditLock(
       l,
@@ -3144,6 +5637,61 @@ export async function deleteDraft(
   }
   console.info(`[newsletter] draft ${id} (“${campaign.name}”) deleted by ${by}`)
   return { deleted: true }
+}
+
+/** Delete an issue's draft once every wave of it has gone (the send watcher
+ *  calls this; it has checked the waves). deleteDraft's checks, read again
+ *  here — still a draft, on `listId` alone, named `issue`, every message
+ *  carrying the pipeline's marker — and the same call, inside the
+ *  watcher's limits. Only the campaign goes: the waves sent its message.
+ *  'gone' = it wasn't there any more. */
+export async function deleteFinishedIssueDraft(
+  draftId: string,
+  expect: { listId: string; issue: string },
+  limits: CallLimits
+): Promise<
+  { outcome: 'deleted' | 'gone' } | { outcome: 'refused'; detail: string }
+> {
+  const id = acId(draftId)
+  const gone = (err: Error) => {
+    if (/: 404 /.test(err.message)) return null
+    throw err
+  }
+  const [campaign, listIds, messageIds] = await Promise.all([
+    v3<{ campaign?: RawCampaign }>(`campaigns/${id}`, limits)
+      .then(d => d.campaign ?? null)
+      .catch(gone),
+    campaignListIds(id, limits).catch(gone),
+    campaignMessageIds(id, limits).catch(gone),
+  ])
+  if (!campaign || !listIds || !messageIds) return { outcome: 'gone' }
+  if (
+    String(campaign.status) !== '0' ||
+    campaign.name !== expect.issue ||
+    listIds.length !== 1 ||
+    listIds[0] !== expect.listId
+  )
+    return {
+      outcome: 'refused',
+      detail: `campaign ${id} isn’t that issue’s draft on list ${expect.listId} any more`,
+    }
+  const msgs = await Promise.all(messageIds.map(m => message(m, limits)))
+  if (msgs.length === 0 || msgs.some(m => !MARKER_RE.test(m.html ?? '')))
+    return {
+      outcome: 'refused',
+      detail: 'it wasn’t built by the pipeline (no content marker)',
+    }
+  const out = await v1answer('campaign_delete', { id }, limits)
+  forgetSharedCampaigns([id])
+  if (Number(out.result_code) !== 1)
+    return {
+      outcome: 'refused',
+      detail: `ActiveCampaign didn’t delete it: ${String(out.result_message ?? 'no reason given').slice(0, 200)}`,
+    }
+  console.info(
+    `[newsletter] draft ${id} (“${campaign.name}”) deleted by the send watcher: every wave of it has gone`
+  )
+  return { outcome: 'deleted' }
 }
 
 /* ─── Approval: the lock and the record (Upstash) ─────────────────────── */
@@ -3175,13 +5723,15 @@ export interface LockHolder {
   approver: string
   /** ISO timestamp. */
   at: string
-  /** The wave it approves; null for the whole list. */
+  /** The first wave it approves; null for the whole list. */
   wave?: number | null
+  /** The last wave it approves (approve once: every wave from `wave` on). */
+  through?: number | null
 }
 
 /** One key per list + issue, whatever the approval sends: a whole-list send
- *  and a wave (or two waves) of one issue are never approved side by side,
- *  or both could pass the "already sent" read before either create lands. */
+ *  and waves of one issue are never approved side by side, or both could
+ *  pass the "already sent" read before either create lands. */
 function approveLockKey(listId: string, baseName: string): string {
   return `${LOCK_PREFIX}${listId}:${baseName}`
 }
@@ -3269,8 +5819,10 @@ export interface ApprovalRecord {
   /** ISO timestamp. */
   approvedAt: string
   approver: string
-  /** The reason typed to send a held wave anyway; absent otherwise. Not part
-   *  of the wave contract, so readers may ignore it. */
+  /** The reason typed to send a held wave anyway; absent otherwise. Only the
+   *  first wave of an approval carries it (the holds are on that one). The
+   *  send watcher reads it: a wave sent anyway past a missing verdict isn't
+   *  canceled for it. */
   override?: string
 }
 
@@ -3288,7 +5840,7 @@ async function recordApproval(r: ApprovalRecord): Promise<void> {
 
 /** Another approval of this issue for this list (the whole list or any
  *  wave) holds the lock: still running, or finished less than 15 minutes
- *  ago. The message names the holder's wave when it's known, else the
+ *  ago. The message names the holder's waves when they're known, else the
  *  refused one's. */
 export class ApprovalLockedError extends Error {
   readonly detail: string
@@ -3296,10 +5848,16 @@ export class ApprovalLockedError extends Error {
   constructor(
     issue: string,
     holder: LockHolder | null,
-    wave: number | null = null
+    wave: number | null = null,
+    through: number | null = null
   ) {
-    const theirs = holder && holder.wave !== undefined ? holder.wave : wave
-    const what = theirs == null ? `“${issue}”` : `wave ${theirs} of “${issue}”`
+    const mine = holder == null || holder.wave === undefined
+    const from = mine ? wave : (holder.wave ?? null)
+    const to = mine ? through : (holder.through ?? null)
+    const what =
+      from == null
+        ? `“${issue}”`
+        : `${wavesLabel(from, to ?? from)} of “${issue}”`
     const detail = `Another approval of ${what} for this list ${
       holder ? `(${holder.approver}) ` : ''
     }started less than 15 minutes ago and may already have scheduled it. Don’t press again: check Recent sends, which updates by itself.`
@@ -3368,9 +5926,12 @@ export class MaybeScheduledError extends Error {
 }
 
 /** ActiveCampaign made the send wrongly, and the new campaign was deleted
- *  at once: nothing goes out. */
+ *  at once (with every other one the approval had made): nothing goes out.
+ *  `retryNow`: the approval's lock goes too, so it may be approved again
+ *  at once; otherwise the lock runs its 15 minutes ("tell Claude first"). */
 export class SendDeletedError extends Error {
   readonly detail: string
+  readonly retryNow: boolean = false
   constructor(detail: string) {
     super(detail)
     this.detail = detail
@@ -3383,13 +5944,26 @@ export class LinkTrackingError extends SendDeletedError {}
 /** …because it didn't keep the wave: it would have gone to the whole list. */
 export class WaveDroppedError extends SendDeletedError {}
 
+/** …because a subject line A/B test didn't come back as an even split of
+ *  its two halves (newsletter-ab.ts). */
+export class SplitDroppedError extends SendDeletedError {}
+
 /** …because the new wave couldn't be read back to check it (ActiveCampaign
  *  failing to answer, not misbehaving): it's gone, so the approval's lock
  *  goes too and the wave can be approved again at once. */
-export class ReadBackDeletedError extends SendDeletedError {}
+export class ReadBackDeletedError extends SendDeletedError {
+  override readonly retryNow = true
+}
+
+/** An approval of several waves ran out of time (ActiveCampaign answering
+ *  slowly) and took back the waves it had made: nothing was scheduled, and
+ *  it may be approved again at once. */
+export class TooSlowError extends SendDeletedError {
+  override readonly retryNow = true
+}
 
 export interface ScheduledSend extends ApprovalFacts {
-  /** The new, sending campaign. */
+  /** The new, sending campaign (for waves: the first, soonest one). */
   campaignId: string
   /** ActiveCampaign is holding the send for its compliance review ("Pending
    *  Approval"); it goes out once they approve it. */
@@ -3398,21 +5972,42 @@ export interface ScheduledSend extends ApprovalFacts {
   sdate: string | null
   activeContacts: number | null
   segmentId: string | null
-  /** The draft stays for the next wave (it goes after the last one). */
+  /** The draft stays until the issue's last wave has gone. */
   draftKept: boolean
   /** ActiveCampaign started sending at once instead of at `sdate` (it read
    *  the time as past): too late to cancel, only pause or stop. */
   sendingNow: boolean
+  /** Every wave this approval scheduled, soonest first; empty for a
+   *  whole-list send. */
+  scheduled: ScheduledWave[]
   /** Things that went wrong after the send was safely scheduled. */
   notes: string[]
 }
 
-/** One wave of the list, as the page listed it. */
-export interface WaveChoice {
-  /** The wave's saved segment (segmentsV2 id). */
-  segmentId: string
+/** One wave an approval scheduled. */
+export interface ScheduledWave {
   wave: number
   waves: number
+  campaignId: string
+  name: string
+  segmentId: string
+  /** The wave's count at approval. */
+  expected: number | null
+  /** When it starts (ISO). */
+  sendAt: string
+  /** As ActiveCampaign stored it (the account's local time). */
+  sdate: string | null
+  held: boolean
+  sendingNow: boolean
+}
+
+/** The waves an approval schedules, as the page listed them: wave `from`
+ *  and every one after it, up to the last (`waves`). */
+export interface WaveRange {
+  from: number
+  waves: number
+  /** The saved segment (segmentsV2 id) of each wave from `from` on. */
+  segmentIds: string[]
 }
 
 export interface ApproveOptions {
@@ -3420,44 +6015,49 @@ export interface ApproveOptions {
   approver: string
   /** Ids of the warnings ticked in the confirm dialog. */
   confirmed?: string[]
-  /** Send one wave instead of the whole list. */
-  wave?: WaveChoice | null
+  /** Schedule the waves still to go instead of sending to the whole list. */
+  waves?: WaveRange | null
   /** Typed in the dialog to send a held wave anyway; logged and recorded. */
   override?: string | null
 }
 
-function isWaveChoice(w: WaveChoice): boolean {
+/** A well-formed range: whole waves from..waves, one segment per wave. The
+ *  route checks a request with it before anything is read; approveAndSend
+ *  checks again. */
+export function isWaveRange(r: WaveRange): boolean {
   return (
-    Number.isInteger(w.wave) &&
-    Number.isInteger(w.waves) &&
-    w.waves >= 2 &&
-    w.waves <= 9 &&
-    w.wave >= 1 &&
-    w.wave <= w.waves &&
-    typeof w.segmentId === 'string' &&
-    SEGMENT_ID_RE.test(w.segmentId)
+    Number.isInteger(r.from) &&
+    Number.isInteger(r.waves) &&
+    r.waves >= 2 &&
+    r.waves <= 9 &&
+    r.from >= 1 &&
+    r.from <= r.waves &&
+    Array.isArray(r.segmentIds) &&
+    r.segmentIds.length === r.waves - r.from + 1 &&
+    r.segmentIds.every(s => typeof s === 'string' && SEGMENT_ID_RE.test(s))
   )
 }
 
-/** The chosen wave as ActiveCampaign has it now, with all the list's waves;
- *  refuses when they changed since the page showed them. */
-function chosenWave(
+/** The list's waves as ActiveCampaign has them now; refuses when the waves
+ *  the page showed for the range changed since. */
+function chosenWaves(
   segments: WaveSegment[] | { error: string } | null,
-  wave: WaveChoice
+  range: WaveRange
 ): WaveSegment[] {
   if (segments == null)
     throw new DraftProblemError([
       'this list has no wave segments in ActiveCampaign any more – reload the page',
     ])
   if ('error' in segments) throw new DraftProblemError([segments.error])
-  const s = segments.find(x => x.wave === wave.wave)
-  if (
-    !s ||
-    segments.length !== wave.waves ||
-    s.segmentId.toLowerCase() !== wave.segmentId.toLowerCase()
-  )
+  const same =
+    segments.length === range.waves &&
+    range.segmentIds.every((id, i) => {
+      const s = segments.find(x => x.wave === range.from + i)
+      return s != null && s.segmentId.toLowerCase() === id.toLowerCase()
+    })
+  if (!same)
     throw new DraftProblemError([
-      'the waves in ActiveCampaign changed since the page loaded – reload it and choose the wave again',
+      'the waves in ActiveCampaign changed since the page loaded – reload it and approve the waves again',
     ])
   return segments
 }
@@ -3475,28 +6075,30 @@ function sameEmail(a: RawMessage, b: RawMessage): boolean {
   )
 }
 
-/** Verify the draft one last time, then schedule it — to the whole list, or
- *  to one wave (`opts.wave`) — to send a few minutes later
- *  (sendDelayMinutes). Refuses (DraftProblemError) on any verification
- *  problem or block, a wave out of order or already sent,
+/** Verify the draft one last time, then schedule it: to the whole list, or
+ *  — `opts.waves` — every wave still to go, from the next one to the last
+ *  (approve once). Refuses (DraftProblemError) on any verification problem
+ *  or block, waves out of order or already scheduled or sent,
  *  NeedsConfirmationError for unticked warnings, NeedsOverrideError for a
  *  held wave without a typed reason, ApprovalLockedError while another
- *  approval of the issue (whole list or any wave) holds the lock. Any error
- *  once the create has been asked for is a MaybeScheduledError (or a
- *  SendDeletedError, when the new campaign was deleted again). The draft is
- *  kept after every wave but the last. */
+ *  approval of the issue (whole list or waves) holds the lock. Once a create
+ *  has been asked for: a SendDeletedError when every campaign it made is
+ *  known to be deleted again (nothing goes out), else a MaybeScheduledError.
+ *  A whole-list send deletes the draft; waves keep it until the last one
+ *  has gone (the send watcher deletes it then). */
 export async function approveAndSend(
   draftId: string,
   listId: string,
   opts: ApproveOptions
 ): Promise<ScheduledSend> {
+  const startedAt = Date.now()
   const approver = opts.approver.trim() || 'an unnamed approver'
   const refusal = listRefusal(listId)
   if (refusal) throw new DraftProblemError([refusal])
-  const wave = opts.wave ?? null
-  if (wave && !isWaveChoice(wave))
+  const range = opts.waves ?? null
+  if (range && !isWaveRange(range))
     throw new DraftProblemError([
-      'that isn’t one of the list’s waves – reload the page',
+      'those aren’t the list’s waves – reload the page',
     ])
   const { campaign, problems, messageId, msg } = await readDraft(
     draftId,
@@ -3507,10 +6109,14 @@ export async function approveAndSend(
       problems.length > 0 ? problems : ['no message on the draft']
     )
   }
+  // A subject line A/B test goes to the whole list at once, so both halves
+  // go out at the same time (newsletter-ab.ts).
+  const ab = abTestOf(msg.html ?? '')
+  if (ab != null && range)
+    throw new DraftProblemError([
+      'this issue is a subject line A/B test: send it to the whole list, not in waves',
+    ])
   const baseName = baseIssueName(campaign.name)
-  const sendName = wave
-    ? waveCampaignName(baseName, wave.wave, wave.waves)
-    : campaign.name
   const lockKey = approveLockKey(listId, baseName)
   const claim = await claimApproveLock(
     lockKey,
@@ -3518,35 +6124,43 @@ export async function approveAndSend(
       draftId,
       approver,
       at: new Date().toISOString(),
-      wave: wave?.wave ?? null,
+      wave: range?.from ?? null,
+      through: range?.waves ?? null,
     },
     listId
   )
   if (!claim.ok)
-    throw new ApprovalLockedError(baseName, claim.holder, wave?.wave ?? null)
+    throw new ApprovalLockedError(
+      baseName,
+      claim.holder,
+      range?.from ?? null,
+      range?.waves ?? null
+    )
 
   let createAsked = false
   try {
-    // The email itself, how many it would reach, and the wave as
-    // ActiveCampaign has it now (not as the page showed it).
+    // The email itself, how many it would reach, and the waves as
+    // ActiveCampaign has them now (not as the page showed them).
     const [checks, active, segments, names] = await Promise.all([
       sendChecks({ name: campaign.name, listId }, msg, [], new Date()),
       activeContactCount(listId),
-      wave ? readWaveSegments(listId, { fresh: true }) : null,
+      range ? readWaveSegments(listId, { fresh: true }) : null,
       listNames().catch(() => new Map<string, string>()),
     ])
     if (checks.blocks.length > 0) throw new DraftProblemError(checks.blocks)
-    const warmup = warmupRefusal(listId, active, wave?.wave ?? null)
+    const warmup = warmupRefusal(listId, active, range?.from ?? null)
     if (warmup) throw new DraftProblemError([warmup])
-    let expected = active
-    if (wave) {
-      const waves = chosenWave(segments, wave)
-      expected = (await waveCounts(listId, waves, active, { fresh: true }))[
-        wave.wave - 1
-      ]
-      if (expected == null)
+    let waveSegs: WaveSegment[] = []
+    let counts: Array<number | null> = []
+    if (range) {
+      waveSegs = chosenWaves(segments, range)
+      counts = await waveCounts(listId, waveSegs, active, { fresh: true })
+      const uncounted = waveSegs
+        .filter(s => s.wave >= range.from && counts[s.wave - 1] == null)
+        .map(s => s.wave)
+      if (uncounted.length > 0)
         throw new DraftProblemError([
-          `wave ${wave.wave} couldn’t be counted just now – try again in a minute`,
+          `${waveList(uncounted)} couldn’t be counted just now – try again in a minute`,
         ])
     }
     const ticked = new Set(opts.confirmed ?? [])
@@ -3571,12 +6185,12 @@ export async function approveAndSend(
       sentOnList(campaigns, draftId, campaign.name, listId, null),
       mapLimit(otherDrafts, 3, c => campaignListIds(c.id)),
     ])
-    // Already sent: to the whole list, or (for a wave) this same wave. A
-    // whole-list send is refused once any wave of the issue went, and every
-    // wave once the whole list got it.
+    // Already sent, going or scheduled: to the whole list, or any wave this
+    // approval would schedule. A whole-list send is refused once any wave of
+    // the issue is live, and every wave once the whole list got it.
     const sent = live.filter(c => {
       const w = waveOf(c.name)
-      return wave == null || w == null || w.wave === wave.wave
+      return range == null || w == null || w.wave >= range.from
     })
     if (sent.length > 0) {
       throw new DraftProblemError(
@@ -3586,21 +6200,29 @@ export async function approveAndSend(
         })
       )
     }
-    // Waves go in order, each once the one before has finished and the gap
-    // has passed (or with a typed reason).
+    // Waves go in order: every wave before the first one approved here has
+    // finished, and that first one starts once the gap after the last of
+    // them has passed (holds aside, which take a typed reason).
     let override: string | null = null
-    if (wave) {
+    let startFrom: number | null = null
+    if (range) {
       const health = await readHealth(
         live.filter(c => waveOf(c.name)).map(c => c.id)
       )
-      const p = waveProgress(wave.waves, live, health, offset)
+      const p = waveProgress(
+        range.waves,
+        live,
+        health,
+        offset,
+        waveTiming(listId)
+      )
       if (p.blocked) throw new DraftProblemError([p.blocked])
       if (p.wait) throw new DraftProblemError([p.wait])
-      if (p.next !== wave.wave)
+      if (p.next !== range.from)
         throw new DraftProblemError([
           p.next == null
-            ? 'every wave of this issue has gone out'
-            : `waves go in order: wave ${p.next} is next, not wave ${wave.wave}`,
+            ? 'every wave of this issue has gone out or is scheduled'
+            : `waves go in order: wave ${p.next} is next, not wave ${range.from}`,
         ])
       const holds = holdsAt(p, new Date())
       if (holds.length > 0) {
@@ -3609,9 +6231,10 @@ export async function approveAndSend(
           throw new NeedsOverrideError(holds)
         override = reason.slice(0, 500)
         console.warn(
-          `[newsletter] ${approver} is sending wave ${wave.wave}/${wave.waves} of “${baseName}” on list ${listId} although ${holds.join('; ')}. Reason given: ${override}`
+          `[newsletter] ${approver} is sending ${wavesLabel(range.from, range.waves)} of “${baseName}” on list ${listId} although ${holds.join('; ')}. Reason given: ${override}`
         )
       }
+      startFrom = p.startFrom
     }
     const older = olderIssueBlocks(
       campaign.name,
@@ -3629,34 +6252,60 @@ export async function approveAndSend(
         'the email changed while it was being approved (a card edit in another tab, or a rebuild) – look at it again, then approve',
       ])
 
-    const sendAt = new Date(Date.now() + sendDelayMinutes(listId) * 60_000)
-    // From here on the send may exist even when an answer says it doesn't:
-    // the lock stays, and every error tells the approver not to press again.
+    const listName = names.get(listId) ?? null
+    // A subject line A/B test: its two halves, made from the email as it is
+    // now. Messages alone send nothing, so a failure here still releases
+    // the lock.
+    const sendMessages =
+      ab != null && ab !== 'malformed'
+        ? await makeAbHalves(msg, listId, ab)
+        : [messageId]
+    // From here on a send may exist even when an answer says it doesn't:
+    // the lock stays (unless every campaign made is known to be deleted
+    // again), and every unclear error tells the approver not to press again.
     createAsked = true
-    return await createAndConfirm({
+    if (!range) {
+      const sendAt = new Date(Date.now() + sendDelayMinutes(listId) * 60_000)
+      return await createAndConfirm({
+        draftId,
+        listId,
+        messageIds: sendMessages,
+        baseName,
+        sdate: formatLocal(sendAt, offset),
+        active,
+        facts: {
+          name: campaign.name,
+          listId,
+          listName,
+          wave: null,
+          waves: null,
+          expected: active,
+          approver,
+          sendAt: sendAt.toISOString(),
+          override: null,
+        },
+      })
+    }
+    return await createWaves({
       draftId,
       listId,
       messageId,
       baseName,
-      sdate: formatLocal(sendAt, offset),
+      range,
+      segments: waveSegs,
+      counts,
+      startFrom,
+      offset,
       active,
-      wave,
-      facts: {
-        name: sendName,
-        listId,
-        listName: names.get(listId) ?? null,
-        wave: wave?.wave ?? null,
-        waves: wave?.waves ?? null,
-        expected,
-        approver,
-        sendAt: sendAt.toISOString(),
-        override,
-      },
+      approver,
+      listName,
+      override,
+      startedAt,
     })
   } catch (err) {
-    // Nothing exists: refused before the create, or the new campaign is
-    // known to be deleted again after a read back that failed.
-    if (!createAsked || err instanceof ReadBackDeletedError) {
+    // Nothing exists: refused before the create, or every campaign made is
+    // known to be deleted again after ActiveCampaign failed to answer.
+    if (!createAsked || (err instanceof SendDeletedError && err.retryNow)) {
       await releaseApproveLock(lockKey).catch(e =>
         console.error(
           `[newsletter] releasing the approval lock for draft ${draftId} failed: ${e instanceof Error ? e.message : String(e)}`
@@ -3669,23 +6318,124 @@ export async function approveAndSend(
   }
 }
 
-/** The create and everything after it. Every failure here is a
- *  MaybeScheduledError unless the new campaign is known to be gone. */
-async function createAndConfirm(a: {
+/** A subject line A/B test's two halves as new messages on the list, made
+ *  from the draft's message as it is now (newsletter-ab.ts), each stamped
+ *  and read back like a card edit. Returns [subject half, preview half].
+ *  Messages alone send nothing: on any failure the ones made are deleted
+ *  again and the approval is refused, so it can be pressed again. */
+async function makeAbHalves(
+  msg: RawMessage,
+  listId: string,
+  test: AbTest
+): Promise<string[]> {
+  const halves = abVariants(
+    {
+      subject: msg.subject,
+      html: (msg.html ?? '').replace(MARKER_RE, ''),
+      text: msg.text ?? '',
+    },
+    test
+  )
+  if (typeof halves === 'string') throw new DraftProblemError([halves])
+  const made: string[] = []
+  try {
+    for (const half of [halves.subject, halves.preview]) {
+      const html =
+        `<!--aisafety-issue:${contentDigest(half.html)}-->` + half.html
+      const out = await v1('message_add', {
+        format: 'html',
+        subject: half.subject,
+        fromemail: msg.fromemail,
+        fromname: msg.fromname,
+        reply2: msg.reply2 || msg.fromemail,
+        priority: 3,
+        charset: 'utf-8',
+        encoding: 'quoted-printable',
+        htmlconstructor: 'editor',
+        html,
+        textconstructor: 'editor',
+        text: half.text,
+        [`p[${listId}]`]: listId,
+      })
+      const id = acId(String(out.id))
+      made.push(id)
+      const stored = await message(id)
+      const m = MARKER_RE.exec(stored.html ?? '')
+      if (
+        !m ||
+        m[1] !== contentDigest(stored.html ?? '') ||
+        stored.subject !== half.subject ||
+        (stored.text ?? '') !== half.text
+      )
+        throw new Error(`message ${id} didn’t read back as it was written`)
+    }
+    return made
+  } catch (err) {
+    const why = err instanceof Error ? err.message : String(err)
+    console.error(`[newsletter] making the A/B test's halves failed: ${why}`)
+    for (const id of made) {
+      await v1('message_delete', { id }).catch(e =>
+        console.error(
+          `[newsletter] deleting A/B half message ${id} failed: ${e instanceof Error ? e.message : String(e)}`
+        )
+      )
+    }
+    throw new DraftProblemError([
+      `the A/B test’s two halves couldn’t be made in ActiveCampaign (${why.slice(0, 160)}) – nothing was sent; try again in a minute`,
+    ])
+  }
+}
+
+/** Why a new A/B test campaign isn't the even split of its two halves, or
+ *  null when it is. */
+async function splitProblem(
+  campaignId: string,
+  live: RawCampaign,
+  messageIds: string[]
+): Promise<string | null> {
+  const c = live as RawCampaign & {
+    type?: string | null
+    split_type?: string | null
+    split_content?: string | number | null
+  }
+  if (c.type !== 'split') return `it came back as type ${String(c.type)}`
+  if (c.split_type !== 'even')
+    return `its split came back as ${String(c.split_type)}, not even`
+  if (String(c.split_content ?? '') !== '1')
+    return 'it would have sent the first half’s content to everyone'
+  try {
+    const stored = await campaignMessageIds(campaignId)
+    const want = [...messageIds].sort().join(',')
+    if ([...stored].sort().join(',') !== want)
+      return `its messages came back as ${stored.join(', ') || 'none'}, not ${messageIds.join(', ')}`
+  } catch (err) {
+    return `its messages couldn’t be read back (${err instanceof Error ? err.message.slice(0, 120) : String(err)})`
+  }
+  return null
+}
+
+/** campaign_create for one send — the whole list, or one wave (`segmentId`)
+ *  — then the read back of what ActiveCampaign stored: link tracking off, a
+ *  wave's segment kept, a status that sends. Throws a SendDeletedError when
+ *  it came back wrong (or, for a wave, unreadable) and was deleted at once,
+ *  and a MaybeScheduledError for anything else after the create: it may
+ *  exist. */
+async function createVerified(a: {
   draftId: string
   listId: string
-  messageId: string
-  baseName: string
+  /** One message, or a subject line A/B test's two halves (an even split). */
+  messageIds: string[]
   sdate: string
-  active: number | null
-  wave: WaveChoice | null
+  /** The wave's saved segment; null for the whole list. */
+  segmentId: string | null
   facts: ApprovalFacts
-}): Promise<ScheduledSend> {
+}): Promise<{ newId: string; live: RawCampaign }> {
   const { facts } = a
   let newId: string | null = null
   try {
+    const split = a.messageIds.length === 2
     const created = await v1answer('campaign_create', {
-      type: 'single',
+      type: split ? 'split' : 'single',
       name: facts.name,
       status: 1,
       public: 0,
@@ -3702,10 +6452,20 @@ async function createAndConfirm(a: {
       // A wave: the saved segment's id. AC keeps it as a hidden numeric
       // segment row that points at it (test sweep, 29 Sept 2026); read back
       // below, since without it the send would reach the whole list.
-      ...(a.wave ? { segmentid: a.wave.segmentId } : {}),
+      ...(a.segmentId ? { segmentid: a.segmentId } : {}),
       sdate: a.sdate,
       [`p[${a.listId}]`]: a.listId,
-      [`m[${a.messageId}]`]: 100,
+      // A/B test: each half to an even, random half of the list, its own
+      // content too (split_content 1: the preview lines differ), no winner.
+      // Probed on test list 5, 24 Nov 2026.
+      ...(split
+        ? {
+            split_type: 'even',
+            split_content: 1,
+            [`m[${a.messageIds[0]}]`]: 50,
+            [`m[${a.messageIds[1]}]`]: 50,
+          }
+        : { [`m[${a.messageIds[0]}]`]: 100 }),
     })
     if (Number(created.result_code) !== 1) {
       throw new Error(
@@ -3722,7 +6482,7 @@ async function createAndConfirm(a: {
     } catch (err) {
       // Unread, nobody knows whether ActiveCampaign kept the wave: a wave is
       // never left to go out, maybe to the whole list, unchecked.
-      if (a.wave) {
+      if (a.segmentId) {
         console.error(
           `[newsletter] reading back campaign ${newId} failed: ${err instanceof Error ? err.message : String(err)}`
         )
@@ -3745,64 +6505,87 @@ async function createAndConfirm(a: {
         facts
       )
     }
-    if (a.wave) {
-      const wrong = await segmentProblem(live.segmentid, a.wave.segmentId)
+    if (a.segmentId) {
+      const wrong = await segmentProblem(live.segmentid, a.segmentId)
       if (wrong) await deleteBadSend(newId, 'wave', wrong, facts)
+    }
+    if (split) {
+      const wrong = await splitProblem(newId, live, a.messageIds)
+      if (wrong) await deleteBadSend(newId, 'split', wrong, facts)
     }
     // '7' = ActiveCampaign holds the send for its compliance review. The
     // campaign exists and will go out once they approve it, so this counts as
-    // scheduled: the draft shell must go, or it could be approved a second time.
-    const held = live.status === '7'
-    if (live.status !== '1' && live.status !== '2' && !held) {
+    // scheduled.
+    if (live.status !== '1' && live.status !== '2' && live.status !== '7') {
       throw new Error(
         `the new campaign ${newId} has status ${statusLabel(live.status)} – check the ActiveCampaign dashboard`
       )
     }
+    return { newId, live }
+  } catch (err) {
+    if (err instanceof MaybeScheduledError || err instanceof SendDeletedError)
+      throw err
+    const reason = err instanceof Error ? err.message : String(err)
+    console.error(
+      `[newsletter] approval of draft ${a.draftId} by ${facts.approver} failed after campaign_create for “${facts.name}”${newId ? ` (campaign ${newId})` : ''}: ${reason}`
+    )
+    throw new MaybeScheduledError(
+      `It may have been scheduled anyway${newId ? ` (campaign ${newId}${facts.wave != null ? `, wave ${facts.wave}` : ''})` : facts.wave != null ? ` (wave ${facts.wave})` : ''}: something went wrong after ActiveCampaign was asked to schedule it. Don’t press Approve again – check Recent sends, which updates by itself.`,
+      newId,
+      facts
+    )
+  }
+}
 
+/** A whole-list send: the create, then the draft shell deleted, the send
+ *  time noted and the approval recorded. Every failure here is a
+ *  MaybeScheduledError unless the new campaign is known to be gone. */
+async function createAndConfirm(a: {
+  draftId: string
+  listId: string
+  messageIds: string[]
+  baseName: string
+  sdate: string
+  active: number | null
+  facts: ApprovalFacts
+}): Promise<ScheduledSend> {
+  const { facts } = a
+  const { newId, live } = await createVerified({
+    draftId: a.draftId,
+    listId: a.listId,
+    messageIds: a.messageIds,
+    sdate: a.sdate,
+    segmentId: null,
+    facts,
+  })
+  try {
+    // The campaign exists and will go out (or is held for ActiveCampaign's
+    // review, and goes once they approve it): the draft shell must go, or it
+    // could be approved a second time.
+    const held = live.status === '7'
     const notes: string[] = []
-    // The message now belongs to the sending campaign. After a whole-list
-    // send or the last wave the draft shell is noise (and harmless if it
-    // stays: the page shows it as already sent); before the last wave it is
-    // what the next wave is approved from.
-    const lastWave = a.wave == null || a.wave.wave === a.wave.waves
-    if (lastWave) {
-      try {
-        await v1('campaign_delete', { id: a.draftId })
-      } catch (err) {
-        console.error(
-          `[newsletter] deleting draft ${a.draftId} after approval failed: ${err instanceof Error ? err.message : String(err)}`
-        )
-        notes.push(
-          `The draft (campaign ${a.draftId}) couldn’t be deleted; it now shows as already sent.`
-        )
-      }
+    // The message now belongs to the sending campaign; the draft shell is
+    // noise (and harmless if it stays: the page shows it as already sent).
+    try {
+      await v1('campaign_delete', { id: a.draftId })
+    } catch (err) {
+      console.error(
+        `[newsletter] deleting draft ${a.draftId} after approval failed: ${err instanceof Error ? err.message : String(err)}`
+      )
+      notes.push(
+        `The draft (campaign ${a.draftId}) couldn’t be deleted; it now shows as already sent.`
+      )
     }
+    // Only a real send ends the hold on test copies' clicks: a practice send
+    // to a test list mustn't (newsletter-clicks.ts).
+    if (isRealList(a.listId))
+      notes.push(...(await noteFirstSend(a.baseName, facts.sendAt, newId)))
     if (isRealList(a.listId)) {
-      try {
-        await recordApproval({
-          campaignId: newId,
-          listId: a.listId,
-          name: facts.name,
-          baseName: a.baseName,
-          wave: facts.wave,
-          waves: facts.waves,
-          segmentId: a.wave?.segmentId ?? null,
-          expected: facts.expected,
-          approvedAt: new Date().toISOString(),
-          approver: facts.approver,
-          ...(facts.override ? { override: facts.override } : {}),
-        })
-      } catch (err) {
-        console.error(
-          `[newsletter] recording approval of campaign ${newId} failed: ${err instanceof Error ? err.message : String(err)}`
-        )
-        notes.push(
-          'The approval couldn’t be recorded for the send watcher, so it may flag this send as not approved here.'
-        )
-      }
+      const note = await recordFor(newId, a.listId, a.baseName, facts, null)
+      if (note) notes.push(note)
     }
     console.info(
-      `[newsletter] draft ${a.draftId} approved by ${facts.approver} → campaign ${newId} “${facts.name}” (${facts.expected ?? '?'} contacts) ${held ? 'held for ActiveCampaign review' : 'scheduled'} for ${live.sdate ?? a.sdate} on list ${a.listId}${lastWave ? '' : '; draft kept for the next wave'}`
+      `[newsletter] draft ${a.draftId} approved by ${facts.approver} → campaign ${newId} “${facts.name}”${a.messageIds.length === 2 ? ' (subject line A/B test, two halves)' : ''} (${facts.expected ?? '?'} contacts) ${held ? 'held for ActiveCampaign review' : 'scheduled'} for ${live.sdate ?? a.sdate} on list ${a.listId}`
     )
     return {
       ...facts,
@@ -3811,24 +6594,304 @@ async function createAndConfirm(a: {
       draftId: a.draftId,
       sdate: live.sdate ?? a.sdate,
       activeContacts: a.active,
-      segmentId: a.wave?.segmentId ?? null,
-      draftKept: !lastWave,
+      segmentId: null,
+      draftKept: false,
       sendingNow: live.status === '2',
+      scheduled: [],
       notes,
     }
   } catch (err) {
-    if (err instanceof MaybeScheduledError || err instanceof SendDeletedError)
-      throw err
     const reason = err instanceof Error ? err.message : String(err)
     console.error(
-      `[newsletter] approval of draft ${a.draftId} by ${facts.approver} failed after campaign_create${newId ? ` (campaign ${newId})` : ''}: ${reason}`
+      `[newsletter] approval of draft ${a.draftId} by ${facts.approver} failed after campaign_create (campaign ${newId}): ${reason}`
     )
     throw new MaybeScheduledError(
-      `It may have been scheduled anyway${newId ? ` (campaign ${newId})` : ''}: something went wrong after ActiveCampaign was asked to schedule it. Don’t press Approve again – check Recent sends, which updates by itself.`,
+      `It may have been scheduled anyway (campaign ${newId}): something went wrong after ActiveCampaign was asked to schedule it. Don’t press Approve again – check Recent sends, which updates by itself.`,
       newId,
       facts
     )
   }
+}
+
+/** Clicks on a test copy of the issue count from its first send on
+ *  (newsletter-clicks.ts); a later approval doesn't move that time. A
+ *  failure is a note: the send itself is fine. */
+async function noteFirstSend(
+  baseName: string,
+  sendAt: string,
+  campaignId: string
+): Promise<string[]> {
+  try {
+    await noteSendTime(baseName, Date.parse(sendAt))
+    return []
+  } catch (err) {
+    console.error(
+      `[newsletter] recording the send time of campaign ${campaignId} failed: ${err instanceof Error ? err.message : String(err)}`
+    )
+    return [
+      'The send time couldn’t be recorded, so if a test copy of this issue was sent, readers’ clicks may not be counted for up to 30 days.',
+    ]
+  }
+}
+
+/** Record a real-list approval for the send watcher; a note when that
+ *  fails (the send itself is fine, but the watcher may flag it). */
+async function recordFor(
+  campaignId: string,
+  listId: string,
+  baseName: string,
+  facts: ApprovalFacts,
+  segmentId: string | null
+): Promise<string | null> {
+  try {
+    await recordApproval({
+      campaignId,
+      listId,
+      name: facts.name,
+      baseName,
+      wave: facts.wave,
+      waves: facts.waves,
+      segmentId,
+      expected: facts.expected,
+      approvedAt: new Date().toISOString(),
+      approver: facts.approver,
+      ...(facts.override ? { override: facts.override } : {}),
+    })
+    return null
+  } catch (err) {
+    console.error(
+      `[newsletter] recording approval of campaign ${campaignId} failed: ${err instanceof Error ? err.message : String(err)}`
+    )
+    return facts.wave == null
+      ? 'The approval couldn’t be recorded for the send watcher, so it may flag this send as not approved here.'
+      : `The approval of wave ${facts.wave} couldn’t be recorded for the send watcher, so it may flag that wave as not approved here, and it can’t tell whether a typed reason covered it.`
+  }
+}
+
+/** One campaign an approval of waves has made, checked and recorded. */
+interface MadeWave {
+  slot: WaveSlot
+  facts: ApprovalFacts
+  segmentId: string
+  newId: string
+  live: RawCampaign
+}
+
+/** Approve once: make the campaign of every wave from `range.from` to the
+ *  last, timed by waveSchedule, each exactly as one wave was made before
+ *  (createVerified: same name, segment read back, tracking off, status 1)
+ *  and recorded for the send watcher as soon as it exists. The soonest is
+ *  made last, so every campaign made before it is a day or more away (ten
+ *  minutes on a test list) and can be deleted again well before it would
+ *  start. All or nothing: when one fails, or ActiveCampaign is too slow to
+ *  finish in time, every campaign made so far is deleted again (takeBack)
+ *  and the error says what is left, if anything. The draft stays. */
+async function createWaves(a: {
+  draftId: string
+  listId: string
+  messageId: string
+  baseName: string
+  range: WaveRange
+  segments: WaveSegment[]
+  counts: Array<number | null>
+  startFrom: number | null
+  offset: string
+  active: number | null
+  approver: string
+  listName: string | null
+  override: string | null
+  startedAt: number
+}): Promise<ScheduledSend> {
+  const { range } = a
+  const t = waveTiming(a.listId)
+  const plan = waveSchedule({
+    from: range.from,
+    waves: range.waves,
+    now: Date.now(),
+    notBefore: a.startFrom,
+    delayMs: t.delayMs,
+    spacingMs: t.spacingMs,
+  })
+  const made: MadeWave[] = []
+  const notes: string[] = []
+  // Any failure in here, whatever it is, takes back what was made.
+  try {
+    for (const planned of [...plan].reverse()) {
+      if (Date.now() - a.startedAt > PRESS_CREATE_BY_MS)
+        throw new TooSlowError(
+          `ActiveCampaign answered too slowly to schedule ${wavesLabel(range.from, range.waves)} in one go, so the approval stopped before wave ${planned.wave} and nothing goes out. Try again in a few minutes.`
+        )
+      // The first wave goes out its delay after its own create at the
+      // soonest: the later ones were made before it.
+      const slot =
+        planned.wave === range.from
+          ? {
+              ...planned,
+              startsAt: Math.max(planned.startsAt, Date.now() + t.delayMs),
+            }
+          : planned
+      const segment = a.segments.find(s => s.wave === slot.wave)
+      if (!segment) throw new Error(`wave ${slot.wave} has no segment`)
+      const facts: ApprovalFacts = {
+        name: waveCampaignName(a.baseName, slot.wave, range.waves),
+        listId: a.listId,
+        listName: a.listName,
+        wave: slot.wave,
+        waves: range.waves,
+        expected: a.counts[slot.wave - 1] ?? null,
+        approver: a.approver,
+        sendAt: new Date(slot.startsAt).toISOString(),
+        // The holds were on the first wave; the later ones wait for their
+        // own verdicts.
+        override: slot.wave === range.from ? a.override : null,
+      }
+      const one = await createVerified({
+        draftId: a.draftId,
+        listId: a.listId,
+        messageIds: [a.messageId],
+        sdate: formatLocal(new Date(slot.startsAt), a.offset),
+        segmentId: segment.segmentId,
+        facts,
+      })
+      made.push({ slot, facts, segmentId: segment.segmentId, ...one })
+      // Recorded as soon as it exists: the watcher calls a campaign with no
+      // record "not sent through the approval page" after three minutes.
+      if (isRealList(a.listId)) {
+        const note = await recordFor(
+          one.newId,
+          a.listId,
+          a.baseName,
+          facts,
+          segment.segmentId
+        )
+        if (note) notes.push(note)
+      }
+    }
+  } catch (err) {
+    throw await takeBack(made, a, err)
+  }
+  // Every wave is made and checked: nothing below is taken back, and
+  // anything going wrong here is said as "may have been scheduled".
+  try {
+    const soonest = [...made].reverse()
+    const first = soonest[0]
+    if (isRealList(a.listId))
+      notes.push(
+        ...(await noteFirstSend(a.baseName, first.facts.sendAt, first.newId))
+      )
+    const scheduled: ScheduledWave[] = soonest.map(m => ({
+      wave: m.slot.wave,
+      waves: range.waves,
+      campaignId: m.newId,
+      name: m.facts.name,
+      segmentId: m.segmentId,
+      expected: m.facts.expected,
+      sendAt: m.facts.sendAt,
+      sdate: m.live.sdate ?? formatLocal(new Date(m.slot.startsAt), a.offset),
+      held: m.live.status === '7',
+      sendingNow: m.live.status === '2',
+    }))
+    console.info(
+      `[newsletter] draft ${a.draftId} approved by ${a.approver} → ${wavesLabel(range.from, range.waves)} of “${a.baseName}” on list ${a.listId}: ${scheduled
+        .map(
+          s =>
+            `wave ${s.wave} campaign ${s.campaignId} (${s.expected ?? '?'} contacts) ${s.held ? 'held for ActiveCampaign review' : 'scheduled'} for ${s.sdate}`
+        )
+        .join('; ')}; draft kept until the last wave has gone`
+    )
+    return {
+      ...first.facts,
+      campaignId: first.newId,
+      held: first.live.status === '7',
+      draftId: a.draftId,
+      sdate: scheduled[0].sdate,
+      activeContacts: a.active,
+      segmentId: first.segmentId,
+      draftKept: true,
+      sendingNow: first.live.status === '2',
+      scheduled,
+      notes,
+    }
+  } catch (err) {
+    console.error(
+      `[newsletter] approval of draft ${a.draftId}: every wave was made, then: ${err instanceof Error ? err.message : String(err)}`
+    )
+    throw new MaybeScheduledError(
+      `${capitalize(wavesLabel(range.from, range.waves))} may have been scheduled: something went wrong after ActiveCampaign was asked to schedule them. Don’t press Approve again – check the issue and Recent sends, which update by themselves.`,
+      made[made.length - 1]?.newId ?? null,
+      made[made.length - 1]?.facts ?? null
+    )
+  }
+}
+
+/** An approval of waves failed part-way (`cause`): delete again every
+ *  campaign it made — none has started, the soonest is made last — through
+ *  the same path as the page's Cancel, and return the error to throw. When
+ *  every one is known to be gone, `cause` itself with that added (a
+ *  SendDeletedError keeps its class, so its lock rule; nothing goes out).
+ *  When one may still be there, a MaybeScheduledError that names it. */
+async function takeBack(
+  made: MadeWave[],
+  a: { draftId: string; range: WaveRange; baseName: string },
+  cause: unknown
+): Promise<Error> {
+  const left: Array<{ wave: number; id: string; startsAt: number }> = []
+  for (const m of made) {
+    const r = await deleteUnstarted(m.newId, ['1', '7'])
+    if (r.kind !== 'gone')
+      left.push({ wave: m.slot.wave, id: m.newId, startsAt: m.slot.startsAt })
+  }
+  forgetSharedCampaigns(made.map(m => m.newId))
+  const taken = made
+    .map(m => m.slot.wave)
+    .filter(w => !left.some(l => l.wave === w))
+  const what = wavesLabel(a.range.from, a.range.waves)
+  console.error(
+    `[newsletter] approval of ${what} of “${a.baseName}” (draft ${a.draftId}) failed part-way: ${cause instanceof Error ? cause.message : String(cause)}; ${
+      made.length === 0
+        ? 'nothing had been made yet'
+        : `took back ${taken.length ? waveList(taken) : 'nothing'}${left.length ? `, NOT ${left.map(l => `wave ${l.wave} (campaign ${l.id})`).join(', ')}` : ''}`
+    }`
+  )
+  const tookBack = taken.length
+    ? ` ${capitalize(waveList(taken))}, which this approval had already scheduled, ${taken.length === 1 ? 'was' : 'were'} canceled again.`
+    : ''
+  if (left.length === 0) {
+    if (cause instanceof SendDeletedError) {
+      const Same = cause.constructor as new (detail: string) => SendDeletedError
+      return new Same(`${cause.detail}${tookBack}`)
+    }
+    if (cause instanceof MaybeScheduledError)
+      return new MaybeScheduledError(
+        `${cause.detail}${tookBack}`,
+        cause.campaignId,
+        cause.facts
+      )
+    return new MaybeScheduledError(
+      `Something went wrong while approving ${what}, so the approval stopped.${tookBack} Don’t press Approve again – check Recent sends, which updates by itself.`,
+      null,
+      made[0]?.facts ?? null
+    )
+  }
+  const soonest = left.reduce((x, y) => (y.startsAt < x.startsAt ? y : x))
+  const stillThere = `${capitalize(waveList(left.map(l => l.wave)))} (campaign${left.length === 1 ? '' : 's'} ${left.map(l => l.id).join(', ')}) couldn’t be canceled again, so ${left.length === 1 ? 'it is' : 'they are'} still scheduled: cancel ${left.length === 1 ? 'it' : 'them'} on the newsletter page (or in ActiveCampaign) before ${formatUtc(new Date(soonest.startsAt))}.`
+  const why =
+    cause instanceof SendDeletedError || cause instanceof MaybeScheduledError
+      ? cause.detail
+      : `Something went wrong while approving ${what}.`
+  const facts =
+    cause instanceof MaybeScheduledError && cause.facts
+      ? cause.facts
+      : (made.find(m => m.newId === soonest.id)?.facts ?? null)
+  return new MaybeScheduledError(
+    `The approval of ${what} stopped part-way. ${why}${tookBack} ${stillThere}${
+      cause instanceof MaybeScheduledError
+        ? ''
+        : ' Don’t press Approve again until then.'
+    }`,
+    soonest.id,
+    facts
+  )
 }
 
 /** Why the campaign AC stored isn't the wave that was asked for, or null.
@@ -3863,7 +6926,7 @@ async function segmentProblem(
  *  couldn't be deleted. */
 async function deleteBadSend(
   campaignId: string,
-  kind: 'tracking' | 'wave' | 'unread',
+  kind: 'tracking' | 'wave' | 'unread' | 'split',
   why: string,
   facts: ApprovalFacts
 ): Promise<never> {
@@ -3882,7 +6945,7 @@ async function deleteBadSend(
   if (!gone) {
     throw new MaybeScheduledError(
       kind === 'unread'
-        ? `ActiveCampaign created campaign ${campaignId} for wave ${facts.wave}, but ${why}, so nobody knows whether it kept the wave, and it couldn’t be deleted either. Cancel it under Recent sends (or delete it in ActiveCampaign: Campaigns → ${campaignId}) before it sends, then approve the wave again.`
+        ? `ActiveCampaign created campaign ${campaignId} for wave ${facts.wave}, but ${why}, so nobody knows whether it kept the wave, and it couldn’t be deleted either. Cancel it under Recent sends (or delete it in ActiveCampaign: Campaigns → ${campaignId}) before it sends, then approve again.`
         : `ActiveCampaign created campaign ${campaignId} wrongly (${kind === 'wave' ? `the wave: ${why}, so it would go to the whole list` : why}), and it couldn’t be deleted. Delete it in ActiveCampaign now (Campaigns → ${campaignId}), before it sends.`,
       campaignId,
       facts
@@ -3890,7 +6953,11 @@ async function deleteBadSend(
   }
   if (kind === 'unread')
     throw new ReadBackDeletedError(
-      `ActiveCampaign created campaign ${campaignId} for wave ${facts.wave}, but it couldn’t be read back to check it kept the wave, so it was deleted at once. Nothing was sent, and the draft is still here: approve the wave again in a minute.`
+      `ActiveCampaign created campaign ${campaignId} for wave ${facts.wave}, but it couldn’t be read back to check it kept the wave, so it was deleted at once. Nothing was sent, and the draft is still here: approve again in a minute.`
+    )
+  if (kind === 'split')
+    throw new SplitDroppedError(
+      `ActiveCampaign didn’t keep the A/B test’s two halves on the new campaign ${campaignId} (${why}). It was deleted at once: nothing was sent, and the draft is still here. Tell Claude before trying again.`
     )
   if (kind === 'tracking')
     throw new LinkTrackingError(
@@ -3907,10 +6974,12 @@ async function deleteBadSend(
  *  the production site). */
 const ADMIN_PAGE_URL = 'https://aisafety.com/admin/newsletter'
 
-/** Email the owner about a real-list approval, or one that may have gone
+/** Email the team (Bryce and Rob, who may both press Approve since
+ *  10 December 2026) about a real-list approval, or one that may have gone
  *  out despite an error (`maybe`). The route sends only the `maybe` kind
  *  since 2 Oct 2026 (Bryce: no email for an ordinary approval). The admin
- *  mail script only ever delivers "digest" mail to the owner's own address.
+ *  mail script only ever delivers "team" mail to the team's work addresses,
+ *  with the owner's Gmail on Bcc.
  *  Best effort and never throws: the route runs it after answering, so the
  *  approval never waits on it. */
 export async function notifyApproval(
@@ -3924,11 +6993,7 @@ export async function notifyApproval(
     maybe,
     adminUrl: ADMIN_PAGE_URL,
   })
-  let sent = false
-  for (const owner of ROOT_ADMINS) {
-    if (await sendAdminMail('digest', owner.email, mail)) sent = true
-  }
-  return sent
+  return sendAdminMail('team', '', mail)
 }
 
 /* ─── Stop: cancel, pause, stop, resume ───────────────────────────────────
@@ -3983,8 +7048,14 @@ export interface StopResult {
   status: string
   by: string
   /** After a cancel: whether the draft is still there to approve it (or its
-   *  wave) again; null if that couldn't be read. */
+   *  waves) again; null if that couldn't be read. */
   draftWaiting: boolean | null
+  /** After canceling a wave: the later waves of the issue that hadn't
+   *  started, canceled with it (waves go in order), soonest first. */
+  alsoCanceled: Array<{ campaignId: string; wave: number }>
+  /** Later waves that may still go out — not canceled, or not readable —
+   *  and what to do; null when there are none. */
+  laterProblem: string | null
 }
 
 const ACTION_WORDS: Record<StopAction, { done: string; want: string[] }> = {
@@ -4075,51 +7146,51 @@ export async function stopSend(
       if (refusal) throw new StopRefusedError(refusal)
     }
 
-    // The call. No answer means it may or may not have happened.
-    let ok: boolean
-    try {
-      if (action === 'cancel') {
-        ok = Number((await v3delete(`campaigns/${id}/delete`)).succeeded) === 1
-        if (!ok) {
-          // v1's delete is the other route to the same thing — but only for
-          // a send that still hasn't started: AC may have refused because
-          // its scheduler got there first, and then Pause is the way.
-          const now = await readCampaign()
-          if (now && (now.status === '1' || now.status === '7'))
-            ok =
-              Number(
-                (await v1answer('campaign_delete', { id })).result_code
-              ) === 1
-        }
-      } else {
+    // The call, then what ActiveCampaign has now. No answer means it may or
+    // may not have happened.
+    let after: RawCampaign | null
+    if (action === 'cancel') {
+      const r = await deleteUnstarted(id, ['1', '7'])
+      if (r.kind === 'unclear') {
+        console.error(
+          `[newsletter] cancel of campaign ${id} by ${by}: ${r.step === 'delete' ? 'no clear answer' : 'no read back'}: ${r.error}`
+        )
+        throw new StopFailedError(
+          r.step === 'delete'
+            ? `No clear answer from ActiveCampaign, so campaign ${id} may or may not have been canceled. Recent sends updates by itself; if it is still going, press again or do it in ActiveCampaign (Campaigns → ${id}).`
+            : `ActiveCampaign ${r.accepted ? 'accepted' : 'refused'} the cancel, but campaign ${id} couldn’t be read back. Recent sends updates by itself: check it there.`,
+          true
+        )
+      }
+      after = r.kind === 'gone' ? null : { ...before, status: r.status }
+    } else {
+      let ok: boolean
+      try {
         const answer = await v3put<Record<string, unknown>>(
           `campaigns/${id}/${action}`,
           {}
         )
         ok = Number(answer.succeeded) === 1
+      } catch (err) {
+        console.error(
+          `[newsletter] ${action} of campaign ${id} by ${by}: no clear answer: ${err instanceof Error ? err.message : String(err)}`
+        )
+        throw new StopFailedError(
+          `No clear answer from ActiveCampaign, so campaign ${id} may or may not have been ${ACTION_WORDS[action].done}. Recent sends updates by itself; if it is still going, press again or do it in ActiveCampaign (Campaigns → ${id}).`,
+          true
+        )
       }
-    } catch (err) {
-      console.error(
-        `[newsletter] ${action} of campaign ${id} by ${by}: no clear answer: ${err instanceof Error ? err.message : String(err)}`
-      )
-      throw new StopFailedError(
-        `No clear answer from ActiveCampaign, so campaign ${id} may or may not have been ${ACTION_WORDS[action].done}. Recent sends updates by itself; if it is still going, press again or do it in ActiveCampaign (Campaigns → ${id}).`,
-        true
-      )
-    }
-
-    // What ActiveCampaign has now.
-    let after: RawCampaign | null
-    try {
-      after = await readCampaign()
-    } catch (err) {
-      console.error(
-        `[newsletter] reading campaign ${id} after ${action} failed: ${err instanceof Error ? err.message : String(err)}`
-      )
-      throw new StopFailedError(
-        `ActiveCampaign ${ok ? 'accepted' : 'refused'} the ${action}, but campaign ${id} couldn’t be read back. Recent sends updates by itself: check it there.`,
-        true
-      )
+      try {
+        after = await readCampaign()
+      } catch (err) {
+        console.error(
+          `[newsletter] reading campaign ${id} after ${action} failed: ${err instanceof Error ? err.message : String(err)}`
+        )
+        throw new StopFailedError(
+          `ActiveCampaign ${ok ? 'accepted' : 'refused'} the ${action}, but campaign ${id} couldn’t be read back. Recent sends updates by itself: check it there.`,
+          true
+        )
+      }
     }
     const done =
       action === 'cancel'
@@ -4141,11 +7212,18 @@ export async function stopSend(
       )
     }
 
-    // A canceled send reached nobody: its approval may be pressed again
-    // straight away (the issue's lock would otherwise hold for 15 minutes).
+    // A canceled wave takes the later ones of its issue with it: they can't
+    // go out of order. Then the issue's approval may be pressed again
+    // straight away (its lock would otherwise hold for 15 minutes).
     let draftWaiting: boolean | null = null
+    let later: Awaited<ReturnType<typeof cancelLaterWaves>> = {
+      alsoCanceled: [],
+      laterProblem: null,
+    }
     if (action === 'cancel') {
       const baseName = baseIssueName(before.name)
+      const w = waveOf(before.name)
+      if (w) later = await cancelLaterWaves(baseName, w.wave, listIds[0], by)
       await releaseApproveLock(approveLockKey(listIds[0], baseName)).catch(
         err =>
           console.warn(
@@ -4161,7 +7239,237 @@ export async function stopSend(
       status: after ? statusLabel(after.status) : 'deleted',
       by,
       draftWaiting,
+      ...later,
     }
+  } finally {
+    forgetSharedCampaigns([id])
+    await releaseStopLock(lockKey)
+  }
+}
+
+/** What deleting a campaign that hasn't started came to: `gone` (read back:
+ *  not there), `kept` (still there with this status: ActiveCampaign refused,
+ *  or it started first), or `unclear` (no answer from the delete or the
+ *  read back: it may or may not be gone). */
+type DeleteResult =
+  | { kind: 'gone' }
+  | { kind: 'kept'; status: string; accepted: boolean }
+  | {
+      kind: 'unclear'
+      step: 'delete' | 'readback'
+      accepted: boolean
+      error: string
+    }
+
+/** Delete a campaign that hasn't started sending. The page's Cancel, the
+ *  take-back of an approval that failed part-way and the send watcher all
+ *  come here: v3 DELETE first; when ActiveCampaign refuses while the
+ *  campaign still has a status in `allow` (1 scheduled, 7 held), v1
+ *  campaign_delete, the other route to the same thing (both proven on
+ *  scheduled campaigns, 29 Sept 2026); then a read back, which alone says
+ *  whether it is gone. AC's DELETE refuses a campaign that is sending and
+ *  v1 is only tried on a status in `allow`, so a send that started first is
+ *  left alone ('kept': pause it instead). Never throws for ActiveCampaign's
+ *  answers. */
+async function deleteUnstarted(
+  id: string,
+  allow: string[],
+  limits: CallLimits = {}
+): Promise<DeleteResult> {
+  const read = () =>
+    v3<{ campaign?: RawCampaign }>(`campaigns/${acId(id)}`, limits)
+      .then(d => d.campaign ?? null)
+      .catch((err: Error) => {
+        if (/: 404 /.test(err.message)) return null
+        throw err
+      })
+  const text = (err: unknown) =>
+    err instanceof Error ? err.message : String(err)
+  let accepted = false
+  try {
+    accepted =
+      Number(
+        (await v3delete(`campaigns/${acId(id)}/delete`, limits)).succeeded
+      ) === 1
+    if (!accepted) {
+      const now = await read()
+      if (now && allow.includes(String(now.status)))
+        accepted =
+          Number(
+            (await v1answer('campaign_delete', { id }, limits)).result_code
+          ) === 1
+    }
+  } catch (err) {
+    return { kind: 'unclear', step: 'delete', accepted, error: text(err) }
+  }
+  let after: RawCampaign | null
+  try {
+    after = await read()
+  } catch (err) {
+    return { kind: 'unclear', step: 'readback', accepted, error: text(err) }
+  }
+  return after == null
+    ? { kind: 'gone' }
+    : { kind: 'kept', status: String(after.status), accepted }
+}
+
+/** After wave `wave` of an issue was canceled: cancel every later wave of it
+ *  on the list that hasn't started (scheduled or held), each under its own
+ *  stop lock, through deleteUnstarted. What couldn't be done is said in
+ *  `laterProblem`. */
+async function cancelLaterWaves(
+  baseName: string,
+  wave: number,
+  listId: string,
+  by: string
+): Promise<Pick<StopResult, 'alsoCanceled' | 'laterProblem'>> {
+  const alsoCanceled: StopResult['alsoCanceled'] = []
+  const problems: string[] = []
+  let later: RawCampaign[]
+  let lists: Array<string[] | null>
+  try {
+    later = (await allCampaigns({ fresh: true }))
+      .filter(
+        c =>
+          baseIssueName(c.name) === baseName &&
+          (waveOf(c.name)?.wave ?? 0) > wave &&
+          (c.status === '1' || c.status === '7')
+      )
+      .sort((a, b) => waveOf(a.name)!.wave - waveOf(b.name)!.wave)
+    lists = await mapLimit(later, 3, c =>
+      campaignListIds(c.id).catch(() => null)
+    )
+  } catch (err) {
+    console.error(
+      `[newsletter] reading the later waves of “${baseName}” after a cancel failed: ${err instanceof Error ? err.message : String(err)}`
+    )
+    return {
+      alsoCanceled,
+      laterProblem:
+        'The later waves of this issue couldn’t be read just now, so any still scheduled are still scheduled: cancel them too under Recent sends.',
+    }
+  }
+  for (const [i, c] of later.entries()) {
+    const l = lists[i]
+    const n = waveOf(c.name)!.wave
+    if (l == null) {
+      problems.push(`wave ${n} (campaign ${c.id}) couldn’t be checked`)
+      continue
+    }
+    if (l.length !== 1 || l[0] !== listId) continue
+    const lockKey = `${STOP_LOCK_PREFIX}${c.id}`
+    if (!(await claimStopLock(lockKey))) {
+      problems.push(
+        `wave ${n} (campaign ${c.id}) is being changed by another press`
+      )
+      continue
+    }
+    try {
+      const r = await deleteUnstarted(c.id, ['1', '7'])
+      console.info(
+        `[newsletter] campaign ${c.id} “${c.name}” canceled with an earlier wave by ${by}: ${r.kind === 'gone' ? 'deleted' : `NOT deleted (${r.kind})`}`
+      )
+      if (r.kind === 'gone') alsoCanceled.push({ campaignId: c.id, wave: n })
+      else
+        problems.push(
+          r.kind === 'kept'
+            ? `wave ${n} (campaign ${c.id}) is ${statusLabel(r.status)} and wasn’t canceled`
+            : `wave ${n} (campaign ${c.id}) may or may not have been canceled (no clear answer)`
+        )
+    } finally {
+      forgetSharedCampaigns([c.id])
+      await releaseStopLock(lockKey)
+    }
+  }
+  return {
+    alsoCanceled,
+    laterProblem: problems.length
+      ? `${capitalize(problems.join('; '))}: cancel ${problems.length === 1 ? 'it' : 'them'} under Recent sends, or ${problems.length === 1 ? 'it goes' : 'they go'} out without the earlier wave.`
+      : null,
+  }
+}
+
+/** What the send watcher's cancel came to. */
+export type WatcherCancel =
+  | { outcome: 'canceled' }
+  | { outcome: 'gone' }
+  | { outcome: 'started'; status: string }
+  | { outcome: 'busy' }
+  | { outcome: 'refused'; detail: string }
+  | { outcome: 'unclear'; detail: string }
+
+/** The send watcher cancels a scheduled wave that must not go out (a red
+ *  verdict, or none, on a wave before it). Narrower than the page's Cancel:
+ *  only a campaign still scheduled (status 1; a held one is left for the
+ *  page, a started one is never touched), only the one the watcher named —
+ *  still on `listId` alone, still called `name` — under the same stop lock
+ *  and through the same delete as the page's, inside the watcher's
+ *  `limits`. It leaves the approval lock alone: an approval running now
+ *  keeps it. */
+export async function cancelScheduledWave(
+  campaignId: string,
+  expect: { listId: string; name: string },
+  opts: { by: string; limits: CallLimits }
+): Promise<WatcherCancel> {
+  const id = acId(campaignId)
+  const lockKey = `${STOP_LOCK_PREFIX}${id}`
+  if (!(await claimStopLock(lockKey))) return { outcome: 'busy' }
+  try {
+    const gone = (err: Error) => {
+      if (/: 404 /.test(err.message)) return null
+      throw err
+    }
+    let before: RawCampaign | null
+    let listIds: string[] | null
+    try {
+      ;[before, listIds] = await Promise.all([
+        v3<{ campaign?: RawCampaign }>(`campaigns/${id}`, opts.limits)
+          .then(d => d.campaign ?? null)
+          .catch(gone),
+        campaignListIds(id, opts.limits).catch(gone),
+      ])
+    } catch (err) {
+      return {
+        outcome: 'unclear',
+        detail: `it couldn’t be read (${err instanceof Error ? err.message.slice(0, 120) : String(err)})`,
+      }
+    }
+    if (!before || !listIds) return { outcome: 'gone' }
+    if (
+      before.name !== expect.name ||
+      listIds.length !== 1 ||
+      listIds[0] !== expect.listId
+    )
+      return {
+        outcome: 'refused',
+        detail: `campaign ${id} isn’t “${expect.name}” on list ${expect.listId} any more`,
+      }
+    const status = String(before.status)
+    if (status === '7')
+      return {
+        outcome: 'refused',
+        detail:
+          'it is held for ActiveCampaign’s review, and only scheduled waves are canceled automatically',
+      }
+    if (status !== '1') return { outcome: 'started', status }
+    const r = await deleteUnstarted(id, ['1'], opts.limits)
+    console.info(
+      `[newsletter] campaign ${id} “${before.name}” cancel by ${opts.by}: ${r.kind === 'gone' ? 'deleted' : `NOT deleted (${r.kind})`}`
+    )
+    if (r.kind === 'gone') return { outcome: 'canceled' }
+    if (r.kind === 'unclear')
+      return {
+        outcome: 'unclear',
+        detail: `no clear answer from ActiveCampaign (${r.error.slice(0, 120)})`,
+      }
+    if (r.status === '1')
+      return { outcome: 'refused', detail: 'ActiveCampaign didn’t delete it' }
+    if (r.status === '7')
+      return {
+        outcome: 'refused',
+        detail: 'it went into ActiveCampaign’s review instead',
+      }
+    return { outcome: 'started', status: r.status }
   } finally {
     forgetSharedCampaigns([id])
     await releaseStopLock(lockKey)

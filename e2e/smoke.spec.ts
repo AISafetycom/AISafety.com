@@ -34,21 +34,63 @@ function findPublicPages(dir = APP_DIR, route = ''): string[] {
   return pages.sort()
 }
 
-const PUBLIC_PAGES = findPublicPages()
+// Retired pages whose code is kept for a rebuild. next.config.ts redirects
+// them, so they're checked for the redirect instead of rendered.
+const RETIRED_PAGES: Record<string, string> = { '/projects': '/about' }
+
+const PUBLIC_PAGES = findPublicPages().filter(p => !(p in RETIRED_PAGES))
 
 // The resource pages (src/lib/site-pages.ts) get extra checks on their data.
-const RESOURCE_PAGES: string[] = Object.values(SITE_PAGES).map(p => p.path)
+const RESOURCE_PAGES: string[] = Object.values(SITE_PAGES)
+  .map(p => p.path)
+  .filter(p => !(p in RETIRED_PAGES))
 
 // Resource pages whose main content is a list of listings that link out.
-// The map draws logos instead, volunteer projects name a contact person
-// rather than linking anywhere, and the donation guide is prose.
+// The map draws logos instead, and the donation guide is prose.
 const LISTING_PAGES = RESOURCE_PAGES.filter(
-  p => !['/map', '/projects', '/donation-guide'].includes(p)
+  p => !['/map', '/donation-guide'].includes(p)
 )
 
 // Every outbound listing link carries the site's UTM tags (src/lib/utm.ts),
-// so this selector finds listing cards without depending on class names.
-const LISTING_LINK = 'a[href*="utm_source=aisafety.com"]'
+// so this selector finds listing cards without depending on class names. The
+// callcongress.ai banner's link is tagged too and sits in every page's HTML,
+// hidden unless the visitor is in the USA (src/components/CallBanner.tsx), so
+// it is left out.
+const LISTING_LINK =
+  'a[href*="utm_source=aisafety.com"]:not([href*="utm_campaign=call-banner"])'
+
+// Links to the site's own forms, channels and files, and the credits the
+// communities map draws, are not visits sent to another organization, so
+// they stay untagged. Everything else that leaves aisafety.com must carry
+// the UTM tags.
+const OWN_DESTINATIONS = [
+  'airtable.com', // suggestion, correction and feedback forms, shared views
+  'discord.gg', // invites to the site's own Discord servers
+  'every.org', // the site's own donation page (footer)
+  'app.notion.com', // the hackathon's own project list
+  'creativecommons.org', // the Data API's license, linked by its exact URL
+  'public.blob.vercel-storage.com', // the site's own files (press kit)
+  'mapbox.com', // the communities map's attribution, drawn by Mapbox
+  'openstreetmap.org', // the same attribution
+]
+
+/** Outbound links on the page without the site's UTM tags. A link that
+ *  slips through (a new page, a new component) fails here instead of
+ *  quietly sending visitors to an org as unattributed traffic. */
+async function untaggedOutboundLinks(page: Page): Promise<string[]> {
+  const hrefs = await page
+    .locator('a[href^="http"]')
+    .evaluateAll(links => links.map(a => a.getAttribute('href') ?? ''))
+  return hrefs.filter(href => {
+    const { hostname, searchParams } = new URL(href)
+    const host = hostname.replace(/^www\./, '')
+    if (host === 'aisafety.com' || host === 'localhost') return false
+    if (OWN_DESTINATIONS.some(d => host === d || host.endsWith(`.${d}`))) {
+      return false
+    }
+    return searchParams.get('utm_source') !== 'aisafety.com'
+  })
+}
 
 /** Collect uncaught exceptions and console errors (hydration mismatches,
  *  failed renders, broken imports all surface here in a production build). */
@@ -103,10 +145,11 @@ test.describe('public pages', () => {
       if (LISTING_PAGES.includes(path)) {
         await expect(page.locator(LISTING_LINK).first()).toBeVisible()
         expect(await page.locator(LISTING_LINK).count()).toBeGreaterThan(3)
-      }
-      if (path === '/projects') {
-        // One <h3> per project card.
-        expect(await page.locator('h3').count()).toBeGreaterThan(3)
+        // A card's link is its title alone, in a list item, so screen readers
+        // get a short link name and a list they can move through (#812).
+        expect(
+          await page.locator(`li h3 ${LISTING_LINK}`).count()
+        ).toBeGreaterThan(3)
       }
       if (path === '/map') {
         // The D3 map draws one <image> per organization logo.
@@ -119,6 +162,67 @@ test.describe('public pages', () => {
       await page.waitForLoadState('load')
       await page.waitForTimeout(1000)
       expect(errors).toEqual([])
+      expect(await untaggedOutboundLinks(page)).toEqual([])
+    })
+  }
+})
+
+test.describe('communities map', () => {
+  test('/communities still works in a browser without WebGL', async ({
+    page,
+  }) => {
+    // A browser with WebGL switched off (a Brave user, 7 December 2026) made
+    // Mapbox throw, and the uncaught error replaced the whole page with
+    // "This page couldn't load". Here the browser hands out no WebGL at all.
+    await page.addInitScript(() => {
+      const getContext = HTMLCanvasElement.prototype.getContext
+      HTMLCanvasElement.prototype.getContext = function (
+        this: HTMLCanvasElement,
+        type: string,
+        ...rest: unknown[]
+      ) {
+        if (type.startsWith('webgl')) return null
+        return (getContext as (...args: unknown[]) => unknown).call(
+          this,
+          type,
+          ...rest
+        )
+      } as typeof getContext
+    })
+    const pageErrors: string[] = []
+    page.on('pageerror', error => pageErrors.push(error.message))
+
+    await page.goto('/communities')
+    await expect(page.getByText('The map needs WebGL')).toBeVisible()
+    await expect(page.locator('h1').first()).toHaveText('Communities')
+    expect(await page.locator(LISTING_LINK).count()).toBeGreaterThan(3)
+    expect(pageErrors).toEqual([])
+  })
+})
+
+test.describe('site search', () => {
+  test('results that link to other sites carry the UTM tags', async ({
+    page,
+  }) => {
+    await page.goto('/training')
+    await page.getByRole('button', { name: 'Search', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: 'Search AISafety.com' })
+    await dialog.locator('input').fill('fellowship')
+    // Results are listings, most of them on other sites.
+    const results = dialog.locator('a[data-result-index]')
+    await expect(results.first()).toBeVisible()
+    expect(
+      await dialog.locator('a[data-result-index][href^="http"]').count()
+    ).toBeGreaterThan(3)
+    expect(await untaggedOutboundLinks(page)).toEqual([])
+  })
+})
+
+test.describe('retired pages', () => {
+  for (const [path, target] of Object.entries(RETIRED_PAGES)) {
+    test(`${path} redirects to ${target}`, async ({ page }) => {
+      await page.goto(path)
+      expect(new URL(page.url()).pathname).toBe(target)
     })
   }
 })
@@ -175,9 +279,16 @@ test.describe('routing', () => {
       .sort()
     expect(listed).toEqual(expect.arrayContaining(RESOURCE_PAGES))
     // The sitemap is curated (some pages are unlisted on purpose), but
-    // everything in it must be a page that exists.
+    // everything in it must be a page that exists. A page of a dynamic route
+    // (a newsletter's past issues, listed once it has one) isn't in the scan,
+    // so it must answer instead.
     for (const path of listed) {
-      expect(PUBLIC_PAGES, `${path} is in the sitemap`).toContain(path)
+      if (PUBLIC_PAGES.includes(path)) continue
+      expect(path, `${path} is in the sitemap`).toMatch(
+        /^\/newsletter\/[a-z]+$/
+      )
+      const page = await request.get(path)
+      expect(page.status(), `${path} is in the sitemap`).toBe(200)
     }
   })
 

@@ -4,9 +4,14 @@ import PageHeader from '@/components/PageHeader'
 import { getEvents } from '@/lib/data/events'
 import EventsClient from './EventsClient'
 import { pageMetadata } from '@/lib/page-metadata'
+import { feedPath } from '@/lib/newsletter-archive'
+import { WEB_NEWSLETTERS } from '@/lib/newsletter-web'
 import { SITE_PAGES } from '@/lib/site-pages'
 
-export const metadata = pageMetadata(SITE_PAGES.events)
+export const metadata = pageMetadata(SITE_PAGES.events, {
+  url: feedPath('events'),
+  title: WEB_NEWSLETTERS.events.sender,
+})
 
 export default async function EventsPage() {
   const [events, lastUpdated] = await Promise.all([
@@ -20,18 +25,20 @@ export default async function EventsPage() {
         title="Events"
         lastUpdatedIso={lastUpdated.lastUpdated}
         newsletter
+        newsletterKey="events"
+        newsletterHeading="Get a weekly summary of all new events"
         newsletterTrackingPage="Events"
         description={
           <>
             Find{' '}
-            <span className="color-teal-bright-300">
+            <span className="color-teal-300">
               conferences, talks, workshops, meetups, and competitions
             </span>{' '}
             in AI safety, both online and in person.
           </>
         }
       >
-        <Link href="/training" className="paragraph-small color-teal-300">
+        <Link href="/training" className="paragraph-small color-teal-grey-300">
           For fellowships, bootcamps, and courses go to{' '}
           <span className="color-white">Training programs</span>&nbsp;&rarr;
         </Link>

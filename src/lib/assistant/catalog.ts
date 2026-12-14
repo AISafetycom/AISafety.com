@@ -1,11 +1,10 @@
 import { getJobs } from '@/lib/data/jobs'
 import { getFunders } from '@/lib/data/funding'
-import { isAcceptingApplications } from '@/lib/funding-status'
+import { applicationLabel } from '@/lib/funding-meta'
 import { getAdvisors } from '@/lib/data/advisors'
 import { getCommunities } from '@/lib/data/communities'
 import { getCourses } from '@/lib/data/self-study'
 import { getFounderResources } from '@/lib/data/founders'
-import { getProjects } from '@/lib/data/projects'
 import { getMediaChannels } from '@/lib/data/media-channels'
 import { getMapData } from '@/lib/data/map'
 import { mapAreaFor } from '@/lib/data/map-areas'
@@ -100,7 +99,6 @@ export async function buildCatalog(): Promise<Catalog> {
     communities,
     courses,
     founders,
-    projects,
     mediaChannels,
     mapData,
     events,
@@ -113,7 +111,6 @@ export async function buildCatalog(): Promise<Catalog> {
     getCommunities(),
     getCourses(),
     getFounderResources(),
-    getProjects(),
     getMediaChannels(),
     getMapData(),
     getEvents(),
@@ -139,9 +136,16 @@ export async function buildCatalog(): Promise<Catalog> {
       meta: compact({
         skillSet: j.skillSet,
         minimumExperience: j.minimumExperience,
+        // Mirrors the /jobs card: "Undergraduate degree or less" is the
+        // no-op baseline the card hides, so only higher degrees are kept.
+        requiredDegree:
+          j.requiredDegree !== 'Undergraduate degree or less'
+            ? j.requiredDegree
+            : null,
         roleType: j.roleType,
         workLocation: j.workLocation,
         location: j.location,
+        salary: j.salary,
         datePublished: j.datePublished,
       }),
     })
@@ -160,18 +164,25 @@ export async function buildCatalog(): Promise<Catalog> {
       lastModified: f.lastModified ?? undefined,
       meta: compact({
         type: f.type,
-        recipientType: f.recipientType,
-        acceptingApplications: f.acceptingApplications,
-        // The open and closed display wordings share substrings ("Not
-        // accepting applications" contains "accepting applications";
-        // "applications" appears in every state), so a substring filter
-        // on the field above can't separate open from closed — filter on
-        // this token instead.
-        applicationStatus: f.acceptingApplications
-          ? isAcceptingApplications(f.acceptingApplications)
+        // The card's status line, word for word ("Applications close 31 Oct
+        // 2026", "Invite only, no applications").
+        applications: applicationLabel(f.applicationStatus, f.deadline),
+        // The status lines share words ("Not currently accepting
+        // applications" contains "accepting applications"), so a substring
+        // filter on the line above can't separate open from closed: filter
+        // on this token instead. Both closed statuses are "Closed"; the line
+        // above says which. A passed Deadline already reads as closed here
+        // (getFunders resolves it).
+        applicationStatus: f.applicationStatus
+          ? f.applicationStatus === 'Applications open'
             ? 'Open'
             : 'Closed'
           : null,
+        // The closing day (YYYY-MM-DD) of an open funder; none means rolling.
+        deadline:
+          f.applicationStatus === 'Applications open' ? f.deadline : null,
+        whoCanApply: f.whoCanApply.join(', '),
+        grantSize: f.grantSize,
       }),
       featured: isFeatured(f),
     })
@@ -189,7 +200,9 @@ export async function buildCatalog(): Promise<Catalog> {
       dateAdded: a.dateAdded ?? undefined,
       lastModified: a.lastModified ?? undefined,
       meta: compact({
-        focus: a.focus,
+        whoItsFor: a.whoItsFor.join(', '),
+        focusAreas: a.focusAreas.join(', '),
+        applications: a.applications,
         status: a.status,
       }),
       featured: isFeatured(a),
@@ -211,7 +224,7 @@ export async function buildCatalog(): Promise<Catalog> {
       longitude: c.longitude ?? undefined,
       meta: compact({
         platform: c.platformText,
-        type: c.type.join(', '),
+        type: c.scope,
         activityLevel: c.activityLevel,
         focus: c.focus,
         location: c.location,
@@ -259,25 +272,6 @@ export async function buildCatalog(): Promise<Catalog> {
     })
   }
 
-  for (const p of projects) {
-    listings.push({
-      id: `project:${p.id}`,
-      type: 'project',
-      name: p.name,
-      description: clamp(p.description, 280),
-      details: p.descriptionLong?.trim() || undefined,
-      url: p.email ? `mailto:${p.email}` : '#',
-      pageUrl: '/projects',
-      dateAdded: p.dateAdded ?? undefined,
-      lastModified: p.lastModified ?? undefined,
-      meta: compact({
-        status: p.status,
-        contact: p.contact,
-      }),
-      featured: isFeatured(p),
-    })
-  }
-
   for (const m of mediaChannels) {
     listings.push({
       id: `media-channel:${m.id}`,
@@ -311,9 +305,10 @@ export async function buildCatalog(): Promise<Catalog> {
       meta: compact({
         category: o.category,
         // Named region the org's logo sits in on /map — decided by its FIRST
-        // category only. Lets the model answer "what's in Advocacy Anchorage"
+        // category only (or the Graveyard, when its Status says it shut
+        // down). Lets the model answer "what's in Advocacy Anchorage"
         // without mistaking every org tagged Advocacy for one drawn there.
-        mapArea: mapAreaFor(o.category),
+        mapArea: mapAreaFor(o.category, o.status),
         status: o.status,
         scale: o.scale,
         // Acronym/short name (e.g. "AED", "MIRI") so users can search the org

@@ -1,23 +1,45 @@
 'use client'
 
-import { useState, useMemo, useRef, useLayoutEffect, useEffect } from 'react'
+import {
+  Suspense,
+  useCallback,
+  useEffect,
+  useState,
+  useMemo,
+  useRef,
+  useLayoutEffect,
+  type Dispatch,
+  type SetStateAction,
+} from 'react'
+import { useSearchParams } from 'next/navigation'
+import { flushSync } from 'react-dom'
 import FilterBar from '@/components/FilterBar'
 import FilterDropdown from '@/components/FilterDropdown'
 import ListingCard from '@/components/ListingCard'
+import FeaturedCard from '@/components/FeaturedCard'
 import ContributeButtons from '@/components/ContributeButtons'
+import Tabs from '@/components/Tabs'
+import StickyBar, { scrollToAnchor } from '@/components/StickyBar'
 import { Community } from '@/lib/data/communities'
+import {
+  inTab,
+  SHOW_ONLINE_EVENT,
+  type CommunityTab,
+} from '@/lib/community-tabs'
+import { trackViewSwitch } from '@/lib/analytics'
 import { filterItems, optionCounts } from '@/lib/filter-counts'
 import { withUtm } from '@/lib/utm'
 import { gridListings, placementsById } from '@/lib/placements'
-import { communityCardProps } from './card'
+import { communityCardProps, communityMeta } from './card'
+import { coveredCountries, locationCountries } from './location'
 
 interface CommunitiesClientProps {
   communities: Community[]
 }
 
-// Filter options based on Airtable data
+// Filter options based on Airtable data. Platform is an Online filter, so it
+// leaves out In person: the Local tab is where in-person groups are.
 const platformOptions = [
-  'Local',
   'Discord',
   'Facebook',
   'Forum',
@@ -34,16 +56,137 @@ const focusOptions = ['Main focus is AI safety', 'Partial focus on AI safety']
 // No search box on this page, so every community passes the base filter.
 const allPass = () => true
 
+// The tab names as visitors see them, also what a tab switch is recorded as.
+const TAB_LABELS: Record<CommunityTab, string> = {
+  online: 'Online',
+  local: 'Local',
+}
+
+// "Local" writes ?view=local so the local set has a shareable URL; "Online"
+// is the default and keeps the bare URL. replaceState (not push) so
+// switching never stacks history entries; history.state is passed through
+// untouched because Next.js keeps its routing internals there. Same as the
+// /events and /training tabs.
+function syncViewParam(next: CommunityTab) {
+  const url = new URL(window.location.href)
+  if (next === 'local') url.searchParams.set('view', next)
+  else url.searchParams.delete('view')
+  window.history.replaceState(window.history.state, '', url)
+}
+
+// Mirrors the URL back into state — reactively, not just on mount, because a
+// soft navigation can rewrite the query string without remounting the page
+// (clicking the nav's link for this page strips ?view=). Its own
+// null-rendering leaf behind a Suspense boundary so useSearchParams doesn't
+// bail the statically-generated page out to client rendering. Layout effect
+// so a shared link swaps sets before first paint.
+function ViewParamSync({ onView }: { onView: (view: string | null) => void }) {
+  const view = useSearchParams().get('view')
+  useLayoutEffect(() => {
+    onView(view)
+  }, [view, onView])
+  return null
+}
+
 export default function CommunitiesClient({
   communities,
 }: CommunitiesClientProps) {
+  // Online first: the map above already shows the local groups, and most
+  // visitors who open a community from the list below open an online one.
+  const [tab, setTab] = useState<CommunityTab>('online')
   const [platformFilters, setPlatformFilters] = useState<string[]>([])
   const [activityFilters, setActivityFilters] = useState<string[]>([])
   const [focusFilters, setFocusFilters] = useState<string[]>([])
+  const [countryFilters, setCountryFilters] = useState<string[]>([])
 
-  // Each community's slot in the full page order, stamped onto a click so the
-  // dashboard can tie clicks to page position even after later reordering.
-  const placements = useMemo(() => placementsById(communities), [communities])
+  // Every country a community names itself, alphabetical so a visitor can
+  // find their own in a long list.
+  const countryOptions = useMemo(
+    () =>
+      [
+        ...new Set(communities.flatMap(c => locationCountries(c.location))),
+      ].sort((a, b) => a.localeCompare(b)),
+    [communities]
+  )
+
+  // Each community's covered countries (regions expanded), parsed once for
+  // the Country filter, which checks them for every option on each change.
+  const coveredById = useMemo(
+    () => new Map(communities.map(c => [c.id, coveredCountries(c.location)])),
+    [communities]
+  )
+
+  const toggleAnchorRef = useRef<HTMLDivElement>(null)
+
+  // Each tab has its own filter: Platform under Online, Country under Local.
+  // Switching drops the other tab's one, so no hidden filter is left on.
+  const clearOtherTabFilter = (next: CommunityTab) => {
+    if (next === 'online') setCountryFilters([])
+    else setPlatformFilters([])
+  }
+
+  // URL -> state, fed by ViewParamSync below. Only ?view=local selects the
+  // local set; anything else resolves to Online. A deep link doesn't
+  // auto-scroll the way a click does, and isn't recorded as a switch.
+  const applyViewParam = useCallback((view: string | null) => {
+    const next: CommunityTab = view === 'local' ? 'local' : 'online'
+    if (next === 'online') setCountryFilters([])
+    else setPlatformFilters([])
+    setTab(next)
+  }, [])
+
+  // Switching sets replaces the whole grid, so jump back to the top of the
+  // listings (just below the global nav) for the new set. The new tab is
+  // drawn inside the jump (flushSync): the featured row shows under Online
+  // only, and as it comes or goes the browser moves the page by its height,
+  // so scrollToAnchor reads where the page was before it draws the new tab.
+  function switchTab(next: CommunityTab) {
+    if (next === tab) return
+    scrollToAnchor(toggleAnchorRef.current, () =>
+      flushSync(() => {
+        clearOtherTabFilter(next)
+        setTab(next)
+      })
+    )
+    syncViewParam(next)
+    trackViewSwitch('Communities', TAB_LABELS[next])
+  }
+
+  // The map's "View online communities" button: back to Online, without the
+  // jump (the button scrolls to the list itself) and not recorded as a tab
+  // switch (the button click is recorded on its own).
+  useEffect(() => {
+    const showOnline = () => {
+      setCountryFilters([])
+      setTab('online')
+      syncViewParam('online')
+    }
+    window.addEventListener(SHOW_ONLINE_EVENT, showOnline)
+    return () => window.removeEventListener(SHOW_ONLINE_EVENT, showOnline)
+  }, [])
+
+  // The communities under the open tab, in page order.
+  const tabCommunities = useMemo(
+    () => communities.filter(c => inTab(c, tab)),
+    [communities, tab]
+  )
+
+  // The featured cards that belong to the open tab, in their rank order.
+  const featuredCommunities = useMemo(
+    () =>
+      (['1', '2'] as const)
+        .map(rank => tabCommunities.find(c => c.featured === rank))
+        .filter((c): c is Community => c != null),
+    [tabCommunities]
+  )
+
+  // Each community's slot in the open tab's full order, stamped onto a click
+  // so the dashboard can tie clicks to page position even after later
+  // reordering.
+  const placements = useMemo(
+    () => placementsById(tabCommunities),
+    [tabCommunities]
+  )
 
   // Live counts (the shared filter-counts idiom): each dropdown's numbers are
   // computed over the communities passing every OTHER group, so a count
@@ -65,65 +208,60 @@ export default function CommunitiesClient({
         matches: (community: Community, value: string) =>
           community.focus === value,
       },
+      country: {
+        selected: countryFilters,
+        matches: (community: Community, value: string) =>
+          coveredById.get(community.id)!.includes(value),
+      },
     }),
-    [platformFilters, activityFilters, focusFilters]
+    [
+      platformFilters,
+      activityFilters,
+      focusFilters,
+      countryFilters,
+      coveredById,
+    ]
   )
 
   const filteredCommunities = useMemo(
-    () => filterItems(communities, allPass, groups),
-    [communities, groups]
+    () => filterItems(tabCommunities, allPass, groups),
+    [tabCommunities, groups]
   )
 
   const filterCounts = useMemo(
     () => ({
       platform: optionCounts(
-        filterItems(communities, allPass, groups, 'platform'),
+        filterItems(tabCommunities, allPass, groups, 'platform'),
         platformOptions,
         groups.platform.matches
       ),
       activity: optionCounts(
-        filterItems(communities, allPass, groups, 'activity'),
+        filterItems(tabCommunities, allPass, groups, 'activity'),
         activityOptions,
         groups.activity.matches
       ),
       focus: optionCounts(
-        filterItems(communities, allPass, groups, 'focus'),
+        filterItems(tabCommunities, allPass, groups, 'focus'),
         focusOptions,
         groups.focus.matches
       ),
+      country: optionCounts(
+        filterItems(tabCommunities, allPass, groups, 'country'),
+        countryOptions,
+        groups.country.matches
+      ),
     }),
-    [communities, groups]
+    [tabCommunities, groups, countryOptions]
   )
 
   const savedScrollY = useRef<number | null>(null)
 
-  // Card images are below the map and load lazily as they scroll into view.
-  // After 7 s — by which time the map's tooltip logos should be done
-  // preloading — proactively warm the browser cache for every card logo so
-  // someone scrolling quickly down doesn't have to wait. The refs keep the
-  // preloaded Image objects alive so their decoded bitmaps stay cached.
-  const preloadedCardLogosRef = useRef<HTMLImageElement[]>([])
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      communities.forEach(c => {
-        if (!c.logo) return
-        const img = new window.Image()
-        img.decoding = 'async'
-        img.src = c.logo
-        img.decode().catch(() => {})
-        preloadedCardLogosRef.current.push(img)
-      })
-    }, 7000)
-    return () => clearTimeout(timer)
-  }, [communities])
-
   const toggleFilter = (
     value: string,
-    current: string[],
-    setter: (v: string[]) => void
+    setter: Dispatch<SetStateAction<string[]>>
   ) => {
     savedScrollY.current = window.scrollY
-    setter(
+    setter(current =>
       current.includes(value)
         ? current.filter(v => v !== value)
         : [...current, value]
@@ -144,7 +282,8 @@ export default function CommunitiesClient({
   const filtering =
     platformFilters.length > 0 ||
     activityFilters.length > 0 ||
-    focusFilters.length > 0
+    focusFilters.length > 0 ||
+    countryFilters.length > 0
   const gridCommunities = gridListings(
     filteredCommunities,
     placements,
@@ -153,20 +292,90 @@ export default function CommunitiesClient({
 
   return (
     <>
+      <Suspense fallback={null}>
+        <ViewParamSync onView={applyViewParam} />
+      </Suspense>
+      {/* Sticky so it's always clear which of the two sets is shown */}
+      <div ref={toggleAnchorRef} aria-hidden="true" />
+      <StickyBar className="margin-bottom-32px">
+        <Tabs
+          value={tab}
+          onChange={switchTab}
+          ariaLabel="Online or local communities"
+          tabs={[
+            {
+              value: 'online',
+              icon: '/images/icons/computer.svg',
+              label: TAB_LABELS.online,
+            },
+            {
+              value: 'local',
+              icon: '/images/icons/pin.svg',
+              label: TAB_LABELS.local,
+            },
+          ]}
+        />
+      </StickyBar>
+
+      {/* Featured Communities: two width-6-col cards fill the row; gap-56px
+          must match GRID_GAP in FeaturedCard so the shared gradient lines up.
+          Only the open tab's featured communities show, so a tab without
+          any has no row. */}
+      {featuredCommunities.length > 0 && (
+        <ul role="list" className="flex flex-wrap gap-56px padding-bottom-80px">
+          {featuredCommunities.map((community, i) => (
+            <FeaturedCard
+              key={community.id}
+              className="width-6-col"
+              href={community.joinLink !== '#' ? community.joinLink : undefined}
+              tagline={community.featuredTagline!}
+              name={community.name}
+              description={community.description}
+              logo={community.logo ?? undefined}
+              meta={communityMeta(community, tab)}
+              trackingPage="Communities"
+              trackingId={community.id}
+              trackingPosition={placements.get(community.id)}
+              trackingSource="cards"
+              index={i}
+              count={featuredCommunities.length}
+            />
+          ))}
+        </ul>
+      )}
+
       <FilterBar
         count={count}
         noun="community"
-        label={`${count} ${count === 1 ? 'community' : 'communities'}`}
+        label={`${count} ${TAB_LABELS[tab].toLowerCase()} ${
+          count === 1 ? 'community' : 'communities'
+        }`}
       >
-        <FilterDropdown
-          trackingPage="Communities"
-          title="Platform"
-          icon="/images/icons/computer.svg"
-          options={platformOptions}
-          selected={platformFilters}
-          counts={filterCounts.platform}
-          onToggle={v => toggleFilter(v, platformFilters, setPlatformFilters)}
-        />
+        {tab === 'local' ? (
+          <FilterDropdown
+            trackingPage="Communities"
+            title="Country"
+            icon="/images/icons/pin.svg"
+            options={countryOptions}
+            selected={countryFilters}
+            counts={filterCounts.country}
+            onToggle={v => toggleFilter(v, setCountryFilters)}
+            searchable
+            // 386 + the search box and padding keeps the whole popover
+            // about 500px tall, the height agreed for this list.
+            maxListHeight={386}
+          />
+        ) : (
+          <FilterDropdown
+            trackingPage="Communities"
+            title="Platform"
+            icon="/images/icons/computer.svg"
+            options={platformOptions}
+            selected={platformFilters}
+            counts={filterCounts.platform}
+            onToggle={v => toggleFilter(v, setPlatformFilters)}
+          />
+        )}
         <FilterDropdown
           trackingPage="Communities"
           title="Activity level"
@@ -174,7 +383,7 @@ export default function CommunitiesClient({
           options={activityOptions}
           selected={activityFilters}
           counts={filterCounts.activity}
-          onToggle={v => toggleFilter(v, activityFilters, setActivityFilters)}
+          onToggle={v => toggleFilter(v, setActivityFilters)}
         />
         <FilterDropdown
           trackingPage="Communities"
@@ -183,16 +392,19 @@ export default function CommunitiesClient({
           options={focusOptions}
           selected={focusFilters}
           counts={filterCounts.focus}
-          onToggle={v => toggleFilter(v, focusFilters, setFocusFilters)}
+          onToggle={v => toggleFilter(v, setFocusFilters)}
         />
       </FilterBar>
 
       <div className="flex gap-56px">
-        <div className="collection-list padding-bottom-40px width-9-col">
+        <ul
+          role="list"
+          className="collection-list padding-bottom-40px width-9-col"
+        >
           {gridCommunities.map(community => (
             <ListingCard
               key={community.id}
-              {...communityCardProps(community)}
+              {...communityCardProps(community, tab)}
               trackingPage="Communities"
               listingId={community.id}
               placement={placements.get(community.id)}
@@ -200,9 +412,13 @@ export default function CommunitiesClient({
             />
           ))}
           {filteredCommunities.length === 0 && (
-            <p className="paragraph-small color-teal-300">Nothing found.</p>
+            <li>
+              <p className="paragraph-small color-teal-grey-300">
+                Nothing found.
+              </p>
+            </li>
           )}
-        </div>
+        </ul>
 
         <div className="hide-mobile width-3-col">
           {/* Related resources (moved here from the featured section, since the
@@ -222,9 +438,9 @@ export default function CommunitiesClient({
             >
               <h3 className="padding-bottom-16px">
                 Map of LessWrong groups{' '}
-                <span className="color-teal-400">→</span>
+                <span className="color-teal-grey-300">→</span>
               </h3>
-              <p className="paragraph-small color-teal-300">
+              <p className="paragraph-small color-teal-grey-300">
                 People in Rationalist groups like these often overlap with those
                 in AI safety
               </p>
@@ -239,9 +455,9 @@ export default function CommunitiesClient({
               className="block hover-opacity-80"
             >
               <h3 className="padding-bottom-16px">
-                Map of EA groups <span className="color-teal-400">→</span>
+                Map of EA groups <span className="color-teal-grey-300">→</span>
               </h3>
-              <p className="paragraph-small color-teal-300">
+              <p className="paragraph-small color-teal-grey-300">
                 Effective Altruism groups also tend to be concerned with AI
                 safety
               </p>

@@ -1,9 +1,12 @@
 /*
-  Queue image upload (sessions with the queue area's edit grant only).
+  Queue image upload (sessions whose Queue grant writes: 'edit', or
+  'suggest', "can edit, Bryce checks first", for whom it works the same:
+  a picture on an open addition is part of working on the item).
 
   POST /api/admin/queue/upload
        body { id, field, filename, contentType, data }   data = base64
        body { id, field, clear: true }                    empty the field
+       body { id, field, prepared: filename }             Fable's proposed logo
        → { urls, attachments, previous }
 
   Drops one image into an attachment field of the item's target record,
@@ -11,17 +14,27 @@
   the write took off the record (bytes included), so the page can offer
   Undo without Airtable keeping anything extra. The record is unpublished,
   so the site does not change; Accept is still the only thing that
-  publishes.
+  publishes. On an addition already published (opened from Done today)
+  the picture goes live with the listing, as any field fixed there does.
+
+  `prepared` is Use on the logo Fable's field check proposes for an open
+  addition (queue-field-flags.ts, 17 Nov 2026): the file Logo Prep made,
+  which the Mac keeps on the Queue row, is copied onto the record – only
+  while the record still holds the logo Fable looked at.
 */
 
 import { NextRequest } from 'next/server'
-import { canReviewQueue, currentAdmin } from '@/lib/admin/auth'
+import { canWorkQueue, currentAdmin } from '@/lib/admin/auth'
 import {
   clearImage,
+  forgetRowEdit,
   getQueueItem,
+  isFixable,
   QueueError,
   uploadImage,
+  applyPreparedLogo,
 } from '@/lib/admin/queue'
+import { isQueueOwner, ownerOnly } from '@/lib/admin/queue-owner-only'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -37,7 +50,7 @@ function json(body: unknown, status = 200): Response {
 }
 
 export async function POST(req: NextRequest) {
-  if (!(await canReviewQueue())) return json({ error: 'unauthorized' }, 401)
+  if (!(await canWorkQueue())) return json({ error: 'unauthorized' }, 401)
   let body: Record<string, unknown> = {}
   try {
     const parsed: unknown = await req.json()
@@ -54,25 +67,32 @@ export async function POST(req: NextRequest) {
     typeof body.contentType === 'string' ? body.contentType : ''
   const data = typeof body.data === 'string' ? body.data : ''
   const clear = body.clear === true
-  if (!field || (!data && !clear)) {
+  const prepared = typeof body.prepared === 'string' ? body.prepared : ''
+  if (!field || (!data && !clear && !prepared)) {
     return json({ error: 'No image received.' }, 400)
   }
   try {
     const item = await getQueueItem(id)
-    if (!item) return json({ error: 'That item no longer exists.' }, 404)
+    const me = await currentAdmin()
+    // The owner's Discord items are his alone (queue-owner-only.ts).
+    if (!item || (!isQueueOwner(me?.email) && ownerOnly(item))) {
+      return json({ error: 'That item no longer exists.' }, 404)
+    }
     if (!item.targetTable || !item.targetRecord) {
       return json({ error: 'This item has no record to attach to.' }, 400)
     }
-    const stored = clear
-      ? await clearImage(item.targetTable, item.targetRecord, field)
-      : await uploadImage(item.targetTable, item.targetRecord, field, {
-          filename,
-          contentType,
-          base64: data,
-        })
-    const me = await currentAdmin()
+    const stored = prepared
+      ? await applyPreparedLogo(item, field, prepared)
+      : clear
+        ? await clearImage(item.targetTable, item.targetRecord, field)
+        : await uploadImage(item.targetTable, item.targetRecord, field, {
+            filename,
+            contentType,
+            base64: data,
+          })
+    if (isFixable(item)) await forgetRowEdit(item, field)
     console.log(
-      `[admin-queue] image ${field} ${clear ? 'cleared' : 'replaced'} on ${item.targetRecord} (${item.title}) by ${me?.name ?? '?'}`
+      `[admin-queue] image ${field} ${prepared ? "replaced with Fable's prepared logo" : clear ? 'cleared' : 'replaced'} on ${item.targetRecord} (${item.title}) by ${me?.name ?? '?'}`
     )
     return json(stored)
   } catch (e) {

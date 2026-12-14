@@ -1,7 +1,32 @@
 'use client'
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react'
+import {
+  NEWSLETTER_WARMUP,
+  waveSchedule,
+  type WaveSlot,
+  wavesLabel,
+} from '@/lib/admin/newsletter-warmup'
+import Icon from '@/components/Icon'
+import {
+  QUEUE_ONLY_LINK,
+  queueItemHref,
+  queueOnlyLead,
+  queueOnlyText,
+  type QueueOnly,
+} from '@/lib/admin/newsletter-queue-only'
+import { webPath } from '@/lib/newsletter-web'
 import adminStyles from '../admin.module.css'
+import { Collapse } from '../Collapse'
+import { holdOnScreen, useClosing } from '../motion'
+import motion from '../motion.module.css'
 import styles from './newsletter.module.css'
 import NewsletterAlerts from './NewsletterAlerts'
 
@@ -17,6 +42,13 @@ interface CardInfo {
   /** Every piece of text on the card (title, lines under it, description,
    *  rows at the bottom); empty for drafts built before 25 Sept 2026. */
   fields: CardField[]
+  /** Lines this kind of card can show that this one lacks (2 Dec 2026):
+   *  shown as empty boxes, `at` = the index in `fields` each sits before.
+   *  Typing in one adds the line to the card. */
+  slots: Array<{ name: string; label: string; at: number }>
+  /** Where the card links, as the email has it (a click-counter link);
+   *  null when the card isn't a link. */
+  link?: string | null
 }
 
 interface CardField {
@@ -26,11 +58,94 @@ interface CardField {
   /** The text as built, when it has been edited since; null otherwise. */
   original: string | null
   hasLink: boolean
+  /** The row's icon; null for the title and the description. */
+  icon?: string | null
+  /** Added on this page to a card that lacked it: emptying it takes it out. */
+  added?: boolean
+  /** An empty box for a line the card lacks (editorFields). */
+  slot?: boolean
+  /** The line of the site's listing this is (newsletter-site-rows.ts), which
+   *  "Use this … on the site too" writes; null when the site has none. */
+  site?: string | null
 }
 
+/** The editor's boxes for a card in the email's order: its text, with the
+ *  lines it lacks as empty boxes where they'd go. */
+function editorFields(card: CardInfo): CardField[] {
+  const empty = (at: number) =>
+    (card.slots ?? [])
+      .filter(s => s.at === at)
+      .map(s => ({
+        name: s.name,
+        label: s.label,
+        value: '',
+        original: null,
+        hasLink: false,
+        icon: null,
+        slot: true,
+      }))
+  return [
+    ...card.fields.flatMap((f, i) => [...empty(i), f]),
+    ...empty(card.fields.length),
+  ]
+}
+
+/** A listing in a waiting email that changed since the email was built (see
+ *  src/lib/admin/newsletter-changes.ts): an open Broom item from the Queue,
+ *  and/or card text that no longer matches the listing on the site. */
+interface ListingAlert {
+  key: string
+  group: string
+  title: string
+  broom: Array<{
+    id: string
+    verdict: string | null
+    status: string
+    changes: Array<{ field: string; from: string; to: string }>
+    reason: string | null
+    /** The fingerprint of the Queue row these changes were read from; sent
+     *  back with Fix, which is refused when the row has changed since. */
+    shown?: string | null
+    /** Why Fix leaves this item to the Queue (edits saved there, or a
+     *  suggestion or question waiting on it); null when Fix may apply it. */
+    queueOnly?: QueueOnly | null
+  }>
+  changes: Array<{ name: string; label: string; email: string; site: string }>
+  /** The card can be rewritten from the listing line by line. */
+  updatable: boolean
+  note: string | null
+}
+
+type AlertState =
+  | { status: 'loading' }
+  | { status: 'ok'; items: ListingAlert[] }
+  | { status: 'error'; error: string }
+
 /** Pen stamps each item with its Airtable record id; only those cards can
- *  pass a description on to the site's listing. */
+ *  pass a title or description on to the site's listing. */
 const RECORD_KEY_RE = /^rec[A-Za-z0-9]{14}$/
+
+/** The card fields that can go on to the site's listing, and what each is
+ *  called on the button (title → the listing's Name, 6 Nov 2026). */
+/** What "Use this … on the site too" calls each line of the site's listing
+ *  (newsletter-site-rows.ts SiteRow). */
+const SITE_WORDS: Record<string, string> = {
+  title: 'title',
+  desc: 'description',
+  link: 'link',
+  status: 'status line',
+  who: 'Who can apply line',
+  grant: 'grant size',
+  place: 'location',
+  dates: 'date line',
+  host: 'host',
+  cost: 'cost',
+  apply: 'deadline line',
+  stipend: 'stipend',
+  hours: 'time commitment',
+  entry: 'entry bar',
+  focus: 'focus',
+}
 
 /** How long after the last keystroke the editor saves by itself. */
 const AUTOSAVE_DELAY_MS = 900
@@ -41,7 +156,36 @@ const ORDER_SAVE_DELAY_MS = 500
 interface CardGroup {
   id: string
   label: string
+  /** The heading the email draws, which the panel can rewrite (2 Dec 2026);
+   *  `original` = the heading as built when it was edited since. Null when
+   *  the email draws none there (a split issue's single section). */
+  heading: { value: string; original: string | null } | null
   cards: CardInfo[]
+}
+
+/** A card taken out of the draft on this page. */
+interface RemovedCard {
+  group: string
+  key: string
+  title: string
+  /** Its copy and place were recorded (removed since 29 Oct 2026), so Put
+   *  back can bring it back. */
+  canPutBack: boolean
+}
+
+/** A whole section taken out of the draft on this page (2 Dec 2026). */
+interface RemovedSection {
+  group: string
+  label: string
+  /** Its cards' titles when it went. */
+  titles: string[]
+}
+
+/** What a section removal or put back did to the cards' Newsletter ticks
+ *  in Airtable (Events and Training; Funding listings have none). */
+interface SectionTicks {
+  changed: number
+  failed: string[]
 }
 
 interface Draft {
@@ -64,8 +208,8 @@ interface Draft {
   blocks: string[]
   /** What the approver ticks in the confirm dialog before it sends. */
   warnings: SendWarning[]
-  /** The issue already went (or is going) to this list as that campaign:
-   *  to the whole list, or every one of its waves. */
+  /** The issue already went to this list as that campaign: to the whole
+   *  list, or every one of its waves, all finished. */
   alreadySent: { campaignId: string; status: string } | null
   /** The list's warm-up waves and how far this issue has got; null when
    *  the list has none (it can only go out whole). */
@@ -75,27 +219,43 @@ interface Draft {
   /** Card edits can be saved into it from this copy of the site (real
    *  lists only from aisafety.com itself). */
   editable: boolean
-  /** It can be deleted from this copy of the site (the same rule). */
+  /** It can be deleted from this copy of the site (the same rule), and no
+   *  wave of the issue is still to go out. */
   deletable: boolean
-  /** Why card edits are off just now (a wave sharing its email is going
-   *  out). */
+  /** Why card edits are off just now (a send sharing its email is
+   *  scheduled or going out). */
   editLock: string | null
   /** The inbox preview line (hidden preheader), as Gmail shows it. */
   preview: string | null
+  /** The subject can be rewritten here (an issue whose subject is its
+   *  highlights line): whether it has been, and the subject the cards
+   *  make. Null when it can't. */
+  subjectEdit: { edited: boolean; automatic: string } | null
+  /** A subject line A/B test: what each half of the list sees in the inbox
+   *  (half A the highlights as the subject, half B as the preview line). */
+  abTest: {
+    a: { subject: string; preview: string }
+    b: { subject: string; preview: string }
+  } | null
+  /** The last issue sent on its list ("Week 45, 2026") when the email's
+   *  design has changed since: a Send test is worth it. */
+  designChangedSince: string | null
   /** Cards by section, current order; null for drafts built before the
    *  renderer stamped card markers (no Reorder button then). */
   cards: CardGroup[] | null
+  /** Cards taken out of it on this page, oldest first. */
+  removed: RemovedCard[]
+  /** Whole sections taken out of it on this page, oldest first. */
+  removedSections: RemovedSection[]
 }
 
-/** Something to look at before sending: card text edited since Pen wrote
- *  it, leftover words (TEST, TODO…), or a date already past. */
+/** Something to look at before sending: leftover words (TEST, TODO…) or a
+ *  date already past. */
 interface SendWarning {
   /** Sent back when ticked; the server checks every current one was. */
   id: string
-  kind: 'edited' | 'words' | 'date'
+  kind: 'words' | 'date'
   text: string
-  from?: string
-  to?: string
 }
 
 /** One wave of the list (see WavePlan in src/lib/admin/newsletter.ts). */
@@ -106,10 +266,14 @@ interface WaveInfo {
   segmentId: string
   /** Active contacts on this list in the wave now. */
   count: number | null
-  /** This issue's send of the wave, once it has gone. */
+  /** This issue's campaign of the wave: sent, sending, or still to go. */
   sent: {
     campaignId: string
     status: string
+    /** When it starts (ISO), while it is scheduled or held. */
+    scheduledAt: string | null
+    /** It hasn't started, and may be canceled from here. */
+    canCancel: boolean
     finishedAt: string | null
     sent: number
     bounces: number | null
@@ -126,27 +290,46 @@ interface WavePlan {
   active: number | null
   /** How many this issue has reached on the list so far. */
   reached: number
+  /** The first wave an approval schedules now (it schedules every wave
+   *  from there to the last), or null. */
   next: number | null
-  /** The gap after the previous wave ends then (ISO); sooner needs a
-   *  typed reason. */
+  /** The gap after the previous wave ends then (ISO). */
   notBefore: string | null
-  /** Other holds a typed reason can override. */
+  /** The earliest the next wave may start (ISO); null = as soon as it's
+   *  approved. The dialog times the waves from it (waveSchedule). */
+  startFrom: string | null
+  /** Minutes from one wave's start to the next one's. */
+  spacingMinutes: number
+  /** Holds a typed reason can override (a red verdict, say). */
   holds: string[]
   wait: string | null
   blocked: string | null
   wholeList: boolean
+  /** A wave of this issue is scheduled, sending, paused or held. */
+  going: boolean
 }
 
-/** What the Approve button sends: one wave, or the whole list. */
+/** What the Approve button sends: every wave from this one on, or the
+ *  whole list. */
 type Choice = number | 'all'
 
 type StopAction = 'cancel' | 'pause' | 'stop' | 'resume'
+
+/** What a Stop dialog acts on: a row of Recent sends, or a scheduled wave on
+ *  an issue. `later` = the issue's later waves that haven't started: a
+ *  canceled wave takes them with it (the server does the same). */
+interface StopTarget {
+  id: string
+  name: string
+  wave: { wave: number; waves: number } | null
+  scheduledAt: string | null
+  later: number[]
+}
 
 /** Must match OVERRIDE_MIN_CHARS on the server. */
 const OVERRIDE_MIN_CHARS = 10
 
 const WARNING_GROUPS: Array<{ kind: SendWarning['kind']; title: string }> = [
-  { kind: 'edited', title: 'Card text changed since Pen wrote it' },
   { kind: 'words', title: 'Words that look left over' },
   { kind: 'date', title: 'Dates or deadlines already past' },
 ]
@@ -167,8 +350,6 @@ interface Recent {
   scheduledAt: string | null
   sentAt: string | null
   sentTo: number
-  uniqueOpens: number | null
-  unsubscribes: number | null
   listNames: string[]
   baseName: string
   wave: { wave: number; waves: number } | null
@@ -178,15 +359,22 @@ interface Recent {
   /** Rows of one issue on one list share it (they come next to each
    *  other) and are shown together. */
   group: string
-  /** Counted on aisafety.com (the links go through /api/nl since 28 Sept
-   *  2026); zero for older sends. Per issue: every wave carries the same. */
-  clicks: {
-    total: number
-    links: Array<{ label: string; url: string; clicks: number }>
-  }
   /** What an approver may do to it now. */
   actions: StopAction[]
 }
+
+/** One newsletter's listings that its next issue would pick up as new
+ *  (src/lib/admin/newsletter-lineup.ts). */
+type LineupSection =
+  | {
+      items: Array<{ id: string; name: string }>
+      /** "8 September 2026" (Events, Training) or "Issue #22, 2026"
+       *  (Funding): what "new" is measured from. */
+      since: string
+      /** Funding only: closing in the next two weeks (not new). */
+      closing?: Array<{ id: string; name: string }>
+    }
+  | { error: string }
 
 interface Payload {
   fetchedAt: string
@@ -195,14 +383,67 @@ interface Payload {
   canSend: boolean
   drafts: Draft[]
   recent: Recent[]
+  lineup: Record<'events' | 'training' | 'funding', LineupSection>
 }
 
+const LINEUP: Array<{
+  key: keyof Payload['lineup']
+  label: string
+  since: string
+  /** After the date: Events and Training count only listings Pen hasn't
+   *  put in an issue yet (Newsletter not ticked), so the caption says so
+   *  (Bryce, 22 Oct 2026). */
+  after?: string
+  /** The resource page the listings are on: each name opens its card there
+   *  (Bryce, 25 Nov 2026). */
+  page: string
+}> = [
+  {
+    key: 'events',
+    label: 'Events',
+    since: 'added since',
+    after: 'and not yet in an issue',
+    page: '/events',
+  },
+  {
+    key: 'training',
+    label: 'Training',
+    since: 'added since',
+    after: 'and not yet in an issue',
+    page: '/training',
+  },
+  { key: 'funding', label: 'Funding', since: 'new since', page: '/funding' },
+]
+
 /** How often the page rereads ActiveCampaign on its own, so an approved
- *  issue turns from "scheduled" into "sent" (and the opens move) without a
- *  click (Bryce, 16 Sept 2026: "this should automatically update without me
- *  needing to refresh"). A read is several AC calls and takes a few seconds,
+ *  issue turns from "scheduled" into "sent" without a click (Bryce, 16 Sept
+ *  2026: "this should automatically update without me needing to
+ *  refresh"). A read is several AC calls and takes a few seconds,
  *  so no faster than this; the Refresh button is still there for right now. */
 const POLL_MS = 30_000
+
+/** Drafts whose listings are checked against the site: still to go out, not
+ *  mid-waves, carrying cards, passing the pipeline's checks. */
+/** The longest subject the page saves (MAX_SUBJECT in
+ *  src/lib/admin/newsletter-subject.ts, which refuses a longer one). */
+const MAX_SUBJECT = 150
+
+function checkable(d: Draft): boolean {
+  return (
+    !d.alreadySent && !d.editLock && d.cards != null && d.problems.length === 0
+  )
+}
+
+/** "2026-10-18" → "18 Oct 2026"; anything else as it came. */
+function shortDate(v: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v)
+  if (!m) return v
+  const month = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).toLocaleString(
+    'en-US',
+    { month: 'short', timeZone: 'UTC' }
+  )
+  return `${+m[3]} ${month} ${m[1]}`
+}
 
 function when(iso: string | null): string {
   if (!iso) return '—'
@@ -217,23 +458,123 @@ function when(iso: string | null): string {
   })
 }
 
+/** Recent sends' date: "Today at 14:42", "Yesterday at 13:57", "2 October
+ *  at 12:42" (the year only when it isn't this one). `when` gives the full
+ *  date for the tooltip. */
+function whenShort(iso: string | null): string {
+  if (!iso) return '—'
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return iso
+  const time = d.toLocaleTimeString('en-GB', {
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+  const now = new Date()
+  const midnight = (x: Date) =>
+    new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime()
+  const days = Math.round((midnight(now) - midnight(d)) / 86_400_000)
+  if (days === 0) return `Today at ${time}`
+  if (days === 1) return `Yesterday at ${time}`
+  if (days === -1) return `Tomorrow at ${time}`
+  const date = d.toLocaleDateString('en-GB', {
+    day: 'numeric',
+    month: 'long',
+    ...(d.getFullYear() !== now.getFullYear() && { year: 'numeric' }),
+  })
+  return `${date} at ${time}`
+}
+
+/** "Funding · Issue #22, 2026" → Funding, "Issue #22" (the Sent column
+ *  carries the year). A name without " · " (a one-off test) stays whole. */
+function splitIssueName(name: string): {
+  newsletter: string | null
+  issue: string
+} {
+  const at = name.indexOf(' · ')
+  if (at < 0) return { newsletter: null, issue: name }
+  return {
+    newsletter: name.slice(0, at),
+    issue: name.slice(at + 3).replace(/,\s*\d{4}$/, ''),
+  }
+}
+
+const NEWSLETTER_DOTS: Record<string, string> = {
+  Events: styles.dotEvents,
+  Training: styles.dotTraining,
+  Funding: styles.dotFunding,
+  Updates: styles.dotUpdates,
+}
+
 /** "986 people", "1 person". */
 function people(n: number | null): string {
   if (n == null) return 'an unknown number of people'
   return `${n.toLocaleString('en-US')} ${n === 1 ? 'person' : 'people'}`
 }
 
-/** What Approve sends unless the approver picks otherwise: the next wave
- *  when the list has waves, else the whole list; null when nothing may go. */
+function capitalize(s: string): string {
+  return s.charAt(0).toUpperCase() + s.slice(1)
+}
+
+/** A wave's time in the viewer's own zone: "Fri 9 Oct, 21:30". */
+function waveTime(at: string | number): string {
+  const d = new Date(at)
+  if (Number.isNaN(d.getTime())) return String(at)
+  return d.toLocaleString('en-GB', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+}
+
+/** The same time in UTC: "20:30 UTC", with the day when it differs. */
+function waveTimeUtc(at: string | number): string {
+  const d = new Date(at)
+  if (Number.isNaN(d.getTime())) return ''
+  const local = d.toLocaleDateString('en-GB')
+  const utc = d.toLocaleDateString('en-GB', { timeZone: 'UTC' })
+  return `${d.toLocaleString('en-GB', {
+    ...(local === utc
+      ? {}
+      : { weekday: 'short', day: 'numeric', month: 'short' }),
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZone: 'UTC',
+  })} UTC`
+}
+
+/** "Fri 9 Oct, 21:30 (20:30 UTC)", or just the UTC time for a viewer whose
+ *  zone is UTC. */
+function waveTimeBoth(at: string | number): string {
+  const offset = new Date(at).getTimezoneOffset()
+  return offset === 0
+    ? `${waveTime(at)} UTC`
+    : `${waveTime(at)} (${waveTimeUtc(at)})`
+}
+
+/** The waves box on a draft: always while the warm-up is on; with it off
+ *  (12 Oct 2026) only for an issue already going out in waves, so its
+ *  Cancel buttons stay reachable. Otherwise every issue goes to the whole
+ *  list (Bryce, 22 Oct 2026: "I guess we can turn off the waves thing?"). */
+function showWaves(p: WavePlan): boolean {
+  return NEWSLETTER_WARMUP || p.going || p.reached > 0
+}
+
+/** What Approve sends unless the approver picks otherwise: the waves still
+ *  to go when the list has waves, else the whole list; null when nothing
+ *  may go. With the warm-up off, the whole list whenever it may go (the
+ *  waves stay a choice). */
 function defaultChoice(d: Draft): Choice | null {
   const p = d.waves
   if (!p || p.error) return 'all'
+  if (!NEWSLETTER_WARMUP && p.wholeList) return 'all'
   if (p.next != null) return p.next
   return p.wholeList ? 'all' : null
 }
 
-/** The chosen wave (or the whole list) may be approved now; the server
- *  checks all of it again. Holds (gap, a red verdict) still allow it: the
+/** The chosen waves (or the whole list) may be approved now; the server
+ *  checks all of it again. Holds (a red verdict, say) still allow it: the
  *  dialog then asks for a reason. */
 function choiceAllowed(d: Draft, choice: Choice | null): boolean {
   const p = d.waves
@@ -248,32 +589,79 @@ function choiceAllowed(d: Draft, choice: Choice | null): boolean {
   )
 }
 
-/** What holds the chosen wave at `now`: the gap after the previous wave,
- *  if it hasn't passed, then the server's other holds. */
-function holdsFor(d: Draft, choice: Choice | null, now: number): string[] {
-  const p = d.waves
-  if (!p || typeof choice !== 'number') return []
-  const gap =
-    p.notBefore && now < Date.parse(p.notBefore)
-      ? [
-          `wave ${choice - 1} finished less than 18 hours ago; wave ${choice} is due from ${when(p.notBefore)}`,
-        ]
-      : []
-  return [...gap, ...p.holds]
+/** What holds the first of the chosen waves (the server's, as of its read;
+ *  it checks again when the button is pressed). */
+function holdsFor(d: Draft, choice: Choice | null): string[] {
+  return d.waves && typeof choice === 'number' ? d.waves.holds : []
 }
 
-/** "lensacademy.org" for a link's destination (no www, no path). */
-function hostOf(url: string): string {
-  try {
-    return new URL(url).hostname.replace(/^www\./, '')
-  } catch {
-    return url
+/** How an issue stands on the page: what may be approved now, and whether
+ *  its waves are already on their way (shown as "Scheduled", with nothing
+ *  to press). */
+function approvalState(d: Draft, picked: Choice | undefined) {
+  const ok = d.problems.length === 0 && d.listId != null
+  const clean = ok && d.blocks.length === 0 && !d.alreadySent
+  // A pick that no longer fits (its wave went out) gives way to the
+  // default: the waves still to go.
+  const choice =
+    picked != null && choiceAllowed(d, picked) ? picked : defaultChoice(d)
+  const approvable = clean && choiceAllowed(d, choice)
+  // Waves on their way: the issue shows its schedule, not Approve.
+  const going = !approvable && d.waves?.going === true
+  const waiting = clean && !approvable && d.waves?.wait != null
+  const held = approvable && holdsFor(d, choice).length > 0
+  return { ok, clean, choice, approvable, going, waiting, held }
+}
+
+/** When each wave of the approval would start if it were pressed at `now`
+ *  (the server's clock): waveSchedule, the rule the server uses too. */
+function scheduleFor(d: Draft, from: number, now: number): WaveSlot[] {
+  const p = d.waves
+  if (!p || p.waves.length === 0) return []
+  return waveSchedule({
+    from,
+    waves: p.waves.length,
+    now,
+    notBefore: p.startFrom ? Date.parse(p.startFrom) : null,
+    delayMs: d.sendDelayMinutes * 60_000,
+    spacingMs: p.spacingMinutes * 60_000,
+  })
+}
+
+/** "24 hours", "1 hour", "10 minutes". */
+function durationLabel(minutes: number): string {
+  if (minutes % 60 !== 0) return `${minutes} minute${minutes === 1 ? '' : 's'}`
+  const h = minutes / 60
+  return `${h} hour${h === 1 ? '' : 's'}`
+}
+
+/** A Recent sends row as the Stop dialog's target: the later waves of its
+ *  issue (same rows) that haven't started go with a cancel. */
+function rowTarget(row: Recent, rows: Recent[]): StopTarget {
+  return {
+    id: row.id,
+    name: row.name,
+    wave: row.wave,
+    scheduledAt: row.scheduledAt,
+    later: row.wave
+      ? rows
+          .filter(
+            r =>
+              r.wave != null &&
+              r.wave.wave > row.wave!.wave &&
+              r.actions.includes('cancel')
+          )
+          .map(r => r.wave!.wave)
+          .sort((a, b) => a - b)
+      : [],
   }
 }
 
 export default function NewsletterAdmin({
   canSend,
   testTo,
+  canQueue = false,
+  canAnalytics = false,
 }: {
   /** This session may approve (from the server, so it is known before the
    *  ActiveCampaign read finishes). Picks which notice shows at the top; the
@@ -282,13 +670,15 @@ export default function NewsletterAdmin({
   /** Where "Send test" delivers: the approver's own sign-in address. Null
    *  for view-only sessions, which get no test button. */
   testTo: string | null
+  /** May decide Queue items: Fix on a changed listing applies a Broom item. */
+  canQueue?: boolean
+  /** May open /admin/analytics, where each issue's numbers are. */
+  canAnalytics?: boolean
 }) {
   const [data, setData] = useState<Payload | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [previewId, setPreviewId] = useState<string | null>(null)
-  /** The send whose per-link clicks are open under its row. */
-  const [openClicks, setOpenClicks] = useState<string | null>(null)
   /** Bumped after a reorder or a text edit so the preview frame reloads. */
   const [previewNonce, setPreviewNonce] = useState(0)
   /** Where the reader is in the preview (the frame posts it as it scrolls),
@@ -309,24 +699,29 @@ export default function NewsletterAdmin({
   /** The draft with edits not yet written into it (typed text, a moved card,
    *  a save in flight): a test or an approval now would go without them. */
   const [unsavedId, setUnsavedId] = useState<string | null>(null)
-  /** The confirm dialog: the draft, what it goes to, and what holds that
-   *  wave (the dialog then asks for a reason to send it anyway). */
+  /** The confirm dialog: the draft, what it goes to, what holds its first
+   *  wave (the dialog then asks for a reason to send it anyway), and when
+   *  each wave would start, worked out as the dialog opened. */
   const [confirming, setConfirming] = useState<{
     draft: Draft
     choice: Choice
     holds: string[]
+    schedule: WaveSlot[]
   } | null>(null)
-  /** The wave (or 'all') picked on each draft; unset = defaultChoice. */
+  /** The waves (or 'all') picked on each draft; unset = defaultChoice. */
   const [choices, setChoices] = useState<Record<string, Choice>>({})
-  /** The Recent sends row whose Stop dialog is open, and the one whose
-   *  action is on its way. */
+  /** The send whose Stop dialog is open (a Recent sends row, or a wave on
+   *  an issue), and the one whose action is on its way. */
   const [stopping, setStopping] = useState<{
-    row: Recent
+    target: StopTarget
     action: StopAction
   } | null>(null)
   const [stopBusyId, setStopBusyId] = useState<string | null>(null)
   /** The draft whose Delete dialog is open, and the one being deleted. */
   const [deleting, setDeleting] = useState<Draft | null>(null)
+  const [confirmShown, confirmClosing] = useClosing(confirming)
+  const [deleteShown, deleteClosing] = useClosing(deleting)
+  const [stopShown, stopClosing] = useClosing(stopping)
   const [deleteBusyId, setDeleteBusyId] = useState<string | null>(null)
   const [notice, setNotice] = useState<{
     kind: 'ok' | 'error'
@@ -338,6 +733,24 @@ export default function NewsletterAdmin({
    *  rereads when its data is older than a tick. */
   const inFlight = useRef(false)
   const lastStarted = useRef(0)
+  /** How far the server's clock is ahead of this computer's (ms), from the
+   *  last read: the confirm dialog times the waves on the server's clock,
+   *  the one the approval uses. */
+  const skew = useRef(0)
+  const serverNow = () => Date.now() + skew.current
+
+  /** Open the confirm dialog for `choice` on `draft`. */
+  function confirm(draft: Draft, choice: Choice) {
+    setConfirming({
+      draft,
+      choice,
+      holds: holdsFor(draft, choice),
+      schedule:
+        typeof choice === 'number'
+          ? scheduleFor(draft, choice, serverNow())
+          : [],
+    })
+  }
 
   /** `quiet` = the timer's own reread: no "Refreshing…" on the button and
    *  skipped while a read is already running. A click or an approval reads
@@ -354,6 +767,8 @@ export default function NewsletterAdmin({
       const res = await fetch('/api/admin/newsletter', { cache: 'no-store' })
       const body = (await res.json()) as Payload & { error?: string }
       if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`)
+      const at = Date.parse(body.fetchedAt)
+      if (!Number.isNaN(at)) skew.current = at - Date.now()
       setData(body)
       setLoadError(null)
     } catch (err) {
@@ -403,11 +818,12 @@ export default function NewsletterAdmin({
     override: string | null
   ) {
     if (!draft.listId) return
-    const wave =
+    // Every wave from the chosen one to the last, as the page lists them.
+    const waves =
       typeof choice === 'number'
-        ? draft.waves?.waves.find(w => w.wave === choice)
-        : undefined
-    if (typeof choice === 'number' && !wave) return
+        ? (draft.waves?.waves ?? []).filter(w => w.wave >= choice)
+        : []
+    if (typeof choice === 'number' && waves[0]?.wave !== choice) return
     setConfirming(null)
     setBusyId(draft.id)
     setNotice(null)
@@ -422,8 +838,15 @@ export default function NewsletterAdmin({
       held?: boolean
       sendingNow?: boolean
       approver?: string
-      draftKept?: boolean
-      wave?: number | null
+      scheduled?: Array<{
+        wave: number
+        waves: number
+        campaignId: string
+        sendAt: string
+        expected: number | null
+        held: boolean
+        sendingNow: boolean
+      }>
       notes?: string[]
       needsConfirmation?: boolean
       warnings?: SendWarning[]
@@ -441,8 +864,14 @@ export default function NewsletterAdmin({
           campaign: draft.id,
           list: draft.listId,
           confirmed,
-          ...(wave
-            ? { wave: { segment: wave.segmentId, k: wave.wave, n: wave.waves } }
+          ...(waves.length
+            ? {
+                waves: {
+                  from: waves[0].wave,
+                  n: waves[0].waves,
+                  segments: waves.map(w => w.segmentId),
+                },
+              }
             : {}),
           ...(override ? { override } : {}),
         }),
@@ -460,21 +889,40 @@ export default function NewsletterAdmin({
     }
     if (res?.status === 200 && body.campaignId) {
       const by = body.approver ? ` by ${body.approver}` : ''
+      const scheduled = body.scheduled ?? []
       const what = `“${body.name ?? draft.name}” (${people(body.expected ?? null)})`
+      const held = scheduled.filter(s => s.held).map(s => s.wave)
+      const first = scheduled[0]
       setNotice({
         kind: 'ok',
         text:
-          (body.held
-            ? `Approved${by}. ActiveCampaign is holding ${what} for its own review first (campaign ${body.campaignId}) – it goes out once they approve it. Don’t approve it again.`
-            : body.sendingNow
-              ? `Approved${by}. ActiveCampaign started sending ${what} straight away (campaign ${body.campaignId}), not at ${when(body.sendAt ?? null)}, so it can’t be canceled – only paused or stopped under Recent sends.`
-              : `Approved${by}. ${what} is scheduled to send at ${when(body.sendAt ?? null)} (campaign ${body.campaignId}). You can cancel it under Recent sends until then.`) +
-          (body.draftKept && body.wave != null
-            ? ` The draft stays here for wave ${body.wave + 1}.`
-            : '') +
+          (scheduled.length > 0
+            ? `Approved${by}. ${capitalize(
+                wavesLabel(first.wave, scheduled[scheduled.length - 1].wave)
+              )} ${scheduled.length === 1 ? 'is' : 'are'} scheduled: ${scheduled
+                .map(
+                  s =>
+                    `wave ${s.wave} at ${waveTimeBoth(s.sendAt)}, ${people(s.expected)}`
+                )
+                .join(
+                  '; '
+                )}. Until a wave starts you can cancel it on this page.${
+                first.sendingNow
+                  ? ` ActiveCampaign started sending wave ${first.wave} straight away (campaign ${first.campaignId}), so it can only be paused or stopped under Recent sends.`
+                  : ''
+              }${
+                held.length
+                  ? ` ActiveCampaign is holding wave${held.length === 1 ? '' : 's'} ${held.join(', ')} for its own review first – ${held.length === 1 ? 'it goes' : 'they go'} out once they approve. Don’t approve again.`
+                  : ''
+              }`
+            : body.held
+              ? `Approved${by}. ActiveCampaign is holding ${what} for its own review first (campaign ${body.campaignId}) – it goes out once they approve it. Don’t approve it again.`
+              : body.sendingNow
+                ? `Approved${by}. ActiveCampaign started sending ${what} straight away (campaign ${body.campaignId}), not at ${when(body.sendAt ?? null)}, so it can’t be canceled – only paused or stopped under Recent sends.`
+                : `Approved${by}. ${what} is scheduled to send at ${when(body.sendAt ?? null)} (campaign ${body.campaignId}). You can cancel it under Recent sends until then.`) +
           (body.notes?.length ? ` ${body.notes.join(' ')}` : ''),
       })
-      if (previewId === draft.id && !body.draftKept) setPreviewId(null)
+      if (previewId === draft.id && scheduled.length === 0) setPreviewId(null)
     } else if (res?.status === 409 && body.needsConfirmation && body.warnings) {
       // The checks changed since the dialog opened (an edit landed, a date
       // passed): show the current ones and ask again.
@@ -492,21 +940,25 @@ export default function NewsletterAdmin({
         text: 'Not sent: the checks changed since you opened the dialog. Look at them again and tick them.',
       })
       setBusyId(null)
-      setConfirming({
-        draft: next,
-        choice,
-        holds: holdsFor(next, choice, Date.now()),
-      })
+      confirm(next, choice)
       return
     } else if (res?.status === 409 && body.needsOverride && body.holds) {
-      // The wave is held (the gap, a red verdict) and no reason came with
+      // The first wave is held (a red verdict, say) and no reason came with
       // it: ask for one, showing what the server holds it for.
       setNotice({
         kind: 'error',
-        text: 'Not sent: this wave is held. Wait until it’s due, or give a reason to send it anyway.',
+        text: 'Not sent: the first of these waves is held. Give a reason to send them anyway, or wait.',
       })
       setBusyId(null)
-      setConfirming({ draft, choice, holds: body.holds })
+      setConfirming({
+        draft,
+        choice,
+        holds: body.holds,
+        schedule:
+          typeof choice === 'number'
+            ? scheduleFor(draft, choice, serverNow())
+            : [],
+      })
       return
     } else if (res?.status === 409 && body.locked) {
       setNotice({
@@ -628,24 +1080,27 @@ export default function NewsletterAdmin({
     setDeleteBusyId(null)
   }
 
-  /** Cancel, pause, stop or resume a send from Recent sends (after the
-   *  dialog). Only an answer that says so counts as done or refused; no
-   *  answer may mean it worked, so the page says to look and rereads. */
-  async function stopSend(row: Recent, action: StopAction) {
+  /** Cancel, pause, stop or resume a send from Recent sends or an issue's
+   *  waves (after the dialog). Only an answer that says so counts as done or
+   *  refused; no answer may mean it worked, so the page says to look and
+   *  rereads. */
+  async function stopSend(target: StopTarget, action: StopAction) {
     setStopping(null)
-    setStopBusyId(row.id)
+    setStopBusyId(target.id)
     setNotice(null)
     let res: Response | null = null
     let body: {
       error?: string
       draftWaiting?: boolean | null
       uncertain?: boolean
+      alsoCanceled?: Array<{ campaignId: string; wave: number }>
+      laterProblem?: string | null
     } = {}
     try {
       res = await fetch('/api/admin/newsletter/stop', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ campaign: row.id, action }),
+        body: JSON.stringify({ campaign: target.id, action }),
       })
       body = await res.json().catch(() => ({}))
     } catch {
@@ -656,18 +1111,26 @@ export default function NewsletterAdmin({
       return
     }
     if (res?.ok) {
-      const name = `“${row.name}”`
+      const name = `“${target.name}”`
+      const also = (body.alsoCanceled ?? []).map(a => a.wave)
+      const canceled = target.wave
+        ? `${
+            also.length
+              ? wavesLabel(target.wave.wave, Math.max(...also))
+              : `wave ${target.wave.wave}`
+          } of “${target.name.replace(/ · wave \d+\/\d+$/, '')}”`
+        : name
       setNotice({
-        kind: 'ok',
+        kind: body.laterProblem ? 'error' : 'ok',
         text:
           action === 'cancel'
-            ? `Canceled ${name}: nobody gets it.${
+            ? `Canceled ${canceled}: nobody gets ${also.length ? 'them' : 'it'}.${
                 body.draftWaiting === true
                   ? ' Its draft is still waiting above, so it can be approved again.'
                   : body.draftWaiting === false
                     ? ' Its draft went when it was approved, so rebuild the issue to send it again.'
                     : ''
-              }`
+              }${body.laterProblem ? ` ${body.laterProblem}` : ''}`
             : action === 'pause'
               ? `Paused ${name}. Stop it for good or resume it under Recent sends.`
               : action === 'stop'
@@ -700,21 +1163,120 @@ export default function NewsletterAdmin({
     return () => window.removeEventListener('message', onMessage)
   }, [])
 
-  function togglePreview(id: string) {
+  function togglePreview(id: string, button: HTMLElement) {
     previewScroll.current = 0
     setPreviewY(0)
+    if (previewId && previewId !== id) holdOnScreen(button)
     setPreviewId(previewId === id ? null : id)
+  }
+
+  /* ─── The subject, rewritten here (10 Dec 2026) ───
+     An issue whose subject is its highlights line can have it rewritten
+     (Edit beside Subject). A saved subject no longer follows the cards;
+     "Use the automatic subject" takes the edit out again. Pen is shown
+     both lines after the send (learn.py). One box open at a time. */
+  const [subjectOpenId, setSubjectOpenId] = useState<string | null>(null)
+  const [subjectText, setSubjectText] = useState('')
+  const [subjectBusy, setSubjectBusy] = useState(false)
+  const [subjectError, setSubjectError] = useState<string | null>(null)
+
+  function toggleSubject(draft: Draft) {
+    if (subjectBusy) return
+    setSubjectError(null)
+    setSubjectText(draft.subject)
+    setSubjectOpenId(id => (id === draft.id ? null : draft.id))
+  }
+
+  /** Save `subject` as the draft's subject, or with null go back to the
+   *  one its cards make. */
+  async function saveSubject(draft: Draft, subject: string | null) {
+    setSubjectBusy(true)
+    setSubjectError(null)
+    try {
+      const res = await fetch('/api/admin/newsletter/subject', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          campaign: draft.id,
+          message: draft.messageId ?? undefined,
+          subject,
+        }),
+      })
+      const body = (await res.json()) as {
+        error?: string
+        problems?: string[]
+        subject?: string
+        subjectEdit?: NonNullable<Draft['subjectEdit']>
+      }
+      if (!res.ok || !body.subject || !body.subjectEdit) {
+        throw new Error(
+          body.problems?.length
+            ? body.problems.join('; ')
+            : (body.error ?? `HTTP ${res.status}`)
+        )
+      }
+      const saved = { subject: body.subject, subjectEdit: body.subjectEdit }
+      setData(d =>
+        d
+          ? {
+              ...d,
+              drafts: d.drafts.map(x =>
+                x.id === draft.id ? { ...x, ...saved } : x
+              ),
+            }
+          : d
+      )
+      // A test copy sent before this carries the old subject.
+      setTestResults(rs => {
+        const t = rs[draft.id]
+        return t?.kind === 'ok'
+          ? { ...rs, [draft.id]: { ...t, edited: true } }
+          : rs
+      })
+      setSubjectOpenId(null)
+      setNotice({
+        kind: 'ok',
+        text:
+          subject === null
+            ? `${draft.name}: the subject is the automatic one again, “${saved.subject}”.`
+            : `${draft.name}: subject saved, “${saved.subject}”. Pen sees the change once the issue is sent.`,
+      })
+      // The send checks read the subject: read them again.
+      void load({ quiet: true })
+    } catch (err) {
+      setSubjectError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setSubjectBusy(false)
+    }
   }
 
   /** A reorder or a text edit was written into the draft: keep the cards,
    *  reload the preview where the reader was, say so (an empty `text` = an
    *  autosave, which reports inside the editor instead). */
-  function draftChanged(draftId: string, cards: CardGroup[], text: string) {
+  function draftChanged(
+    draftId: string,
+    cards: CardGroup[],
+    text: string,
+    removed?: RemovedCard[],
+    removedSections?: RemovedSection[],
+    subject?: string
+  ) {
     setData(d =>
       d
         ? {
             ...d,
-            drafts: d.drafts.map(x => (x.id === draftId ? { ...x, cards } : x)),
+            drafts: d.drafts.map(x =>
+              x.id === draftId
+                ? {
+                    ...x,
+                    cards,
+                    ...(removed ? { removed } : {}),
+                    ...(removedSections ? { removedSections } : {}),
+                    // A highlights subject follows the cards in the email.
+                    ...(subject ? { subject } : {}),
+                  }
+                : x
+            ),
           }
         : d
     )
@@ -727,6 +1289,135 @@ export default function NewsletterAdmin({
         : rs
     })
     if (text) setNotice({ kind: 'ok', text })
+    // A saved edit can settle a changed listing (or not): check again.
+    if (text) recheckListings(draftId)
+  }
+
+  /* ─── Listings that changed since the email was built (9 Oct 2026) ───
+     Bryce rarely opens the Queue, so Broom's fixes for listings in a waiting
+     email, and any listing edited after the build, show on the draft itself
+     with a button each. Read once per draft (an ActiveCampaign read and two
+     Airtable reads), again after a Fix, a saved edit or Refresh. */
+  const [alerts, setAlerts] = useState<Record<string, AlertState>>({})
+  const [fixingKey, setFixingKey] = useState<string | null>(null)
+  const alertsAsked = useRef<Set<string>>(new Set())
+
+  const fetchAlerts = useCallback(async (draft: Draft) => {
+    alertsAsked.current.add(draft.id)
+    setAlerts(a => ({ ...a, [draft.id]: { status: 'loading' } }))
+    try {
+      const q = new URLSearchParams({ draft: draft.id })
+      if (draft.messageId) q.set('message', draft.messageId)
+      const res = await fetch(`/api/admin/newsletter/changes?${q}`, {
+        cache: 'no-store',
+      })
+      const body = (await res.json()) as {
+        alerts?: ListingAlert[]
+        error?: string
+        problems?: string[]
+      }
+      if (!res.ok || !body.alerts)
+        throw new Error(
+          body.problems?.join('; ') ?? body.error ?? `HTTP ${res.status}`
+        )
+      setAlerts(a => ({
+        ...a,
+        [draft.id]: { status: 'ok', items: body.alerts ?? [] },
+      }))
+    } catch (err) {
+      setAlerts(a => ({
+        ...a,
+        [draft.id]: {
+          status: 'error',
+          error: err instanceof Error ? err.message : String(err),
+        },
+      }))
+    }
+  }, [])
+
+  useEffect(() => {
+    for (const d of data?.drafts ?? [])
+      if (checkable(d) && !alertsAsked.current.has(d.id)) void fetchAlerts(d)
+  }, [data, fetchAlerts])
+
+  function recheckListings(draftId?: string) {
+    if (draftId) alertsAsked.current.delete(draftId)
+    else alertsAsked.current.clear()
+    // The effect above asks again on the next render of the list.
+    setData(d => (d ? { ...d } : d))
+  }
+
+  function alertsFor(draftId: string): ListingAlert[] {
+    const a = alerts[draftId]
+    return a?.status === 'ok' ? a.items : []
+  }
+
+  /** Fix one listing: apply Broom's change (when there is one) and rewrite
+   *  the card in this email from the listing. */
+  async function fixListing(
+    draft: Draft,
+    alert: ListingAlert,
+    queueId: string | null
+  ) {
+    setFixingKey(`${draft.id}:${alert.key}`)
+    setNotice(null)
+    try {
+      const res = await fetch('/api/admin/newsletter/changes', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          campaign: draft.id,
+          key: alert.key,
+          queue: queueId,
+          // What this page listed for that Broom item (the fingerprint that
+          // came with its changes): the Fix goes on that, or not at all.
+          shown: queueId
+            ? (alert.broom.find(b => b.id === queueId)?.shown ?? undefined)
+            : undefined,
+          message: draft.messageId ?? undefined,
+        }),
+      })
+      const body = (await res.json()) as {
+        cards?: CardGroup[]
+        alerts?: ListingAlert[]
+        applied?: boolean
+        cardUpdated?: boolean
+        note?: string | null
+        error?: string
+        problems?: string[]
+      }
+      // Broom's change is no longer the one listed here (412), or the item
+      // is not one to apply from here any more (409: decided meanwhile, or
+      // left to the Queue): nothing was applied, and the listings are read
+      // again so the list says what the row holds now.
+      if (res.status === 412 || res.status === 409) recheckListings(draft.id)
+      if (!res.ok || !body.cards || !body.alerts)
+        throw new Error(
+          body.problems?.join('; ') ?? body.error ?? `HTTP ${res.status}`
+        )
+      const done = [
+        body.applied ? 'the listing is fixed' : null,
+        body.cardUpdated ? 'this email now says the same' : null,
+      ].filter(Boolean)
+      setAlerts(a => ({
+        ...a,
+        [draft.id]: { status: 'ok', items: body.alerts ?? [] },
+      }))
+      if (body.cardUpdated) draftChanged(draft.id, body.cards, '')
+      setNotice({
+        kind: body.note ? 'error' : 'ok',
+        text:
+          `${alert.title}: ${done.length ? done.join(' and ') : 'nothing to change'}.` +
+          (body.note ? ` ${body.note}` : ''),
+      })
+    } catch (err) {
+      setNotice({
+        kind: 'error',
+        text: `${alert.title}: ${err instanceof Error ? err.message : String(err)}`,
+      })
+    } finally {
+      setFixingKey(null)
+    }
   }
 
   return (
@@ -754,7 +1445,10 @@ export default function NewsletterAdmin({
           <button
             type="button"
             className={styles.button}
-            onClick={() => void load()}
+            onClick={() => {
+              alertsAsked.current.clear()
+              void load()
+            }}
             disabled={loading}
             style={{ marginLeft: 12, padding: '4px 10px', fontSize: 12 }}
           >
@@ -766,11 +1460,12 @@ export default function NewsletterAdmin({
 
       {canSend && (
         <div className={`${adminStyles.notice} ${styles.liveWarning}`}>
-          <strong>This sends real emails.</strong> Approving schedules an issue,
-          or one wave of it, to go out ten minutes later (two on the test
-          lists). Until then you can cancel it under Recent sends; while it’s
-          sending you can pause or stop it there. Emails already delivered can’t
-          be recalled. Use with caution.
+          <strong>This sends real emails.</strong> Approving schedules an issue
+          to go out a minute later
+          {NEWSLETTER_WARMUP
+            ? '; an issue that goes out in waves gets all its remaining waves scheduled at once, a day apart'
+            : ''}
+          .
         </div>
       )}
       {!canSend && (
@@ -797,27 +1492,57 @@ export default function NewsletterAdmin({
 
       <div className={adminStyles.editorBlock}>
         <div className={adminStyles.editorBlockHeader}>
+          <h2 className={adminStyles.editorBlockTitle}>Lined up</h2>
+        </div>
+        <p className={adminStyles.sectionHint}>
+          What Pen would pick up if it drafted each newsletter now. Listings
+          already in a draft waiting below aren’t counted.
+        </p>
+        <div className={styles.lineup}>
+          {LINEUP.map(({ key, label, since, after, page }) => {
+            const section = data?.lineup[key]
+            return (
+              <div key={key} className={styles.lineupTile}>
+                <span className={styles.lineupLabel}>{label}</span>
+                {!section ? (
+                  <span className={styles.lineupCount}>—</span>
+                ) : 'error' in section ? (
+                  <span className={styles.noticeError}>{section.error}</span>
+                ) : (
+                  <LineupCounts
+                    section={section}
+                    since={since}
+                    after={after}
+                    page={page}
+                  />
+                )}
+              </div>
+            )
+          })}
+        </div>
+      </div>
+
+      <div className={adminStyles.editorBlock}>
+        <div className={adminStyles.editorBlockHeader}>
           <h2 className={adminStyles.editorBlockTitle}>
-            Waiting for approval{data ? ` · ${data.drafts.length}` : ''}
+            {/* Counts only issues that need a press: one whose waves are all
+                scheduled, or that already went out, is left out. */}
+            Waiting for approval
+            {data
+              ? ` · ${
+                  data.drafts.filter(
+                    d =>
+                      !d.alreadySent && !approvalState(d, choices[d.id]).going
+                  ).length
+                }`
+              : ''}
           </h2>
         </div>
         <p className={adminStyles.sectionHint}>
-          Issues the pipeline has drafted from Pen. Each one is re-checked here
-          before sending: still a draft, wired to exactly one list, content
-          untouched since the pipeline wrote it, the right sender for its list,
-          a working footer and links, and not already sent. During the warm-up a
-          big list goes out in waves, one at a time, at least 18 hours apart:
-          the draft stays here until its last wave.
+          Issues the pipeline has drafted from Pen.
+          {NEWSLETTER_WARMUP &&
+            ' During the warm-up a big list goes out in waves: one approval schedules them all, a day apart, and the send watcher cancels the rest if a wave’s 18-hour check comes back red. The draft stays here until its last wave has gone.'}
         </p>
-        {testTo && (
-          <p className={adminStyles.sectionHint}>
-            Send test emails an issue to you alone ({testTo}), exactly as
-            subscribers will get it but with “TEST:” in front of the subject, so
-            you can read it and try the links first. Clicks from this browser
-            aren’t counted while you’re signed in. Don’t use the unsubscribe
-            links in a test copy.
-          </p>
-        )}
         {/* The first read takes several seconds; say so where the drafts
             will appear, not only in the small line at the top (Bryce, 16
             Sept 2026: "make this more obvious"). */}
@@ -840,21 +1565,25 @@ export default function NewsletterAdmin({
           </p>
         )}
         {data?.drafts.map(draft => {
-          const ok = draft.problems.length === 0 && draft.listId != null
-          const clean = ok && draft.blocks.length === 0 && !draft.alreadySent
-          // A pick that no longer fits (its wave went out) gives way to the
-          // default: the next wave.
-          const picked = choices[draft.id]
-          const choice =
-            picked != null && choiceAllowed(draft, picked)
-              ? picked
-              : defaultChoice(draft)
-          const approvable = clean && choiceAllowed(draft, choice)
-          const waiting = clean && !approvable && draft.waves?.wait != null
-          const held =
-            approvable &&
-            holdsFor(draft, choice, Date.parse(data.fetchedAt)).length > 0
-          const unsaved = unsavedId === draft.id
+          const { ok, clean, choice, approvable, going, waiting, held } =
+            approvalState(draft, choices[draft.id])
+          const last = draft.waves?.waves.length ?? 0
+          const cardsUnsaved = unsavedId === draft.id
+          const canEditSubject =
+            data.canSend && draft.editable && draft.subjectEdit != null
+          const subjectOpen = canEditSubject && subjectOpenId === draft.id
+          const subjectClean = subjectText.replace(/\s+/g, ' ').trim()
+          // Typed but not saved: a test copy or an approval now would go
+          // out with the old subject, so those wait, as for card edits.
+          const subjectPending =
+            subjectOpen && (subjectBusy || subjectClean !== draft.subject)
+          const subjectSavable =
+            subjectClean !== '' &&
+            subjectClean.length <= MAX_SUBJECT &&
+            // Saving the automatic line as it stands would only freeze it.
+            (subjectClean !== draft.subject ||
+              draft.subjectEdit?.edited === true)
+          const unsaved = cardsUnsaved || subjectPending
           const result = testResults[draft.id] ?? null
           return (
             <div key={draft.id} className={adminStyles.editorBlock}>
@@ -862,36 +1591,79 @@ export default function NewsletterAdmin({
                 <h3 className={adminStyles.editorBlockTitle}>{draft.name}</h3>
                 <span
                   className={
-                    held || waiting
+                    held || (waiting && !going)
                       ? styles.statusWait
-                      : approvable
+                      : approvable || going
                         ? styles.statusOk
                         : styles.statusBad
                   }
                 >
                   {draft.alreadySent
                     ? 'Already sent'
-                    : held
-                      ? `Wave ${choice} held`
+                    : held && typeof choice === 'number'
+                      ? `${capitalize(wavesLabel(choice, last))} held`
                       : approvable
                         ? 'Verified'
-                        : waiting
-                          ? 'Next wave waiting'
-                          : 'Cannot send'}
+                        : going
+                          ? 'Scheduled'
+                          : waiting
+                            ? 'Next waves waiting'
+                            : 'Cannot send'}
                 </span>
               </div>
               <p className={styles.draftMeta}>
-                <span>
-                  Subject{' '}
-                  <span className={styles.draftMetaValue}>{draft.subject}</span>
-                </span>
-                {draft.preview && (
-                  <span>
-                    Preview{' '}
-                    <span className={styles.draftMetaValue}>
-                      {draft.preview}
+                {draft.abTest ? (
+                  <>
+                    <span>
+                      A/B test, half A{' '}
+                      <span className={styles.draftMetaValue}>
+                        {draft.abTest.a.subject}
+                      </span>
+                      {draft.abTest.a.preview && ` · ${draft.abTest.a.preview}`}
                     </span>
-                  </span>
+                    <span>
+                      Half B{' '}
+                      <span className={styles.draftMetaValue}>
+                        {draft.abTest.b.subject}
+                      </span>
+                      {draft.abTest.b.preview && ` · ${draft.abTest.b.preview}`}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <span>
+                      Subject{' '}
+                      <span className={styles.draftMetaValue}>
+                        {draft.subject}
+                      </span>
+                      {draft.subjectEdit?.edited && (
+                        <span className={styles.rowEdited}> · edited</span>
+                      )}
+                      {canEditSubject && (
+                        <>
+                          {' '}
+                          <button
+                            type="button"
+                            className={styles.rowButton}
+                            disabled={subjectBusy}
+                            aria-expanded={subjectOpen}
+                            aria-label={`${subjectOpen ? 'Close' : 'Edit'} the subject of ${draft.name}`}
+                            onClick={() => toggleSubject(draft)}
+                          >
+                            {subjectOpen ? 'Close' : 'Edit'}
+                          </button>
+                        </>
+                      )}
+                    </span>
+                    {draft.preview && (
+                      <span>
+                        Preview{' '}
+                        <span className={styles.draftMetaValue}>
+                          {draft.preview}
+                        </span>
+                      </span>
+                    )}
+                  </>
                 )}
                 <span>
                   To{' '}
@@ -924,6 +1696,92 @@ export default function NewsletterAdmin({
                 </span>
                 <span className={styles.muted}>campaign {draft.id}</span>
               </p>
+              {subjectOpen && (
+                <div className={styles.fitEditor}>
+                  <div className={styles.fieldBlock}>
+                    <label className={styles.fitLabel}>
+                      Subject
+                      <GrowingTextarea
+                        value={subjectText}
+                        autoFocus
+                        disabled={subjectBusy}
+                        onChange={e => setSubjectText(e.target.value)}
+                        onKeyDown={e => {
+                          // One line: Enter saves, Escape closes.
+                          if (e.key === 'Enter') {
+                            e.preventDefault()
+                            if (subjectSavable && !cardsUnsaved && !subjectBusy)
+                              void saveSubject(draft, subjectClean)
+                          } else if (e.key === 'Escape' && !subjectBusy) {
+                            setSubjectOpenId(null)
+                          }
+                        }}
+                      />
+                    </label>
+                    <div className={styles.fieldActions}>
+                      <button
+                        type="button"
+                        className={styles.rowButton}
+                        disabled={
+                          !subjectSavable || cardsUnsaved || subjectBusy
+                        }
+                        title={
+                          cardsUnsaved
+                            ? 'Waits for your card edits to save'
+                            : undefined
+                        }
+                        onClick={() => void saveSubject(draft, subjectClean)}
+                      >
+                        Save
+                      </button>
+                      <button
+                        type="button"
+                        className={styles.rowButton}
+                        disabled={subjectBusy}
+                        onClick={() => setSubjectOpenId(null)}
+                      >
+                        Cancel
+                      </button>
+                      {draft.subjectEdit?.edited && (
+                        <button
+                          type="button"
+                          className={styles.rowButton}
+                          disabled={cardsUnsaved || subjectBusy}
+                          title={draft.subjectEdit.automatic}
+                          onClick={() => void saveSubject(draft, null)}
+                        >
+                          Use the automatic subject
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <p
+                    className={
+                      subjectError ||
+                      !subjectClean ||
+                      subjectClean.length > MAX_SUBJECT
+                        ? styles.noticeError
+                        : styles.notice
+                    }
+                    role="status"
+                    aria-live="polite"
+                  >
+                    {subjectError
+                      ? `Not saved: ${subjectError}`
+                      : subjectBusy
+                        ? 'Saving…'
+                        : !subjectClean
+                          ? 'The subject can’t be empty.'
+                          : subjectClean.length > MAX_SUBJECT
+                            ? `${subjectClean.length} characters: the most is ${MAX_SUBJECT}.`
+                            : `${subjectClean.length} characters. Inboxes show about 40 on a phone and 70 on a computer.${
+                                draft.subjectEdit?.edited
+                                  ? ''
+                                  : ' Once saved, it no longer follows the cards.'
+                              }`}
+                  </p>
+                </div>
+              )}
               {draft.alreadySent && (
                 <p className={`${styles.noticeError} ${styles.testResult}`}>
                   Already sent as campaign {draft.alreadySent.campaignId} (
@@ -938,20 +1796,39 @@ export default function NewsletterAdmin({
                   ))}
                 </ul>
               )}
-              {draft.waves && (
-                <WavePicker
+              {draft.waves && showWaves(draft.waves) && (
+                <WavePanel
                   draftId={draft.id}
+                  issue={draft.name}
                   plan={draft.waves}
                   choice={choice}
-                  canChoose={data.canSend && clean}
+                  canChoose={data.canSend && clean && !going}
                   onChoose={c => setChoices(cs => ({ ...cs, [draft.id]: c }))}
-                  now={Date.parse(data.fetchedAt)}
+                  canCancel={data.canSend}
+                  stopBusyId={stopBusyId}
+                  onCancel={target => setStopping({ target, action: 'cancel' })}
                 />
               )}
               {draft.editLock && (
                 <p className={`${styles.notice} ${styles.testResult}`}>
                   {draft.editLock}.
                 </p>
+              )}
+              {checkable(draft) && alerts[draft.id] && (
+                <ListingChanges
+                  state={alerts[draft.id]}
+                  canFix={data.canSend}
+                  canQueue={canQueue}
+                  busyKey={
+                    fixingKey?.startsWith(`${draft.id}:`)
+                      ? fixingKey.slice(draft.id.length + 1)
+                      : null
+                  }
+                  disabled={fixingKey != null || busyId != null || unsaved}
+                  onFix={(alert, queueId) =>
+                    void fixListing(draft, alert, queueId)
+                  }
+                />
               )}
               {draft.warnings.length > 0 && (
                 <div className={styles.warnings}>
@@ -962,11 +1839,21 @@ export default function NewsletterAdmin({
                   <WarningItems items={draft.warnings} />
                 </div>
               )}
+              {/* Only on the weeks the email is drawn differently from the
+                  last issue sent (Bryce, 12 Nov 2026): the preview can't show
+                  how mail apps draw a new design, a test copy can. */}
+              {draft.designChangedSince && data.canSend && testTo && (
+                <p className={`${styles.notice} ${styles.testResult}`}>
+                  The email’s design has changed since{' '}
+                  {draft.designChangedSince} went out, so a Send test is worth
+                  it before you approve.
+                </p>
+              )}
               <div className={styles.actions}>
                 <button
                   type="button"
                   className={styles.button}
-                  onClick={() => togglePreview(draft.id)}
+                  onClick={e => togglePreview(draft.id, e.currentTarget)}
                 >
                   {previewId === draft.id ? 'Hide preview' : 'Preview'}
                 </button>
@@ -998,18 +1885,11 @@ export default function NewsletterAdmin({
                     )}
                   </button>
                 )}
-                {data.canSend && (
+                {data.canSend && !going && (
                   <button
                     type="button"
                     className={styles.buttonPrimary}
-                    onClick={() =>
-                      choice != null &&
-                      setConfirming({
-                        draft,
-                        choice,
-                        holds: holdsFor(draft, choice, Date.now()),
-                      })
-                    }
+                    onClick={() => choice != null && confirm(draft, choice)}
                     disabled={
                       !approvable ||
                       busyId != null ||
@@ -1021,7 +1901,7 @@ export default function NewsletterAdmin({
                     {busyId === draft.id
                       ? 'Scheduling…'
                       : typeof choice === 'number'
-                        ? `Approve wave ${choice}`
+                        ? `Approve ${wavesLabel(choice, last)}`
                         : 'Approve & send'}
                   </button>
                 )}
@@ -1061,15 +1941,22 @@ export default function NewsletterAdmin({
               )}
               {/* The preview brings the reorder panel with it (approvers only;
                   no separate button — Bryce, 11 Sept 2026). */}
-              {previewId === draft.id && (
+              <Collapse open={previewId === draft.id}>
                 <div className={styles.previewRow}>
                   {data.canSend && draft.cards && draft.editable && (
                     <div className={styles.reorderSide}>
                       <ReorderPanel
                         key={draft.id}
                         draft={draft}
-                        onSaved={(cards, text) =>
-                          draftChanged(draft.id, cards, text)
+                        onSaved={(cards, text, removed, sections, subject) =>
+                          draftChanged(
+                            draft.id,
+                            cards,
+                            text,
+                            removed,
+                            sections,
+                            subject
+                          )
                         }
                         onUnsavedChange={pending =>
                           setUnsavedId(id =>
@@ -1080,7 +1967,9 @@ export default function NewsletterAdmin({
                     </div>
                   )}
                   <iframe
-                    ref={previewFrame}
+                    // Only the open preview holds the ref: one that is still
+                    // closing must not take it from the one opening.
+                    ref={previewId === draft.id ? previewFrame : undefined}
                     title={`Preview of ${draft.subject}`}
                     className={styles.previewFrame}
                     // Links in the email open in a new, ordinary tab (the
@@ -1094,7 +1983,7 @@ export default function NewsletterAdmin({
                     }&v=${previewNonce}#y=${previewY}`}
                   />
                 </div>
-              )}
+              </Collapse>
             </div>
           )
         })}
@@ -1117,67 +2006,85 @@ export default function NewsletterAdmin({
           <p className={styles.notice}>No sends yet.</p>
         )}
         {data && data.recent.length > 0 && (
-          <table className={styles.table}>
-            <thead>
-              <tr>
-                <th>Campaign</th>
-                <th>List</th>
-                <th>Status</th>
-                <th>Sent</th>
-                <th>To</th>
-                <th>Opens</th>
-                <th>Clicks</th>
-                <th>Unsubs</th>
-              </tr>
-            </thead>
-            <tbody>
+          <div className={styles.tableScroll}>
+            <table className={styles.table}>
+              <thead>
+                <tr>
+                  <th>Issue</th>
+                  <th>Sent</th>
+                  <th className={styles.num}>Sent to</th>
+                </tr>
+              </thead>
+              {/* One body per issue, so the alternating shade covers an
+                  issue's waves together. */}
               {groupRecent(data.recent).map(rows => (
-                <SendRows
-                  key={rows[0].group}
-                  rows={rows}
-                  canSend={data.canSend}
-                  openClicks={openClicks}
-                  onToggleClicks={key =>
-                    setOpenClicks(openClicks === key ? null : key)
-                  }
-                  stopBusyId={stopBusyId}
-                  onStop={(row, action) => setStopping({ row, action })}
-                />
+                <tbody key={rows[0].group}>
+                  <SendRows
+                    rows={rows}
+                    canSend={data.canSend}
+                    stopBusyId={stopBusyId}
+                    onStop={(row, action) =>
+                      setStopping({ target: rowTarget(row, rows), action })
+                    }
+                  />
+                </tbody>
               ))}
-            </tbody>
-          </table>
+            </table>
+          </div>
+        )}
+        {/* The numbers live in Analytics now (Bryce, 14 Oct 2026); this
+            table keeps what's needed while an issue goes out. */}
+        {data && data.recent.length > 0 && canAnalytics && (
+          <p className={styles.tableNote}>
+            Opens, clicks, unsubscribes, bounces, and spam reports for each
+            issue are in{' '}
+            <a href="/admin/analytics?tab=newsletters">
+              Analytics → Newsletters
+            </a>
+            .
+          </p>
         )}
       </div>
 
-      {confirming && (
+      {confirmShown && (
         <ConfirmSend
           // New warnings or holds (after a refused approval) start afresh.
           key={[
-            ...confirming.draft.warnings.map(w => w.id),
-            ...confirming.holds,
+            ...confirmShown.draft.warnings.map(w => w.id),
+            ...confirmShown.holds,
           ].join(' ')}
-          draft={confirming.draft}
-          choice={confirming.choice}
-          holds={confirming.holds}
+          draft={confirmShown.draft}
+          choice={confirmShown.choice}
+          holds={confirmShown.holds}
+          changed={alertsFor(confirmShown.draft.id)}
+          schedule={confirmShown.schedule}
+          closing={confirmClosing}
           onCancel={() => setConfirming(null)}
           onConfirm={(confirmed, override) =>
-            void send(confirming.draft, confirming.choice, confirmed, override)
+            void send(
+              confirmShown.draft,
+              confirmShown.choice,
+              confirmed,
+              override
+            )
           }
         />
       )}
-      {deleting && (
+      {deleteShown && (
         <ConfirmDelete
-          draft={deleting}
+          draft={deleteShown}
+          closing={deleteClosing}
           onCancel={() => setDeleting(null)}
-          onConfirm={() => void removeDraft(deleting)}
+          onConfirm={() => void removeDraft(deleteShown)}
         />
       )}
-      {stopping && (
+      {stopShown && (
         <ConfirmStop
-          row={stopping.row}
-          action={stopping.action}
+          target={stopShown.target}
+          action={stopShown.action}
+          closing={stopClosing}
           onCancel={() => setStopping(null)}
-          onConfirm={() => void stopSend(stopping.row, stopping.action)}
+          onConfirm={() => void stopSend(stopShown.target, stopShown.action)}
         />
       )}
     </div>
@@ -1185,6 +2092,40 @@ export default function NewsletterAdmin({
 }
 
 const keysOf = (groups: CardGroup[]) => groups.map(g => g.cards.map(c => c.key))
+
+/** Sets a text box's height to its text. scrollHeight leaves out the
+ *  border; offset - client is exactly that. */
+function fitToText(el: HTMLTextAreaElement | null) {
+  if (!el) return
+  el.style.height = 'auto'
+  el.style.height = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`
+}
+
+/** A text box that is always as tall as its text, while typing too (Bryce,
+ *  7 Oct 2026). It refits when the text is set from outside (As built,
+ *  Pen's text), when its width changes, and once the web font has loaded. */
+function GrowingTextarea(
+  props: Omit<React.TextareaHTMLAttributes<HTMLTextAreaElement>, 'rows'>
+) {
+  const ref = useRef<HTMLTextAreaElement>(null)
+  useLayoutEffect(() => fitToText(ref.current), [props.value])
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    void document.fonts?.ready.then(() => fitToText(el))
+    let width = el.clientWidth
+    const observer = new ResizeObserver(() => {
+      if (el.clientWidth === width) return
+      width = el.clientWidth
+      fitToText(el)
+    })
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+  return (
+    <textarea {...props} ref={ref} rows={1} className={styles.fitTextarea} />
+  )
+}
 
 /** Drag-and-drop ordering of a draft's cards, one list per section (a card
  *  never leaves its section). Saving rewrites the draft inside
@@ -1198,7 +2139,15 @@ function ReorderPanel({
   onUnsavedChange,
 }: {
   draft: Draft
-  onSaved: (cards: CardGroup[], notice: string) => void
+  onSaved: (
+    cards: CardGroup[],
+    notice: string,
+    removed?: RemovedCard[],
+    removedSections?: RemovedSection[],
+    /** The draft's subject after the save, when the route gives it: a
+     *  highlights subject changes with the cards. */
+    subject?: string
+  ) => void
   /** True while something here isn't in the draft yet; the page holds Send
    *  test and Approve & send back until it is. */
   onUnsavedChange: (unsaved: boolean) => void
@@ -1222,18 +2171,68 @@ function ReorderPanel({
   const [cardError, setCardError] = useState<string | null>(null)
   /** At least one save went through since the editor opened. */
   const [savedOnce, setSavedOnce] = useState(false)
-  /** The last "put this description on the site" for the open card. */
+  /** The last "put this title / description on the site" for the open card. */
   const [listing, setListing] = useState<{
     key: string
+    field: string
     text: string
     status: 'saving' | 'done' | { error: string }
+    /** Something the site write left alone (the grant size filter's
+     *  amounts, for a grant size). */
+    note?: string
   } | null>(null)
+  /** The open card's Link box (9 Dec 2026): what's typed, and where the
+   *  card links now (null while it's being looked up, or when it isn't a
+   *  link). */
+  const [linkText, setLinkText] = useState('')
+  const [linkUrl, setLinkUrl] = useState<string | null>(null)
+  const [linkStatus, setLinkStatus] = useState<
+    null | 'loading' | 'saving' | 'saved' | { error: string }
+  >(null)
+  /** The link the Link box is about, so an answer for a card the editor
+   *  has since left is dropped. */
+  const linkFor = useRef<string | null>(null)
   /** The save in flight (text saves itself — Bryce, 25 Sept 2026 — so a
    *  second one waits for it rather than racing it). */
   const inFlight = useRef<Promise<boolean> | null>(null)
-  const editable = groups.some(g =>
-    g.cards.some(c => c.fields.length > 0 || c.fit !== null)
+  /** The card waiting on the Remove dialog. */
+  const [removing, setRemoving] = useState<{
+    gid: string
+    card: CardInfo
+  } | null>(null)
+  const [removeShown, removeClosing] = useClosing(removing)
+  /** The section waiting on its Remove dialog (2 Dec 2026). */
+  const [removingSection, setRemovingSection] = useState<CardGroup | null>(null)
+  const [sectionShown, sectionClosing] = useClosing(removingSection)
+  /** A removal or a put back in flight, or how the last one went (said in
+   *  the panel); `undo` = the card just removed, `undoSection` the section
+   *  just removed, which the line offers to put back. */
+  const [removeNote, setRemoveNote] = useState<{
+    kind: 'busy' | 'ok' | 'error'
+    text: string
+    undo?: { gid: string; key: string; title: string }
+    undoSection?: { gid: string; label: string }
+  } | null>(null)
+  const removeBusy = removeNote?.kind === 'busy'
+  /** The cards taken out of this draft, oldest first (Put back, 29 Oct
+   *  2026: Bryce may change his mind well after removing one). */
+  const [removed, setRemoved] = useState<RemovedCard[]>(
+    () => draft.removed ?? []
   )
+  /** The sections taken out of this draft, oldest first (2 Dec 2026, Bryce:
+   *  "I need to be able to delete an entire section"). */
+  const [removedSecs, setRemovedSecs] = useState<RemovedSection[]>(
+    () => draft.removedSections ?? []
+  )
+  /** The section whose heading is open in its editor, and the text in its
+   *  box (Bryce, 2 Dec 2026: "we need to be able to edit the header to newly
+   *  announced / newly added"). Saves itself like card text. */
+  const [headingOpen, setHeadingOpen] = useState<string | null>(null)
+  const [headingText, setHeadingText] = useState('')
+  const [savingHeading, setSavingHeading] = useState(false)
+  const [headingError, setHeadingError] = useState<string | null>(null)
+  /** At least one heading save went through since its editor opened. */
+  const [headingSavedOnce, setHeadingSavedOnce] = useState(false)
 
   // Chrome doesn't always fire dragend on a row React moved in the DOM while
   // it was being dragged, which left that row dimmed after the drop (Bryce,
@@ -1272,7 +2271,7 @@ function ReorderPanel({
   /** The boxes that differ from the card as saved. */
   function changesFor(card: CardInfo) {
     const fields: Record<string, string> = {}
-    for (const f of card.fields) {
+    for (const f of editorFields(card)) {
       const v = (values[f.name] ?? f.value).replace(/\s+/g, ' ').trim()
       if (v !== f.value) fields[f.name] = v
     }
@@ -1293,7 +2292,7 @@ function ReorderPanel({
     (editingCard &&
       pending &&
       editingCard.fields.find(
-        f => f.name in pending.fields && !pending.fields[f.name]
+        f => f.name in pending.fields && !pending.fields[f.name] && !f.added
       )) ||
     null
 
@@ -1353,6 +2352,8 @@ function ReorderPanel({
                     fit: s.fit,
                     pipelineFit: s.pipelineFit,
                     fields: s.fields,
+                    slots: s.slots,
+                    link: s.link,
                   }
                 : c
             }),
@@ -1398,18 +2399,121 @@ function ReorderPanel({
     setCardError(null)
     setSavedOnce(false)
     setListing(null)
+    setLinkText('')
+    setLinkUrl(null)
+    setLinkStatus(null)
+    linkFor.current = card.link ?? null
+    if (card.link) void lookUpLink(card.link)
+  }
+
+  /** Where the card's link sends the reader now, for the Link box. */
+  async function lookUpLink(href: string) {
+    linkFor.current = href
+    setLinkStatus('loading')
+    try {
+      const res = await fetch(
+        `/api/admin/newsletter/card?href=${encodeURIComponent(href)}`
+      )
+      const body = (await res.json()) as { url?: string; error?: string }
+      if (linkFor.current !== href) return
+      if (!res.ok || !body.url)
+        throw new Error(body.error ?? `HTTP ${res.status}`)
+      setLinkUrl(body.url)
+      setLinkText(body.url)
+      setLinkStatus(null)
+    } catch (err) {
+      if (linkFor.current !== href) return
+      setLinkStatus({ error: err instanceof Error ? err.message : String(err) })
+    }
+  }
+
+  /** Point the open card at the address in the Link box: a new
+   *  click-counter link in the draft (newsletter-card-link.ts). Waits for
+   *  any text save, as text saves wait for each other. */
+  async function saveLink(gid: string, card: CardInfo) {
+    const typed = linkText.trim()
+    if (!typed || typed === linkUrl) return
+    if (inFlight.current) await inFlight.current
+    const startedFor = card.link ?? null
+    const run = (async () => {
+      setLinkStatus('saving')
+      try {
+        const res = await fetch('/api/admin/newsletter/card', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            campaign: draft.id,
+            message: draft.messageId ?? undefined,
+            group: gid,
+            key: card.key,
+            link: typed,
+          }),
+        })
+        const body = (await res.json()) as {
+          error?: string
+          problems?: string[]
+          cards?: CardGroup[]
+        }
+        if (!res.ok || !body.cards)
+          throw new Error(
+            body.problems?.length
+              ? body.problems.join('; ')
+              : (body.error ?? `HTTP ${res.status}`)
+          )
+        const saved = body.cards
+          .find(g => g.id === gid)
+          ?.cards.find(c => c.key === card.key)
+        setGroups(gs =>
+          gs.map(g =>
+            g.id === gid
+              ? {
+                  ...g,
+                  cards: g.cards.map(c =>
+                    c.key === card.key
+                      ? { ...c, link: saved?.link ?? c.link }
+                      : c
+                  ),
+                }
+              : g
+          )
+        )
+        onSaved(body.cards, '')
+        if (linkFor.current !== startedFor) return true
+        if (saved?.link) await lookUpLink(saved.link)
+        if (linkFor.current !== (saved?.link ?? startedFor)) return true
+        setLinkStatus('saved')
+        return true
+      } catch (err) {
+        if (linkFor.current !== startedFor) return false
+        setLinkStatus({
+          error: err instanceof Error ? err.message : String(err),
+        })
+        return false
+      }
+    })()
+    inFlight.current = run
+    await run
+    inFlight.current = null
   }
 
   async function closeEditor() {
     if (await saveCard()) setEditing(null)
   }
 
-  /** "Put this description on the site too": the listing's Description in
-   *  Airtable gets the text in the box (Bryce decides each time). */
-  async function pushListing(gid: string, card: CardInfo) {
-    const text = (values.desc ?? '').replace(/\s+/g, ' ').trim()
+  /** "Use this … on the site too": the listing in Airtable gets the line in
+   *  the box, read back into the fields the site draws it from (Bryce
+   *  decides each time; every line since 9 Dec 2026). `row` is the site's
+   *  line (CardField.site), `raw` the box's text. */
+  async function pushListing(
+    gid: string,
+    card: CardInfo,
+    field: string,
+    row: string,
+    raw: string
+  ) {
+    const text = raw.replace(/\s+/g, ' ').trim()
     if (!text) return
-    setListing({ key: card.key, text, status: 'saving' })
+    setListing({ key: card.key, field, text, status: 'saving' })
     try {
       const res = await fetch('/api/admin/newsletter/card', {
         method: 'POST',
@@ -1419,26 +2523,122 @@ function ReorderPanel({
           group: gid,
           key: card.key,
           listing: text,
+          listingField: row,
         }),
       })
       const body = (await res.json()) as {
         error?: string
-        listing?: { ok: true } | { ok: false; reason: string }
+        listing?: { ok: true; note?: string } | { ok: false; reason: string }
       }
       if (!res.ok || !body.listing)
         throw new Error(body.error ?? `HTTP ${res.status}`)
       setListing({
         key: card.key,
+        field,
         text,
         status: body.listing.ok ? 'done' : { error: body.listing.reason },
+        note: body.listing.ok ? body.listing.note : undefined,
       })
     } catch (err) {
       setListing({
         key: card.key,
+        field,
         text,
         status: { error: err instanceof Error ? err.message : String(err) },
       })
     }
+  }
+
+  const headingGroup =
+    (headingOpen && groups.find(g => g.id === headingOpen)) || null
+  const headingClean = headingText.replace(/\s+/g, ' ').trim()
+  const pendingHeading =
+    headingGroup?.heading && headingClean !== headingGroup.heading.value
+      ? headingClean
+      : null
+
+  /** Write the open section heading into the draft. Resolves true when
+   *  there was nothing to save or the save went through. */
+  async function saveHeading(): Promise<boolean> {
+    if (inFlight.current) await inFlight.current
+    if (!headingGroup || pendingHeading === null) return true
+    if (!pendingHeading) return false
+    const gid = headingGroup.id
+    const heading = pendingHeading
+    const run = (async () => {
+      setSavingHeading(true)
+      setHeadingError(null)
+      try {
+        const res = await fetch('/api/admin/newsletter/heading', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            campaign: draft.id,
+            message: draft.messageId ?? undefined,
+            group: gid,
+            heading,
+          }),
+        })
+        const body = (await res.json()) as {
+          error?: string
+          problems?: string[]
+          cards?: CardGroup[]
+        }
+        if (!res.ok || !body.cards) {
+          throw new Error(
+            body.problems?.length
+              ? body.problems.join('; ')
+              : (body.error ?? `HTTP ${res.status}`)
+          )
+        }
+        // The saved headings become the baseline; the box keeps what's in it
+        // and any unsaved card order stays on screen.
+        const saved = new Map(body.cards.map(g => [g.id, g]))
+        setGroups(gs =>
+          gs.map(g => {
+            const s = saved.get(g.id)
+            return s ? { ...g, label: s.label, heading: s.heading } : g
+          })
+        )
+        setHeadingSavedOnce(true)
+        onSaved(body.cards, '')
+        return true
+      } catch (err) {
+        setHeadingError(err instanceof Error ? err.message : String(err))
+        return false
+      } finally {
+        setSavingHeading(false)
+      }
+    })()
+    inFlight.current = run
+    const ok = await run
+    inFlight.current = null
+    return ok
+  }
+
+  const saveHeadingRef = useRef(saveHeading)
+  useEffect(() => {
+    saveHeadingRef.current = saveHeading
+  })
+  useEffect(() => {
+    if (!pendingHeading || savingHeading) return
+    const timer = window.setTimeout(
+      () => void saveHeadingRef.current(),
+      AUTOSAVE_DELAY_MS
+    )
+    return () => window.clearTimeout(timer)
+  }, [pendingHeading, savingHeading])
+
+  async function openHeading(g: CardGroup) {
+    if (!(await saveHeading())) return
+    setHeadingOpen(g.id)
+    setHeadingText(g.heading?.value ?? g.label)
+    setHeadingError(null)
+    setHeadingSavedOnce(false)
+  }
+
+  async function closeHeading() {
+    if (await saveHeading()) setHeadingOpen(null)
   }
 
   function move(gid: string, from: number, to: number) {
@@ -1463,6 +2663,17 @@ function ReorderPanel({
     const from = g.cards.findIndex(c => c.key === drag.key)
     const to = g.cards.findIndex(c => c.key === key)
     if (from >= 0 && to >= 0) move(gid, from, to)
+  }
+
+  /** What to add to a note when a save changed the draft's subject: the
+   *  highlights line names and counts the cards in the email (8 Dec 2026). */
+  function subjectNote(after: string | undefined): string {
+    if (after && after !== draft.subject)
+      return ` The subject is now “${after}”.`
+    // A subject written on this page doesn't follow the cards.
+    return draft.subjectEdit?.edited
+      ? ' The subject was written by hand, so it hasn’t changed: check it still fits.'
+      : ''
   }
 
   /** Write the current card order into the draft (moves save themselves —
@@ -1491,6 +2702,7 @@ function ReorderPanel({
           error?: string
           problems?: string[]
           cards?: CardGroup[]
+          subject?: string
         }
         if (!res.ok || !body.cards) {
           throw new Error(
@@ -1499,7 +2711,7 @@ function ReorderPanel({
               : (body.error ?? `HTTP ${res.status}`)
           )
         }
-        onSaved(body.cards, '')
+        onSaved(body.cards, '', undefined, undefined, body.subject)
         return true
       } catch (err) {
         setError(err instanceof Error ? err.message : String(err))
@@ -1514,9 +2726,270 @@ function ReorderPanel({
     return ok
   }
 
+  /** Take a card out of the draft (after the dialog; Bryce, 9 Oct 2026). The
+   *  draft's answer is the cards left; the panel says what happened to the
+   *  listing's Newsletter tick. Waits for a save in flight, and saves wait
+   *  for it. */
+  async function removeCard(gid: string, card: CardInfo) {
+    setRemoving(null)
+    // Its open editor goes with it, unsaved text and all.
+    if (editing?.gid === gid && editing.key === card.key) setEditing(null)
+    if (inFlight.current) await inFlight.current
+    const run = (async () => {
+      setRemoveNote({ kind: 'busy', text: `Removing “${card.title}”…` })
+      try {
+        const res = await fetch('/api/admin/newsletter/remove', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            campaign: draft.id,
+            message: draft.messageId ?? undefined,
+            group: gid,
+            key: card.key,
+          }),
+        })
+        const body = (await res.json()) as {
+          error?: string
+          problems?: string[]
+          cards?: CardGroup[]
+          removed?: RemovedCard[]
+          subject?: string
+          tick?:
+            | { status: 'unticked' }
+            | { status: 'none'; why: string }
+            | { status: 'failed'; reason: string }
+        }
+        if (!res.ok || !body.cards) {
+          throw new Error(
+            body.problems?.length
+              ? body.problems.join('; ')
+              : (body.error ?? `HTTP ${res.status}`)
+          )
+        }
+        setGroups(gs =>
+          gs.map(g =>
+            g.id === gid
+              ? { ...g, cards: g.cards.filter(c => c.key !== card.key) }
+              : g
+          )
+        )
+        if (body.removed) setRemoved(body.removed)
+        onSaved(body.cards, '', body.removed, undefined, body.subject)
+        const tick = body.tick
+        const undoable = body.removed?.some(
+          r => r.group === gid && r.key === card.key && r.canPutBack
+        )
+        setRemoveNote({
+          kind: 'ok',
+          text: `Removed “${card.title}”.${
+            tick?.status === 'unticked'
+              ? ' Its Newsletter box in Airtable is unticked, so it can go in a later issue.'
+              : tick?.status === 'failed'
+                ? ` Its Newsletter box in Airtable couldn’t be unticked (${tick.reason}): untick it there if it should go in a later issue.`
+                : ''
+          }${subjectNote(body.subject)}`,
+          undo: undoable
+            ? { gid, key: card.key, title: card.title }
+            : undefined,
+        })
+        return true
+      } catch (err) {
+        setRemoveNote({
+          kind: 'error',
+          text: `“${card.title}” not removed: ${
+            err instanceof Error ? err.message : String(err)
+          }`,
+        })
+        return false
+      }
+    })()
+    inFlight.current = run
+    await run
+    inFlight.current = null
+  }
+
+  /** Bring a removed card back where it was (Put back, or Undo in the
+   *  Removed line; Bryce, 29 Oct 2026). The draft's answer is the cards with
+   *  it back in; the panel says what happened to the Newsletter tick. Waits
+   *  for a save in flight, like Remove. */
+  async function putBack(
+    card: { gid: string; key: string; title: string },
+    from: 'undo' | 'list'
+  ) {
+    if (inFlight.current) await inFlight.current
+    const run = (async () => {
+      setRemoveNote({ kind: 'busy', text: `Putting back “${card.title}”…` })
+      try {
+        const res = await fetch('/api/admin/newsletter/put-back', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            campaign: draft.id,
+            message: draft.messageId ?? undefined,
+            group: card.gid,
+            key: card.key,
+            from,
+          }),
+        })
+        const body = (await res.json()) as {
+          error?: string
+          problems?: string[]
+          cards?: CardGroup[]
+          removed?: RemovedCard[]
+          subject?: string
+          tick?:
+            | { status: 'ticked' }
+            | { status: 'none'; why: string }
+            | { status: 'failed'; reason: string }
+        }
+        if (!res.ok || !body.cards) {
+          throw new Error(
+            body.problems?.length
+              ? body.problems.join('; ')
+              : (body.error ?? `HTTP ${res.status}`)
+          )
+        }
+        // The order on screen is the draft's (Put back waits for a moved
+        // card to save), so the draft's answer replaces it.
+        setGroups(body.cards.map(g => ({ ...g, cards: [...g.cards] })))
+        setRemoved(body.removed ?? [])
+        onSaved(body.cards, '', body.removed ?? [], undefined, body.subject)
+        const tick = body.tick
+        setRemoveNote({
+          kind: 'ok',
+          text: `Put back “${card.title}” where it was.${
+            tick?.status === 'ticked'
+              ? ' Its Newsletter box in Airtable is ticked again.'
+              : tick?.status === 'failed'
+                ? ` Its Newsletter box in Airtable couldn’t be ticked again (${tick.reason}): tick it there, or Pen may pick it for a later issue too.`
+                : ''
+          }${subjectNote(body.subject)}`,
+        })
+        return true
+      } catch (err) {
+        setRemoveNote({
+          kind: 'error',
+          text: `“${card.title}” not put back: ${
+            err instanceof Error ? err.message : String(err)
+          }`,
+        })
+        return false
+      }
+    })()
+    inFlight.current = run
+    await run
+    inFlight.current = null
+  }
+
+  /** Take a whole section out of the draft, or put one back (2 Dec 2026,
+   *  Bryce: "I need to be able to delete an entire section"). The draft's
+   *  answer replaces the cards on screen; the panel says what happened to
+   *  the cards' Newsletter ticks. Waits for a save in flight, like Remove. */
+  async function sectionChange(
+    section: { gid: string; label: string },
+    how: 'remove' | 'undo' | 'list'
+  ) {
+    const removing = how === 'remove'
+    setRemovingSection(null)
+    if (removing) {
+      // Its open editors go with it, unsaved text and all.
+      if (editing?.gid === section.gid) setEditing(null)
+      if (headingOpen === section.gid) setHeadingOpen(null)
+    }
+    if (inFlight.current) await inFlight.current
+    const run = (async () => {
+      setRemoveNote({
+        kind: 'busy',
+        text: `${removing ? 'Removing' : 'Putting back'} the section “${section.label}”…`,
+      })
+      try {
+        const res = await fetch(
+          `/api/admin/newsletter/${removing ? 'remove-section' : 'put-back-section'}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              campaign: draft.id,
+              message: draft.messageId ?? undefined,
+              group: section.gid,
+              ...(removing ? {} : { from: how }),
+            }),
+          }
+        )
+        const body = (await res.json()) as {
+          error?: string
+          problems?: string[]
+          cards?: CardGroup[]
+          removed?: RemovedCard[]
+          removedSections?: RemovedSection[]
+          subject?: string
+          ticks?: SectionTicks
+        }
+        if (!res.ok || !body.cards) {
+          throw new Error(
+            body.problems?.length
+              ? body.problems.join('; ')
+              : (body.error ?? `HTTP ${res.status}`)
+          )
+        }
+        setGroups(body.cards.map(g => ({ ...g, cards: [...g.cards] })))
+        setRemoved(body.removed ?? [])
+        setRemovedSecs(body.removedSections ?? [])
+        onSaved(
+          body.cards,
+          '',
+          body.removed ?? [],
+          body.removedSections ?? [],
+          body.subject
+        )
+        const ticks = body.ticks ?? { changed: 0, failed: [] }
+        const n = ticks.changed
+        const boxes =
+          n === 1 ? 'Its card’s Newsletter box' : `${n} Newsletter boxes`
+        const failed = ticks.failed.length
+        setRemoveNote({
+          kind: 'ok',
+          text:
+            (removing
+              ? `Removed the section “${section.label}”.${
+                  n > 0
+                    ? ` ${boxes} in Airtable ${n === 1 ? 'is' : 'are'} unticked, so Pen can use ${n === 1 ? 'it' : 'them'} in a later issue.`
+                    : ''
+                }${
+                  failed > 0
+                    ? ` ${failed === 1 ? 'One Newsletter box' : `${failed} Newsletter boxes`} in Airtable couldn’t be unticked (${ticks.failed[0]}): untick ${failed === 1 ? 'it' : 'them'} there if ${failed === 1 ? 'it' : 'they'} should go in a later issue.`
+                    : ''
+                }`
+              : `Put back the section “${section.label}” where it was.${
+                  n > 0
+                    ? ` ${boxes} in Airtable ${n === 1 ? 'is' : 'are'} ticked again.`
+                    : ''
+                }${
+                  failed > 0
+                    ? ` ${failed === 1 ? 'One Newsletter box' : `${failed} Newsletter boxes`} in Airtable couldn’t be ticked again (${ticks.failed[0]}): tick ${failed === 1 ? 'it' : 'them'} there, or Pen may pick ${failed === 1 ? 'it' : 'them'} for a later issue too.`
+                    : ''
+                }`) + subjectNote(body.subject),
+          undoSection: removing ? section : undefined,
+        })
+        return true
+      } catch (err) {
+        setRemoveNote({
+          kind: 'error',
+          text: `The section “${section.label}” not ${
+            removing ? 'removed' : 'put back'
+          }: ${err instanceof Error ? err.message : String(err)}`,
+        })
+        return false
+      }
+    })()
+    inFlight.current = run
+    await run
+    inFlight.current = null
+  }
+
   // ActiveCampaign sometimes takes 10+ seconds a request; say so rather than
   // leave "Saving…" looking stuck.
-  const busy = saving || savingCard
+  const busy = saving || savingCard || savingHeading || removeBusy
   const [slow, setSlow] = useState(false)
   useEffect(() => {
     if (!busy) {
@@ -1531,7 +3004,14 @@ function ReorderPanel({
   // Typed text waiting for its autosave, a moved card, or a save in flight:
   // a test copy or an approval sent now would go out without it, so the page
   // waits. Cleared when the panel closes.
-  const unsaved = Boolean(pendingKey) || dirty || saving || savingCard
+  const unsaved =
+    Boolean(pendingKey) ||
+    pendingHeading !== null ||
+    dirty ||
+    saving ||
+    savingCard ||
+    savingHeading ||
+    removeBusy
   const unsavedRef = useRef(onUnsavedChange)
   useEffect(() => {
     unsavedRef.current = onUnsavedChange
@@ -1549,25 +3029,112 @@ function ReorderPanel({
   useEffect(() => {
     // Not mid-drag, not while a save runs, and only when the order on screen
     // differs from the draft's.
-    if (!dirty || drag || saving || savingCard || error) return
+    if (!dirty || drag || saving || savingCard || removeBusy || error) return
     const timer = window.setTimeout(
       () => void saveOrderRef.current(),
       ORDER_SAVE_DELAY_MS
     )
     return () => window.clearTimeout(timer)
-  }, [orderKey, dirty, drag, saving, savingCard, error])
+  }, [orderKey, dirty, drag, saving, savingCard, removeBusy, error])
 
   return (
     <div className={styles.reorder}>
-      <p className={adminStyles.sectionHint}>
-        Drag a listing to move it. Cards stay within their section.
-        {editable && ' Edit changes any text on a card.'} Everything saves into
-        the draft by itself and the preview updates; nothing is sent.
-      </p>
       {groups.map(g => (
         <div key={g.id} className={styles.reorderGroup}>
           {groups.length > 1 && (
-            <div className={styles.reorderGroupLabel}>{g.label}</div>
+            <div className={styles.reorderGroupHead}>
+              <span className={styles.reorderGroupLabel}>
+                {g.label}
+                {g.heading?.original != null && headingOpen !== g.id && (
+                  <span className={styles.rowEdited}> · edited</span>
+                )}
+              </span>
+              {g.heading && (
+                <button
+                  type="button"
+                  className={styles.rowButton}
+                  disabled={saving}
+                  aria-expanded={headingOpen === g.id}
+                  aria-label={`${
+                    headingOpen === g.id ? 'Close' : 'Edit'
+                  } the heading “${g.label}”`}
+                  onClick={() =>
+                    void (headingOpen === g.id
+                      ? closeHeading()
+                      : openHeading(g))
+                  }
+                >
+                  {headingOpen === g.id ? 'Close' : 'Edit'}
+                </button>
+              )}
+              {g.heading && (
+                <button
+                  type="button"
+                  className={`${styles.rowButton} ${styles.rowIconButton}`}
+                  disabled={busy || dirty}
+                  aria-label={`Remove the section “${g.label}” from this issue`}
+                  title="Remove the whole section from this issue"
+                  onClick={() => setRemovingSection(g)}
+                >
+                  <Icon src="/images/icons/trash.svg" size={16} />
+                </button>
+              )}
+            </div>
+          )}
+          {g.heading && (
+            <Collapse open={headingOpen === g.id}>
+              <div className={styles.fitEditor}>
+                <div className={styles.fieldBlock}>
+                  <label className={styles.fitLabel}>
+                    Section heading
+                    <GrowingTextarea
+                      value={headingOpen === g.id ? headingText : g.label}
+                      autoFocus
+                      onChange={e => setHeadingText(e.target.value)}
+                      onBlur={() => void saveHeading()}
+                    />
+                  </label>
+                  {g.heading.original !== null &&
+                    headingClean !== g.heading.original && (
+                      <div className={styles.fieldActions}>
+                        <button
+                          type="button"
+                          className={styles.rowButton}
+                          title={g.heading.original}
+                          onClick={() =>
+                            setHeadingText(g.heading?.original ?? '')
+                          }
+                        >
+                          As built
+                        </button>
+                      </div>
+                    )}
+                </div>
+                {headingOpen === g.id && (
+                  <p
+                    className={
+                      headingError || !headingClean
+                        ? styles.noticeError
+                        : styles.notice
+                    }
+                    role="status"
+                    aria-live="polite"
+                  >
+                    {headingError
+                      ? `Not saved: ${headingError}`
+                      : !headingClean
+                        ? 'Not saved yet: the heading can’t be empty.'
+                        : savingHeading
+                          ? `Saving…${slowNote}`
+                          : pendingHeading
+                            ? 'Saves when you pause typing.'
+                            : headingSavedOnce
+                              ? 'All changes saved to the draft.'
+                              : 'Changes save by themselves as you type.'}
+                  </p>
+                )}
+              </div>
+            </Collapse>
           )}
           <ol className={styles.reorderList}>
             {g.cards.map((c, i) => {
@@ -1583,7 +3150,7 @@ function ReorderPanel({
                       ? ` ${styles.reorderRowDragging}`
                       : ''
                   }`}
-                  draggable={!open}
+                  draggable={!open && !removeBusy}
                   tabIndex={0}
                   aria-label={`${c.title}, position ${i + 1} of ${g.cards.length}. Arrow keys move it.`}
                   onKeyDown={e => {
@@ -1644,31 +3211,41 @@ function ReorderPanel({
                       {open ? 'Close' : 'Edit'}
                     </button>
                   )}
+                  <button
+                    type="button"
+                    className={`${styles.rowButton} ${styles.rowIconButton}`}
+                    disabled={busy || dirty || g.cards.length === 1}
+                    aria-label={`Remove “${c.title}” from this issue`}
+                    title={
+                      g.cards.length === 1
+                        ? 'The only card in its section can’t be removed on its own'
+                        : 'Remove from this issue'
+                    }
+                    onClick={() => setRemoving({ gid: g.id, card: c })}
+                  >
+                    <Icon src="/images/icons/trash.svg" size={16} />
+                  </button>
                 </li>,
-                open && (
-                  <li key={`${c.key}-edit`} className={styles.fitEditor}>
-                    {c.fields.map((f, n) => {
+                <Collapse as="li" key={`${c.key}-edit`} open={open}>
+                  <div className={styles.fitEditor}>
+                    {editorFields(c).map((f, n) => {
                       const v = values[f.name] ?? f.value
                       const vPlain = v.replace(/\s+/g, ' ').trim()
                       const onSite =
-                        listing?.key === c.key && listing.text === vPlain
+                        listing?.key === c.key &&
+                        listing.field === f.name &&
+                        listing.text === vPlain
                           ? listing.status
                           : null
+                      const siteWord = f.site ? SITE_WORDS[f.site] : undefined
                       return (
                         <div key={f.name} className={styles.fieldBlock}>
                           <label className={styles.fitLabel}>
                             {f.label}
-                            <textarea
-                              className={`${styles.fitTextarea} ${
-                                f.name === 'desc' ? '' : styles.fieldShort
-                              }`}
+                            <GrowingTextarea
                               value={v}
-                              rows={
-                                f.name === 'desc'
-                                  ? 6
-                                  : f.name === 'title'
-                                    ? 2
-                                    : 1
+                              placeholder={
+                                f.slot ? 'Not on this card' : undefined
                               }
                               autoFocus={n === 0}
                               onChange={e =>
@@ -1692,7 +3269,11 @@ function ReorderPanel({
                                 <button
                                   type="button"
                                   className={styles.rowButton}
-                                  title={f.original}
+                                  title={
+                                    f.added
+                                      ? 'The card was built without this line'
+                                      : f.original
+                                  }
                                   onClick={() =>
                                     setValues(vs => ({
                                       ...vs,
@@ -1700,17 +3281,18 @@ function ReorderPanel({
                                     }))
                                   }
                                 >
-                                  Pen’s text
+                                  {f.added ? 'Take the line out' : 'As built'}
                                 </button>
                               </div>
                             )}
-                          {f.name === 'desc' &&
+                          {siteWord &&
                             RECORD_KEY_RE.test(c.key) &&
                             (f.original !== null || vPlain !== f.value) &&
                             (onSite === 'done' ? (
                               <p className={styles.noticeOk}>
-                                ✓ The site’s listing has this description now
-                                (it shows there in two or three minutes).
+                                ✓ The site’s listing has this {siteWord} now (it
+                                shows there in two or three minutes).
+                                {listing?.note && ` ${listing.note}`}
                               </p>
                             ) : (
                               <div className={styles.fieldActions}>
@@ -1718,11 +3300,19 @@ function ReorderPanel({
                                   type="button"
                                   className={styles.rowButton}
                                   disabled={!vPlain || onSite === 'saving'}
-                                  onClick={() => void pushListing(g.id, c)}
+                                  onClick={() =>
+                                    void pushListing(
+                                      g.id,
+                                      c,
+                                      f.name,
+                                      f.site ?? '',
+                                      v
+                                    )
+                                  }
                                 >
                                   {onSite === 'saving'
                                     ? 'Updating the site…'
-                                    : 'Use this description on the site too'}
+                                    : `Use this ${siteWord} on the site too`}
                                 </button>
                                 {onSite && typeof onSite === 'object' && (
                                   <span className={styles.noticeError}>
@@ -1734,14 +3324,106 @@ function ReorderPanel({
                         </div>
                       )
                     })}
+                    {c.link && (
+                      <div className={styles.fieldBlock}>
+                        <label className={styles.fitLabel}>
+                          Link
+                          <GrowingTextarea
+                            value={linkText}
+                            placeholder={
+                              linkStatus === 'loading'
+                                ? 'Looking up where it goes…'
+                                : undefined
+                            }
+                            disabled={
+                              linkStatus === 'loading' ||
+                              linkStatus === 'saving'
+                            }
+                            spellCheck={false}
+                            onChange={e => {
+                              setLinkText(e.target.value)
+                              if (linkStatus !== 'saving') setLinkStatus(null)
+                            }}
+                            onKeyDown={e => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault()
+                                e.currentTarget.blur()
+                              }
+                            }}
+                            onBlur={() => void saveLink(g.id, c)}
+                          />
+                        </label>
+                        <p
+                          className={
+                            linkStatus && typeof linkStatus === 'object'
+                              ? styles.noticeError
+                              : styles.notice
+                          }
+                          role="status"
+                          aria-live="polite"
+                        >
+                          {linkStatus && typeof linkStatus === 'object'
+                            ? `Not saved: ${linkStatus.error}`
+                            : linkStatus === 'saving'
+                              ? 'Saving the link…'
+                              : linkStatus === 'saved'
+                                ? 'Link saved to the draft; its clicks are still counted. A rebuild goes back to the listing’s own link unless the site has this one too.'
+                                : 'The whole card links here. Saves when you leave the box.'}
+                        </p>
+                        {linkStatus === 'saved' &&
+                          linkUrl &&
+                          RECORD_KEY_RE.test(c.key) &&
+                          (listing?.key === c.key &&
+                          listing.field === 'link' &&
+                          listing.text === linkUrl &&
+                          listing.status === 'done' ? (
+                            <p className={styles.noticeOk}>
+                              ✓ The site’s listing has this link now (it shows
+                              there in two or three minutes).
+                            </p>
+                          ) : (
+                            <div className={styles.fieldActions}>
+                              <button
+                                type="button"
+                                className={styles.rowButton}
+                                disabled={
+                                  listing?.key === c.key &&
+                                  listing.field === 'link' &&
+                                  listing.status === 'saving'
+                                }
+                                onClick={() =>
+                                  void pushListing(
+                                    g.id,
+                                    c,
+                                    'link',
+                                    'link',
+                                    linkUrl
+                                  )
+                                }
+                              >
+                                {listing?.key === c.key &&
+                                listing.field === 'link' &&
+                                listing.status === 'saving'
+                                  ? 'Updating the site…'
+                                  : 'Use this link on the site too'}
+                              </button>
+                              {listing?.key === c.key &&
+                                listing.field === 'link' &&
+                                typeof listing.status === 'object' && (
+                                  <span className={styles.noticeError}>
+                                    Site not updated: {listing.status.error}
+                                  </span>
+                                )}
+                            </div>
+                          ))}
+                      </div>
+                    )}
                     {c.fit !== null && (
                       <div className={styles.fieldBlock}>
                         <label className={styles.fitLabel}>
                           Consider applying if
-                          <textarea
-                            className={styles.fitTextarea}
+                          <GrowingTextarea
                             value={fitText}
-                            rows={4}
                             autoFocus={c.fields.length === 0}
                             onChange={e => setFitText(e.target.value)}
                             onBlur={() => void saveCard()}
@@ -1786,13 +3468,100 @@ function ReorderPanel({
                                 ? 'All changes saved to the draft.'
                                 : 'Changes save by themselves as you type.'}
                     </p>
-                  </li>
-                ),
+                  </div>
+                </Collapse>,
               ]
             })}
           </ol>
         </div>
       ))}
+      {(removed.length > 0 || removedSecs.length > 0) && (
+        <div className={styles.reorderGroup}>
+          <div className={styles.reorderGroupLabel}>
+            Removed from this issue
+          </div>
+          <ul className={styles.reorderList}>
+            {[...removedSecs].reverse().map(r => (
+              <li
+                key={`section:${r.group}`}
+                className={`${styles.reorderRow} ${styles.removedRow}`}
+              >
+                <span className={styles.reorderTitle}>
+                  {r.label}
+                  <span className={styles.removedSection}>
+                    {' '}
+                    · whole section
+                    {r.titles.length > 0 &&
+                      `, ${r.titles.length} card${r.titles.length === 1 ? '' : 's'}`}
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  className={styles.rowButton}
+                  disabled={busy || dirty}
+                  title={r.titles.join(' · ')}
+                  aria-label={`Put the section “${r.label}” back into this issue`}
+                  onClick={() =>
+                    void sectionChange({ gid: r.group, label: r.label }, 'list')
+                  }
+                >
+                  Put back
+                </button>
+              </li>
+            ))}
+            {[...removed].reverse().map(r => {
+              const sectionOut = removedSecs.find(s => s.group === r.group)
+              return (
+                <li
+                  key={`${r.group}:${r.key}`}
+                  className={`${styles.reorderRow} ${styles.removedRow}`}
+                >
+                  <span className={styles.reorderTitle}>
+                    {r.title}
+                    {groups.length + removedSecs.length > 1 && (
+                      <span className={styles.removedSection}>
+                        {' '}
+                        ·{' '}
+                        {groups.find(g => g.id === r.group)?.label ??
+                          sectionOut?.label ??
+                          r.group}
+                      </span>
+                    )}
+                  </span>
+                  {r.canPutBack ? (
+                    <button
+                      type="button"
+                      className={styles.rowButton}
+                      disabled={busy || dirty || Boolean(sectionOut)}
+                      title={
+                        sectionOut
+                          ? 'Its section is out of this issue: put the section back first'
+                          : undefined
+                      }
+                      aria-label={`Put “${r.title}” back into this issue`}
+                      onClick={() =>
+                        void putBack(
+                          { gid: r.group, key: r.key, title: r.title },
+                          'list'
+                        )
+                      }
+                    >
+                      Put back
+                    </button>
+                  ) : (
+                    <span
+                      className={styles.removedSection}
+                      title="Removed before Put back existed (29 October 2026), so its copy wasn’t kept. A rebuild of the issue with --put-back brings it back."
+                    >
+                      Needs a rebuild to put back
+                    </span>
+                  )}
+                </li>
+              )
+            })}
+          </ul>
+        </div>
+      )}
       {(error || saving || dirty) && (
         <p
           className={error ? styles.noticeError : styles.notice}
@@ -1820,46 +3589,237 @@ function ReorderPanel({
           )}
         </p>
       )}
+      {removeNote && (
+        <p
+          className={
+            removeNote.kind === 'error'
+              ? styles.noticeError
+              : removeNote.kind === 'ok'
+                ? styles.noticeOk
+                : styles.notice
+          }
+          role="status"
+          aria-live="polite"
+        >
+          {removeNote.text}
+          {removeNote.kind === 'busy' && slowNote}
+          {removeNote.kind === 'ok' &&
+            (removeNote.undo || removeNote.undoSection) && (
+              <>
+                {' '}
+                <button
+                  type="button"
+                  className={styles.rowButton}
+                  disabled={busy || dirty}
+                  onClick={() => {
+                    const { undo, undoSection } = removeNote
+                    if (undo) void putBack(undo, 'undo')
+                    else if (undoSection)
+                      void sectionChange(undoSection, 'undo')
+                  }}
+                >
+                  Undo
+                </button>
+              </>
+            )}
+        </p>
+      )}
+      {removeShown && (
+        <ConfirmRemove
+          question={`Remove “${removeShown.card.title}” from this issue?`}
+          note="It comes out of this email now, and a rebuild of the issue leaves it out too. Its Newsletter box in Airtable is unticked, so Pen can put it in a later issue."
+          confirmLabel="Remove card"
+          closing={removeClosing}
+          onCancel={() => setRemoving(null)}
+          onConfirm={() => void removeCard(removeShown.gid, removeShown.card)}
+        />
+      )}
+      {sectionShown && (
+        <ConfirmRemove
+          question={`Remove the whole “${sectionShown.label}” section from this issue?`}
+          note={`Its heading and ${
+            sectionShown.cards.length === 1
+              ? `its card (${sectionShown.cards[0].title})`
+              : `all ${sectionShown.cards.length} of its cards`
+          } come out of this email now, and a rebuild of the issue leaves the section out too. Events and Training cards get their Newsletter box in Airtable unticked, so Pen can put them in a later issue. Put back brings the section back.`}
+          confirmLabel="Remove section"
+          closing={sectionClosing}
+          onCancel={() => setRemovingSection(null)}
+          onConfirm={() =>
+            void sectionChange(
+              { gid: sectionShown.id, label: sectionShown.label },
+              'remove'
+            )
+          }
+        />
+      )}
     </div>
   )
 }
 
-/** The warnings as a list; an edit shows the text as Pen wrote it → now. */
+/** The warnings as a list. */
+/** The listings in a waiting email that changed since it was built, each
+ *  with its button: Fix (apply Broom's change, then update the email) or
+ *  Update email (the listing was edited by hand since the build). */
+function ListingChanges({
+  state,
+  canFix,
+  canQueue,
+  busyKey,
+  disabled,
+  onFix,
+}: {
+  state: AlertState
+  canFix: boolean
+  canQueue: boolean
+  busyKey: string | null
+  disabled: boolean
+  onFix: (alert: ListingAlert, queueId: string | null) => void
+}) {
+  if (state.status === 'loading')
+    return (
+      <p className={`${styles.notice} ${styles.testResult}`}>
+        Checking this email’s listings against the site…
+      </p>
+    )
+  if (state.status === 'error')
+    return (
+      <p className={`${styles.noticeError} ${styles.testResult}`}>
+        Couldn’t check this email’s listings against the site: {state.error}
+      </p>
+    )
+  if (state.items.length === 0) return null
+  const n = state.items.length
+  return (
+    <div className={styles.warnings}>
+      <p className={styles.warningsTitle}>
+        {n === 1 ? 'A listing' : `${n} listings`} in this email changed since it
+        was built. Fix {n === 1 ? 'it' : 'them'} before sending:
+      </p>
+      <ul className={styles.changeList}>
+        {state.items.map(a => {
+          const fix = a.broom.find(b => b.status !== 'Revising') ?? null
+          const revising = a.broom.length > 0 && !fix
+          const busy = busyKey === a.key
+          // Edits saved on the item in the Queue, or a suggestion or a
+          // question waiting on it: decided there, where all of it shows.
+          const held = fix?.queueOnly ?? null
+          return (
+            <li key={a.key} className={styles.changeItem}>
+              <span className={styles.changeName}>{a.title}</span>
+              {a.broom.map(b => (
+                <span key={b.id} className={styles.changeLine}>
+                  Broom found:{' '}
+                  {b.changes
+                    .map(
+                      c =>
+                        `${c.field} ${shortDate(c.from)} → ${shortDate(c.to)}`
+                    )
+                    .join(' · ')}
+                  {b.reason && (
+                    <span className={styles.muted}> ({b.reason})</span>
+                  )}
+                </span>
+              ))}
+              {a.broom.length === 0 &&
+                a.changes.map(c => (
+                  <span key={c.name} className={styles.changeLine}>
+                    {c.label}: the email says “{c.email}”, the site now says “
+                    {c.site}”
+                  </span>
+                ))}
+              {a.note && (
+                <span className={`${styles.changeLine} ${styles.muted}`}>
+                  {a.note}
+                </span>
+              )}
+              {canFix && (fix || (a.changes.length > 0 && a.updatable)) && (
+                <span>
+                  <button
+                    type="button"
+                    className={styles.rowButton}
+                    disabled={
+                      disabled || (fix != null && !canQueue) || held != null
+                    }
+                    title={
+                      held
+                        ? queueOnlyText(held)
+                        : fix && !canQueue
+                          ? 'Applying a Broom fix needs Queue access'
+                          : undefined
+                    }
+                    onClick={() => onFix(a, fix?.id ?? null)}
+                  >
+                    {busy
+                      ? 'Fixing…'
+                      : fix
+                        ? 'Fix listing and email'
+                        : 'Update email'}
+                  </button>
+                </span>
+              )}
+              {canFix && fix && held && (
+                <span className={`${styles.changeLine} ${styles.muted}`}>
+                  {queueOnlyLead(held)}:{' '}
+                  <a className={styles.changeLink} href={queueItemHref(fix.id)}>
+                    {QUEUE_ONLY_LINK}
+                  </a>
+                  .
+                </span>
+              )}
+              {revising && (
+                <span className={`${styles.changeLine} ${styles.muted}`}>
+                  Fable is revising this fix; it can be applied in a minute.
+                </span>
+              )}
+            </li>
+          )
+        })}
+      </ul>
+    </div>
+  )
+}
+
 function WarningItems({ items }: { items: SendWarning[] }) {
   return (
     <ul className={styles.warningList}>
       {items.map(w => (
-        <li key={w.id}>
-          {w.text}
-          {w.from != null && w.to != null && (
-            <span className={styles.warningChange}>
-              “{w.from}” → “{w.to}”
-            </span>
-          )}
-        </li>
+        <li key={w.id}>{w.text}</li>
       ))}
     </ul>
   )
 }
 
 /** In-page confirmation for the one irreversible action on this page. It
- *  names what goes out and to how many (the wave's count for a wave). Any
- *  warnings are grouped by kind, and each group needs its own tick; a held
- *  wave also needs a typed reason before the send button works. */
+ *  names what goes out and to how many — for waves, every wave it schedules
+ *  with its people and start time (the viewer's own time and UTC). Any
+ *  warnings are grouped by kind, and each group needs its own tick; held
+ *  waves also need a typed reason before the send button works. */
 function ConfirmSend({
   draft,
   choice,
   holds,
+  schedule,
+  changed = [],
+  closing = false,
   onCancel,
   onConfirm,
 }: {
+  /** Playing its closing animation: shown, but no longer usable. */
+  closing?: boolean
   draft: Draft
+  /** Listings in the email that changed since it was built, still unfixed:
+   *  sending anyway takes its own tick. */
+  changed?: ListingAlert[]
   choice: Choice
-  /** Why this wave is held (the gap, a red verdict); empty when it isn't. */
+  /** Why the first wave is held (a red verdict, say); empty when it isn't. */
   holds: string[]
+  /** When each wave would start (waveSchedule, worked out as the dialog
+   *  opened); empty for the whole list. */
+  schedule: WaveSlot[]
   onCancel: () => void
   /** With the ids of every warning, once each group has been ticked, and
-   *  the reason typed for a held wave. */
+   *  the reason typed for held waves. */
   onConfirm: (confirmed: string[], override: string | null) => void
 }) {
   const cancelRef = useRef<HTMLButtonElement>(null)
@@ -1872,19 +3832,29 @@ function ConfirmSend({
   const [reason, setReason] = useState('')
   const reasonOk =
     holds.length === 0 || reason.trim().length >= OVERRIDE_MIN_CHARS
-  const allTicked = groups.every(g => ticked.has(g.kind)) && reasonOk
-  const wave =
+  const [changedOk, setChangedOk] = useState(false)
+  const allTicked =
+    groups.every(g => ticked.has(g.kind)) &&
+    reasonOk &&
+    (changed.length === 0 || changedOk)
+  const waves =
     typeof choice === 'number'
-      ? (draft.waves?.waves.find(w => w.wave === choice) ?? null)
-      : null
-  const count = wave ? wave.count : draft.activeContacts
+      ? (draft.waves?.waves ?? []).filter(w => w.wave >= choice)
+      : []
+  const first = waves[0] ?? null
+  const label = first ? wavesLabel(first.wave, first.waves) : ''
+  const total = waves.reduce<number | null>(
+    (n, w) => (n == null || w.count == null ? null : n + w.count),
+    0
+  )
+  const count = first ? total : draft.activeContacts
   const listLabel =
     draft.listName ?? (draft.listId ? `list ${draft.listId}` : '')
   const who =
     count == null
       ? `everyone on ${listLabel}`
       : `${count} contact${count === 1 ? '' : 's'}`
-  const delay = draft.sendDelayMinutes
+  const spacing = draft.waves?.spacingMinutes ?? 0
 
   useEffect(() => {
     // Focus lands on Cancel, so a stray Enter never sends.
@@ -1897,17 +3867,24 @@ function ConfirmSend({
   }, [onCancel])
 
   return (
-    <div className={styles.overlay} onClick={onCancel}>
+    <div
+      className={`${styles.overlay} ${closing ? motion.fadeOut : motion.fade}`}
+      onClick={onCancel}
+      inert={closing}
+    >
       <div
-        className={styles.dialog}
+        className={`${styles.dialog} ${closing ? motion.riseOut : motion.rise}`}
         role="dialog"
         aria-modal="true"
         aria-labelledby="confirm-send-title"
         onClick={e => e.stopPropagation()}
       >
         <h2 id="confirm-send-title" className={styles.dialogTitle}>
-          Send “{draft.name}”
-          {wave ? ` · wave ${wave.wave} of ${wave.waves}` : ''}?
+          {first
+            ? waves.length === 1
+              ? `Send wave ${first.wave} of “${draft.name}”?`
+              : `Send “${draft.name}” in ${label}?`
+            : `Send “${draft.name}”?`}
         </h2>
         {/* In the order the inbox shows them: sender, subject, preview line. */}
         <dl className={styles.dialogFacts}>
@@ -1915,44 +3892,86 @@ function ConfirmSend({
           <dd>
             {draft.fromName} &lt;{draft.fromEmail}&gt;
           </dd>
-          <dt>Subject</dt>
-          <dd>{draft.subject}</dd>
-          {draft.preview && (
+          {draft.abTest ? (
+            // A subject line A/B test: each half of the list, at random.
+            (['a', 'b'] as const).map(h => (
+              <Fragment key={h}>
+                <dt>Half {h.toUpperCase()}</dt>
+                <dd>
+                  {draft.abTest![h].subject}
+                  {draft.abTest![h].preview && (
+                    <span className={styles.muted}>
+                      {' '}
+                      · {draft.abTest![h].preview}
+                    </span>
+                  )}
+                </dd>
+              </Fragment>
+            ))
+          ) : (
             <>
-              <dt>Preview</dt>
-              <dd className={styles.muted}>{draft.preview}</dd>
+              <dt>Subject</dt>
+              <dd>{draft.subject}</dd>
+              {draft.preview && (
+                <>
+                  <dt>Preview</dt>
+                  <dd className={styles.muted}>{draft.preview}</dd>
+                </>
+              )}
             </>
           )}
           <dt>To</dt>
           <dd>
-            {wave ? (
-              <>
-                {wave.label} on {listLabel}
-                <span className={styles.muted}>
-                  {' '}
-                  · {people(wave.count)}
-                  {draft.activeContacts != null &&
-                    ` of ${draft.activeContacts.toLocaleString('en-US')} active`}
-                </span>
-              </>
-            ) : (
-              <>
-                {listLabel}
-                {count != null && (
-                  <span className={styles.muted}>
-                    {' '}
-                    · {count} active contact{count === 1 ? '' : 's'}
-                  </span>
-                )}
-              </>
+            {listLabel}
+            {count != null && (
+              <span className={styles.muted}>
+                {' '}
+                · {count.toLocaleString('en-US')} active contact
+                {count === 1 ? '' : 's'}
+                {first &&
+                  ` in ${waves.length === 1 ? '1 wave' : `${waves.length} waves`}`}
+              </span>
             )}
           </dd>
+          {/* Every wave this schedules, with when it starts. */}
+          {waves.map(w => {
+            const at = schedule.find(s => s.wave === w.wave)?.startsAt
+            return (
+              <Fragment key={w.wave}>
+                <dt>Wave {w.wave}</dt>
+                <dd>
+                  {at != null ? waveTimeBoth(at) : 'time unknown'}
+                  <span className={styles.muted}> · {people(w.count)}</span>
+                </dd>
+              </Fragment>
+            )
+          })}
         </dl>
-        {(groups.length > 0 || holds.length > 0) && (
+        {(groups.length > 0 || holds.length > 0 || changed.length > 0) && (
           <div className={styles.dialogChecks}>
+            {changed.length > 0 && (
+              <fieldset className={styles.dialogCheck}>
+                <legend>Listings changed since this email was built</legend>
+                <ul className={styles.warningList}>
+                  {changed.map(a => (
+                    <li key={a.key}>{a.title}</li>
+                  ))}
+                </ul>
+                <label className={styles.checkRow}>
+                  <input
+                    type="checkbox"
+                    checked={changedOk}
+                    onChange={e => setChangedOk(e.target.checked)}
+                  />
+                  Send it with the old details anyway
+                </label>
+              </fieldset>
+            )}
             {holds.length > 0 && (
               <fieldset className={styles.dialogCheck}>
-                <legend>This wave is held</legend>
+                <legend>
+                  {first ? `Wave ${first.wave} is held` : 'This send is held'}
+                </legend>
                 <ul className={styles.warningList}>
                   {holds.map(h => (
                     <li key={h}>{h}</li>
@@ -1960,9 +3979,7 @@ function ConfirmSend({
                 </ul>
                 <label className={styles.fitLabel}>
                   To send it anyway, say why (kept with the send)
-                  <textarea
-                    className={`${styles.fitTextarea} ${styles.fieldShort}`}
-                    rows={2}
+                  <GrowingTextarea
                     maxLength={500}
                     value={reason}
                     onChange={e => setReason(e.target.value)}
@@ -1993,11 +4010,17 @@ function ConfirmSend({
             ))}
           </div>
         )}
-        <p className={styles.dialogNote}>
-          It goes out {delay} minutes after you confirm. Until then you can
-          cancel it under Recent sends; while it’s sending you can pause or stop
-          it there. Emails already delivered can’t be recalled.
-        </p>
+        {first && (
+          <p className={styles.dialogNote}>
+            {waves.length > 1 &&
+              `Each wave starts at the time shown, ${durationLabel(spacing)} after the one before. `}
+            Until a wave starts you can cancel it on this page (the waves after
+            it go too); while it’s sending you can pause or stop it under Recent
+            sends. If a wave’s 18-hour check comes back red, the send watcher
+            cancels the waves after it. Emails already delivered can’t be
+            recalled.
+          </p>
+        )}
         <div className={styles.dialogActions}>
           <button
             ref={cancelRef}
@@ -2022,14 +4045,10 @@ function ConfirmSend({
                 ? undefined
                 : reasonOk
                   ? 'Tick the checks above first'
-                  : 'Say why this wave should go now'
+                  : 'Say why these waves should go anyway'
             }
           >
-            {wave
-              ? count == null
-                ? `Send wave ${wave.wave}`
-                : `Send wave ${wave.wave} to ${who}`
-              : `Send to ${who}`}
+            {first ? `Schedule ${label}` : `Send to ${who}`}
           </button>
         </div>
       </div>
@@ -2037,31 +4056,39 @@ function ConfirmSend({
   )
 }
 
-/** The list's waves on a draft: each with its size, the ones this issue
- *  has sent with their numbers, the next one ready to choose. Only the next
- *  wave (or, on a small list, the whole list) can be chosen. */
-function WavePicker({
+/** The list's waves on an issue: each with its people and, once it has a
+ *  campaign, its time and state ("Wave 2 · Fri 9 Oct, 21:30 · 1,002 people
+ *  · scheduled"); sent ones with their numbers; Cancel on the ones that
+ *  haven't started (the later ones go with it). On a small list the
+ *  approver may send to everyone at once instead of in waves. */
+function WavePanel({
   draftId,
+  issue,
   plan,
   choice,
   canChoose,
   onChoose,
-  now,
+  canCancel,
+  stopBusyId,
+  onCancel,
 }: {
   draftId: string
+  /** The issue's name, for the Cancel dialog. */
+  issue: string
   plan: WavePlan
   choice: Choice | null
-  /** An approver, and the draft passes its checks. */
+  /** An approver, the draft passes its checks, and nothing is on its way:
+   *  the choice between waves and the whole list may be made. */
   canChoose: boolean
   onChoose: (c: Choice) => void
-  /** When ActiveCampaign was read (epoch ms): "now" for the gap, fresh to
-   *  within the page's 30-second reread. */
-  now: number
+  /** An approver: waves that haven't started get a Cancel button. */
+  canCancel: boolean
+  stopBusyId: string | null
+  onCancel: (target: StopTarget) => void
 }) {
-  const due =
-    plan.notBefore && now < Date.parse(plan.notBefore) ? plan.notBefore : null
   const left =
     plan.active != null ? Math.max(0, plan.active - plan.reached) : null
+  const last = plan.waves.length
   return (
     <fieldset className={styles.waves}>
       <legend className={styles.wavesTitle}>
@@ -2076,8 +4103,21 @@ function WavePicker({
         )}
       </legend>
       {plan.error && <p className={styles.noticeError}>{plan.error}</p>}
-      <ul className={styles.waveList}>
-        {plan.wholeList && (
+      {plan.wholeList && plan.next != null && (
+        <ul className={styles.waveList}>
+          <li className={styles.waveRow}>
+            <label className={styles.waveChoice}>
+              <input
+                type="radio"
+                name={`wave-${draftId}`}
+                checked={choice === plan.next}
+                disabled={!canChoose}
+                onChange={() => onChoose(plan.next!)}
+              />
+              In {wavesLabel(plan.next, last)},{' '}
+              {durationLabel(plan.spacingMinutes)} apart
+            </label>
+          </li>
           <li className={styles.waveRow}>
             <label className={styles.waveChoice}>
               <input
@@ -2090,36 +4130,52 @@ function WavePicker({
               Everyone on the list at once · {people(plan.active)}
             </label>
           </li>
-        )}
+        </ul>
+      )}
+      <ul className={styles.waveList}>
         {plan.waves.map(w => {
-          const isNext = w.wave === plan.next && !plan.wait && !plan.blocked
+          const s = w.sent
+          const at = s ? (s.scheduledAt ?? s.finishedAt) : null
+          const toApprove = plan.next != null && w.wave >= plan.next
           return (
             <li key={w.segmentId} className={styles.waveRow}>
-              <label
-                className={`${styles.waveChoice} ${
-                  isNext || w.sent ? '' : styles.waveLater
-                }`}
+              <span
+                className={`${styles.waveLine} ${s || toApprove ? '' : styles.waveLater}`}
               >
-                <input
-                  type="radio"
-                  name={`wave-${draftId}`}
-                  checked={choice === w.wave}
-                  disabled={!canChoose || !isNext}
-                  onChange={() => onChoose(w.wave)}
-                />
-                Wave {w.wave} of {w.waves}
-                {w.wave === w.waves ? ' (everyone else)' : ''} ·{' '}
-                {people(w.count)}
-                {w.sent ? (
-                  <span className={styles.statusOk}> · {w.sent.status}</span>
-                ) : isNext ? (
-                  <span className={styles.muted}>
+                Wave {w.wave}
+                {at && (
+                  <span title={waveTimeUtc(at)}> · {waveTime(at)}</span>
+                )} · {people(w.count)}
+                {s && (
+                  <span className={waveStatusClass(s.status)}>
                     {' '}
-                    · next{due ? `, due from ${when(due)}` : ''}
+                    · {s.status}
                   </span>
-                ) : null}
-              </label>
-              {w.sent && <WaveNumbers sent={w.sent} />}
+                )}
+                {canCancel && s?.canCancel && (
+                  <button
+                    type="button"
+                    className={styles.rowButton}
+                    disabled={stopBusyId != null}
+                    onClick={() =>
+                      onCancel({
+                        id: s.campaignId,
+                        name: `${issue} · wave ${w.wave}/${w.waves}`,
+                        wave: { wave: w.wave, waves: w.waves },
+                        scheduledAt: s.scheduledAt,
+                        later: plan.waves
+                          .filter(x => x.wave > w.wave && x.sent?.canCancel)
+                          .map(x => x.wave),
+                      })
+                    }
+                  >
+                    {stopBusyId === s.campaignId ? 'Working…' : 'Cancel'}
+                  </button>
+                )}
+              </span>
+              {s &&
+                s.status !== 'scheduled' &&
+                s.status !== 'held for review' && <WaveNumbers sent={s} />}
             </li>
           )
         })}
@@ -2135,16 +4191,22 @@ function WavePicker({
   )
 }
 
-/** A sent wave's numbers, as the send watcher judges them. */
+/** A wave's state in its color: sent and sending green, stopped red, the
+ *  rest (scheduled, held, paused) amber. */
+function waveStatusClass(status: string): string {
+  if (status === 'sent' || status === 'sending') return styles.statusOk
+  if (status === 'stopped' || status === 'disabled') return styles.statusBad
+  return styles.statusWait
+}
+
+/** A wave's numbers once it has started, as the send watcher judges them. */
 function WaveNumbers({ sent }: { sent: NonNullable<WaveInfo['sent']> }) {
   const n = (v: number | null) => (v == null ? '?' : v.toLocaleString('en-US'))
   return (
     <p className={styles.waveNumbers}>
-      Campaign {sent.campaignId}
-      {sent.finishedAt ? ` · finished ${when(sent.finishedAt)}` : ''} ·{' '}
-      {n(sent.sent)} sent · {n(sent.bounces)} bounced · {n(sent.unsubscribes)}{' '}
-      unsubscribed · {n(sent.verifiedOpens)} opened · {n(sent.spamComplaints)}{' '}
-      spam complaints
+      Campaign {sent.campaignId} · {n(sent.sent)} sent · {n(sent.bounces)}{' '}
+      bounced · {n(sent.unsubscribes)} unsubscribed · {n(sent.verifiedOpens)}{' '}
+      opened · {n(sent.spamComplaints)} spam complaints
       {sent.health && (
         <span
           className={
@@ -2182,47 +4244,203 @@ const STOP_LABELS: Record<StopAction, string> = {
   resume: 'Resume',
 }
 
+/** One newsletter's numbers in the Lined up block, and the listings behind
+ *  them, always shown (Bryce, 25 Nov 2026: no "Show listings" toggle). Each
+ *  name opens its card on the live page in a new tab: every site card
+ *  carries its record id as an anchor, which ScrollToHash finds once the
+ *  page has rendered. Funding has a second number: closing in the next two
+ *  weeks. */
+function LineupCounts({
+  section,
+  since,
+  after,
+  page,
+}: {
+  section: Extract<LineupSection, { items: unknown }>
+  since: string
+  after?: string
+  page: string
+}) {
+  const groups = [
+    { title: section.closing ? 'New' : null, items: section.items },
+    ...(section.closing
+      ? [{ title: 'Closing in the next two weeks', items: section.closing }]
+      : []),
+  ].filter(g => g.items.length > 0)
+  return (
+    <>
+      <div className={styles.lineupCounts}>
+        <div className={styles.lineupStat}>
+          <span className={styles.lineupCount}>{section.items.length}</span>
+          <span className={styles.lineupSince}>
+            {since} {section.since}
+            {after && ` ${after}`}
+          </span>
+        </div>
+        {section.closing && (
+          <div className={styles.lineupStat}>
+            <span className={styles.lineupCount}>{section.closing.length}</span>
+            <span className={styles.lineupSince}>
+              closing in the next two weeks
+            </span>
+          </div>
+        )}
+      </div>
+      {groups.length > 0 && (
+        <div className={styles.lineupList}>
+          {groups.map(g => (
+            <div key={g.title ?? 'items'}>
+              {g.title && <p className={styles.lineupGroup}>{g.title}</p>}
+              <ul>
+                {g.items.map(item => (
+                  <li key={item.id}>
+                    <a
+                      href={`https://aisafety.com${page}#${item.id}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      title="Open its card on the site"
+                    >
+                      {item.name}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+      )}
+    </>
+  )
+}
+
 /** One issue's rows in Recent sends. A single whole-list send is one row; an
- *  issue sent in waves gets a row with its totals (and its clicks, which
- *  are counted per issue), then a row per wave. */
+ *  issue sent in waves gets a row with its total, then a row per wave. Sends
+ *  to a test list are dimmed and tagged, so the real ones stand out. */
 function SendRows({
   rows,
   canSend,
-  openClicks,
-  onToggleClicks,
   stopBusyId,
   onStop,
 }: {
   rows: Recent[]
   canSend: boolean
-  openClicks: string | null
-  onToggleClicks: (key: string) => void
   stopBusyId: string | null
   onStop: (row: Recent, action: StopAction) => void
 }) {
   const first = rows[0]
   const waved = rows.length > 1 || rows.some(r => r.wave)
-  const lists = first.listNames.join(', ') || '—'
+  const { newsletter, issue } = splitIssueName(first.baseName)
+  const isTest = first.listNames.some(n => /\btest\b/i.test(n))
+  // The list only when it isn't the newsletter's own ("AISafety.com
+  // Funding"); a test list's name is in the Test tag's tooltip.
+  const otherList =
+    first.listNames.length === 0
+      ? 'no list'
+      : isTest ||
+          (first.listNames.length === 1 &&
+            first.listNames[0] === `AISafety.com ${newsletter}`)
+        ? null
+        : first.listNames.join(', ')
 
-  const status = (r: Recent) => (
+  // The issue opens its web version (Bryce, 20 Oct 2026), which shows an
+  // issue once a send of it has reached readers on the newsletter's own
+  // list (reachedReaders in src/lib/admin/newsletter.ts); before that, or
+  // for a test send, the page would only say it isn't online.
+  const reached = (r: Recent) =>
+    r.status === 'sending' ||
+    r.status === 'sent' ||
+    ((r.status === 'paused' || r.status === 'stopped') && r.sentTo > 0)
+  const webHref =
+    !isTest && otherList == null && rows.some(reached)
+      ? webPath(first.baseName)
+      : null
+
+  const nameParts = (
     <>
-      {r.status === 'sent' ? (
-        <span className={styles.statusOk}>sent</span>
-      ) : r.status === 'stopped' || r.status === 'disabled' ? (
-        <span className={styles.statusBad}>{r.status}</span>
-      ) : r.status === 'held' ? (
-        <span title="ActiveCampaign is reviewing this send; it goes out once they approve it">
-          held for review
-        </span>
-      ) : (
-        r.status
+      {newsletter && (
+        <>
+          <span
+            className={`${styles.dot} ${NEWSLETTER_DOTS[newsletter] ?? ''}`}
+            aria-hidden="true"
+          />
+          <span className={styles.newsletterName}>{newsletter}</span>
+        </>
       )}
+      <span className={webHref ? styles.issueLinkText : undefined}>
+        {issue}
+      </span>
+      {isTest && (
+        <span
+          className={styles.tag}
+          title={`Sent to the test list ${first.listNames.join(', ')}`}
+        >
+          Test
+        </span>
+      )}
+    </>
+  )
+  const issueCell = (sub: string | null) => (
+    <td>
+      {webHref ? (
+        <a
+          href={webHref}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={`${styles.issueName} ${styles.issueLink}`}
+          title="Open the web version"
+        >
+          {nameParts}
+        </a>
+      ) : (
+        <span className={styles.issueName}>{nameParts}</span>
+      )}
+      {(otherList || sub) && (
+        <span className={styles.subline}>
+          {[otherList && `to ${otherList}`, sub].filter(Boolean).join(' · ')}
+        </span>
+      )}
+    </td>
+  )
+
+  // "sent" needs no word: the date says it. Anything else gets a label.
+  const statusLabel = (r: Recent) =>
+    r.status === 'sent' ? null : r.status === 'stopped' ||
+      r.status === 'disabled' ? (
+      <span className={`${styles.pill} ${styles.pillBad}`}>
+        {r.status === 'stopped' ? 'Stopped' : 'Disabled'}
+      </span>
+    ) : r.status === 'held' ? (
+      <span
+        className={`${styles.pill} ${styles.pillWait}`}
+        title="ActiveCampaign is reviewing this send; it goes out once they approve it"
+      >
+        Held for review
+      </span>
+    ) : (
+      <span
+        className={`${styles.pill} ${r.status === 'sending' ? styles.pillOk : styles.pillWait}`}
+      >
+        {r.status[0].toUpperCase() + r.status.slice(1)}
+      </span>
+    )
+  const sentCell = (r: Recent) => (
+    <td>
+      <span className={styles.sentLine}>
+        {statusLabel(r)}
+        {r.status === 'scheduled' ? (
+          <span title={when(r.scheduledAt ?? r.scheduledFor)}>
+            {whenShort(r.scheduledAt ?? r.scheduledFor)}
+            {r.scheduledAt && <Countdown to={r.scheduledAt} />}
+          </span>
+        ) : (
+          r.sentAt && <span title={when(r.sentAt)}>{whenShort(r.sentAt)}</span>
+        )}
+      </span>
       {r.segmentLost && (
         // A wave's name, but no segment in ActiveCampaign: the approval
         // deletes such a send at once, unless it was cut off first.
-        <span className={styles.statusBad}>
-          {' '}
-          · no wave segment:{' '}
+        <span className={`${styles.subline} ${styles.statusBad}`}>
+          No wave segment:{' '}
           {['sent', 'stopped', 'disabled'].includes(r.status)
             ? 'it went'
             : 'it goes'}{' '}
@@ -2244,77 +4462,29 @@ function SendRows({
           ))}
         </span>
       )}
-    </>
+    </td>
   )
-  const sentCell = (r: Recent) =>
-    r.status === 'scheduled' ? (
-      <>
-        due {when(r.scheduledAt ?? r.scheduledFor)}
-        {r.scheduledAt && <Countdown to={r.scheduledAt} />}
-      </>
-    ) : (
-      when(r.sentAt)
-    )
-  const clicksButton = (r: Recent, key: string) =>
-    r.clicks.total > 0 ? (
-      <button
-        type="button"
-        className={styles.rowButton}
-        aria-expanded={openClicks === key}
-        title="Which links were clicked"
-        onClick={() => onToggleClicks(key)}
-      >
-        {r.clicks.total}
-      </button>
-    ) : (
+  /** A count, its zero dimmed so the numbers that matter stand out. */
+  const count = (n: number | null) =>
+    n == null ? (
+      <span className={styles.muted}>—</span>
+    ) : n === 0 ? (
       <span className={styles.muted}>0</span>
+    ) : (
+      n.toLocaleString('en-US')
     )
-  const clicksRow = (r: Recent, key: string) =>
-    openClicks === key && (
-      <tr>
-        <td colSpan={8} className={styles.clicksCell}>
-          <ol className={styles.clicksList}>
-            {r.clicks.links.map(l => (
-              <li key={l.url} className={styles.clicksRow}>
-                <span className={styles.clicksCount}>{l.clicks}</span>
-                <span>{l.label}</span>
-                <a
-                  href={l.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className={styles.muted}
-                >
-                  {hostOf(l.url)}
-                </a>
-              </li>
-            ))}
-          </ol>
-        </td>
-      </tr>
-    )
+  const rowClass = (extra?: string) =>
+    [isTest && styles.testRow, extra].filter(Boolean).join(' ') || undefined
 
   if (!waved) {
     return (
-      <>
-        <tr>
-          <td>{first.name}</td>
-          <td className={styles.muted}>{lists}</td>
-          <td>{status(first)}</td>
-          <td className={styles.muted}>{sentCell(first)}</td>
-          <td>{first.sentTo}</td>
-          <td className={styles.muted}>{first.uniqueOpens ?? '—'}</td>
-          <td>{clicksButton(first, first.id)}</td>
-          <td className={styles.muted}>{first.unsubscribes ?? '—'}</td>
-        </tr>
-        {clicksRow(first, first.id)}
-      </>
+      <tr className={rowClass()}>
+        {issueCell(null)}
+        {sentCell(first)}
+        <td className={styles.num}>{count(first.sentTo)}</td>
+      </tr>
     )
   }
-  const sum = (pick: (r: Recent) => number | null) => {
-    const vals = rows.map(pick).filter((v): v is number => v != null)
-    return vals.length ? vals.reduce((a, b) => a + b, 0) : null
-  }
-  const groupKey = `issue:${first.group}`
   const newestSent = rows
     .map(r => r.sentAt)
     .filter((s): s is string => s != null)
@@ -2323,34 +4493,29 @@ function SendRows({
   const waves = first.wave?.waves
   return (
     <>
-      <tr className={styles.groupRow}>
-        <td>{first.baseName}</td>
-        <td className={styles.muted}>{lists}</td>
-        <td className={styles.muted}>
-          {rows.length} {rows.length === 1 ? 'send' : 'sends'}
-          {waves ? ` of ${waves} waves` : ''}
+      <tr className={rowClass(styles.groupRow)}>
+        {issueCell(
+          `${rows.length} ${rows.length === 1 ? 'send' : 'sends'}${waves ? ` of ${waves} waves` : ''}`
+        )}
+        <td>
+          {newestSent && (
+            <span className={styles.sentLine} title={when(newestSent)}>
+              {whenShort(newestSent)}
+            </span>
+          )}
         </td>
-        <td className={styles.muted}>{when(newestSent ?? null)}</td>
-        <td>{sum(r => r.sentTo)}</td>
-        <td className={styles.muted}>{sum(r => r.uniqueOpens) ?? '—'}</td>
-        <td>{clicksButton(first, groupKey)}</td>
-        <td className={styles.muted}>{sum(r => r.unsubscribes) ?? '—'}</td>
+        <td className={styles.num}>
+          {count(rows.reduce((n, r) => n + r.sentTo, 0))}
+        </td>
       </tr>
-      {clicksRow(first, groupKey)}
       {rows.map(r => (
-        <tr key={r.id} className={styles.waveSubRow}>
+        <tr key={r.id} className={rowClass(styles.waveSubRow)}>
           <td>
-            {r.wave ? `wave ${r.wave.wave} of ${r.wave.waves}` : 'whole list'}
+            {r.wave ? `Wave ${r.wave.wave} of ${r.wave.waves}` : 'Whole list'}
+            <span className={styles.subline}>campaign {r.id}</span>
           </td>
-          <td className={styles.muted}>campaign {r.id}</td>
-          <td>{status(r)}</td>
-          <td className={styles.muted}>{sentCell(r)}</td>
-          <td>{r.sentTo}</td>
-          <td className={styles.muted}>{r.uniqueOpens ?? '—'}</td>
-          <td className={styles.muted} title="Clicks are counted per issue">
-            –
-          </td>
-          <td className={styles.muted}>{r.unsubscribes ?? '—'}</td>
+          {sentCell(r)}
+          <td className={styles.num}>{count(r.sentTo)}</td>
         </tr>
       ))}
     </>
@@ -2386,9 +4551,12 @@ function Countdown({ to }: { to: string }) {
 /** Confirmation for a draft's Delete button. Focus starts on "Go back". */
 function ConfirmDelete({
   draft,
+  closing = false,
   onCancel,
   onConfirm,
 }: {
+  /** Playing its closing animation: shown, but no longer usable. */
+  closing?: boolean
   draft: Draft
   onCancel: () => void
   onConfirm: () => void
@@ -2405,9 +4573,13 @@ function ConfirmDelete({
   const midWaves =
     !draft.alreadySent && (draft.waves?.waves.some(w => w.sent) ?? false)
   return (
-    <div className={styles.overlay} onClick={onCancel}>
+    <div
+      className={`${styles.overlay} ${closing ? motion.fadeOut : motion.fade}`}
+      onClick={onCancel}
+      inert={closing}
+    >
       <div
-        className={styles.dialog}
+        className={`${styles.dialog} ${closing ? motion.riseOut : motion.rise}`}
         role="dialog"
         aria-modal="true"
         aria-labelledby="confirm-delete-title"
@@ -2444,15 +4616,85 @@ function ConfirmDelete({
   )
 }
 
-/** Confirmation for a Stop button on Recent sends: what the action does to
- *  this send, in plain words. Focus starts on "Go back". */
-function ConfirmStop({
-  row,
-  action,
+/** Confirmation for Remove on a card row or a section: what removing does,
+ *  in plain words. Focus starts on "Go back". */
+function ConfirmRemove({
+  question,
+  note,
+  confirmLabel,
+  closing = false,
   onCancel,
   onConfirm,
 }: {
-  row: Recent
+  question: string
+  note: string
+  confirmLabel: string
+  /** Playing its closing animation: shown, but no longer usable. */
+  closing?: boolean
+  onCancel: () => void
+  onConfirm: () => void
+}) {
+  const backRef = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    backRef.current?.focus()
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onCancel()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onCancel])
+  return (
+    <div
+      className={`${styles.overlay} ${closing ? motion.fadeOut : motion.fade}`}
+      onClick={onCancel}
+      inert={closing}
+    >
+      <div
+        className={`${styles.dialog} ${closing ? motion.riseOut : motion.rise}`}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="confirm-remove-card-title"
+        onClick={e => e.stopPropagation()}
+      >
+        <h2 id="confirm-remove-card-title" className={styles.dialogTitle}>
+          {question}
+        </h2>
+        <p className={styles.dialogNote}>{note}</p>
+        <div className={styles.dialogActions}>
+          <button
+            ref={backRef}
+            type="button"
+            className={styles.button}
+            onClick={onCancel}
+          >
+            Go back
+          </button>
+          <button
+            type="button"
+            className={styles.buttonPrimary}
+            onClick={onConfirm}
+          >
+            {confirmLabel}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/** Confirmation for a Stop button (Recent sends, or Cancel on an issue's
+ *  wave): what the action does to this send, in plain words. Focus starts on
+ *  "Go back". */
+function ConfirmStop({
+  target: row,
+  action,
+  closing = false,
+  onCancel,
+  onConfirm,
+}: {
+  /** Playing its closing animation: shown, but no longer usable. */
+  closing?: boolean
+  target: StopTarget
   action: StopAction
   onCancel: () => void
   onConfirm: () => void
@@ -2467,19 +4709,36 @@ function ConfirmStop({
     return () => window.removeEventListener('keydown', onKey)
   }, [onCancel])
   const name = `“${row.name}”`
+  // A wave takes the later ones that haven't started with it.
+  const later = row.wave ? row.later.filter(w => w > row.wave!.wave) : []
+  const waves =
+    row.wave && later.length
+      ? wavesLabel(row.wave.wave, Math.max(...later))
+      : null
+  const issue = row.name.replace(/ · wave \d+\/\d+$/, '')
   const text: Record<StopAction, { title: string; body: string; go: string }> =
     {
-      cancel: {
-        title: `Cancel ${name}?`,
-        body: `It hasn’t gone to anyone yet${
-          row.scheduledAt ? ` (it’s due ${when(row.scheduledAt)})` : ''
-        }. Canceling deletes the send in ActiveCampaign, so nobody gets it.${
-          row.wave && row.wave.wave < row.wave.waves
-            ? ' The draft stays, so this wave can be approved again.'
-            : ''
-        }`,
-        go: 'Cancel this send',
-      },
+      cancel: waves
+        ? {
+            title: `Cancel ${waves} of “${issue}”?`,
+            body: `They haven’t gone to anyone yet${
+              row.scheduledAt
+                ? ` (wave ${row.wave!.wave} is due ${when(row.scheduledAt)})`
+                : ''
+            }. Canceling deletes them in ActiveCampaign, so nobody gets them: waves go in order, so the ones after wave ${row.wave!.wave} go too. The draft stays, so you can approve them again.`,
+            go: `Cancel ${waves}`,
+          }
+        : {
+            title: `Cancel ${name}?`,
+            body: `It hasn’t gone to anyone yet${
+              row.scheduledAt ? ` (it’s due ${when(row.scheduledAt)})` : ''
+            }. Canceling deletes the send in ActiveCampaign, so nobody gets it.${
+              row.wave
+                ? ' The draft stays, so this wave can be approved again.'
+                : ''
+            }`,
+            go: 'Cancel this send',
+          },
       pause: {
         title: `Pause ${name}?`,
         body: 'It stops going out partway. People who already got it keep it. You can then stop it for good or resume it.',
@@ -2502,9 +4761,13 @@ function ConfirmStop({
     }
   const t = text[action]
   return (
-    <div className={styles.overlay} onClick={onCancel}>
+    <div
+      className={`${styles.overlay} ${closing ? motion.fadeOut : motion.fade}`}
+      onClick={onCancel}
+      inert={closing}
+    >
       <div
-        className={styles.dialog}
+        className={`${styles.dialog} ${closing ? motion.riseOut : motion.rise}`}
         role="dialog"
         aria-modal="true"
         aria-labelledby="confirm-stop-title"

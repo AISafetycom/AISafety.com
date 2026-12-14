@@ -1,7 +1,0 @@
-.links a {
-  transition: color var(--hover-transition);
-}
-
-.links a:hover {
-  color: var(--teal-200);
-}

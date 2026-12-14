@@ -1,37 +1,64 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  addRowsRaw,
   cardGroups,
+  contentChecks,
   contentDigest,
+  designOf,
   DraftProblemError,
   FieldError,
   FitError,
   formatLocal,
   isLiveCampaign,
+  lastIssueSent,
   liveCampaignsNamed,
   previewText,
+  RemoveCardError,
+  PutBackError,
+  removalCopy,
+  removeCardHtml,
+  removedCards,
+  removedSections,
+  removeSectionHtml,
+  restoreSectionHtml,
+  sectionRemovalCopy,
+  type RemovedSectionCopy,
   ReorderError,
+  restoreCardHtml,
   reorderHtml,
   sendTestCopy,
   setFieldsHtml,
   setFitHtml,
+  setHeadingHtml,
+  slotIcon,
   TestSendError,
   baseIssueName,
   editLockFor,
   groupSends,
   holdsAt,
   parseWaveSegments,
+  scheduleWaves,
   sdateInstant,
   sendDelayMinutes,
   stopActionsFor,
   sumIssues,
   waveCampaignName,
+  waveList,
   waveOf,
   waveProgress,
+  waveSchedule,
+  wavesStillToGo,
   waveTags,
+  waveTiming,
 } from './newsletter'
 import { createHash } from 'node:crypto'
 import cardEdit from './__fixtures__/newsletter-card-edit.json'
+import cardRemove from './__fixtures__/newsletter-card-remove.json'
+import cardPutBack from './__fixtures__/newsletter-card-put-back.json'
 import siteCardEdit from './__fixtures__/newsletter-site-card-edit.json'
+import headingEdit from './__fixtures__/newsletter-heading-edit.json'
+import sectionRemove from './__fixtures__/newsletter-section-remove.json'
+import addRow from './__fixtures__/newsletter-card-add-row.json'
 
 // Fixtures generated with the pipeline's own function
 // (~/Newsletter/ac.py content_digest) on 3 September 2026. The two sides
@@ -112,6 +139,8 @@ describe('cardGroups', () => {
       {
         id: 'g0',
         label: 'New events',
+        builtLabel: 'New events',
+        heading: null,
         cards: [
           {
             key: 'a',
@@ -120,6 +149,9 @@ describe('cardGroups', () => {
             fit: null,
             pipelineFit: null,
             fields: [],
+            slots: [],
+            site: false,
+            link: null,
           },
           {
             key: 'b',
@@ -128,6 +160,9 @@ describe('cardGroups', () => {
             fit: null,
             pipelineFit: null,
             fields: [],
+            slots: [],
+            site: false,
+            link: null,
           },
           {
             key: 'c',
@@ -136,6 +171,9 @@ describe('cardGroups', () => {
             fit: null,
             pipelineFit: null,
             fields: [],
+            slots: [],
+            site: false,
+            link: null,
           },
         ],
       },
@@ -190,6 +228,217 @@ describe('reorderHtml', () => {
   })
 })
 
+describe('removeCardHtml (mirrors ~/Newsletter/render.py remove_card)', () => {
+  const html = issue([
+    { id: 'g0', label: 'Closing soon', keys: ['a', 'b', 'c'] },
+    { id: 'g1', label: 'New', keys: ['x', 'y'] },
+  ])
+  const removedList = (email: string) =>
+    JSON.parse(
+      Buffer.from(
+        /<!--aisafety-cards:([A-Za-z0-9+/=]+)-->/.exec(email)![1],
+        'base64'
+      ).toString('utf8')
+    ).removed
+  it('takes out the card, its text and its manifest entry', () => {
+    const out = removeCardHtml(html, 'g0', 'b')
+    expect(cardGroups(out.html)?.map(g => g.cards.map(c => c.key))).toEqual([
+      ['a', 'c'],
+      ['x', 'y'],
+    ])
+    expect(out.text).toBe(
+      'HEAD\n== Closing soon ==\n* a\n* c\n== New ==\n* x\n* y\nTAIL\n'
+    )
+    expect(out.html).not.toContain('<!--card:g0:b-->')
+    expect(
+      out.html.startsWith(
+        '<html><body><p>intro</p><h2>Closing soon</h2><!--card:g0:a-->'
+      )
+    ).toBe(true)
+  })
+  it('rebuilds the text in the current order after a reorder', () => {
+    const moved = reorderHtml(html, { g0: ['c', 'a', 'b'] })
+    expect(removeCardHtml(moved.html, 'g0', 'a').text).toBe(
+      'HEAD\n== Closing soon ==\n* c\n* b\n== New ==\n* x\n* y\nTAIL\n'
+    )
+  })
+  it('records every removal in the manifest, so a rebuild leaves them out', () => {
+    const once = removeCardHtml(html, 'g0', 'b')
+    const twice = removeCardHtml(once.html, 'g1', 'x')
+    expect(removedList(html)).toBeUndefined()
+    expect(removedList(twice.html)).toEqual([
+      {
+        g: 'g0',
+        key: 'b',
+        title: 'Title b',
+        p: 1,
+        d: 1,
+        b: removalCopy(html, 'g0', 'b').b,
+      },
+      {
+        g: 'g1',
+        key: 'x',
+        title: 'Title x',
+        p: 0,
+        d: 0,
+        b: removalCopy(once.html, 'g1', 'x').b,
+      },
+    ])
+  })
+  it('refuses the last card of a section, an unknown card and an email without a manifest', () => {
+    const one = removeCardHtml(html, 'g1', 'x')
+    expect(() => removeCardHtml(one.html, 'g1', 'y')).toThrow(RemoveCardError)
+    expect(() => removeCardHtml(html, 'g0', 'zz')).toThrow(RemoveCardError)
+    expect(() => removeCardHtml(html, 'g1', 'a')).toThrow(RemoveCardError)
+    expect(() => removeCardHtml('<p>x</p>', 'g0', 'a')).toThrow(RemoveCardError)
+  })
+  it('gives byte-identical output to the pipeline (render.py remove_card)', () => {
+    const moved = reorderHtml(cardEdit.input, cardRemove.order)
+    const out = removeCardHtml(moved.html, cardRemove.group, cardRemove.key)
+    expect(createHash('sha256').update(out.html, 'utf8').digest('hex')).toBe(
+      cardRemove.expectedHtmlSha256
+    )
+    expect(out.text).toBe(cardRemove.expectedText)
+  })
+})
+
+describe('restoreCardHtml (mirrors ~/Newsletter/render.py restore_card)', () => {
+  const html = issue([
+    { id: 'g0', label: 'Closing soon', keys: ['a', 'b', 'c', 'd', 'e'] },
+    { id: 'g1', label: 'New', keys: ['x', 'y'] },
+  ])
+  const sha = (s: string) =>
+    createHash('sha256').update(s, 'utf8').digest('hex')
+  /** The copy as Put back reads it back from the Blob store. */
+  const copyOf = (email: string, gid: string, key: string) =>
+    JSON.parse(removalCopy(email, gid, key).body)
+  const textOf = (email: string) =>
+    JSON.parse(
+      Buffer.from(
+        /<!--aisafety-cards:([A-Za-z0-9+/=]+)-->/.exec(email)![1],
+        'base64'
+      ).toString('utf8')
+    )
+      .text.map((s: { t: string }) => s.t)
+      .join('')
+  it('names the copy by its content and keeps what goes in it', () => {
+    const c = removalCopy(html, 'g0', 'b')
+    expect(c.b).toBe(sha(c.body).slice(0, 16))
+    expect(c.path).toBe(`newsletter/removed/${c.b}.json`)
+    expect(JSON.parse(c.body)).toEqual({
+      v: 1,
+      g: 'g0',
+      key: 'b',
+      block: '<!--card:g0:b--><div>b</div><!--/card-->',
+      card: { key: 'b', title: 'Title b' },
+      text: '* b\n',
+    })
+  })
+  it('undoes a removal byte for byte', () => {
+    for (const key of ['a', 'c', 'e']) {
+      const out = removeCardHtml(html, 'g0', key)
+      const back = restoreCardHtml(out.html, copyOf(html, 'g0', key))
+      expect(back.html).toBe(html)
+      expect(back.text).toBe(textOf(html))
+      expect(removedCards(back.html)).toEqual([])
+    }
+  })
+  it('puts cards back where they were, in any order', () => {
+    for (const gone of [
+      ['b', 'c'],
+      ['c', 'b'],
+      ['b', 'd'],
+      ['e', 'a', 'c'],
+    ]) {
+      let email = html
+      const copies: Record<string, ReturnType<typeof copyOf>> = {}
+      for (const key of gone) {
+        copies[key] = copyOf(email, 'g0', key)
+        email = removeCardHtml(email, 'g0', key).html
+      }
+      expect(removedCards(email).map(r => r.key)).toEqual(gone)
+      for (const order of [gone, [...gone].reverse()]) {
+        let out = email
+        for (const key of order) out = restoreCardHtml(out, copies[key]).html
+        expect(out).toBe(html)
+      }
+    }
+  })
+  it('keeps Pen’s order in the manifest when the cards moved meanwhile', () => {
+    const moved = reorderHtml(html, { g0: ['c', 'b', 'a', 'd', 'e'] }).html
+    const copy = copyOf(moved, 'g0', 'b')
+    const out = reorderHtml(removeCardHtml(moved, 'g0', 'b').html, {
+      g0: ['a', 'c', 'd', 'e'],
+    })
+    const back = restoreCardHtml(out.html, copy)
+    expect(cardGroups(back.html)?.[0].cards.map(c => c.key)).toEqual([
+      'a',
+      'b',
+      'c',
+      'd',
+      'e',
+    ])
+    expect(back.text).toBe(
+      'HEAD\n== Closing soon ==\n* a\n* b\n* c\n* d\n* e\n== New ==\n* x\n* y\nTAIL\n'
+    )
+  })
+  it('says which removed cards can be put back', () => {
+    const out = removeCardHtml(html, 'g1', 'x')
+    expect(removedCards(out.html)).toEqual([
+      { group: 'g1', key: 'x', title: 'Title x', canPutBack: true },
+    ])
+    expect(removedCards(html)).toEqual([])
+  })
+  it('refuses what it can’t bring back', () => {
+    const copy = copyOf(html, 'g0', 'b')
+    const out = removeCardHtml(html, 'g0', 'b').html
+    // Removed before Put back existed: no place or copy recorded.
+    const manifest = JSON.parse(
+      Buffer.from(
+        /<!--aisafety-cards:([A-Za-z0-9+/=]+)-->/.exec(out)![1],
+        'base64'
+      ).toString('utf8')
+    )
+    manifest.removed = [{ g: 'g0', key: 'b', title: 'Title b' }]
+    const old = out.replace(
+      /<!--aisafety-cards:[A-Za-z0-9+/=]+-->/,
+      `<!--aisafety-cards:${Buffer.from(JSON.stringify(manifest)).toString('base64')}-->`
+    )
+    expect(removedCards(old)[0].canPutBack).toBe(false)
+    for (const [email, c] of [
+      [html, copy], // not removed
+      [old, copy],
+      [out, { ...copy, block: '<!--card:g0:a--><div>a</div><!--/card-->' }],
+      [out, { ...copy, block: copy.block + copy.block }],
+      ['<p>x</p>', copy],
+    ] as const)
+      expect(() => restoreCardHtml(email, c)).toThrow(PutBackError)
+    const back = restoreCardHtml(out, copy).html
+    expect(() => restoreCardHtml(back, copy)).toThrow(PutBackError)
+  })
+  it('gives byte-identical output to the pipeline (render.py restore_card)', () => {
+    let email = reorderHtml(cardEdit.input, cardPutBack.order).html
+    const copies: Record<string, string> = {}
+    for (const step of cardPutBack.steps) {
+      const copy = removalCopy(email, cardPutBack.group, step.remove)
+      expect(copy.b).toBe(step.b)
+      expect(sha(copy.body)).toBe(step.copySha256)
+      copies[step.remove] = copy.body
+      const out = removeCardHtml(email, cardPutBack.group, step.remove)
+      expect(sha(out.html)).toBe(step.htmlSha256)
+      expect(out.text).toBe(step.text)
+      email = out.html
+    }
+    email = reorderHtml(email, cardPutBack.orderAfter).html
+    for (const step of cardPutBack.steps) {
+      const out = restoreCardHtml(email, JSON.parse(copies[step.remove]))
+      expect(sha(out.html)).toBe(step.putBack.htmlSha256)
+      expect(out.text).toBe(step.putBack.text)
+      email = out.html
+    }
+  })
+})
+
 describe('previewText', () => {
   it('reads the hidden preheader and drops the invisible padding (entity form)', () => {
     const html =
@@ -205,6 +454,58 @@ describe('previewText', () => {
   })
   it('is null without a preheader', () => {
     expect(previewText('<p>no preheader</p>')).toBeNull()
+  })
+})
+
+describe('designOf (the stamp ~/Newsletter/design.py writes)', () => {
+  it('reads the fingerprint before </body>', () => {
+    const html =
+      '<body><p>x</p><!--aisafety-cards:eyJ2IjoxfQ==-->\n<!--aisafety-design:0a1b2c3d4e5f-->\n</body>'
+    expect(designOf(html)).toBe('0a1b2c3d4e5f')
+  })
+  it('is null for an email built before the stamp, or a malformed one', () => {
+    expect(designOf('<body><p>x</p></body>')).toBeNull()
+    expect(designOf('<!--aisafety-design:XYZ-->')).toBeNull()
+  })
+})
+
+describe('lastIssueSent', () => {
+  const c = (id: string, name: string, status: string, sent = '0') => ({
+    id,
+    name,
+    status,
+    send_amt: sent,
+  })
+  const campaigns = [
+    c('300', 'Events · Week 47, 2026', '0'),
+    c('290', 'Training · Week 46, 2026', '5', '3100'),
+    c('285', 'Events · Week 46, 2026 · wave 2/2', '1'),
+    c('284', 'Events · Week 46, 2026 · wave 1/2', '5', '1500'),
+    c('270', 'Events · Week 45, 2026', '5', '3000'),
+    c('260', 'Funding · Issue #26, 2026', '5', '850'),
+  ]
+  it('names the newest issue that reached readers in the same newsletter, without its wave', () => {
+    expect(lastIssueSent(campaigns, 'Events · Week 47, 2026', '6')).toBe(
+      'Events · Week 46, 2026'
+    )
+    expect(lastIssueSent(campaigns, 'Training · Week 47, 2026', '7')).toBe(
+      'Training · Week 46, 2026'
+    )
+  })
+  it('skips the draft’s own issue (a wave still to go) and sends that never started', () => {
+    expect(lastIssueSent(campaigns, 'Events · Week 46, 2026', '6')).toBe(
+      'Events · Week 45, 2026'
+    )
+    expect(
+      lastIssueSent(
+        [c('9', 'Funding · Issue #27, 2026', '1')],
+        'Funding · Issue #28, 2026',
+        '8'
+      )
+    ).toBeNull()
+  })
+  it('is null on a test list', () => {
+    expect(lastIssueSent(campaigns, 'Events · Week 47, 2026', '5')).toBeNull()
   })
 })
 
@@ -523,7 +824,357 @@ describe('card text fields', () => {
   })
 })
 
+/* ─── Lines added to a card (2 Dec 2026) ─────────────────────────────── */
+
+describe('lines a card lacks (mirrors ~/Newsletter/render.py add_rows)', () => {
+  const sha = (html: string) =>
+    createHash('sha256').update(html, 'utf8').digest('hex')
+  const esc = (s: string) =>
+    s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  interface AddRowEmail {
+    input: string
+    cases: Array<{
+      group: string
+      key: string
+      rows: Record<string, { icon: string; text: string }>
+      expectedHtmlSha256: string
+      expectedText: string
+    }>
+  }
+  // JSON imports type each case's rows separately; they share one shape.
+  const fixture = addRow as unknown as Record<
+    'funding' | 'training' | 'events',
+    AddRowEmail
+  >
+  const emails = [fixture.funding, fixture.training, fixture.events]
+  const cardOf = (html: string, key: string) =>
+    cardGroups(html)!
+      .flatMap(g => g.cards)
+      .find(c => c.key === key)!
+  const plainRows = (c: {
+    rows: Record<string, { icon: string; text: string }>
+  }) =>
+    Object.fromEntries(
+      Object.entries(c.rows).map(([n, r]) => [n, r.text])
+    ) as Record<string, string>
+
+  it('adds them byte for byte like the pipeline, case after case', () => {
+    for (const email of emails) {
+      let html = email.input
+      for (const c of email.cases) {
+        const rows = Object.fromEntries(
+          Object.entries(c.rows).map(([n, r]) => [
+            n,
+            { icon: r.icon, html: esc(r.text) },
+          ])
+        )
+        const out = addRowsRaw(html, c.group, c.key, rows)
+        expect(sha(out.html)).toBe(c.expectedHtmlSha256)
+        expect(out.text).toBe(c.expectedText)
+        html = out.html
+      }
+    }
+  })
+
+  it('adds them from the editor with the icon the site would pick', () => {
+    for (const email of emails) {
+      let html = email.input
+      for (const c of email.cases) {
+        for (const [n, r] of Object.entries(c.rows))
+          expect(slotIcon(n, r.text)).toBe(r.icon)
+        const out = setFieldsHtml(html, c.group, c.key, plainRows(c))
+        expect(sha(out.html)).toBe(c.expectedHtmlSha256)
+        html = out.html
+      }
+    }
+  })
+
+  it('offers each missing line where it would go', () => {
+    const lightcone = cardOf(fixture.funding.input, 'recgJ8r2zWoOkmZbe')
+    expect(lightcone.fields.map(f => f.name)).toEqual([
+      'title',
+      'desc',
+      'b0',
+      'b1',
+    ])
+    expect(lightcone.slots).toEqual([
+      { name: 'bgrant', label: 'Grant size', at: 4 },
+    ])
+    expect(cardOf(fixture.funding.input, 'recMjI8b5pKstyGHP').slots).toEqual([])
+    const training = cardOf(fixture.training.input, 'rec5Nm1iL4lUnEytz')
+    expect(training.fields.map(f => f.name)).toEqual([
+      'title',
+      'm0',
+      'desc',
+      'b0',
+      'b1',
+      'b2',
+      'b3',
+    ])
+    expect(training.slots).toEqual([
+      { name: 'mplace', label: 'Location', at: 1 },
+      { name: 'bstipend', label: 'Stipend', at: 3 },
+    ])
+    const event = cardOf(fixture.events.input, 'recUvpAOxpxBiZHnV')
+    expect(event.slots).toEqual([
+      { name: 'mtime', label: 'Time', at: 3 },
+      { name: 'bhost', label: 'Host', at: 4 },
+      { name: 'bcost', label: 'Cost', at: 4 },
+      { name: 'bapply', label: 'Applications', at: 4 },
+    ])
+  })
+
+  it('shows an added line as an edit named after what it is', () => {
+    const [c] = fixture.funding.cases
+    const out = setFieldsHtml(fixture.funding.input, c.group, c.key, {
+      bgrant: 'Grant size: Up to $1M & more',
+    })
+    const card = cardOf(out.html, c.key)
+    expect(card.slots).toEqual([])
+    expect(card.fields.at(-1)).toEqual({
+      name: 'bgrant',
+      label: 'Grant size',
+      value: 'Grant size: Up to $1M & more',
+      original: '',
+      hasLink: false,
+      icon: 'grant-size',
+      added: true,
+      site: 'grant',
+    })
+    expect(card.fields.filter(f => f.added).map(f => f.name)).toEqual([
+      'bgrant',
+    ])
+  })
+
+  it('takes an added line out again, leaving the email as it was', () => {
+    for (const email of emails) {
+      let html = email.input
+      const keys = new Set<string>()
+      for (const c of email.cases) {
+        html = setFieldsHtml(html, c.group, c.key, plainRows(c)).html
+        keys.add(`${c.group}:${c.key}:${Object.keys(c.rows).join(',')}`)
+      }
+      for (const c of [...email.cases].reverse()) {
+        const cleared = Object.fromEntries(
+          Object.keys(c.rows).map(n => [n, ''])
+        )
+        html = setFieldsHtml(html, c.group, c.key, cleared).html
+      }
+      expect(html).toBe(email.input)
+    }
+  })
+
+  it('gives an added line the icon its text calls for', () => {
+    const [c] = fixture.training.cases
+    let html = setFieldsHtml(fixture.training.input, c.group, c.key, {
+      bstipend: 'Stipend',
+    }).html
+    expect(html).toContain('<!--f:bstipend:money-->Stipend<!--/f-->')
+    html = setFieldsHtml(html, c.group, c.key, {
+      bstipend: 'No stipend',
+    }).html
+    expect(html).toContain('<!--f:bstipend:money-off-->No stipend<!--/f-->')
+    expect(html).toContain('/icons/money-off.png')
+    expect(html).not.toContain('/icons/money.png')
+  })
+
+  it('still refuses to empty a line the card was built with, or an unknown one', () => {
+    const [c] = fixture.funding.cases
+    expect(() =>
+      setFieldsHtml(fixture.funding.input, c.group, c.key, { b1: ' ' })
+    ).toThrow(FieldError)
+    expect(() =>
+      setFieldsHtml(fixture.funding.input, c.group, c.key, {
+        bstipend: 'Stipend',
+      })
+    ).toThrow(FieldError)
+    expect(() =>
+      setFieldsHtml(fixture.funding.input, c.group, c.key, {
+        bstatus: 'Applications open',
+      })
+    ).toThrow(FieldError)
+    // An empty box left empty changes nothing.
+    expect(
+      setFieldsHtml(fixture.funding.input, c.group, c.key, { bgrant: '' }).html
+    ).toBe(fixture.funding.input)
+  })
+})
+
 /* ─── Card text edits on site cards (sitecards.py layout, 3 Oct 2026) ─── */
+
+describe('section headings (mirrors ~/Newsletter/render.py set_heading)', () => {
+  const sha = (html: string) =>
+    createHash('sha256').update(html, 'utf8').digest('hex')
+
+  it('gives byte-identical output to the pipeline, edit after edit', () => {
+    let html = headingEdit.input
+    for (const c of headingEdit.cases) {
+      const out = setHeadingHtml(html, c.group, c.heading)
+      expect(sha(out.html)).toBe(c.expectedHtmlSha256)
+      expect(out.text).toBe(c.expectedText)
+      html = out.html
+    }
+  })
+
+  it('shows each heading, and the heading as built once it was edited', () => {
+    const before = cardGroups(headingEdit.input)!
+    expect(before.map(g => [g.id, g.label, g.builtLabel, g.heading])).toEqual([
+      [
+        'g0',
+        'Closing in the next two weeks',
+        'Closing in the next two weeks',
+        { value: 'Closing in the next two weeks', original: null },
+      ],
+      [
+        'g1',
+        'Always open',
+        'Always open',
+        { value: 'Always open', original: null },
+      ],
+    ])
+    const [first] = headingEdit.cases
+    const after = cardGroups(
+      setHeadingHtml(headingEdit.input, first.group, first.heading).html
+    )!
+    expect(after[0].label).toBe('Closing soon & in the next two weeks')
+    expect(after[0].builtLabel).toBe('Closing in the next two weeks')
+    expect(after[0].heading).toEqual({
+      value: 'Closing soon & in the next two weeks',
+      original: 'Closing in the next two weeks',
+    })
+    // The card text edit made before the fixture's cases stays.
+    expect(after[0].cards[0].fields.find(f => f.name === 'desc')?.value).toBe(
+      'Grants & prizes for corrigibility research.'
+    )
+  })
+
+  it('puts a heading back as built as not edited', () => {
+    let html = headingEdit.input
+    for (const c of headingEdit.cases)
+      html = setHeadingHtml(html, c.group, c.heading).html
+    const groups = cardGroups(html)!
+    expect(groups[0].heading).toEqual({
+      value: 'Closing in the next two weeks',
+      original: null,
+    })
+    expect(groups[1].heading?.original).toBe('Always open')
+  })
+
+  it('refuses an empty heading and a section without one', () => {
+    expect(() => setHeadingHtml(headingEdit.input, 'g0', '   ')).toThrow(
+      FieldError
+    )
+    expect(() => setHeadingHtml(headingEdit.input, 'g5', 'x')).toThrow(
+      FieldError
+    )
+  })
+
+  it('has no heading to edit in an email built without the markers', () => {
+    const groups = cardGroups(siteCardEdit.funding.input)!
+    expect(groups.every(g => g.heading === null)).toBe(true)
+  })
+})
+
+describe('removed sections (mirrors ~/Newsletter/render.py remove_section)', () => {
+  const sha = (s: string) =>
+    createHash('sha256').update(s, 'utf8').digest('hex')
+  const body = (html: string) => html.split('<!--aisafety-cards:')[0]
+
+  it('gives byte-identical output and copies to the pipeline, section after section', () => {
+    let html = sectionRemove.input
+    for (const c of sectionRemove.cases) {
+      const copy = sectionRemovalCopy(html, c.group)
+      expect([copy.b, copy.path, sha(copy.body)]).toEqual([
+        c.expectedCopy.b,
+        c.expectedCopy.path,
+        c.expectedCopy.sha256,
+      ])
+      const out = removeSectionHtml(html, c.group)
+      expect(sha(out.html)).toBe(c.expectedHtmlSha256)
+      expect(out.text).toBe(c.expectedText)
+      expect(cardGroups(out.html)!.map(g => [g.id, g.label])).toEqual(
+        c.expectedSections
+      )
+      html = out.html
+    }
+  })
+
+  it('lists what went, and keeps the cards removed one by one before', () => {
+    const [first, second] = sectionRemove.cases
+    const once = removeSectionHtml(sectionRemove.input, first.group).html
+    const twice = removeSectionHtml(once, second.group).html
+    const sections = removedSections(twice)
+    expect(sections.map(s => [s.group, s.label])).toEqual([
+      ['g1', 'Closing soon'],
+      ['g0', 'Newly announced'],
+    ])
+    expect(sections.every(s => s.titles.length > 0)).toBe(true)
+    expect(removedCards(twice)).toEqual(removedCards(sectionRemove.input))
+    expect(body(twice)).toContain('<!--x:g1-->')
+    expect(body(twice)).not.toContain('<!--h:g1-->')
+  })
+
+  it('puts sections back byte for byte, last out first in', () => {
+    let html = sectionRemove.input
+    const copies: RemovedSectionCopy[] = []
+    const steps = [html]
+    for (const c of sectionRemove.cases) {
+      copies.push(JSON.parse(sectionRemovalCopy(html, c.group).body))
+      html = removeSectionHtml(html, c.group).html
+      steps.push(html)
+    }
+    for (let i = copies.length - 1; i >= 0; i--) {
+      const back = restoreSectionHtml(html, copies[i])
+      expect(back.html).toBe(steps[i])
+      html = back.html
+    }
+    expect(removedSections(html)).toEqual([])
+  })
+
+  it('puts a section back where it was whatever the order', () => {
+    const [a, b] = sectionRemove.cases
+    const copyA = JSON.parse(
+      sectionRemovalCopy(sectionRemove.input, a.group).body
+    ) as RemovedSectionCopy
+    const once = removeSectionHtml(sectionRemove.input, a.group).html
+    const copyB = JSON.parse(
+      sectionRemovalCopy(once, b.group).body
+    ) as RemovedSectionCopy
+    const twice = removeSectionHtml(once, b.group).html
+    // First out, first in: the email is as it was all the same.
+    const out = restoreSectionHtml(restoreSectionHtml(twice, copyA).html, copyB)
+    expect(out.html).toBe(sectionRemove.input)
+  })
+
+  it('refuses what it can’t take out or bring back', () => {
+    const [a, b] = sectionRemove.cases
+    expect(() => removeSectionHtml(sectionRemove.input, 'g9')).toThrow(
+      RemoveCardError
+    )
+    const twice = removeSectionHtml(
+      removeSectionHtml(sectionRemove.input, a.group).html,
+      b.group
+    ).html
+    // The last section with cards stays.
+    expect(() => removeSectionHtml(twice, 'g2')).toThrow(RemoveCardError)
+    // An email built before the heading markers.
+    expect(() => removeSectionHtml(siteCardEdit.funding.input, 'g0')).toThrow(
+      /rebuild it first/
+    )
+    const copyA = JSON.parse(
+      sectionRemovalCopy(sectionRemove.input, a.group).body
+    ) as RemovedSectionCopy
+    // Not removed (or put back already).
+    expect(() => restoreSectionHtml(sectionRemove.input, copyA)).toThrow(
+      PutBackError
+    )
+    // Someone else's copy.
+    const once = removeSectionHtml(sectionRemove.input, a.group).html
+    expect(() => restoreSectionHtml(once, { ...copyA, g: 'g0' })).toThrow(
+      PutBackError
+    )
+  })
+})
 
 describe('card text fields on site cards', () => {
   const { group, training, events } = siteCardEdit
@@ -577,6 +1228,194 @@ describe('card text fields on site cards', () => {
     expect(program.fields.find(f => f.name === 'b1')!.label).toBe(
       'Time commitment'
     )
+  })
+
+  it("labels an event's money row as Cost and a program's as Stipend", () => {
+    // Since 26 Nov 2026 the site draws an event's cost with the money icon.
+    const input = events.input.replace(
+      /<!--f:b1:tag-->/g,
+      '<!--f:b1:money-off-->'
+    )
+    expect(input).not.toBe(events.input)
+    const card = cardGroups(input)![0].cards.find(c => c.key === events.key)!
+    expect(card.fields.find(f => f.name === 'b1')!.label).toBe('Cost')
+    const stipend = cardGroups(training.input)![0]
+      .cards.flatMap(c => c.fields)
+      .find(f => f.icon === 'money' || f.icon === 'money-off')
+    expect(stipend?.label).toBe('Stipend')
+  })
+
+  it('never flags Events and Training cards as site-drawn Funding cards', () => {
+    for (const c of [training, events])
+      expect(cardGroups(c.input)![0].cards.every(k => !k.site)).toBe(true)
+  })
+})
+
+/* ─── Funding cards drawn by the site (funderCardProps, 28 Oct 2026) ──── */
+
+describe('funding cards drawn by the site', () => {
+  const { funding } = siteCardEdit
+  const CORRIGIBILITY = 'recMjI8b5pKstyGHP'
+  const LIGHTCONE = 'recgJ8r2zWoOkmZbe'
+
+  it('labels the status, Who can apply and Grant size rows', () => {
+    const [closing, open] = cardGroups(funding.input)!
+    expect(closing.cards[0].fields.map(f => [f.name, f.label])).toEqual([
+      ['title', 'Title'],
+      ['desc', 'Description'],
+      ['b0', 'Accepting applications'],
+      ['b1', 'Who can apply'],
+      ['b2', 'Grant size'],
+    ])
+    // No grant size: the rows close up, as on the site.
+    expect(open.cards[0].fields.map(f => [f.name, f.icon])).toEqual([
+      ['title', null],
+      ['desc', null],
+      ['b0', 'form-check'],
+      ['b1', 'team'],
+    ])
+  })
+
+  it('labels an invite-only status row like the other two', () => {
+    const html = funding.input.replace(
+      '<!--f:b0:form-check-->Applications close 31 Oct 2026',
+      '<!--f:b0:paper-with-x-->Invite only, no applications'
+    )
+    const card = cardGroups(html)![0].cards[0]
+    expect(card.fields.find(f => f.name === 'b0')).toMatchObject({
+      label: 'Accepting applications',
+      icon: 'paper-with-x',
+      value: 'Invite only, no applications',
+    })
+  })
+
+  it('reads the site flag and Pen’s “Consider applying if” from the manifest', () => {
+    const cards = cardGroups(funding.input)!.flatMap(g => g.cards)
+    expect(cards.map(c => [c.key, c.site, c.fit === c.pipelineFit])).toEqual([
+      [CORRIGIBILITY, true, true],
+      [LIGHTCONE, true, true],
+    ])
+    expect(cards[0].fit).toMatch(/^you need around \$5k–\$35k/)
+    // Lightcone has no line yet, but can be given one.
+    expect(cards[1].fit).toBe('')
+    // A Pen-worded funding card (no flag) is not one the site drew.
+    expect(
+      cardGroups(fundingIssue([{ key: 'a', fit: 'x' }]))![0].cards[0].site
+    ).toBe(false)
+  })
+
+  it('gives byte-identical output to the pipeline for a text edit', () => {
+    const out = setFieldsHtml(
+      funding.input,
+      funding.group,
+      funding.key,
+      funding.values
+    )
+    expect(createHash('sha256').update(out.html, 'utf8').digest('hex')).toBe(
+      funding.expectedHtmlSha256
+    )
+    expect(out.text).toBe(funding.expectedText)
+    // The edit keeps Pen's line and the flag.
+    const card = cardGroups(out.html)![0].cards[0]
+    expect(card.site).toBe(true)
+    expect(card.fit).toBe(card.pipelineFit)
+  })
+
+  it('gives byte-identical output to the pipeline for “Consider applying if”', () => {
+    expect(funding.fit.map(c => c.key)).toEqual([CORRIGIBILITY, LIGHTCONE])
+    // Each case's `fit` is the plain text the page sends; setFitHtml escapes
+    // it itself.
+    for (const c of funding.fit) {
+      const out = setFitHtml(funding.input, c.group, c.key, c.fit)
+      expect(createHash('sha256').update(out.html, 'utf8').digest('hex')).toBe(
+        c.expectedHtmlSha256
+      )
+      expect(out.text).toBe(c.expectedText)
+      const card = cardGroups(out.html)!
+        .flatMap(g => g.cards)
+        .find(k => k.key === c.key)!
+      expect(card.fit).toBe(c.fit)
+    }
+  })
+
+  it('refuses a “Consider applying if” line on a card with no description', () => {
+    // A funder whose Airtable Description is empty: the site card has no
+    // description block for the line to sit in.
+    const start = funding.input.indexOf(`<!--card:g1:${LIGHTCONE}-->`)
+    const end = funding.input.indexOf('<!--/card-->', start)
+    const card = funding.input
+      .slice(start, end)
+      .replace(
+        /<div class="pb"[^>]*><!--f:desc-->[\s\S]*?<!--\/f--><\/div>/,
+        ''
+      )
+    expect(card).not.toContain('<!--f:desc-->')
+    const html = funding.input.slice(0, start) + card + funding.input.slice(end)
+    expect(() => setFitHtml(html, 'g1', LIGHTCONE, 'x')).toThrow(FitError)
+  })
+
+  it('still warns about a status row whose deadline has passed', () => {
+    const checks = contentChecks({
+      name: 'Funding · Issue #24, 2026',
+      listId: '8',
+      subject: 'Issue #24, 2026',
+      html: funding.input,
+      text: funding.expectedText,
+      fromEmail: 'funding@news.aisafety.com',
+      replyTo: null,
+      now: new Date('2026-11-02T09:00:00Z'),
+    })
+    expect(
+      checks.warnings.filter(w => w.kind === 'date').map(w => w.text)
+    ).toEqual([
+      '“Corrigibility Research Fund” – Accepting applications: “Applications close 31 Oct 2026” (31 October 2026 has passed)',
+    ])
+  })
+})
+
+describe('contentChecks size limit', () => {
+  const footer = ' %UNSUBSCRIBELINK% %SENDER-INFO-SINGLELINE%'
+  const sizeBlocks = (name: string, html: string, sentHtml?: string) =>
+    contentChecks({
+      name,
+      listId: '6',
+      subject: 'Week 47, 2026',
+      html,
+      sentHtml,
+      text: '%UNSUBSCRIBELINK% %SENDER-INFO-SINGLELINE%',
+      fromEmail: 'events@news.aisafety.com',
+      replyTo: null,
+      now: new Date('2026-11-19T12:00:00Z'),
+    }).blocks.filter(b => b.includes('KB limit'))
+
+  it('blocks an email over 100,000 bytes', () => {
+    expect(
+      sizeBlocks(
+        'Events · Week 47, 2026',
+        `<p>${'a'.repeat(100_000)}</p>${footer}`
+      )
+    ).toEqual([
+      'the email is 100 KB, over the 100 KB limit (Gmail cuts emails off at about 102 KB) – shorten the issue',
+    ])
+  })
+
+  it('no longer lets the week 46 trial issue through (16 November 2026)', () => {
+    expect(
+      sizeBlocks(
+        'Events · Week 46, 2026',
+        `<p>${'a'.repeat(110 * 1024)}</p>${footer}`
+      )
+    ).toHaveLength(1)
+  })
+
+  it('measures the email as sent, without its card data', () => {
+    // Inline card data that won't go out doesn't count…
+    const body = `<p>${'a'.repeat(95_000)}</p>${footer}`
+    const inline = `${body}<!--aisafety-cards:${'Q'.repeat(20_000)}-->`
+    const sent = `${body}<!--aisafety-cards-ref:0123456789abcdef-->`
+    expect(sizeBlocks('Events · Week 47, 2026', inline, sent)).toEqual([])
+    // …and without a separate sent copy, the email is measured as it is.
+    expect(sizeBlocks('Events · Week 47, 2026', inline)).toHaveLength(1)
   })
 })
 
@@ -835,17 +1674,57 @@ describe('waveProgress', () => {
     expect(p.byWave.map(c => c?.id ?? null)).toEqual(['1', '2', null, null])
   })
 
-  it('waits while the previous wave is scheduled, sending, paused or held', () => {
-    for (const s of ['1', '2', '3', '7'])
-      expect(waveProgress(4, [w('1', 1, s, { ldate: null })]).wait).toMatch(
-        /^wave 2 can go once wave 1 has finished sending/
+  it('waits while an earlier wave is scheduled, sending, paused or held', () => {
+    for (const s of ['1', '2', '3', '7']) {
+      const p = waveProgress(4, [w('1', 1, s, { ldate: null })])
+      expect(p.wait).toMatch(
+        /^waves 2–4 can go once wave 1 has finished sending/
       )
+      expect(p.going).toBe(true)
+    }
+    // The one to wait for is the last unfinished one before the next wave.
+    expect(
+      waveProgress(4, [
+        w('1', 1, '5'),
+        w('2', 2, '1', { ldate: null }),
+        w('3', 3, '1', { ldate: null }),
+      ]).wait
+    ).toBe(
+      'wave 4 can go once wave 3 has finished sending (it is scheduled now)'
+    )
+  })
+
+  it('every wave scheduled at once (approve once): going, nothing next, not done', () => {
+    const p = waveProgress(4, [
+      w('1', 1, '5'),
+      w('2', 2, '1', { ldate: null }),
+      w('3', 3, '1', { ldate: null }),
+      w('4', 4, '7', { ldate: null }),
+    ])
+    expect(p).toMatchObject({
+      next: null,
+      going: true,
+      done: false,
+      wait: null,
+      blocked: null,
+    })
   })
 
   it('a wave stopped after reaching people ends the run', () => {
     const p = waveProgress(4, [w('1', 1, '4', { send_amt: '300' })])
     expect(p.next).toBeNull()
     expect(p.blocked).toMatch(/wave 1 was stopped after reaching 300 people/)
+    // …whatever was scheduled after it, which should be canceled.
+    const later = waveProgress(4, [
+      w('1', 1, '5'),
+      w('2', 2, '4', { send_amt: '120' }),
+      w('3', 3, '1', { ldate: null }),
+      w('4', 4, '1', { ldate: null }),
+    ])
+    expect(later.next).toBeNull()
+    expect(later.blocked).toMatch(
+      /wave 2 was stopped after reaching 120 people.* – cancel the waves still scheduled$/
+    )
   })
 
   it('is done after the last wave, or after a whole-list send', () => {
@@ -889,12 +1768,167 @@ describe('waveProgress', () => {
     )
   })
 
-  it('holdsAt adds the 18-hour gap until it has passed', () => {
+  it('the 18-hour gap sets when the next wave starts, plus room for the verdict until it is in', () => {
+    // Wave 1 finished 8 October, 14:30 UTC.
+    const pending = waveProgress(4, [w('1', 1, '5')])
+    expect(pending.notBefore).toBe(Date.parse('2026-10-09T08:30:00Z'))
+    expect(pending.verdictPending).toBe(true)
+    expect(pending.startFrom).toBe(Date.parse('2026-10-09T10:00:00Z'))
+    const judged = waveProgress(
+      4,
+      [w('1', 1, '5')],
+      new Map([['1', { verdict: 'green', reasons: [] }]])
+    )
+    expect(judged.verdictPending).toBe(false)
+    expect(judged.startFrom).toBe(Date.parse('2026-10-09T08:30:00Z'))
+    // Funding is judged too since its move: the same room for the verdict.
+    const funding = waveProgress(
+      4,
+      [w('1', 1, '5')],
+      new Map(),
+      '-05:00',
+      waveTiming('8')
+    )
+    expect(funding.verdictPending).toBe(true)
+    expect(funding.startFrom).toBe(Date.parse('2026-10-09T10:00:00Z'))
+    // A test list waits ten minutes after the wave before it finished.
+    const test = waveProgress(
+      4,
+      [w('1', 1, '5')],
+      new Map(),
+      '-05:00',
+      waveTiming('5')
+    )
+    expect(test.startFrom).toBe(Date.parse('2026-10-08T14:40:00Z'))
+  })
+
+  it('holdsAt: the gap holds nothing; a verdict that should be in but isn’t does', () => {
     const p = waveProgress(4, [w('1', 1, '5')])
-    expect(holdsAt(p, new Date('2026-10-09T08:29:00Z'))).toEqual([
-      'wave 1 finished less than 18 hours ago; wave 2 is due from 9 October 2026, 08:30 UTC',
+    // Before the 18 hours, and while there is still room for the verdict.
+    expect(holdsAt(p, new Date('2026-10-09T08:29:00Z'))).toEqual([])
+    expect(holdsAt(p, new Date('2026-10-09T08:49:00Z'))).toEqual([])
+    // Once wave 2 would start inside the watcher's hour with no verdict.
+    expect(holdsAt(p, new Date('2026-10-09T08:50:00Z'))).toEqual([
+      'the send watcher hasn’t checked wave 1 yet (it was due 9 October 2026, 08:30 UTC), so it would cancel wave 2 before it starts',
     ])
-    expect(holdsAt(p, new Date('2026-10-09T08:30:00Z'))).toEqual([])
+    const judged = waveProgress(
+      4,
+      [w('1', 1, '5')],
+      new Map([['1', { verdict: 'amber', reasons: ['x'] }]])
+    )
+    expect(holdsAt(judged, new Date('2026-10-10T08:00:00Z'))).toEqual([])
+  })
+})
+
+/* ─── Approve once: when the waves start (8 Oct 2026) ─────────────────── */
+
+describe('waveSchedule: when each wave of one approval starts', () => {
+  const at = (iso: string) => Date.parse(iso)
+  const times = (slots: Array<{ wave: number; startsAt: number }>) =>
+    slots.map(s => [s.wave, new Date(s.startsAt).toISOString()])
+
+  it('nothing sent yet: wave 1 a minute out, then a day apart', () => {
+    expect(
+      times(scheduleWaves('6', 1, 4, at('2026-10-08T21:00:00Z'), null))
+    ).toEqual([
+      [1, '2026-10-08T21:01:00.000Z'],
+      [2, '2026-10-09T21:01:00.000Z'],
+      [3, '2026-10-10T21:01:00.000Z'],
+      [4, '2026-10-11T21:01:00.000Z'],
+    ])
+  })
+
+  it('wave 1 already sent tonight: waves 2–4 from the 18-hour gap, plus room for the verdict', () => {
+    // Wave 1 (the old one-press flow) finished 8 October, 21:40 UTC; Bryce
+    // approves the rest the next morning, before its verdict is in.
+    const p = waveProgress(4, [
+      {
+        id: '180',
+        name: 'Events · Week 41, 2026 · wave 1/4',
+        status: '5',
+        send_amt: '541',
+        ldate: '2026-10-08T16:40:00-05:00',
+      },
+    ])
+    expect(new Date(p.startFrom!).toISOString()).toBe(
+      '2026-10-09T17:10:00.000Z'
+    )
+    expect(
+      times(scheduleWaves('6', 2, 4, at('2026-10-09T09:00:00Z'), p.startFrom))
+    ).toEqual([
+      [2, '2026-10-09T17:10:00.000Z'],
+      [3, '2026-10-10T17:10:00.000Z'],
+      [4, '2026-10-11T17:10:00.000Z'],
+    ])
+    // Pressed later than that: a minute from the press.
+    expect(
+      times(scheduleWaves('6', 2, 4, at('2026-10-09T18:00:00Z'), p.startFrom))
+    ).toEqual([
+      [2, '2026-10-09T18:01:00.000Z'],
+      [3, '2026-10-10T18:01:00.000Z'],
+      [4, '2026-10-11T18:01:00.000Z'],
+    ])
+  })
+
+  it('one wave left: just that one', () => {
+    expect(
+      times(scheduleWaves('7', 4, 4, at('2026-10-11T12:00:00Z'), null))
+    ).toEqual([[4, '2026-10-11T12:01:00.000Z']])
+  })
+
+  it('test lists: two minutes out, then ten minutes apart', () => {
+    for (const list of ['4', '5'])
+      expect(
+        times(scheduleWaves(list, 1, 3, at('2026-10-08T21:00:00Z'), null))
+      ).toEqual([
+        [1, '2026-10-08T21:02:00.000Z'],
+        [2, '2026-10-08T21:12:00.000Z'],
+        [3, '2026-10-08T21:22:00.000Z'],
+      ])
+  })
+
+  it('is the plain rule underneath: the later of now + delay and notBefore, then the spacing', () => {
+    expect(
+      waveSchedule({
+        from: 2,
+        waves: 3,
+        now: 1000,
+        notBefore: 5000,
+        delayMs: 100,
+        spacingMs: 10,
+      })
+    ).toEqual([
+      { wave: 2, startsAt: 5000 },
+      { wave: 3, startsAt: 5010 },
+    ])
+    expect(
+      waveSchedule({
+        from: 1,
+        waves: 1,
+        now: 1000,
+        notBefore: 500,
+        delayMs: 100,
+        spacingMs: 10,
+      })
+    ).toEqual([{ wave: 1, startsAt: 1100 }])
+  })
+
+  it('timing per list: real lists 18 hours + verdict room on Events, Training and Funding', () => {
+    expect(waveTiming('6')).toEqual({
+      gapMs: 18 * 3_600_000,
+      leadMs: 90 * 60_000,
+      judged: true,
+      delayMs: 1 * 60_000,
+      spacingMs: 24 * 3_600_000,
+    })
+    expect(waveTiming('8')).toEqual(waveTiming('6'))
+    expect(waveTiming('5')).toEqual({
+      gapMs: 10 * 60_000,
+      leadMs: 0,
+      judged: false,
+      delayMs: 2 * 60_000,
+      spacingMs: 10 * 60_000,
+    })
   })
 })
 
@@ -908,9 +1942,11 @@ describe('stopActionsFor', () => {
       expect(stopActionsFor(s, ['6'])).toEqual([])
   })
 
-  it('only for single-list sends on lists 5–8', () => {
+  it('only for single-list sends on lists 5–9', () => {
     expect(stopActionsFor('1', ['4'])).toEqual([])
-    expect(stopActionsFor('1', ['9'])).toEqual([])
+    expect(stopActionsFor('1', ['3'])).toEqual([])
+    // Updates (list 9) since its move.
+    expect(stopActionsFor('1', ['9'])).toEqual(['cancel'])
     expect(stopActionsFor('1', ['6', '7'])).toEqual([])
     expect(stopActionsFor('1', [])).toEqual([])
   })
@@ -934,11 +1970,60 @@ describe('editLockFor', () => {
     )
     expect(editLockFor([])).toBeNull()
   })
+
+  it('locks them from the approval until the last wave has gone (approve once)', () => {
+    const wave = (id: string, k: number, status: string) => ({
+      id,
+      name: `Events · Week 41, 2026 · wave ${k}/4`,
+      status,
+      send_amt: status === '5' ? '500' : '0',
+    })
+    expect(
+      editLockFor([
+        wave('1', 1, '5'),
+        wave('2', 2, '1'),
+        wave('3', 3, '1'),
+        wave('4', 4, '1'),
+      ])
+    ).toBe(
+      'Waves 2–4 of this issue are scheduled or going out and send this draft’s email as it was approved, so card edits are off until the last of them has gone (or the rest are canceled)'
+    )
+    expect(
+      editLockFor([1, 2, 3, 4].map(k => wave(String(k), k, '5')))
+    ).toBeNull()
+  })
+})
+
+describe('wavesStillToGo', () => {
+  it('keeps the draft while a wave of the issue is still to go, not after', () => {
+    const wave = (k: number, status: string) => ({
+      id: String(k),
+      name: `Events · Week 41, 2026 · wave ${k}/4`,
+      status,
+      send_amt: '10',
+    })
+    expect(wavesStillToGo([wave(1, '5'), wave(2, '1'), wave(3, '7')])).toMatch(
+      /^Waves 2–3 of this issue are still to go out/
+    )
+    expect(wavesStillToGo([wave(1, '5'), wave(2, '5')])).toBeNull()
+    // A whole-list send isn't a wave: the draft isn't needed after it.
+    expect(
+      wavesStillToGo([
+        { id: '9', name: 'Events · Week 41, 2026', status: '1', send_amt: '0' },
+      ])
+    ).toBeNull()
+  })
+
+  it('waveList names a run, a gap or one', () => {
+    expect(waveList([4, 2, 3])).toBe('waves 2–4')
+    expect(waveList([2, 4])).toBe('waves 2, 4')
+    expect(waveList([3])).toBe('wave 3')
+  })
 })
 
 describe('send delay', () => {
-  it('ten minutes on the real lists, two on the test lists', () => {
-    for (const l of ['6', '7', '8']) expect(sendDelayMinutes(l)).toBe(10)
+  it('one minute on the real lists, two on the test lists', () => {
+    for (const l of ['6', '7', '8']) expect(sendDelayMinutes(l)).toBe(1)
     for (const l of ['4', '5']) expect(sendDelayMinutes(l)).toBe(2)
   })
 })

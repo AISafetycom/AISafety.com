@@ -11,8 +11,11 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  blobFiles,
   buildEmail,
+  buildUpdatesEmail,
   camp,
+  digest,
   expireLocks,
   freshModule,
   kv,
@@ -20,11 +23,26 @@ import {
   makeAC,
   outcome,
   resetKv,
+  UPDATES_SUBJECT,
 } from './__fixtures__/fake-ac'
 
 // The pretend ActiveCampaign, Upstash and mail script: ./__fixtures__/fake-ac.ts
 vi.mock('@upstash/redis', async () => ({
   Redis: (await import('./__fixtures__/fake-ac')).FakeRedis,
+}))
+// Card data is stored off the email (newsletter-cards-store.ts).
+vi.mock('@vercel/blob', async () => ({
+  put: (await import('./__fixtures__/fake-ac')).fakeBlobPut,
+}))
+
+// The warm-up switch, set per test so both sides of it stay covered whatever
+// the shipped value (off since 12 Oct 2026). On unless a test turns it off.
+const warmup = vi.hoisted(() => ({ on: true }))
+vi.mock('./newsletter-warmup', async importOriginal => ({
+  ...(await importOriginal<typeof import('./newsletter-warmup')>()),
+  get NEWSLETTER_WARMUP() {
+    return warmup.on
+  },
 }))
 
 type NL = typeof import('./newsletter')
@@ -39,7 +57,9 @@ const ENV = { ...process.env }
 const WHO = { approver: 'Bryce Robertson' }
 
 beforeEach(() => {
+  vi.stubEnv('BLOB_READ_WRITE_TOKEN', 'fake-blob-token')
   resetKv()
+  warmup.on = true
   vi.spyOn(console, 'info').mockImplementation(() => {})
   vi.spyOn(console, 'error').mockImplementation(() => {})
   vi.spyOn(console, 'warn').mockImplementation(() => {})
@@ -128,6 +148,19 @@ describe('approveAndSend against a pretend ActiveCampaign (sweep scenarios A–I
     // again, not "another approval is running".
     const again = await outcome(nl.approveAndSend('200', '6', WHO))
     expect(again.err).toBeInstanceOf(nl.DraftProblemError)
+  })
+
+  it('E1. with the warm-up off, a 2,889-contact list sends as one', async () => {
+    warmup.on = false
+    const ac = makeAC({ active: { '6': 2889 } })
+    vi.stubGlobal('fetch', ac.fetchMock)
+    const nl = await freshModule()
+    expect(nl.NEWSLETTER_WARMUP).toBe(false)
+    await expect(nl.approveAndSend('200', '6', WHO)).resolves.toMatchObject({
+      campaignId: '201',
+      activeContacts: 2889,
+    })
+    expect(ac.creates).toHaveLength(1)
   })
 
   it('E2. up to 50 active contacts still sends as one (the rehearsal lists)', async () => {
@@ -311,6 +344,13 @@ describe('approveAndSend: fail closed', () => {
     const nl = await freshModule()
     await nl.approveAndSend('200', '5', WHO)
     expect(zsets.size).toBe(0)
+    // Nor as the issue's first send, which would end the hold on test
+    // copies' clicks.
+    expect(
+      [...kvData.keys()].filter(k =>
+        k.startsWith('aisafety:newsletter:sends-from:')
+      )
+    ).toEqual([])
   })
 
   it('a send held for ActiveCampaign’s review counts as scheduled', async () => {
@@ -448,10 +488,10 @@ describe('only production can send to, or edit drafts on, lists 6/7/8', () => {
   })
 
   it('refuses any list that isn’t a newsletter list', async () => {
-    const ac = makeAC({ draftList: '9' })
+    const ac = makeAC({ draftList: '3' })
     vi.stubGlobal('fetch', ac.fetchMock)
     const nl = await freshModule()
-    const r = await outcome(nl.approveAndSend('200', '9', WHO))
+    const r = await outcome(nl.approveAndSend('200', '3', WHO))
     expect((r.err as Error).message).toMatch(/isn’t a newsletter list/)
     expect(ac.calls).toHaveLength(0)
   })
@@ -476,6 +516,30 @@ describe('only production can send to, or edit drafts on, lists 6/7/8', () => {
       nl.editDraftCard('200', 'g0', 'recAAAAAAAAAAAAAA', { desc: 'New text.' })
     ).resolves.toHaveProperty('cards')
     expect(test.calls.some(c => c.method === 'PUT')).toBe(true)
+  })
+
+  it('a card edit stores the card data off the email, and the page still reads it (16 November 2026)', async () => {
+    const test = makeAC({ draftList: '5' })
+    vi.stubGlobal('fetch', test.fetchMock)
+    const nl = await freshModule()
+    const before = test.msgs.get('300')!.html
+    expect(before).toMatch(/<!--aisafety-cards:[A-Za-z0-9+/=]+-->/)
+    const edited = await nl.editDraftCard('200', 'g0', 'recAAAAAAAAAAAAAA', {
+      desc: 'New text.',
+    })
+    const after = test.msgs.get('300')!.html
+    // ActiveCampaign now holds a reference, not the data…
+    expect(after).not.toMatch(/<!--aisafety-cards:/)
+    const ref = /<!--aisafety-cards-ref:([0-9a-f]{16})-->/.exec(after)
+    expect(ref).not.toBeNull()
+    expect(blobFiles.has(ref![1])).toBe(true)
+    expect(after.length).toBeLessThan(before.length)
+    // …and the page reads the cards as before, from a fresh module too.
+    expect(edited.cards[0].cards.map(c => c.key)).toEqual(['recAAAAAAAAAAAAAA'])
+    const again = await freshModule()
+    const [d] = await again.listDrafts()
+    expect(d.cards?.[0].cards.map(c => c.key)).toEqual(['recAAAAAAAAAAAAAA'])
+    expect(d.blocks).toEqual([])
   })
 
   it('the page is told: real-list drafts show a block and aren’t editable outside production', async () => {
@@ -654,7 +718,7 @@ describe('approveAndSend: pre-send checks', () => {
     expect(older.blocks).toEqual([])
   })
 
-  it('asks for a tick on edited card text, and sends once it has the ticks', async () => {
+  it('sends card text edited by hand without asking for a tick', async () => {
     const e = buildEmail({
       cards: [
         {
@@ -671,19 +735,37 @@ describe('approveAndSend: pre-send checks', () => {
     const ac = makeAC({ email: e })
     vi.stubGlobal('fetch', ac.fetchMock)
     const nl = await freshModule()
+    await expect(nl.approveAndSend('200', '6', WHO)).resolves.toMatchObject({
+      campaignId: '201',
+    })
+  })
+
+  it('asks for a tick on a word left in an edit, and sends once it has the ticks', async () => {
+    const e = buildEmail({
+      cards: [
+        {
+          key: 'recAAAAAAAAAAAAAA',
+          title: 'The Big Tent',
+          fields: [
+            ['title', '', 'The Big Tent'],
+            ['desc', '', 'A rewritten description. test'],
+          ],
+          o: { desc: 'AI safety convention for the whole community.' },
+        },
+      ],
+    })
+    const ac = makeAC({ email: e })
+    vi.stubGlobal('fetch', ac.fetchMock)
+    const nl = await freshModule()
     const first = await outcome(nl.approveAndSend('200', '6', WHO))
     expect(first.err).toBeInstanceOf(nl.NeedsConfirmationError)
     const warnings = (first.err as InstanceType<NL['NeedsConfirmationError']>)
       .warnings
-    expect(warnings).toHaveLength(1)
-    expect(warnings[0]).toMatchObject({
-      kind: 'edited',
-      from: 'AI safety convention for the whole community.',
-      to: 'A rewritten description.',
-    })
+    expect(warnings.map(w => w.kind)).toEqual(['words'])
+    expect(warnings[0].text).toMatch(/“test” in the email/)
     // A stale tick (an id from before a later edit) doesn't count.
     const stale = await outcome(
-      nl.approveAndSend('200', '6', { ...WHO, confirmed: ['edited:g0:old'] })
+      nl.approveAndSend('200', '6', { ...WHO, confirmed: ['words:old'] })
     )
     expect(stale.err).toBeInstanceOf(nl.NeedsConfirmationError)
     expect(ac.creates).toHaveLength(0)
@@ -831,17 +913,57 @@ describe('contentChecks', () => {
           })
         ).blocks
       ).toEqual([])
-    expect(contentChecks(input({ listId: '9' })).blocks).toEqual([
-      'list 9 isn’t a newsletter list',
+    expect(contentChecks(input({ listId: '3' })).blocks).toEqual([
+      'list 3 isn’t a newsletter list',
     ])
   })
 
-  it('blocks HTML over 90 KB', async () => {
+  it('holds list 9 to Updates issues from the Updates address', async () => {
     const { contentChecks } = await nl()
-    const big = buildEmail({ body: `<p>${'x'.repeat(95 * 1024)}</p>` })
-    expect(contentChecks(input({ html: big.html })).blocks[0]).toMatch(
-      /the email is 9\d KB, over the 90 KB limit/
+    const updates = buildUpdatesEmail()
+    const issue = {
+      listId: '9',
+      name: 'Updates · Issue #5, 2026',
+      subject: UPDATES_SUBJECT,
+      fromEmail: 'updates@news.aisafety.com',
+      replyTo: 'updates@news.aisafety.com',
+      html: updates.html,
+      text: updates.text,
+    }
+    // A headline for a subject and no cards at all: nothing to block, and
+    // nothing for the approver to tick.
+    expect(contentChecks(input(issue))).toEqual({ blocks: [], warnings: [] })
+    expect(
+      contentChecks(input({ ...issue, name: 'Events · Week 41, 2026' })).blocks
+    ).toEqual([
+      '“Events · Week 41, 2026” isn’t a Updates issue, but list 9 is the Updates list',
+    ])
+    expect(
+      contentChecks(input({ ...issue, fromEmail: 'events@news.aisafety.com' }))
+        .blocks
+    ).toEqual([
+      'list 9 sends from updates@news.aisafety.com, but this draft comes from events@news.aisafety.com',
+    ])
+    // An Updates issue doesn't pass on another newsletter's list.
+    expect(contentChecks(input({ ...issue, listId: '8' })).blocks).toHaveLength(
+      2
     )
+  })
+
+  it('blocks HTML over 100 KB', async () => {
+    const { contentChecks } = await nl()
+    const big = buildEmail({ body: `<p>${'x'.repeat(100 * 1024)}</p>` })
+    expect(contentChecks(input({ html: big.html })).blocks[0]).toMatch(
+      /the email is 10\d KB, over the 100 KB limit/
+    )
+  })
+
+  it('lets a 95 KB email through (18 Events cards fit since 16 November 2026)', async () => {
+    const { contentChecks } = await nl()
+    const e = buildEmail({ body: `<p>${'x'.repeat(93 * 1024)}</p>` })
+    expect(
+      contentChecks(input({ html: e.html })).blocks.filter(b => /KB/.test(b))
+    ).toEqual([])
   })
 
   it('asks about leftover words, braces and stray merge tags – once each', async () => {
@@ -885,7 +1007,7 @@ describe('contentChecks', () => {
     expect(r.warnings).toEqual([])
   })
 
-  it('asks about card text edited since Pen wrote it, with old → new', async () => {
+  it('leaves card text edited since Pen wrote it alone', async () => {
     const { contentChecks } = await nl()
     const e = buildEmail({
       cards: [
@@ -901,15 +1023,7 @@ describe('contentChecks', () => {
       ],
     })
     const r = contentChecks(input({ html: e.html }))
-    expect(r.warnings).toEqual([
-      {
-        id: expect.stringMatching(/^edited:g0:recAAAAAAAAAAAAAA:title:/),
-        kind: 'edited',
-        text: '“Renamed Tent” – Title',
-        from: 'The Big Tent',
-        to: 'Renamed Tent',
-      },
-    ])
+    expect(r.warnings).toEqual([])
   })
 
   it('asks about dates and deadlines already past everywhere (UTC−12)', async () => {
@@ -1097,5 +1211,578 @@ describe('older issues on the same list', () => {
     ).toEqual([
       'an older issue, “Events · Week 52, 2025” (campaign 4), is still waiting on this list – have it deleted first (ac.py delete-draft 4), so it can’t be sent later by mistake',
     ])
+  })
+})
+
+describe('reading the page through a burst', () => {
+  it('rides out the empty 511 Cloudflare gives a burst of reads (8 Oct 2026)', async () => {
+    const ac = makeAC()
+    let refused = 0
+    vi.stubGlobal('fetch', async (input: string | URL, init?: RequestInit) => {
+      if (/\/campaignLists$/.test(String(input)) && refused === 0) {
+        refused++
+        return new Response(null, { status: 511 })
+      }
+      return ac.fetchMock(input, init)
+    })
+    const nl = await freshModule()
+    const drafts = await nl.listDrafts()
+    expect(refused).toBe(1)
+    expect(drafts.map(d => d.id)).toEqual(['200'])
+  })
+})
+
+/* ─── Updates (list 9, moved from Substack in November 2026) ──────────────
+   The one newsletter without cards: an issue is a few paragraphs, its
+   subject a headline, and its campaign still "Updates · Issue #N, YYYY". */
+
+describe('an Updates issue on list 9', () => {
+  const updatesAC = (over: Parameters<typeof makeAC>[0] = {}) =>
+    makeAC({
+      draftList: '9',
+      draftName: 'Updates · Issue #5, 2026',
+      email: buildUpdatesEmail(),
+      msg: {
+        subject: UPDATES_SUBJECT,
+        fromemail: 'updates@news.aisafety.com',
+        fromname: 'AISafety.com Updates',
+        reply2: 'updates@news.aisafety.com',
+      },
+      blob: {
+        [LINK_LIST]: {
+          v: 1,
+          c: 'Updates · Issue #5, 2026',
+          links: [{ u: 'https://aisafety.com/', k: 'page', t: 'AISafety.com' }],
+        },
+      },
+      ...over,
+    })
+
+  it('waits on the page like any draft, with no card panel and nothing to tick', async () => {
+    const ac = updatesAC()
+    vi.stubGlobal('fetch', ac.fetchMock)
+    const nl = await freshModule()
+    const [d] = await nl.listDrafts()
+    expect(d).toMatchObject({
+      id: '200',
+      name: 'Updates · Issue #5, 2026',
+      subject: UPDATES_SUBJECT,
+      listId: '9',
+      problems: [],
+      blocks: [],
+      warnings: [],
+      alreadySent: null,
+      waves: null,
+      // No cards: no Reorder or Edit panel, and nothing removed.
+      cards: null,
+      removed: [],
+      designChangedSince: null,
+    })
+    expect(d.preview).toBe(
+      'This newsletter goes out when something new launches.'
+    )
+  })
+
+  it('is approved in one press, named by its issue, not its subject', async () => {
+    const ac = updatesAC()
+    vi.stubGlobal('fetch', ac.fetchMock)
+    const nl = await freshModule()
+    const r = await nl.approveAndSend('200', '9', WHO)
+    expect(r.campaignId).toBe('201')
+    expect(ac.creates).toHaveLength(1)
+    const create = ac.calls.find(c => c.action === 'campaign_create')!
+    expect(create.form!.get('name')).toBe('Updates · Issue #5, 2026')
+    expect(create.form!.has('p[9]')).toBe(true)
+    expect(create.form!.get('segmentid')).toBeNull()
+    // A second press finds the send, whatever the subject says.
+    expireLocks()
+    const again = await outcome(nl.approveAndSend('200', '9', WHO))
+    expect(ac.creates).toHaveLength(1)
+    expect(again.ok).toBe(false)
+  })
+
+  it('goes out only from the live site, like the other real lists', async () => {
+    const ac = updatesAC()
+    vi.stubGlobal('fetch', ac.fetchMock)
+    const nl = await freshModule({ VERCEL_ENV: undefined })
+    const r = await outcome(nl.approveAndSend('200', '9', WHO))
+    expect((r.err as Error).message).toMatch(/real newsletter list/)
+    expect(ac.creates).toHaveLength(0)
+  })
+
+  it('is told from the last Updates issue by name, so a changed design is noticed', async () => {
+    const stamp = (email: { html: string; text: string }, design: string) => {
+      const body = email.html
+        .replace(/<!--aisafety-issue:[0-9a-f]{16}-->/, '')
+        .replace('</body>', `<!--aisafety-design:${design}-->\n</body>`)
+      return {
+        html: `<!--aisafety-issue:${digest(body)}-->${body}`,
+        text: email.text,
+      }
+    }
+    const ac = updatesAC({
+      draftName: 'Updates · Issue #6, 2027',
+      email: stamp(buildUpdatesEmail(), 'bbbbbbbbbbbb'),
+      extra: [
+        camp({
+          id: '150',
+          name: 'Updates · Issue #5, 2026',
+          status: '5',
+          send_amt: '70',
+          list: '9',
+          msg: '301',
+        }),
+      ],
+      extraMsgs: [
+        {
+          id: '301',
+          subject: 'An earlier headline',
+          fromemail: 'updates@news.aisafety.com',
+          fromname: 'AISafety.com Updates',
+          reply2: 'updates@news.aisafety.com',
+          ...stamp(
+            buildUpdatesEmail({ subject: 'An earlier headline' }),
+            'aaaaaaaaaaaa'
+          ),
+        },
+      ],
+    })
+    vi.stubGlobal('fetch', ac.fetchMock)
+    const nl = await freshModule()
+    const [d] = await nl.listDrafts()
+    expect(d.blocks).toEqual([])
+    expect(d.designChangedSince).toBe('Issue #5, 2026')
+  })
+})
+
+/* ─── Highlights as the subject (newsletter-subject.ts, 8 Dec 2026) ───── */
+
+describe('highlights as the subject', () => {
+  const A = 'recAAAAAAAAAAAAAA'
+  const B = 'recBBBBBBBBBBBBBB'
+  const C = 'recCCCCCCCCCCCCCC'
+  const card = (key: string, title: string) => ({
+    key,
+    title,
+    fields: [
+      ['title', '', title],
+      ['m1', 'calendar', '20–21 November 2099'],
+      ['desc', '', `${title}, described.`],
+    ] as Array<[string, string, string]>,
+  })
+  const PICKS = [
+    { k: C, t: 'Third Thing' },
+    { k: A, t: 'Big Tent' },
+  ]
+  const LINE = 'Big Tent, Third Thing, and 1 more'
+
+  function subjectAC(
+    subject: string,
+    marker: unknown = { v: 1, picks: PICKS, base: 'Week 41, 2026' },
+    opts: Parameters<typeof makeAC>[0] = {}
+  ) {
+    const b64 = Buffer.from(JSON.stringify(marker)).toString('base64')
+    return makeAC({
+      email: buildEmail({
+        cards: [
+          card(A, 'The Big Tent'),
+          card(B, 'Second Thing'),
+          card(C, 'Third Thing Summit'),
+        ],
+        body: `<!--aisafety-subject:${b64}-->`,
+      }),
+      msg: { subject },
+      ...opts,
+    })
+  }
+
+  it('goes out as one ordinary send with the subject the build gave it', async () => {
+    const ac = subjectAC(LINE)
+    vi.stubGlobal('fetch', ac.fetchMock)
+    const nl = await freshModule()
+    const [d] = await nl.listDrafts()
+    expect(d.blocks).toEqual([])
+    expect(d.subject).toBe(LINE)
+    expect(d.abTest).toBeNull()
+    const r = await nl.approveAndSend('200', '6', WHO)
+    expect(r.campaignId).toBe('201')
+    expect(ac.addedMsgs).toEqual([])
+    const create = ac.calls.find(c => c.action === 'campaign_create')!
+    expect(create.form!.get('type')).toBe('single')
+    expect(create.form!.get('m[300]')).toBe('100')
+    expect(ac.msgs.get('300')!.subject).toBe(LINE)
+  })
+
+  it('a removed card drops out of the subject in the same save', async () => {
+    const ac = subjectAC(LINE)
+    vi.stubGlobal('fetch', ac.fetchMock)
+    const nl = await freshModule()
+    const out = await nl.removeDraftCard('200', 'g0', C)
+    expect(out.subject).toBe('Big Tent and 1 more')
+    expect(ac.msgs.get('300')!.subject).toBe('Big Tent and 1 more')
+    const puts = ac.calls.filter(c => c.method === 'PUT')
+    expect(puts).toHaveLength(1)
+    const [d] = await nl.listDrafts()
+    expect(d.subject).toBe('Big Tent and 1 more')
+    expect(d.blocks).toEqual([])
+  })
+
+  it('a removed card that wasn’t picked only changes the count', async () => {
+    const ac = subjectAC(LINE)
+    vi.stubGlobal('fetch', ac.fetchMock)
+    const nl = await freshModule()
+    const out = await nl.removeDraftCard('200', 'g0', B)
+    expect(out.subject).toBe('Big Tent and Third Thing')
+    expect(ac.msgs.get('300')!.subject).toBe('Big Tent and Third Thing')
+  })
+
+  it('names the picked listings in the email’s order after a reorder', async () => {
+    const ac = subjectAC(LINE)
+    vi.stubGlobal('fetch', ac.fetchMock)
+    const nl = await freshModule()
+    const out = await nl.reorderDraft('200', { g0: [C, B, A] })
+    expect(out.subject).toBe('Third Thing, Big Tent, and 1 more')
+    expect(ac.msgs.get('300')!.subject).toBe(
+      'Third Thing, Big Tent, and 1 more'
+    )
+  })
+
+  it('goes back to the issue marker when no picked listing is left', async () => {
+    const ac = subjectAC('Big Tent and 2 more', {
+      v: 1,
+      picks: [{ k: A, t: 'Big Tent' }],
+      base: 'Week 41, 2026',
+    })
+    vi.stubGlobal('fetch', ac.fetchMock)
+    const nl = await freshModule()
+    const out = await nl.removeDraftCard('200', 'g0', A)
+    expect(out.subject).toBe('Week 41, 2026')
+    expect(ac.msgs.get('300')!.subject).toBe('Week 41, 2026')
+    const [d] = await nl.listDrafts()
+    expect(d.blocks).toEqual([])
+  })
+
+  it('leaves the subject out of a save that doesn’t change it', async () => {
+    const ac = subjectAC(LINE)
+    let sent: { message: Record<string, unknown> } | null = null
+    vi.stubGlobal('fetch', (url: string | URL, init?: RequestInit) => {
+      if (init?.method === 'PUT') sent = JSON.parse(String(init.body))
+      return ac.fetchMock(url, init)
+    })
+    const nl = await freshModule()
+    const out = await nl.editDraftCard('200', 'g0', A, { desc: 'New text.' })
+    expect(out).toHaveProperty('cards')
+    expect(Object.keys(sent!.message).sort()).toEqual(['html', 'text'])
+    expect(ac.msgs.get('300')!.subject).toBe(LINE)
+  })
+
+  it('a subject that no longer matches the email blocks the send, and any edit corrects it', async () => {
+    // A card removed before this page kept the subject in step, or a
+    // subject changed in ActiveCampaign itself.
+    const ac = subjectAC('Big Tent, Third Thing, and 5 more')
+    vi.stubGlobal('fetch', ac.fetchMock)
+    const nl = await freshModule()
+    const [d] = await nl.listDrafts()
+    expect(d.blocks.join(' ')).toMatch(
+      /the subject is “Big Tent, Third Thing, and 5 more”, but the listings in the email now make it “Big Tent, Third Thing, and 1 more” – rebuild the issue/
+    )
+    const r = await outcome(nl.approveAndSend('200', '6', WHO))
+    expect(r.err).toBeInstanceOf(nl.DraftProblemError)
+    expect(ac.creates).toHaveLength(0)
+    await nl.editDraftCard('200', 'g0', A, { desc: 'New text.' })
+    expect(ac.msgs.get('300')!.subject).toBe(LINE)
+    const [after] = await nl.listDrafts()
+    expect(after.blocks).toEqual([])
+  })
+
+  it('an unreadable note of the highlights blocks the send and leaves the subject alone', async () => {
+    const ac = subjectAC(LINE, { v: 1, picks: [], base: 'Week 41, 2026' })
+    vi.stubGlobal('fetch', ac.fetchMock)
+    const nl = await freshModule()
+    const [d] = await nl.listDrafts()
+    expect(d.blocks.join(' ')).toMatch(/unreadable – rebuild the issue/)
+    await nl.removeDraftCard('200', 'g0', C)
+    expect(ac.msgs.get('300')!.subject).toBe(LINE)
+  })
+
+  it('fails the edit when ActiveCampaign doesn’t keep the new subject', async () => {
+    const ac = subjectAC(LINE, undefined, { subjectPutIgnored: true })
+    vi.stubGlobal('fetch', ac.fetchMock)
+    const nl = await freshModule()
+    const r = await outcome(nl.removeDraftCard('200', 'g0', C))
+    expect((r.err as Error).message).toMatch(
+      /kept the subject “Big Tent, Third Thing, and 1 more” after the edit, not “Big Tent and 1 more”/
+    )
+    // The send checks then refuse the draft until its subject is right.
+    const [d] = await nl.listDrafts()
+    expect(d.blocks.join(' ')).toMatch(/but the listings in the email now/)
+  })
+
+  it('an email without highlights keeps whatever subject it has', async () => {
+    const ac = makeAC({ msg: { subject: 'Tarbell closes on Friday' } })
+    vi.stubGlobal('fetch', ac.fetchMock)
+    const nl = await freshModule()
+    const [d] = await nl.listDrafts()
+    expect(d.blocks).toEqual([])
+    await nl.editDraftCard('200', 'g0', A, { desc: 'New text.' })
+    expect(ac.msgs.get('300')!.subject).toBe('Tarbell closes on Friday')
+  })
+
+  /* The subject rewritten on the page (10 Dec 2026). */
+  const MINE = 'Third Thing comes to town, and the Big Tent opens'
+
+  it('a subject written on the page is saved with the email, and sent', async () => {
+    const ac = subjectAC(LINE)
+    vi.stubGlobal('fetch', ac.fetchMock)
+    const nl = await freshModule()
+    const [before] = await nl.listDrafts()
+    expect(before.subjectEdit).toEqual({ edited: false, automatic: LINE })
+    const text = ac.msgs.get('300')!.text
+    const out = await nl.editDraftSubject('200', MINE)
+    expect(out).toEqual({
+      subject: MINE,
+      subjectEdit: { edited: true, automatic: LINE },
+    })
+    // One save: the email (its marker) and the subject together.
+    expect(ac.calls.filter(c => c.method === 'PUT')).toHaveLength(1)
+    expect(ac.msgs.get('300')!.subject).toBe(MINE)
+    expect(ac.msgs.get('300')!.text).toBe(text)
+    const [d] = await nl.listDrafts()
+    expect(d.subject).toBe(MINE)
+    expect(d.subjectEdit).toEqual({ edited: true, automatic: LINE })
+    expect(d.problems).toEqual([])
+    expect(d.blocks).toEqual([])
+    const r = await nl.approveAndSend('200', '6', WHO)
+    expect(r.campaignId).toBe('201')
+    expect(ac.msgs.get('300')!.subject).toBe(MINE)
+  })
+
+  it('a written subject stays when a card goes, and comes out on request', async () => {
+    const ac = subjectAC(LINE)
+    vi.stubGlobal('fetch', ac.fetchMock)
+    const nl = await freshModule()
+    await nl.editDraftSubject('200', MINE)
+    const out = await nl.removeDraftCard('200', 'g0', C)
+    expect(out.subject).toBe(MINE)
+    expect(ac.msgs.get('300')!.subject).toBe(MINE)
+    const [d] = await nl.listDrafts()
+    expect(d.blocks).toEqual([])
+    expect(d.subjectEdit).toEqual({
+      edited: true,
+      automatic: 'Big Tent and 1 more',
+    })
+    const back = await nl.editDraftSubject('200', null)
+    expect(back).toEqual({
+      subject: 'Big Tent and 1 more',
+      subjectEdit: { edited: false, automatic: 'Big Tent and 1 more' },
+    })
+    expect(ac.msgs.get('300')!.subject).toBe('Big Tent and 1 more')
+  })
+
+  it('a written count blocks the send once a card has gone', async () => {
+    const ac = subjectAC(LINE)
+    vi.stubGlobal('fetch', ac.fetchMock)
+    const nl = await freshModule()
+    await nl.editDraftSubject('200', 'The Big Tent and 2 more')
+    await nl.removeDraftCard('200', 'g0', B)
+    const [d] = await nl.listDrafts()
+    expect(d.blocks.join(' ')).toMatch(
+      /was written when the email had 3 listings, and it now has 2/
+    )
+    const r = await outcome(nl.approveAndSend('200', '6', WHO))
+    expect(r.err).toBeInstanceOf(nl.DraftProblemError)
+    expect(ac.creates).toHaveLength(0)
+    await nl.editDraftSubject('200', 'The Big Tent and 1 more')
+    const [after] = await nl.listDrafts()
+    expect(after.blocks).toEqual([])
+  })
+
+  it('refuses a subject it can’t take, and an email without highlights', async () => {
+    const ac = subjectAC(LINE)
+    vi.stubGlobal('fetch', ac.fetchMock)
+    const nl = await freshModule()
+    const empty = await outcome(nl.editDraftSubject('200', '  '))
+    expect(empty.err).toBeInstanceOf(nl.FieldError)
+    const long = await outcome(nl.editDraftSubject('200', 'x'.repeat(151)))
+    expect(long.err).toBeInstanceOf(nl.FieldError)
+    expect(ac.calls.filter(c => c.method === 'PUT')).toHaveLength(0)
+    expect(ac.msgs.get('300')!.subject).toBe(LINE)
+
+    const plain = makeAC({ msg: { subject: 'Tarbell closes on Friday' } })
+    vi.stubGlobal('fetch', plain.fetchMock)
+    const nl2 = await freshModule()
+    const [d] = await nl2.listDrafts()
+    expect(d.subjectEdit).toBeNull()
+    const r = await outcome(nl2.editDraftSubject('200', MINE))
+    expect(r.err).toBeInstanceOf(nl2.FieldError)
+    expect(plain.calls.filter(c => c.method === 'PUT')).toHaveLength(0)
+  })
+})
+
+/* ─── A subject line A/B test (newsletter-ab.ts, 24 Nov 2026) ─────────── */
+
+describe('a subject line A/B test', () => {
+  const S_LIST = 'fedcba9876543210'
+  const card = (key: string, title: string) => ({
+    key,
+    title,
+    fields: [
+      ['title', '', title],
+      ['m1', 'calendar', '20–21 November 2099'],
+      ['desc', '', `${title}, described.`],
+    ] as Array<[string, string, string]>,
+  })
+  const LINKS = [
+    { u: 'https://thebigtent.example/', k: 'page', t: 'Read more' },
+  ]
+
+  function abAC(opts: Parameters<typeof makeAC>[0] = {}, s: unknown = 'ok') {
+    const marker = Buffer.from(
+      JSON.stringify({
+        v: 1,
+        picks: [
+          { k: 'recCCCCCCCCCCCCCC', t: 'Third Thing' },
+          { k: 'recAAAAAAAAAAAAAA', t: 'Big Tent' },
+        ],
+        p: LINK_LIST,
+        s: S_LIST,
+      })
+    ).toString('base64')
+    return makeAC({
+      email: buildEmail({
+        cards: [
+          card('recAAAAAAAAAAAAAA', 'The Big Tent'),
+          card('recBBBBBBBBBBBBBB', 'Second Thing'),
+          card('recCCCCCCCCCCCCCC', 'Third Thing Summit'),
+        ],
+        body: `<!--aisafety-ab:${marker}-->`,
+      }),
+      blob: {
+        [LINK_LIST]: {
+          v: 1,
+          c: 'Events · Week 41, 2026',
+          ab: 'preview',
+          links: LINKS,
+        },
+        ...(s === 'ok'
+          ? {
+              [S_LIST]: {
+                v: 1,
+                c: 'Events · Week 41, 2026',
+                ab: 'subject',
+                links: LINKS,
+              },
+            }
+          : s === 'missing'
+            ? {}
+            : { [S_LIST]: s }),
+      },
+      ...opts,
+    })
+  }
+  const LINE = 'Big Tent, Third Thing, and 1 more'
+
+  it('shows both halves on the page', async () => {
+    const ac = abAC()
+    vi.stubGlobal('fetch', ac.fetchMock)
+    const nl = await freshModule()
+    const [d] = await nl.listDrafts()
+    expect(d.blocks).toEqual([])
+    expect(d.abTest).toEqual({
+      a: { subject: LINE, preview: 'This is a weekly newsletter.' },
+      b: { subject: 'Week 41, 2026', preview: LINE },
+    })
+  })
+
+  it('goes out as an even split of its two halves', async () => {
+    const ac = abAC()
+    vi.stubGlobal('fetch', ac.fetchMock)
+    const nl = await freshModule()
+    const r = await nl.approveAndSend('200', '6', WHO)
+    expect(r.campaignId).toBe('201')
+    expect(ac.creates).toHaveLength(1)
+    expect(ac.addedMsgs).toEqual(['501', '502'])
+    const create = ac.calls.find(c => c.action === 'campaign_create')!
+    expect(create.form!.get('type')).toBe('split')
+    expect(create.form!.get('split_type')).toBe('even')
+    expect(create.form!.get('split_content')).toBe('1')
+    expect(create.form!.get('m[501]')).toBe('50')
+    expect(create.form!.get('m[502]')).toBe('50')
+    expect(create.form!.has('m[300]')).toBe(false)
+    const subjectHalf = ac.msgs.get('501')!
+    const previewHalf = ac.msgs.get('502')!
+    expect(subjectHalf.subject).toBe(LINE)
+    expect(subjectHalf.html).toContain('This is a weekly newsletter.&nbsp;')
+    expect(subjectHalf.html).toContain(`/api/nl/${S_LIST}/0`)
+    expect(subjectHalf.html).not.toContain(`/api/nl/${LINK_LIST}/`)
+    expect(subjectHalf.text).toContain(`/api/nl/${S_LIST}/0`)
+    expect(previewHalf.subject).toBe('Week 41, 2026')
+    expect(previewHalf.html).toContain(`>${LINE}&nbsp;&zwnj;</div>`)
+    expect(previewHalf.html).toContain(`/api/nl/${LINK_LIST}/0`)
+    // Each half carries its own content marker, as a card edit writes it.
+    for (const m of [subjectHalf, previewHalf])
+      expect(m.html).toMatch(/^<!--aisafety-issue:[0-9a-f]{16}-->/)
+    // Once it has gone out, the issue's own page finds it (either half is
+    // the issue).
+    Object.assign(ac.camps.find(c => c.id === '201')!, {
+      status: '5',
+      send_amt: '3',
+    })
+    const sent = await nl.sentIssueHtml('Events · Week 41, 2026', '6')
+    expect(sent).toContain('The Big Tent')
+  })
+
+  it('is deleted at once when ActiveCampaign doesn’t keep the split', async () => {
+    const ac = abAC({ createdSplit: { type: 'single' } })
+    vi.stubGlobal('fetch', ac.fetchMock)
+    const nl = await freshModule()
+    const r = await outcome(nl.approveAndSend('200', '6', WHO))
+    expect(r.err).toBeInstanceOf(nl.SplitDroppedError)
+    expect(ac.camps.find(c => c.id === '201')).toBeUndefined()
+  })
+
+  it('is deleted at once when the split would send one half’s content to all', async () => {
+    const ac = abAC({ createdSplit: { split_content: '0' } })
+    vi.stubGlobal('fetch', ac.fetchMock)
+    const nl = await freshModule()
+    const r = await outcome(nl.approveAndSend('200', '6', WHO))
+    expect(r.err).toBeInstanceOf(nl.SplitDroppedError)
+    expect(ac.camps.find(c => c.id === '201')).toBeUndefined()
+  })
+
+  it('is blocked, with nothing made, when the second link list is missing', async () => {
+    const ac = abAC({}, 'missing')
+    vi.stubGlobal('fetch', ac.fetchMock)
+    const nl = await freshModule()
+    const r = await outcome(nl.approveAndSend('200', '6', WHO))
+    expect(r.err).toBeInstanceOf(nl.DraftProblemError)
+    expect(
+      (r.err as InstanceType<NL['DraftProblemError']>).problems.join(' ')
+    ).toMatch(/second link list .* isn’t on the Blob store/)
+    expect(ac.addedMsgs).toEqual([])
+    expect(ac.creates).toHaveLength(0)
+  })
+
+  it('is refused, with nothing sent, when the halves can’t be made; then goes once they can', async () => {
+    const ac = abAC({ messageAddFails: true })
+    vi.stubGlobal('fetch', ac.fetchMock)
+    const nl = await freshModule()
+    const r = await outcome(nl.approveAndSend('200', '6', WHO))
+    expect(r.err).toBeInstanceOf(nl.DraftProblemError)
+    expect(
+      (r.err as InstanceType<NL['DraftProblemError']>).problems[0]
+    ).toMatch(/two halves couldn’t be made .* nothing was sent/)
+    expect(ac.creates).toHaveLength(0)
+  })
+
+  it('a usual issue still goes out as one message', async () => {
+    const ac = makeAC()
+    vi.stubGlobal('fetch', ac.fetchMock)
+    const nl = await freshModule()
+    await nl.approveAndSend('200', '6', WHO)
+    const create = ac.calls.find(c => c.action === 'campaign_create')!
+    expect(create.form!.get('type')).toBe('single')
+    expect(create.form!.get('m[300]')).toBe('100')
+    expect(ac.addedMsgs).toEqual([])
   })
 })

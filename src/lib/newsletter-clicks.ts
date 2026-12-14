@@ -27,6 +27,10 @@
     none of that burst is counted. Addresses are kept only as a keyed hash,
     for 30 s.
 
+  A card's link changed on /admin/newsletter (9 Dec 2026) gets a list of
+  its own, one entry long, written by the site the same way
+  (admin/newsletter-card-link.ts): a new list, never an edited one.
+
   NEVER DELETE ANYTHING UNDER newsletter/ IN THE BLOB STORE. Every email
   already sent depends on it for good: its links (newsletter/links/) and its
   images (logos, icons, the wordmark, the hero glow). The Upstash copies
@@ -72,7 +76,15 @@ export interface LinkList {
   /** The ActiveCampaign campaign name ("Training · Week 39, 2026"). */
   c: string
   links: NewsletterLink[]
+  /** Which half of a subject line A/B test the list's email went to
+   *  (admin/newsletter-ab.ts): its clicks are also tallied per half. */
+  ab?: AbHalfName
 }
+
+/** The halves of the subject line A/B test (24 Nov 2026): the highlights
+ *  in the subject, or in the preview line. */
+export const AB_HALVES = ['subject', 'preview'] as const
+export type AbHalfName = (typeof AB_HALVES)[number]
 
 /** Pure: one entry of a list. Anything that isn't a plain http(s) link goes
  *  to the homepage — nothing else is ever redirected to. */
@@ -98,7 +110,12 @@ function parseLink(raw: unknown): NewsletterLink {
  *  one of ours; a bad entry keeps its place (so link <n> is still link <n>)
  *  and goes to the homepage, and the rest of the email's links still work. */
 export function parseLinkList(data: unknown): LinkList | null {
-  const d = data as { v?: unknown; c?: unknown; links?: unknown } | null
+  const d = data as {
+    v?: unknown
+    c?: unknown
+    links?: unknown
+    ab?: unknown
+  } | null
   if (
     !d ||
     typeof d !== 'object' ||
@@ -107,7 +124,10 @@ export function parseLinkList(data: unknown): LinkList | null {
     !Array.isArray(d.links)
   )
     return null
-  return { c: d.c.slice(0, 200), links: d.links.map(parseLink) }
+  const list: LinkList = { c: d.c.slice(0, 200), links: d.links.map(parseLink) }
+  if ((AB_HALVES as readonly unknown[]).includes(d.ab))
+    list.ab = d.ab as AbHalfName
+  return list
 }
 
 /** Pure: whether a list's raw bytes are the ones its name was made from
@@ -135,7 +155,7 @@ function listFromRaw(listId: string, raw: Uint8Array): LinkList | null {
 }
 
 /** Null when `p` hasn't settled within `ms` (the work itself carries on). */
-function within<T>(p: Promise<T>, ms: number): Promise<T | null> {
+export function within<T>(p: Promise<T>, ms: number): Promise<T | null> {
   let timer: ReturnType<typeof setTimeout> | undefined
   return Promise.race([
     p,
@@ -378,12 +398,93 @@ export async function isScannerBurst(
   }
 }
 
+// ─── Test copies ─────────────────────────────────────────────────────────────
+
+// A test copy (Send test on /admin/newsletter) is the issue's own email,
+// links and all, so its clicks can't be told from a reader's by the link.
+// They are told apart by time instead: once a test copy of an issue has been
+// mailed, its clicks don't count until the issue itself goes out (the
+// scheduled time of its first send or first wave). The admin-session rule
+// only catches a click from a browser signed in to the admin; this catches
+// the rest (another browser, a mail app's own).
+
+/** When the first test copy of an issue was mailed (epoch ms). Lapses after
+ *  30 days, so an issue whose send time failed to record can't lose its
+ *  readers' clicks for good. */
+const TEST_COPY_PREFIX = 'aisafety:newsletter:test-copy:'
+const TEST_COPY_TTL_SECONDS = 60 * 60 * 24 * 30
+/** When an issue first goes out to its list (epoch ms); later waves never
+ *  move it. No expiry: one small key per issue. */
+const SENDS_FROM_PREFIX = 'aisafety:newsletter:sends-from:'
+
+/** Note that a test copy of `campaign` (the issue name, as in its link
+ *  lists) was mailed; later copies change nothing. Nothing without a store
+ *  (a laptop). Throws on a store error. */
+export async function noteTestCopy(
+  campaign: string,
+  at = Date.now()
+): Promise<void> {
+  if (!store) return
+  await store.set(TEST_COPY_PREFIX + campaign, at, {
+    nx: true,
+    ex: TEST_COPY_TTL_SECONDS,
+  })
+}
+
+/** Note when `campaign` goes out to its list. The first send or wave sets
+ *  it; later ones change nothing. Nothing without a store. Throws on a
+ *  store error. */
+export async function noteSendTime(
+  campaign: string,
+  at: number
+): Promise<void> {
+  if (!store) return
+  await store.set(SENDS_FROM_PREFIX + campaign, at, { nx: true })
+}
+
+/** Pure: whether a click at `now` belongs to a test copy, given the stored
+ *  test-copy time and send time (null when absent). An issue never sent as
+ *  a test counts every click, as before. */
+export function isBeforeSend(
+  testCopyAt: unknown,
+  sendsFrom: unknown,
+  now: number
+): boolean {
+  if (testCopyAt == null) return false
+  if (sendsFrom == null) return true
+  return now < Number(sendsFrom)
+}
+
+/** Whether this click on `campaign` came from a test copy, so not to be
+ *  counted. False (count it) with no store or a store error. */
+export async function isTestCopyClick(
+  campaign: string,
+  now = Date.now()
+): Promise<boolean> {
+  if (!store) return false
+  try {
+    const [testCopyAt, sendsFrom] = await store.mget<
+      [number | null, number | null]
+    >(TEST_COPY_PREFIX + campaign, SENDS_FROM_PREFIX + campaign)
+    return isBeforeSend(testCopyAt, sendsFrom, now)
+  } catch (err) {
+    console.warn(
+      `[newsletter-clicks] test copy check failed: ${err instanceof Error ? err.message : String(err)}`
+    )
+    return false
+  }
+}
+
 // ─── Counts ──────────────────────────────────────────────────────────────────
 
 /** One hash per campaign: a field per link (its label and destination as
  *  JSON) holding the click count, plus the campaign total. */
 const KEY_PREFIX = 'aisafety:newsletter:clicks:'
 const TOTAL_FIELD = '__total'
+/** The A/B test's tally, one hash per campaign beside the usual one: a
+ *  field per half (its clicks) and per half and link ("<half> <link field>"),
+ *  so the usual counts stay the issue's whole. */
+const AB_KEY_PREFIX = 'aisafety:newsletter:ab-clicks:'
 
 const DEV_FILE = path.join(
   process.cwd(),
@@ -405,7 +506,8 @@ async function readDevCounts(): Promise<
  *  (via after()), and a failed count must not matter to them. */
 export async function recordClick(
   campaign: string,
-  link: NewsletterLink
+  link: NewsletterLink,
+  ab?: AbHalfName
 ): Promise<void> {
   const field = JSON.stringify({ t: link.t, u: link.u })
   try {
@@ -413,6 +515,10 @@ export async function recordClick(
       const p = store.pipeline()
       p.hincrby(KEY_PREFIX + campaign, field, 1)
       p.hincrby(KEY_PREFIX + campaign, TOTAL_FIELD, 1)
+      if (ab) {
+        p.hincrby(AB_KEY_PREFIX + campaign, ab, 1)
+        p.hincrby(AB_KEY_PREFIX + campaign, `${ab} ${field}`, 1)
+      }
       await p.exec()
       return
     }
@@ -420,6 +526,11 @@ export async function recordClick(
     const c = (all[campaign] ??= {})
     c[field] = (c[field] ?? 0) + 1
     c[TOTAL_FIELD] = (c[TOTAL_FIELD] ?? 0) + 1
+    if (ab) {
+      const h = (all[AB_KEY_PREFIX + campaign] ??= {})
+      h[ab] = (h[ab] ?? 0) + 1
+      h[`${ab} ${field}`] = (h[`${ab} ${field}`] ?? 0) + 1
+    }
     await fs.mkdir(path.dirname(DEV_FILE), { recursive: true })
     await fs.writeFile(DEV_FILE, JSON.stringify(all))
   } catch (err) {

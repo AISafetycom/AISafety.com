@@ -1,6 +1,13 @@
 'use client'
 
-import { useState, useMemo, useRef, useLayoutEffect } from 'react'
+import {
+  useState,
+  useMemo,
+  useRef,
+  useLayoutEffect,
+  type Dispatch,
+  type SetStateAction,
+} from 'react'
 import FilterBar from '@/components/FilterBar'
 import FilterDropdown from '@/components/FilterDropdown'
 import ListingCard from '@/components/ListingCard'
@@ -64,11 +71,10 @@ export default function FoundersClient({ resources }: FoundersClientProps) {
 
   const toggleFilter = (
     value: string,
-    current: string[],
-    setter: (v: string[]) => void
+    setter: Dispatch<SetStateAction<string[]>>
   ) => {
     savedScrollY.current = window.scrollY
-    setter(
+    setter(current =>
       current.includes(value)
         ? current.filter(v => v !== value)
         : [...current, value]
@@ -100,12 +106,15 @@ export default function FoundersClient({ resources }: FoundersClientProps) {
           options={typeOptions}
           selected={typeFilters}
           counts={filterCounts.type}
-          onToggle={v => toggleFilter(v, typeFilters, setTypeFilters)}
+          onToggle={v => toggleFilter(v, setTypeFilters)}
         />
       </FilterBar>
 
       <div className="flex gap-56px">
-        <div className="collection-list padding-bottom-40px width-9-col">
+        <ul
+          role="list"
+          className="collection-list padding-bottom-40px width-9-col"
+        >
           {gridResources.map(resource => (
             <ListingCard
               key={resource.id}
@@ -117,9 +126,13 @@ export default function FoundersClient({ resources }: FoundersClientProps) {
             />
           ))}
           {filteredResources.length === 0 && (
-            <p className="paragraph-small color-teal-300">Nothing found.</p>
+            <li>
+              <p className="paragraph-small color-teal-grey-300">
+                Nothing found.
+              </p>
+            </li>
           )}
-        </div>
+        </ul>
 
         <div className="hide-mobile width-3-col">
           <ContributeButtons

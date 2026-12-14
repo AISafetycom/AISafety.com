@@ -20,6 +20,30 @@ export interface Placed {
 /** The field every one of those tables keeps its order in. */
 export const SORT_FIELD = 'Sort'
 
+/** Whether a table keeps its page in a manual order: it has a number
+ *  field called Sort. */
+export function keepsOrder(
+  schema: readonly { name: string; type: string }[]
+): boolean {
+  return schema.some(f => f.name === SORT_FIELD && f.type === 'number')
+}
+
+/** Whether an addition still needs a place before it can be published:
+ *  its page keeps a manual order and `sort` (the edit, else the record's
+ *  value) is empty. Accept waits for one, because with no Sort the listing
+ *  would show at the very top (Tracks @ XLab did, until 28 Oct 2026). */
+export function needsPlace(
+  type: string,
+  schema: readonly { name: string; type: string }[],
+  sort: unknown
+): boolean {
+  return type === 'Add' && keepsOrder(schema) && sortValue(sort) === null
+}
+
+/** What Accept says when an addition has no place yet. */
+export const NO_PLACE =
+  'Pick its position on the page first: with no Sort it would show at the very top.'
+
 /** The slot (0 = top) a listing with this Sort takes among `order`: after
  *  every listing with a lower Sort and every one with none (Airtable puts
  *  those first), before the rest. A tie goes first, because accepting moves
@@ -27,6 +51,20 @@ export const SORT_FIELD = 'Sort'
 export function slotOf(order: Placed[], sort: number | null): number {
   if (sort === null) return 0
   return order.filter(p => p.sort === null || p.sort < sort).length
+}
+
+/** Where a listing with this Sort sits among its page's published
+ *  listings, as the field list on a change names it (Bryce, 13 Dec 2026:
+ *  "make position appear here"): "#3 of 41". The listing is counted once,
+ *  whether or not the page shows it yet. */
+export function placeText(
+  order: Placed[],
+  record: string,
+  sort: number | null
+): string {
+  const list = order.filter(p => p.id !== record)
+  if (sort === null) return `At the top, with no Sort (of ${list.length + 1})`
+  return `#${slotOf(list, sort) + 1} of ${list.length + 1}`
 }
 
 /** The Sort that puts a new listing at `slot` (0 = top, order.length =

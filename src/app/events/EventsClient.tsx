@@ -8,6 +8,8 @@ import {
   useRef,
   useState,
   useLayoutEffect,
+  type Dispatch,
+  type SetStateAction,
 } from 'react'
 import { useSearchParams } from 'next/navigation'
 import Icon from '@/components/Icon'
@@ -16,11 +18,16 @@ import FeaturedCard from '@/components/FeaturedCard'
 import ContributeButtons from '@/components/ContributeButtons'
 import FilterBar from '@/components/FilterBar'
 import FilterDropdown from '@/components/FilterDropdown'
-import ModeToggle from '@/components/ModeToggle'
+import {
+  APPLICATION_FILTER_OPTIONS,
+  applicationFilterValue,
+} from '@/lib/application-filter'
+import Tabs from '@/components/Tabs'
 import StickyBar, { scrollToAnchor } from '@/components/StickyBar'
 import { EVENT_TYPES, eventTypeColor } from '@/lib/event-types'
 import { selectFeatured, withRandomStandIns } from '@/lib/featured'
-import { trackFilterApply } from '@/lib/analytics'
+import { trackFilterApply, trackFilterRemove } from '@/lib/analytics'
+import { foldForSearch } from '@/lib/search'
 import { gridListings, placementsById } from '@/lib/placements'
 import type { EventListing } from '@/lib/data/events'
 import { bottomMetaFor, eventCardProps, parseISO, titleMetaFor } from './card'
@@ -33,7 +40,6 @@ const SUGGEST_CORRECTION_URL =
 const AIRTABLE_VIEW_URL =
   'https://airtable.com/appF8XfZUGXtfi40E/shrteEg2cClc3x484/tblXbN9swwldwq8f7?viewControls=on'
 
-const applicationOptions = ['Open', 'Closed']
 // Cards show the full Airtable Cost value ("Pay to attend (assistance
 // available)", "Free (cash prize available)", …); the filter collapses
 // them to two groups.
@@ -94,9 +100,11 @@ function emptyStateMessage(
   const noun =
     selectedTypes.length > 0 ? pluralizeTypes(selectedTypes) : 'events'
   const applications =
-    selectedStatus.length === 1
-      ? ` with ${selectedStatus[0].toLowerCase()} applications`
-      : ''
+    selectedStatus.length !== 1
+      ? ''
+      : selectedStatus[0] === 'Not yet open'
+        ? ' with applications not yet open'
+        : ` with ${selectedStatus[0].toLowerCase()} applications`
   return `No results found for ${cost}${noun} ${modeLabel}${applications}. Try adjusting the filters.`
 }
 
@@ -135,9 +143,10 @@ function CitySearch({
     }
   }, [open])
 
-  const normalized = query.trim().toLowerCase()
+  // Folded like the site search: "washington dc" finds "Washington D.C.".
+  const normalized = foldForSearch(query.trim())
   const matches = cities.filter(
-    c => c.toLowerCase().includes(normalized) && !selectedCities.includes(c)
+    c => foldForSearch(c).includes(normalized) && !selectedCities.includes(c)
   )
 
   function selectCity(city: string) {
@@ -377,7 +386,7 @@ export default function EventsClient({ events }: EventsClientProps) {
         if (
           skip !== 'status' &&
           selectedStatus.length > 0 &&
-          !selectedStatus.includes(event.applicationStatus)
+          !selectedStatus.includes(applicationFilterValue(event))
         )
           return false
         if (
@@ -415,7 +424,7 @@ export default function EventsClient({ events }: EventsClientProps) {
 
       return {
         filteredEvents: modeEvents.filter(e => matchesFilters(e)),
-        statusCounts: countBy('status', e => [e.applicationStatus]),
+        statusCounts: countBy('status', e => [applicationFilterValue(e)]),
         typeCounts: countBy('type', e => e.type),
         costCounts: countBy('cost', e => e.cost.map(costGroup)),
       }
@@ -464,11 +473,10 @@ export default function EventsClient({ events }: EventsClientProps) {
   const savedScrollY = useRef<number | null>(null)
   const toggleFilter = (
     value: string,
-    current: string[],
-    setter: (v: string[]) => void
+    setter: Dispatch<SetStateAction<string[]>>
   ) => {
     savedScrollY.current = window.scrollY
-    setter(
+    setter(current =>
       current.includes(value)
         ? current.filter(v => v !== value)
         : [...current, value]
@@ -489,8 +497,8 @@ export default function EventsClient({ events }: EventsClientProps) {
       {/* Sticky so it's always clear which of the two event sets is shown */}
       <div ref={toggleAnchorRef} aria-hidden="true" />
       <StickyBar className="margin-bottom-32px">
-        <ModeToggle
-          mode={mode}
+        <Tabs
+          value={mode}
           onChange={switchMode}
           ariaLabel="Event format"
           tabs={[
@@ -509,7 +517,7 @@ export default function EventsClient({ events }: EventsClientProps) {
       </StickyBar>
 
       {featuredEvents.length > 0 && (
-        <div className="flex flex-wrap gap-56px padding-bottom-80px">
+        <ul role="list" className="flex flex-wrap gap-56px padding-bottom-80px">
           {featuredEvents.map((event, i) => (
             <FeaturedCard
               key={event.id}
@@ -536,7 +544,7 @@ export default function EventsClient({ events }: EventsClientProps) {
               count={featuredEvents.length}
             />
           ))}
-        </div>
+        </ul>
       )}
 
       <div className="width-9-col">
@@ -550,26 +558,29 @@ export default function EventsClient({ events }: EventsClientProps) {
           <FilterDropdown
             trackingPage="Events"
             title="Applications"
-            options={applicationOptions}
+            icon="/images/icons/paper.svg"
+            options={APPLICATION_FILTER_OPTIONS}
             selected={selectedStatus}
             counts={statusCounts}
-            onToggle={v => toggleFilter(v, selectedStatus, setSelectedStatus)}
+            onToggle={v => toggleFilter(v, setSelectedStatus)}
           />
           <FilterDropdown
             trackingPage="Events"
             title="Type"
+            icon="/images/icons/tag.svg"
             options={[...EVENT_TYPES]}
             selected={selectedTypes}
             counts={typeCounts}
-            onToggle={v => toggleFilter(v, selectedTypes, setSelectedTypes)}
+            onToggle={v => toggleFilter(v, setSelectedTypes)}
           />
           <FilterDropdown
             trackingPage="Events"
             title="Cost"
+            icon="/images/icons/money.svg"
             options={costOptions}
             selected={selectedCost}
             counts={costCounts}
-            onToggle={v => toggleFilter(v, selectedCost, setSelectedCost)}
+            onToggle={v => toggleFilter(v, setSelectedCost)}
           />
         </FilterBar>
 
@@ -587,10 +598,15 @@ export default function EventsClient({ events }: EventsClientProps) {
                   prev.includes(city) ? prev : [...prev, city]
                 )
               }}
-              onRemove={city =>
+              onRemove={city => {
+                trackFilterRemove('Events', 'City', city)
                 setSelectedCities(prev => prev.filter(c => c !== city))
-              }
-              onClear={() => setSelectedCities([])}
+              }}
+              onClear={() => {
+                for (const city of selectedCities)
+                  trackFilterRemove('Events', 'City', city)
+                setSelectedCities([])
+              }}
             />
           </div>
         )}
@@ -603,10 +619,10 @@ export default function EventsClient({ events }: EventsClientProps) {
               key={group.key}
               className={i === 0 ? undefined : 'padding-top-32px'}
             >
-              <p className="paragraph-small color-teal-300 padding-bottom-24px">
+              <p className="paragraph-small color-teal-grey-300 padding-bottom-24px">
                 {group.label}
               </p>
-              <div className="collection-list">
+              <ul role="list" className="collection-list">
                 {group.events.map(event => (
                   <ListingCard
                     key={event.id}
@@ -617,11 +633,11 @@ export default function EventsClient({ events }: EventsClientProps) {
                     trackingSource={mode}
                   />
                 ))}
-              </div>
+              </ul>
             </div>
           ))}
           {filteredEvents.length === 0 && (
-            <p className="paragraph-small color-teal-300">
+            <p className="paragraph-small color-teal-grey-300">
               {emptyStateMessage(
                 mode,
                 selectedStatus,

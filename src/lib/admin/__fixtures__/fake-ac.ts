@@ -34,7 +34,34 @@ export const kv: KvState = (g.__fakeNewsletterKv ??= {
   down: false,
 })
 
+/** Files written through the pretend `put` of @vercel/blob (the card data
+ *  stored off the email, newsletter-cards-store.ts), by file name without
+ *  `.json`: the pretend Blob store reads answer from here too. In a test
+ *  file: vi.mock('@vercel/blob', async () => ({
+ *    put: (await import('./__fixtures__/fake-ac')).fakeBlobPut,
+ *  })) and vi.stubEnv('BLOB_READ_WRITE_TOKEN', 'fake-blob-token'). */
+const gb = globalThis as { __fakeBlobFiles?: Map<string, string> }
+export const blobFiles: Map<string, string> = (gb.__fakeBlobFiles ??= new Map())
+
+export async function fakeBlobPut(
+  pathname: string,
+  body: string,
+  opts?: { allowOverwrite?: boolean }
+): Promise<{ url: string }> {
+  const id = pathname
+    .split('/')
+    .pop()!
+    .replace(/\.json$/, '')
+  if (blobFiles.has(id) && opts?.allowOverwrite === false)
+    throw new Error('Vercel Blob: This blob already exists')
+  blobFiles.set(id, body)
+  return {
+    url: `https://vfnmdozpctvdobh7.public.blob.vercel-storage.com/${pathname}`,
+  }
+}
+
 export function resetKv() {
+  blobFiles.clear()
   kv.data.clear()
   kv.expiry.clear()
   kv.zsets.clear()
@@ -87,8 +114,9 @@ export class FakeRedis {
         })
         return p
       },
-      hgetall: () => {
-        ops.push(() => null)
+      // Click counts a test put in kv.data under their key; none otherwise.
+      hgetall: (key: string) => {
+        ops.push(() => (kvHas(key) ? kv.data.get(key) : null))
         return p
       },
       exec: async () => {
@@ -144,7 +172,9 @@ export function buildEmail(
       fields: [
         ['title', '', 'The Big Tent'],
         ['m0', 'pin', 'San Francisco, USA'],
-        ['m1', 'calendar', '20–21 November'],
+        // A year far ahead: without one the date takes the nearest year, so it
+        // "passes" on the day and the date check blocks every send in the tests.
+        ['m1', 'calendar', '20–21 November 2099'],
         ['desc', '', 'AI safety convention for the whole community.'],
       ],
     },
@@ -200,6 +230,44 @@ export function buildEmail(
       opts.text ??
       manifest.text.map(s => s.t).join('') +
         `https://aisafety.com/api/nl/${LINK_LIST}/0\n`,
+  }
+}
+
+/** An Updates issue, the shape ~/Newsletter/updates.py writes: the
+ *  headline as the <title> (the email's subject), an intro, a section
+ *  heading, a box per item (title, description) and a closing paragraph in
+ *  the body cell, the footer between the web:hide markers, a counted link.
+ *  No cards and no card manifest. */
+export const UPDATES_SUBJECT = 'New chatbot and a redesigned Funding page'
+
+export function buildUpdatesEmail(
+  opts: { subject?: string; body?: string } = {}
+): { html: string; text: string } {
+  const subject = opts.subject ?? UPDATES_SUBJECT
+  const link = `https://aisafety.com/api/nl/${LINK_LIST}/0`
+  const body =
+    `<!DOCTYPE html><html><head><title>${subject.replace(/&/g, '&amp;')}</title><style>a{color:inherit}</style></head><body>` +
+    '<div style="display:none;max-height:0;">This newsletter goes out when something new launches.&nbsp;&zwnj;</div>' +
+    '<table><tr><td class="mast"><h1 class="h1">Updates</h1></td></tr>' +
+    '<tr><td class="inner" style="padding:0 32px 40px;">\n' +
+    `  <p style="margin:16px 0 0;">This newsletter goes out when something new launches on <a style="color:#a6dad9;" href="${link}">AISafety.com</a>. Probably a few times a year.</p>\n\n` +
+    '  <div style="margin:40px 0 16px;font-size:22px;">New features</div>\n' +
+    '<table width="100%" role="presentation" style="margin-bottom:16px;">\n' +
+    `  <tr><td bgcolor="#04292a" class="card" style="padding:40px;"><div style="margin:0 0 12px;"><a href="${link}" style="color:#ffffff;">A chatbot</a></div><div style="font-size:15px;">Ask it anything about the field, with <a href="https://example.org/more">a link inside</a>.</div></td></tr>\n` +
+    '</table>\n' +
+    '<table width="100%" role="presentation" style="margin-bottom:16px;">\n' +
+    '  <tr><td bgcolor="#04292a" class="card" style="padding:40px;"><div style="margin:0 0 12px;">Faster pages</div><div style="font-size:15px;">A change with no page of its own.</div></td></tr>\n' +
+    `</table>${opts.body ?? ''}<p style="margin:8px 0 16px;">Reply to this email with any feedback.</p>\n\n` +
+    '<!--web:hide--><div style="margin-top:24px;border-top:1px solid #1c3334;"></div>\n' +
+    '<div><a href="%UNSUBSCRIBELINK%">Unsubscribe</a> · <a href="https://aisafety.com/newsletter#k=%MANAGE_KEY%">Manage subscriptions</a> · <a href="https://aisafety.com/newsletter/updates/issue-5-2026">View in browser</a></div>\n' +
+    '<div>%SENDER-INFO-SINGLELINE%</div><!--/web:hide-->\n' +
+    '</td></tr></table>\n</body></html>'
+  return {
+    html: `<!--aisafety-issue:${digest(body)}-->${body}`,
+    text:
+      `${subject.toUpperCase()}\nAISafety.com Updates · Issue #5, 2026\n\n` +
+      `* A chatbot\n  Ask it anything about the field.\n  ${link}\n\n` +
+      'Unsubscribe: %UNSUBSCRIBELINK%\n%SENDER-INFO-SINGLELINE%\n',
   }
 }
 
@@ -270,6 +338,12 @@ export interface Camp {
   unsubscribes: string
   uniqueopens: string
   verified_unique_opens: string
+  /** 'split' for a subject line A/B test, with its split settings and
+   *  every message (msg is the first). */
+  type?: string
+  split_type?: string
+  split_content?: string
+  msgs?: string[]
 }
 
 export interface Msg {
@@ -321,9 +395,19 @@ export interface AcOptions {
   startsBeforeDelete?: boolean
   /** v1 campaign_report_unsubscription_totals per campaign. */
   spamComplaints?: Record<string, string>
+  /** v1 campaign_report_unsubscription_totals has nothing to say for these
+   *  campaign ids (result_code 0). */
+  reportFails?: string[]
   /** Reading back a campaign the approval just created answers with this
    *  HTTP status (the read back fails). */
   readbackStatus?: number
+  /** How AC stores a new campaign's type and split settings, whatever was
+   *  asked (an A/B test that comes back wrong). */
+  createdSplit?: { type?: string; split_type?: string; split_content?: string }
+  /** v1 message_add refuses. */
+  messageAddFails?: boolean
+  /** A PUT of a message keeps its old subject, whatever was asked. */
+  subjectPutIgnored?: boolean
 }
 
 export function camp(p: Partial<Camp> & { id: string; name: string }): Camp {
@@ -399,6 +483,9 @@ export function makeAC(opts: AcOptions = {}) {
   const segmentRows = new Map<string, string>()
   let nextId = 201
   let nextRow = 9
+  let nextMsgId = 501
+  /** Messages made with v1 message_add (an A/B test's halves). */
+  const addedMsgs: string[] = []
   const creates: string[] = []
   const calls: Call[] = []
   /** What the admin mail script was asked to send. */
@@ -421,7 +508,7 @@ export function makeAC(opts: AcOptions = {}) {
         .split('/')
         .pop()!
         .replace(/\.json$/, '')
-      const b = blob[id]
+      const b = blob[id] ?? blobFiles.get(id)
       if (b === undefined) return new Response('not found', { status: 404 })
       if (typeof b === 'number') return new Response('x', { status: b })
       if (typeof b === 'string') return new Response(b)
@@ -442,7 +529,10 @@ export function makeAC(opts: AcOptions = {}) {
         const list = [...form.keys()]
           .find(k => k.startsWith('p['))!
           .slice(2, -1)
-        const msg = [...form.keys()].find(k => k.startsWith('m['))!.slice(2, -1)
+        const allMsgs = [...form.keys()]
+          .filter(k => k.startsWith('m['))
+          .map(k => k.slice(2, -1))
+        const msg = allMsgs[0]
         let segmentid = '0'
         const asked = form.get('segmentid')
         if (asked && (opts.createdSegment ?? 'row') !== '0') {
@@ -467,12 +557,47 @@ export function makeAC(opts: AcOptions = {}) {
             tracklinks: opts.createdTracking ?? form.get('tracklinks')!,
             tracklinksanalytics: String(form.get('tracklinksanalytics')),
             segmentid,
+            type: opts.createdSplit?.type ?? form.get('type') ?? 'single',
+            ...(form.get('split_type') != null || opts.createdSplit
+              ? {
+                  split_type:
+                    opts.createdSplit?.split_type ??
+                    form.get('split_type') ??
+                    'even',
+                  split_content:
+                    opts.createdSplit?.split_content ??
+                    form.get('split_content') ??
+                    '0',
+                }
+              : {}),
+            msgs: allMsgs,
           })
         )
         creates.push(id)
         if (errSeq.shift())
           return new Response('<html>502 Bad Gateway</html>', { status: 502 })
         return j({ result_code: 1, id })
+      }
+      if (action === 'message_add') {
+        if (opts.messageAddFails)
+          return j({ result_code: 0, result_message: 'temporary failure' })
+        const id = String(nextMsgId++)
+        msgs.set(id, {
+          id,
+          subject: form.get('subject') ?? '',
+          fromemail: form.get('fromemail') ?? '',
+          fromname: form.get('fromname') ?? '',
+          reply2: form.get('reply2') ?? '',
+          // AC decodes &amp; one level when it stores HTML.
+          html: (form.get('html') ?? '').replace(/&amp;/g, '&'),
+          text: form.get('text') ?? '',
+        })
+        addedMsgs.push(id)
+        return j({ result_code: 1, id })
+      }
+      if (action === 'message_delete') {
+        const had = msgs.delete(form.get('id') ?? '')
+        return j({ result_code: had ? 1 : 0 })
       }
       if (action === 'campaign_delete') {
         if (opts.deleteFails)
@@ -484,7 +609,8 @@ export function makeAC(opts: AcOptions = {}) {
       if (action === 'campaign_report_unsubscription_totals') {
         const id = url.searchParams.get('campaignid') ?? ''
         const c = camps.find(x => x.id === id)
-        if (!c) return j({ result_code: 0, result_message: 'Failed' })
+        if (!c || opts.reportFails?.includes(id))
+          return j({ result_code: 0, result_message: 'Failed' })
         return j({
           result_code: 1,
           total_amt: c.send_amt,
@@ -535,17 +661,25 @@ export function makeAC(opts: AcOptions = {}) {
     m = /^messages\/(\d+)$/.exec(p)
     if (m && method === 'PUT') {
       const body = JSON.parse(String(init?.body)) as {
-        message: { html: string; text: string }
+        message: { html: string; text: string; subject?: string }
       }
       const msg = msgs.get(m[1])!
       msg.html = body.message.html
       msg.text = body.message.text
+      // A highlights subject is saved with the email (newsletter-subject.ts).
+      if (typeof body.message.subject === 'string')
+        msg.subject = opts.subjectPutIgnored
+          ? msg.subject
+          : body.message.subject
       return j({ message: msg })
     }
     if (p === 'campaigns') {
       const sorted = [...camps].sort((a, b) => Number(b.id) - Number(a.id))
+      // A page, as ActiveCampaign gives them: `limit` from `offset`.
+      const offset = Number(url.searchParams.get('offset') ?? 0)
+      const limit = Number(url.searchParams.get('limit') ?? sorted.length)
       return j({
-        campaigns: sorted.map(c => ({ ...c })),
+        campaigns: sorted.slice(offset, offset + limit).map(c => ({ ...c })),
         meta: { total: String(opts.totalCampaigns ?? camps.length) },
       })
     }
@@ -567,7 +701,11 @@ export function makeAC(opts: AcOptions = {}) {
     if (m) {
       const c = camps.find(x => x.id === m![1])
       return c
-        ? j({ campaignMessages: [{ messageid: c.msg }] })
+        ? j({
+            campaignMessages: (c.msgs ?? [c.msg]).map(id => ({
+              messageid: id,
+            })),
+          })
         : j({ message: 'nf' }, 404)
     }
     m = /^messages\/(\d+)$/.exec(p)
@@ -660,7 +798,16 @@ export function makeAC(opts: AcOptions = {}) {
     }
     return j({ message: 'unhandled ' + p }, 500)
   }
-  return { fetchMock, creates, camps, calls, msgs, mails, segmentRows }
+  return {
+    fetchMock,
+    creates,
+    camps,
+    calls,
+    msgs,
+    addedMsgs,
+    mails,
+    segmentRows,
+  }
 }
 
 /* ─── The module under test, fresh each time ───────────────────────────── */

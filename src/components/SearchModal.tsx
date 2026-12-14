@@ -1,9 +1,11 @@
 'use client'
 
-import Image from 'next/image'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import Button from '@/components/Button'
 import Icon from '@/components/Icon'
+import ListingLogo from '@/components/ListingLogo'
+import Pill from '@/components/Pill'
 import { trackSearchClick, trackSearchQuery } from '@/lib/analytics'
 import type { SearchEntry, SearchType } from '@/lib/data/search-index'
 import {
@@ -13,10 +15,12 @@ import {
   TYPE_PATH,
   countsByType,
   groupByType,
+  matchedFormerName,
   search,
   type LoadState,
 } from '@/lib/search'
 import styles from './SearchModal.module.css'
+import { withUtm } from '@/lib/utm'
 
 interface SearchModalProps {
   open: boolean
@@ -189,7 +193,7 @@ export default function SearchModal({
               link.click()
             }
           } else {
-            window.location.href = target.url
+            window.location.href = withUtm(target.url, 'Search')
           }
         }
       } else if (
@@ -240,7 +244,9 @@ export default function SearchModal({
       aria-modal="true"
       aria-label="Search AISafety.com"
     >
-      <div className={`${styles.modal} drop-shadow-dark flex flex-col`}>
+      <div
+        className={`${styles.modal} border-plus-fill drop-shadow-dark flex flex-col`}
+      >
         <div
           className={`${styles['input-row']} flex items-center gap-12px padding-top-16px padding-bottom-16px padding-left-24px padding-right-24px`}
         >
@@ -248,7 +254,7 @@ export default function SearchModal({
           {activeType && (
             <button
               type="button"
-              className={`${styles['filter-chip']} paragraph-xs-bold inline-flex items-center gap-8px padding-top-4px padding-bottom-4px padding-left-12px padding-right-8px`}
+              className={`${styles['filter-chip']} paragraph-xs-bold color-teal-900 inline-flex items-center gap-8px padding-top-4px padding-bottom-4px padding-left-12px padding-right-8px`}
               onClick={() => setActiveType(null)}
               aria-label={`Remove ${TYPE_LABEL[activeType]} filter`}
             >
@@ -277,7 +283,7 @@ export default function SearchModal({
           <button
             type="button"
             onClick={onClose}
-            className={`${styles['shortcut-hint']} paragraph-xs color-teal-400`}
+            className={`${styles['shortcut-hint']} paragraph-xs color-teal-grey-300`}
             aria-label="Close search"
           >
             <span className={styles['shortcut-hint-esc']}>esc</span>
@@ -295,79 +301,44 @@ export default function SearchModal({
             <div
               className={`${styles.empty} flex flex-col items-center gap-16px padding-top-32px padding-bottom-32px padding-left-24px padding-right-24px`}
             >
-              <p className="paragraph-small color-teal-400">
+              <p className="paragraph-small color-teal-grey-300">
                 Search is temporarily unavailable.
               </p>
-              <button
-                type="button"
-                onClick={onRetry}
-                className="button-secondary"
-              >
+              <Button variant="clear-border" onClick={onRetry}>
                 Try again
-              </button>
+              </Button>
             </div>
           )}
 
           {showBrowseGrid && (
             <div className={styles['browse-grid']}>
               {BROWSE_TYPES.map(type => {
-                const icon = TYPE_ICON[type]
                 const count = counts.get(type) ?? 0
                 return (
-                  <button
+                  <Pill
                     key={type}
-                    type="button"
+                    icon={TYPE_ICON[type] ?? undefined}
+                    count={count}
+                    fullWidth
+                    variant="teal-alt"
                     onClick={() => setActiveType(type)}
-                    className={`${styles['browse-card']} flex items-center gap-12px padding-top-8px padding-bottom-8px padding-left-8px padding-right-12px cursor-pointer`}
                     disabled={count === 0}
                   >
-                    <div
-                      className={`${styles['browse-card-icon']} drop-shadow-light flex items-center justify-center`}
-                    >
-                      {icon && (
-                        <Icon
-                          src={icon}
-                          size={16}
-                          className="color-teal-bright-800"
-                        />
-                      )}
-                    </div>
-                    <span
-                      className={`${styles['browse-card-title']} paragraph-small-bold`}
-                    >
-                      {TYPE_LABEL[type]}
-                    </span>
-                    {count > 0 && (
-                      <span
-                        className={`${styles['browse-card-count']} paragraph-xs-bold`}
-                      >
-                        {count}
-                      </span>
-                    )}
-                  </button>
+                    {TYPE_LABEL[type]}
+                  </Pill>
                 )
               })}
-              {/* The donation guide has no records to filter, so its card
+              {/* The donation guide has no records to filter, so its pill
                   links straight to the page instead of scoping the search. */}
-              <a
+              <Pill
+                as="a"
                 href="/donation-guide"
-                className={`${styles['browse-card']} flex items-center gap-12px padding-top-8px padding-bottom-8px padding-left-8px padding-right-12px cursor-pointer`}
+                icon="/images/icons/heart.svg"
+                fullWidth
+                variant="teal-alt"
               >
-                <div
-                  className={`${styles['browse-card-icon']} drop-shadow-light flex items-center justify-center`}
-                >
-                  <Icon
-                    src="/images/icons/heart.svg"
-                    size={16}
-                    className="color-teal-300"
-                  />
-                </div>
-                <span
-                  className={`${styles['browse-card-title']} paragraph-small-bold`}
-                >
-                  Donation guide
-                </span>
-              </a>
+                Donation guide
+              </Pill>
             </div>
           )}
 
@@ -375,7 +346,11 @@ export default function SearchModal({
             <div
               className={`${styles.empty} padding-top-32px padding-bottom-32px padding-left-24px padding-right-24px`}
             >
-              <p className="paragraph-small color-teal-400">
+              {/* data-rr-mask: hidden in session recordings. */}
+              <p
+                className="paragraph-small color-teal-grey-300"
+                data-rr-mask=""
+              >
                 {activeType
                   ? `No ${TYPE_LABEL[activeType].toLowerCase()} match “${query}”.`
                   : `No results for “${query}”.`}
@@ -402,12 +377,17 @@ export default function SearchModal({
               {items.map(entry => {
                 const flatIndex = results.indexOf(entry)
                 const isExternal = /^https?:|^mailto:/i.test(entry.url)
-                const showSubtitle = !!entry.subtitle
+                // Found by the name it had before a rebrand: say so, in
+                // place of the usual second line, so the new name makes sense.
+                const formerName = matchedFormerName(entry, query)
+                const subtitle = formerName
+                  ? `Formerly ${formerName}`
+                  : entry.subtitle
                 return (
                   <a
                     key={`${entry.type}-${entry.title}-${flatIndex}`}
                     data-result-index={flatIndex}
-                    href={entry.url}
+                    href={withUtm(entry.url, 'Search')}
                     target={isExternal ? '_blank' : undefined}
                     rel={isExternal ? 'noopener noreferrer' : undefined}
                     onClick={() => {
@@ -429,23 +409,27 @@ export default function SearchModal({
                       flatIndex === activeIndex ? styles['result-active'] : ''
                     } flex items-start gap-12px padding-top-12px padding-bottom-12px padding-left-12px padding-right-12px cursor-pointer`}
                   >
-                    <ResultIcon entry={entry} />
+                    <ListingLogo
+                      title={entry.title}
+                      logo={entry.logo}
+                      page={entry.type === 'page'}
+                    />
                     <div className={styles['result-body']}>
                       <p
                         className={`${styles['result-title']} paragraph-small-bold`}
                       >
                         {entry.title}
                       </p>
-                      {showSubtitle && (
+                      {subtitle && (
                         <p
                           className={`${styles['result-subtitle']} paragraph-xs-bold`}
                         >
-                          {entry.subtitle}
+                          {subtitle}
                         </p>
                       )}
                       {entry.description && (
                         <p
-                          className={`${styles['result-description']} paragraph-xs color-teal-300 margin-top-4px`}
+                          className={`${styles['result-description']} paragraph-xs color-teal-grey-300 margin-top-4px`}
                         >
                           {entry.description}
                         </p>
@@ -470,58 +454,12 @@ export default function SearchModal({
   )
 }
 
-function ResultIcon({ entry }: { entry: SearchEntry }) {
-  const [errored, setErrored] = useState(false)
-
-  if (entry.type === 'page' && entry.logo) {
-    return (
-      <div
-        className={`${styles['result-icon']} ${styles['result-icon-page']} drop-shadow-light flex items-center justify-center`}
-      >
-        <Icon src={entry.logo} size={16} className="color-teal-bright-800" />
-      </div>
-    )
-  }
-
-  if (entry.logo && !errored) {
-    return (
-      <div
-        className={`${styles['result-icon']} ${styles['result-icon-logo']} flex items-center justify-center`}
-      >
-        <Image
-          src={entry.logo}
-          alt=""
-          width={40}
-          height={40}
-          onError={() => setErrored(true)}
-          unoptimized={!entry.logo.startsWith('/')}
-        />
-      </div>
-    )
-  }
-
-  const initials = entry.title
-    .split(/\s+/)
-    .slice(0, 2)
-    .map(w => w[0])
-    .join('')
-    .toUpperCase()
-
-  return (
-    <div
-      className={`${styles['result-icon']} ${styles['result-icon-initials']} paragraph-xs-bold flex items-center justify-center`}
-    >
-      {initials}
-    </div>
-  )
-}
-
 function SearchIcon() {
   return (
     <Icon
       src="/images/icons/search.svg"
       size={16}
-      className={`${styles['input-icon']} color-teal-400`}
+      className={`${styles['input-icon']} color-teal-grey-300`}
     />
   )
 }

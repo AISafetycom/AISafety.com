@@ -20,23 +20,46 @@
 .badge {
   font-size: 11px;
   font-weight: 600;
-  color: var(--teal-900);
-  background-color: var(--bright-teal-300);
+  color: var(--teal-grey-900);
+  background-color: var(--teal-300);
   padding: 3px 8px;
   border-radius: 999px;
 }
 
+/* A saved copy on show while the server reads the latest events (page.tsx):
+   muted, and breathing gently until the live figures replace it. */
+.badgeUpdating {
+  color: var(--teal-grey-300);
+  background-color: var(--teal-grey-800);
+  animation: updatingPulse 1.2s ease-in-out infinite alternate;
+}
+
+@keyframes updatingPulse {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.5;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .badgeUpdating {
+    animation: none;
+  }
+}
+
 .total {
   font-size: 12px;
-  color: var(--teal-300);
+  color: var(--teal-grey-300);
 }
 
 /* How far back the stored data reaches, shown when the selected range extends
  * beyond it. Dotted underline signals the tooltip carrying the full story. */
 .coverage {
   font-size: 12px;
-  color: var(--teal-300);
-  border-bottom: 1px dotted var(--teal-500);
+  color: var(--teal-grey-300);
+  border-bottom: 1px dotted var(--teal-grey-500);
   cursor: help;
 }
 
@@ -54,9 +77,11 @@
   border-radius: 8px;
 }
 
+/* minmax(0, …) so a wide table scrolls inside its panel rather than
+   stretching the column. */
 .grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 20px;
   align-items: start;
   margin-bottom: 20px;
@@ -64,16 +89,36 @@
 
 @media (max-width: 991px) {
   .grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* On a phone a table scrolls sideways before a name gets this narrow,
+     and headings like "% of visitors" wrap so the figures fit beside it. */
+  .nameCell {
+    min-width: 128px;
+  }
+
+  .table th {
+    white-space: normal;
   }
 }
 
 .panel {
-  background-color: var(--teal-850);
-  border: 1px solid var(--teal-800);
+  background-color: var(--teal-grey-850);
+  border: 1px solid var(--teal-grey-800);
   border-radius: 10px;
   padding: 20px;
   margin-bottom: 20px;
+}
+
+/* A panel about something else (site visitors beside job clicks). */
+.panelBlue {
+  background-color: color-mix(
+    in srgb,
+    var(--blue-300) 7%,
+    var(--teal-grey-850)
+  );
+  border-color: color-mix(in srgb, var(--blue-300) 30%, var(--teal-grey-800));
 }
 
 .panelTitle {
@@ -89,18 +134,22 @@
   font-size: 13px;
 }
 
+.tableScroll {
+  overflow-x: auto;
+}
+
 .table th {
   text-align: left;
   font-size: 12px;
   font-weight: 600;
-  color: var(--teal-400);
+  color: var(--teal-grey-300);
   padding: 6px 8px;
-  border-bottom: 1px solid var(--teal-800);
+  border-bottom: 1px solid var(--teal-grey-800);
 }
 
 .table td {
   padding: 8px;
-  border-bottom: 1px solid var(--teal-800);
+  border-bottom: 1px solid var(--teal-grey-800);
   vertical-align: top;
 }
 
@@ -111,7 +160,11 @@
 /* Every other body row gets a faint tint so wide rows are easier to track.
    The show-more button row is a control, not data, so it stays untinted. */
 .table tbody tr:nth-child(even):not(.showMoreRow) {
-  background-color: color-mix(in srgb, var(--teal-850) 60%, var(--teal-800));
+  background-color: color-mix(
+    in srgb,
+    var(--teal-grey-850) 60%,
+    var(--teal-grey-800)
+  );
 }
 
 .nameCell {
@@ -127,7 +180,7 @@
 
 .numCol {
   text-align: right;
-  color: var(--bright-teal-300);
+  color: var(--teal-300);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -152,7 +205,7 @@
 /* Per-row share of the chart total — a secondary, dimmer column. */
 .pctCol {
   text-align: right;
-  color: var(--teal-400);
+  color: var(--teal-grey-300);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   width: 1%;
@@ -169,7 +222,7 @@
 }
 
 .totalLabel {
-  color: var(--teal-300);
+  color: var(--teal-grey-300);
 }
 
 /* Listing placement on the /funding page (F1/F2 featured, then 1, 2, 3…). */
@@ -177,7 +230,7 @@
   width: 1%;
   white-space: nowrap;
   text-align: right;
-  color: var(--teal-400);
+  color: var(--teal-grey-300);
   font-variant-numeric: tabular-nums;
 }
 
@@ -190,13 +243,13 @@
 }
 
 .rankFeatured {
-  color: var(--bright-teal-300);
+  color: var(--teal-300);
   font-weight: 600;
 }
 
 .dim {
   font-size: 13px;
-  color: var(--teal-400);
+  color: var(--teal-grey-300);
 }
 
 /* "Show more" row: a full-width button under a truncated listing table. */
@@ -210,9 +263,9 @@
   padding: 6px 16px;
   font-size: 13px;
   font-family: inherit;
-  color: var(--teal-300);
+  color: var(--teal-grey-300);
   background-color: transparent;
-  border: 1px solid var(--teal-800);
+  border: 1px solid var(--teal-grey-800);
   border-radius: 6px;
   cursor: pointer;
   transition:
@@ -222,7 +275,7 @@
 
 .showMoreBtn:hover {
   color: var(--white);
-  background-color: var(--teal-800);
+  background-color: var(--teal-grey-800);
 }
 
 /* Sortable column headers: the header text is a button, styled to read
@@ -253,7 +306,7 @@
   margin-top: 12px;
   font-size: 11px;
   line-height: 1.5;
-  color: var(--teal-400);
+  color: var(--teal-grey-300);
 }
 
 /* ─── Unique / total click toggle ─────────────────────────────────────── */
@@ -267,7 +320,7 @@
 }
 
 .clickToggleLabel {
-  color: var(--teal-400);
+  color: var(--teal-grey-300);
   margin-right: 2px;
 }
 
@@ -275,9 +328,9 @@
 .clickToggleBtn {
   padding: 3px 10px;
   font-size: 12px;
-  color: var(--teal-300);
+  color: var(--teal-grey-300);
   background-color: transparent;
-  border: 1px solid var(--teal-800);
+  border: 1px solid var(--teal-grey-800);
   border-radius: 999px;
   text-decoration: none;
   transition:
@@ -287,14 +340,14 @@
 
 .clickToggleBtn:hover {
   color: var(--white);
-  background-color: var(--teal-800);
+  background-color: var(--teal-grey-800);
 }
 
 .clickToggleBtnActive,
 .clickToggleBtnActive:hover {
-  color: var(--teal-900);
-  background-color: var(--bright-teal-300);
-  border-color: var(--bright-teal-300);
+  color: var(--teal-grey-900);
+  background-color: var(--teal-300);
+  border-color: var(--teal-300);
 }
 
 /* ─── Exclude-my-activity control (in the header meta row) ─────────────── */
@@ -307,13 +360,13 @@
 }
 
 .excludeMetaOn {
-  color: var(--bright-teal-300);
+  color: var(--teal-300);
 }
 
 .excludeLink {
   padding: 0;
   font: inherit;
-  color: var(--teal-400);
+  color: var(--teal-grey-300);
   background: none;
   border: none;
   text-decoration: underline;
@@ -340,7 +393,7 @@
 }
 
 .sourceSplitLabel {
-  color: var(--teal-400);
+  color: var(--teal-grey-300);
   font-weight: 600;
 }
 
@@ -349,13 +402,13 @@
   align-items: baseline;
   gap: 6px;
   padding: 4px 10px;
-  background-color: var(--teal-900);
-  border: 1px solid var(--teal-800);
+  background-color: var(--teal-grey-900);
+  border: 1px solid var(--teal-grey-800);
   border-radius: 6px;
 }
 
 .sourceStatName {
-  color: var(--teal-300);
+  color: var(--teal-grey-300);
 }
 
 .sourceStatCount {
@@ -365,7 +418,7 @@
 }
 
 .sourceStatPct {
-  color: var(--teal-400);
+  color: var(--teal-grey-300);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
@@ -378,20 +431,20 @@
 }
 
 .sourceStatLink:hover {
-  background-color: var(--teal-800);
+  background-color: var(--teal-grey-800);
 }
 
 .sourceStatActive,
 .sourceStatActive:hover {
-  background-color: var(--bright-teal-300);
-  border-color: var(--bright-teal-300);
+  background-color: var(--teal-300);
+  border-color: var(--teal-300);
 }
 
 /* On the active (light) pill, recolor every part for contrast. */
 .sourceStatActive .sourceStatName,
 .sourceStatActive .sourceStatCount,
 .sourceStatActive .sourceStatPct {
-  color: var(--teal-900);
+  color: var(--teal-grey-900);
 }
 
 /* ─── Per-page drill-down ─────────────────────────────────────────────── */
@@ -423,9 +476,9 @@
   /* Symmetric by default so text-only tabs (e.g. Home) stay centered. */
   padding: 5px 12px;
   font-size: 13px;
-  color: var(--teal-300);
+  color: var(--teal-grey-300);
   background-color: transparent;
-  border: 1px solid var(--teal-800);
+  border: 1px solid var(--teal-grey-800);
   border-radius: 6px;
   text-decoration: none;
   white-space: nowrap;
@@ -454,23 +507,23 @@
 
 .pageTab:hover {
   color: var(--white);
-  background-color: var(--teal-800);
+  background-color: var(--teal-grey-800);
 }
 
 .pageTabActive,
 .pageTabActive:hover {
-  color: var(--teal-900);
-  background-color: var(--bright-teal-300);
-  border-color: var(--bright-teal-300);
+  color: var(--teal-grey-900);
+  background-color: var(--teal-300);
+  border-color: var(--teal-300);
 }
 
 .empty {
-  background-color: var(--teal-850);
-  border: 1px solid var(--teal-800);
+  background-color: var(--teal-grey-850);
+  border: 1px solid var(--teal-grey-800);
   border-radius: 10px;
   padding: 28px;
   font-size: 14px;
-  color: var(--teal-300);
+  color: var(--teal-grey-300);
   line-height: 1.5;
 }
 
@@ -487,7 +540,7 @@
   align-items: center;
   gap: 12px;
   padding: 8px 0;
-  border-bottom: 1px solid var(--teal-800);
+  border-bottom: 1px solid var(--teal-grey-800);
   font-size: 13px;
 }
 
@@ -496,7 +549,7 @@
 }
 
 .recentTime {
-  color: var(--teal-400);
+  color: var(--teal-grey-300);
   font-size: 12px;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
@@ -504,8 +557,8 @@
 
 .pill {
   font-size: 11px;
-  color: var(--bright-teal-300);
-  border: 1px solid var(--teal-700);
+  color: var(--teal-300);
+  border: 1px solid var(--teal-grey-700);
   padding: 2px 8px;
   border-radius: 999px;
   white-space: nowrap;
@@ -531,7 +584,7 @@
 }
 
 .recentUrl {
-  color: var(--teal-300);
+  color: var(--teal-grey-300);
   font-size: 12px;
   text-decoration: none;
   white-space: nowrap;
@@ -577,7 +630,7 @@
 
 .logoFallback {
   display: inline-block;
-  background-color: var(--teal-800);
+  background-color: var(--teal-grey-800);
 }
 
 /* ─── Date-range picker ───────────────────────────────────────────────── */
@@ -592,6 +645,7 @@
 
 .presets {
   display: flex;
+  flex-wrap: wrap;
   gap: 4px;
 }
 
@@ -601,10 +655,12 @@
   padding: 3px 10px;
   font-size: 12px;
   font-family: inherit;
-  color: var(--teal-300);
+  color: var(--teal-grey-300);
   background-color: transparent;
-  border: 1px solid var(--teal-800);
+  border: 1px solid var(--teal-grey-800);
   border-radius: 999px;
+  text-decoration: none;
+  white-space: nowrap;
   cursor: pointer;
   transition:
     color var(--hover-transition),
@@ -613,18 +669,19 @@
 
 .presetBtn:hover {
   color: var(--white);
-  background-color: var(--teal-800);
+  background-color: var(--teal-grey-800);
 }
 
 .presetBtnActive,
 .presetBtnActive:hover {
-  color: var(--teal-900);
-  background-color: var(--bright-teal-300);
-  border-color: var(--bright-teal-300);
+  color: var(--teal-grey-900);
+  background-color: var(--teal-300);
+  border-color: var(--teal-300);
 }
 
 .custom {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }
@@ -635,19 +692,19 @@
   font-size: 12px;
   font-family: inherit;
   color: var(--white);
-  background-color: var(--teal-900);
-  border: 1px solid var(--teal-800);
+  background-color: var(--teal-grey-900);
+  border: 1px solid var(--teal-grey-800);
   border-radius: 999px;
   color-scheme: dark;
 }
 
 .dateInput:focus {
   outline: none;
-  border-color: var(--teal-500);
+  border-color: var(--teal-grey-500);
 }
 
 .rangeDash {
-  color: var(--teal-400);
+  color: var(--teal-grey-300);
   font-size: 12px;
 }
 
@@ -657,15 +714,15 @@
   font-size: 12px;
   font-weight: 600;
   font-family: inherit;
-  color: var(--teal-900);
-  background-color: var(--bright-teal-300);
+  color: var(--teal-grey-900);
+  background-color: var(--teal-300);
   border: none;
   border-radius: 999px;
   cursor: pointer;
 }
 
 .applyBtn:hover:not(:disabled) {
-  background-color: var(--bright-teal-500);
+  background-color: var(--teal-400);
 }
 
 .applyBtn:disabled {
@@ -700,8 +757,8 @@
   min-width: 120px;
   padding: 16px;
   text-align: center;
-  background-color: var(--teal-900);
-  border: 1px solid var(--teal-800);
+  background-color: var(--teal-grey-900);
+  border: 1px solid var(--teal-grey-800);
   border-radius: 8px;
 }
 
@@ -709,14 +766,14 @@
   font-size: 28px;
   font-weight: 600;
   line-height: 1.1;
-  color: var(--bright-teal-300);
+  color: var(--teal-300);
   font-variant-numeric: tabular-nums;
 }
 
 .funnelLabel {
   margin-top: 6px;
   font-size: 12px;
-  color: var(--teal-300);
+  color: var(--teal-grey-300);
 }
 
 .funnelArrow {
@@ -730,12 +787,12 @@
 
 .funnelArrowGlyph {
   font-size: 16px;
-  color: var(--teal-500);
+  color: var(--teal-grey-500);
 }
 
 .funnelPct {
   font-size: 11px;
-  color: var(--teal-400);
+  color: var(--teal-grey-300);
   font-variant-numeric: tabular-nums;
 }
 
@@ -743,34 +800,37 @@
 /* New figures take a moment to work out, so a click shows at once: the
    clicked tab or pill lights up (PendingMark gives it a data-pending child
    while its page loads), the one it replaces steps back, and the figures
-   below fade until the new ones arrive. The date presets do the same in
-   DateRangePicker. The fade waits a beat so quick loads don't flicker. */
+   below fade until the new ones arrive. The date presets do the same, and
+   DateRangePicker's custom range. The fade waits a beat so quick loads don't
+   flicker; a preloaded view arrives before it starts. */
 .dashboard:has([data-pending]) :is(.panel, .empty) {
   opacity: 0.45;
   transition: opacity 0.2s 0.15s;
 }
 
 .pageTabs:has([data-pending]) .pageTabActive,
-.clickToggle:has([data-pending]) .clickToggleBtnActive {
-  color: var(--teal-300);
+.clickToggle:has([data-pending]) .clickToggleBtnActive,
+.presets:has([data-pending]) .presetBtnActive {
+  color: var(--teal-grey-300);
   background-color: transparent;
-  border-color: var(--teal-800);
+  border-color: var(--teal-grey-800);
 }
 
 .pageTabs .pageTab:has([data-pending]),
-.clickToggle .clickToggleBtn:has([data-pending]) {
-  color: var(--teal-900);
-  background-color: var(--bright-teal-300);
-  border-color: var(--bright-teal-300);
+.clickToggle .clickToggleBtn:has([data-pending]),
+.presets .presetBtn:has([data-pending]) {
+  color: var(--teal-grey-900);
+  background-color: var(--teal-300);
+  border-color: var(--teal-300);
 }
 
 .sourceSplit:has([data-pending]) .sourceStatActive {
-  background-color: var(--teal-900);
-  border-color: var(--teal-800);
+  background-color: var(--teal-grey-900);
+  border-color: var(--teal-grey-800);
 }
 
 .sourceSplit:has([data-pending]) .sourceStatActive .sourceStatName {
-  color: var(--teal-300);
+  color: var(--teal-grey-300);
 }
 
 .sourceSplit:has([data-pending]) .sourceStatActive .sourceStatCount {
@@ -778,16 +838,587 @@
 }
 
 .sourceSplit:has([data-pending]) .sourceStatActive .sourceStatPct {
-  color: var(--teal-400);
+  color: var(--teal-grey-300);
 }
 
 .sourceSplit .sourceStat:has([data-pending]) {
-  background-color: var(--bright-teal-300);
-  border-color: var(--bright-teal-300);
+  background-color: var(--teal-300);
+  border-color: var(--teal-300);
 }
 
 .sourceSplit
   .sourceStat:has([data-pending])
   :is(.sourceStatName, .sourceStatCount, .sourceStatPct) {
-  color: var(--teal-900);
+  color: var(--teal-grey-900);
+}
+
+/* ─── Org lookup ──────────────────────────────────────────────────────── */
+
+.orgSearch {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 20px;
+}
+
+.orgSearchInput {
+  height: 32px;
+  width: 340px;
+  max-width: 100%;
+  padding: 0 12px;
+  font-size: 13px;
+  font-family: inherit;
+  color: var(--white);
+  background-color: var(--teal-grey-900);
+  border: 1px solid var(--teal-grey-800);
+  border-radius: 6px;
+  outline: none;
+}
+
+.orgSearchInput:focus {
+  border-color: var(--teal-grey-500);
+}
+
+.orgSearch .applyBtn {
+  height: 32px;
+  padding: 0 16px;
+  font-size: 13px;
+}
+
+/* The Org lookup's "Share with the org" box: the button that makes the org's
+   page, or that page's link with Copy, Open, and Stop sharing. */
+.shareBox {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-bottom: 20px;
+  padding: 12px 14px;
+  background-color: var(--teal-grey-900);
+  border: 1px solid var(--teal-grey-800);
+  border-radius: 8px;
+}
+
+.shareText {
+  flex: 1 1 320px;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--teal-grey-300);
+}
+
+.shareLabel {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.shareLink {
+  flex: 1 1 260px;
+  min-width: 0;
+  height: 28px;
+  padding: 0 10px;
+  font-size: 13px;
+  font-family: inherit;
+  color: var(--white);
+  background-color: var(--teal-grey-850);
+  border: 1px solid var(--teal-grey-800);
+  border-radius: 6px;
+  outline: none;
+}
+
+.shareLink:focus {
+  border-color: var(--teal-grey-500);
+}
+
+.shareNote {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--teal-grey-300);
+}
+
+/* A button that reads as a link inside a sentence. */
+.shareInline {
+  padding: 0;
+  font: inherit;
+  color: var(--teal-grey-300);
+  background: none;
+  border: none;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.shareInline:hover:not(:disabled) {
+  color: var(--white);
+}
+
+.shareName {
+  display: flex;
+  flex: 1 1 260px;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--teal-grey-300);
+  white-space: nowrap;
+}
+
+.shareConfirm {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--teal-grey-300);
+}
+
+/* The org pages shared so far, before a search: name, how often opened,
+   and each page's own Copy link and Stop sharing. */
+.sharedPages {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+
+.sharedPages li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+
+.sharedPagesNote {
+  font-size: 12px;
+  color: var(--teal-grey-300);
+}
+
+.sharedPagesActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.empty + .panel {
+  margin-top: 20px;
+}
+
+.copyBtn {
+  flex: none;
+  padding: 3px 12px;
+  font-size: 12px;
+  font-family: inherit;
+  color: var(--teal-grey-300);
+  background-color: transparent;
+  border: 1px solid var(--teal-grey-700);
+  border-radius: 999px;
+  text-decoration: none;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    color var(--hover-transition),
+    background-color var(--hover-transition);
+}
+
+.copyBtn:hover:not(:disabled) {
+  color: var(--white);
+  background-color: var(--teal-grey-800);
+}
+
+.copyBtn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* A listing's small notes under its name (featured, why it matched, no
+   longer listed). */
+.orgName {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.orgNotes {
+  font-size: 11px;
+  color: var(--teal-grey-300);
+}
+
+/* A listing no longer on the site: faded, cells only, so the row keeps its
+   stripe. */
+.pastRow > td {
+  opacity: 0.5;
+}
+
+.leaveOut {
+  font-size: 12px;
+  color: var(--teal-grey-300);
+  white-space: nowrap;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+
+.leaveOut:hover {
+  color: var(--white);
+}
+
+/* Clicked, while the figures without it (or with it back) load: the link
+   lights up at once and its row fades away. */
+.leaveOut:has([data-pending]) {
+  color: var(--white);
+  text-decoration-style: solid;
+}
+
+.table tr:has(.leaveOut [data-pending]) > td:not(:has(.leaveOut)) {
+  opacity: 0.25;
+  transition: opacity 0.15s;
+}
+
+/* Full strength even on a faded "No longer listed" row. */
+.table tr:has(.leaveOut [data-pending]) > td:has(.leaveOut) {
+  opacity: 1;
+}
+
+.leftOutList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  color: var(--teal-grey-300);
+}
+
+.leftOutList li {
+  display: inline-flex;
+  gap: 8px;
+}
+
+.orgWarning {
+  margin-bottom: 20px;
+  font-size: 13px;
+  color: var(--teal-grey-300);
+}
+
+/* Clicks over time: one series, so no legend. Each day (or week) is a slot
+   the full height of the plot, so the whole slot answers the pointer; its
+   column sits on the baseline, at most 24px wide, rounded only at the top,
+   with a 2px gap between slots. */
+.chart {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.chartReadout {
+  min-height: 20px;
+  font-size: 12px;
+  color: var(--teal-grey-300);
+}
+
+.chartReadout strong {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--white);
+  margin-right: 6px;
+}
+
+.chartBody {
+  display: flex;
+  gap: 8px;
+  height: 160px;
+}
+
+.chartAxis {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: flex-end;
+  width: 40px;
+  margin: -7px 0;
+  font-size: 11px;
+  color: var(--teal-grey-300);
+  font-variant-numeric: tabular-nums;
+}
+
+.chartPlot {
+  position: relative;
+  flex: 1;
+  display: flex;
+  align-items: stretch;
+  /* 2px between columns, less on a phone, so 91 days still fit. */
+  gap: min(2px, 0.3%);
+  border-bottom: 1px solid var(--teal-grey-700);
+}
+
+.chartGrid {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background-color: var(--teal-grey-800);
+  pointer-events: none;
+}
+
+.chartCol {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 1px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0;
+  background: transparent;
+  border: none;
+  cursor: default;
+}
+
+.chartCol:focus-visible {
+  outline: 1px solid var(--teal-grey-500);
+  outline-offset: 1px;
+}
+
+.chartBar {
+  width: 100%;
+  max-width: 24px;
+  min-height: 2px;
+  background-color: var(--teal-300);
+  border-radius: 4px 4px 0 0;
+  transition: background-color var(--hover-transition);
+}
+
+.chartColActive .chartBar {
+  background-color: var(--white);
+}
+
+/* A week only partly inside the range: lighter, so its shorter count isn't
+   read as a dip. */
+.chartBarPartial {
+  opacity: 0.45;
+}
+
+/* Lines up under the plot: the axis's 40px plus the 8px gap. Its labels
+   (chart-dates.ts picks them) are positioned, so it holds one line's height
+   itself, and it is the container they thin out against. */
+.chartDates {
+  container-type: inline-size;
+  position: relative;
+  height: 1lh;
+  margin-left: 48px;
+  font-size: 11px;
+  color: var(--teal-grey-300);
+}
+
+/* A box exactly as wide as its column, so the date centers under the bar;
+   a date wider than its column spills evenly both ways (the oldest one can
+   reach into the empty space under the axis, never past the panel). */
+.chartDate {
+  position: absolute;
+  top: 0;
+  display: flex;
+  justify-content: center;
+  white-space: nowrap;
+}
+
+/* The newest date centers under its column while it fits there, and
+   otherwise ends flush with the plot rather than running past the panel's
+   edge: auto margins take any spare room and drop to zero when there's
+   none, leaving flex-end in charge. */
+.chartDate:last-child {
+  justify-content: flex-end;
+}
+
+.chartDate:last-child > span {
+  margin: 0 auto;
+}
+
+.chartDateYear {
+  display: none;
+}
+
+.chartDateYear[data-year-from='1'] {
+  display: inline;
+}
+
+/* Fewer dates as the plot narrows: every other one, then every fourth,
+   always keeping the newest. A date is up to ~35px wide and ~61px with its
+   year; the breakpoints (the plot's width) are measured so plain neighbors
+   keep 20px apart and a dated one 12px, even when the newest date carries
+   a year and ends flush: up to 13 labels from 990px, 7 from 535px, 4 from
+   270px, and 2 below that (the narrowest phones). A label hidden here may
+   have carried the year, so the next one shown takes it on. */
+@container (max-width: 989px) {
+  .chartDate[data-keep='1'] {
+    display: none;
+  }
+
+  .chartDateYear[data-year-from='2'] {
+    display: inline;
+  }
+}
+
+@container (max-width: 534px) {
+  .chartDate[data-keep='2'] {
+    display: none;
+  }
+
+  .chartDateYear[data-year-from='4'] {
+    display: inline;
+  }
+}
+
+@container (max-width: 269px) {
+  .chartDate[data-keep='4'] {
+    display: none;
+  }
+
+  .chartDateYear[data-year-from='8'] {
+    display: inline;
+  }
+}
+
+.chartTable {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--teal-grey-300);
+}
+
+.chartTable summary {
+  cursor: pointer;
+}
+
+.chartTable .table {
+  margin-top: 8px;
+  max-width: 360px;
+}
+
+/* ─── Recordings tab ──────────────────────────────────────────────────── */
+
+.recordingPills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.recordingLink {
+  color: var(--teal-300);
+  text-decoration: none;
+  white-space: nowrap;
+  transition: color var(--hover-transition);
+}
+
+.recordingLink:hover {
+  color: var(--white);
+}
+
+/* ─── One recorded visit (recordings/[id]) ────────────────────────────── */
+
+.replayGap {
+  margin-top: 16px;
+}
+
+.replayPages {
+  margin: -12px 0 20px;
+  font-size: 13px;
+  color: var(--teal-grey-300);
+}
+
+.replayLayout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: 20px;
+  align-items: start;
+}
+
+@media (max-width: 991px) {
+  .replayLayout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.replayFrame {
+  width: 100%;
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+/* rrweb-player comes as a white card with purple controls; recolor it to
+   sit on the dashboard's dark panels. Its own rules carry three classes
+   each (Svelte's scoping), so these repeat a class to outrank them. */
+.replayFrame :global(.rr-player.rr-player) {
+  background-color: var(--teal-grey-850);
+  box-shadow: none;
+  border: 1px solid var(--teal-grey-800);
+  border-radius: 10px;
+}
+
+.replayFrame :global(.rr-player .rr-controller.rr-controller) {
+  background-color: var(--teal-grey-850);
+  color: var(--white);
+}
+
+.replayFrame :global(.rr-player .rr-timeline__time.rr-timeline__time) {
+  color: var(--teal-grey-300);
+}
+
+.replayFrame :global(.rr-player .rr-progress.rr-progress) {
+  background-color: var(--teal-grey-800);
+  border-color: var(--teal-grey-850);
+}
+
+.replayFrame :global(.rr-player .rr-progress__step.rr-progress__step) {
+  background-color: var(--teal-grey-700);
+}
+
+.replayFrame :global(.rr-player .rr-progress__handler.rr-progress__handler),
+.replayFrame
+  :global(.rr-player .rr-controller__btns.rr-controller__btns button.active) {
+  color: var(--teal-grey-900);
+  background-color: var(--teal-300);
+}
+
+.replayFrame :global(.rr-player .rr-controller__btns svg) {
+  fill: currentColor;
+}
+
+.momentBtn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 0;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  color: var(--white);
+  background: none;
+  border: none;
+  border-bottom: 1px solid var(--teal-grey-800);
+  cursor: pointer;
+  transition: color var(--hover-transition);
+}
+
+.momentBtn:hover:not(:disabled) .momentLabel {
+  color: var(--teal-300);
+}
+
+.momentBtn:disabled {
+  cursor: default;
+}
+
+/* Still ahead of the replay's current time. */
+.momentLater {
+  opacity: 0.5;
+}
+
+.momentLabel {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  transition: color var(--hover-transition);
 }

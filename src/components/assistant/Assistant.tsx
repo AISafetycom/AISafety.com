@@ -5,12 +5,14 @@ import { usePathname } from 'next/navigation'
 import { chipsFor, greetingFor } from '@/lib/assistant/pages'
 import { getPageContext } from '@/lib/assistant/page-context'
 import { suggestFormUrl } from '@/lib/assistant/constants'
-import { trackEvent, isTrackingOptedOut } from '@/lib/analytics'
+import { trackEvent, trackedPath, isTrackingOptedOut } from '@/lib/analytics'
+import { openFeedbackForm } from '@/lib/feedback-form'
 import type { CitationRef } from '@/lib/assistant/types'
 import ChatBody, {
   type ChatBodyHandle,
   type TurnLifecycleEvent,
 } from './ChatBody'
+import Button from '@/components/Button'
 import Icon from '@/components/Icon'
 import styles from './Assistant.module.css'
 
@@ -44,6 +46,27 @@ function getSessionId(): string {
   }
 }
 
+/** Gives the next conversation an id of its own. The conversation log keeps
+ *  one row per session id, so a chat started after Clear under the old id
+ *  overwrote the cleared one's row (7 Oct 2026: a three-message chat was
+ *  replaced by the one-message chat that followed it). */
+function rotateSessionId(): void {
+  if (typeof window === 'undefined') return
+  try {
+    sessionStorage.setItem(SESSION_KEY, newSessionId())
+  } catch (err) {
+    // Logging is best-effort and must never break the chat. Without
+    // storage, getSessionId already hands out a fresh id per call; dropping
+    // the old one at least stops the next chat from reusing it.
+    console.warn('[assistant] session id rotation failed', err)
+    try {
+      sessionStorage.removeItem(SESSION_KEY)
+    } catch {
+      // Storage is blocked outright, so no id was stored to reuse.
+    }
+  }
+}
+
 function captureUtm(): Record<string, string> | null {
   if (typeof window === 'undefined') return null
   const url = new URL(window.location.href)
@@ -65,6 +88,10 @@ interface GeoFallback {
 interface LiveTurn {
   turnIndex: number
   sentAt: number
+  /** The conversation the turn belongs to. Reports carry this rather than
+   *  the current id: clearing mid-reply starts a new session, and the
+   *  cleared turn's 'stopped' report still belongs on the old row. */
+  sessionId: string
   /** ms after send that the panel was first closed, if it was. */
   panelClosedAtMs?: number
   /** ms after send that the tab first went to the background, if it did. */
@@ -126,7 +153,8 @@ export default function Assistant() {
   const [hasMessages, setHasMessages] = useState(false)
   const chatRef = useRef<ChatBodyHandle>(null)
 
-  const currentPage = pathname || '/'
+  // An org's private page is logged as '/stats', never its token.
+  const currentPage = trackedPath(pathname || '/')
   const chips = useMemo(() => chipsFor(currentPage), [currentPage])
   const greeting = useMemo(() => greetingFor(currentPage), [currentPage])
 
@@ -160,9 +188,51 @@ export default function Assistant() {
   // Funnel: unique users who send the chatbot a message. Fired from the public
   // chatbot only (the admin playground doesn't pass onUserSend), so internal
   // testing never inflates the numbers.
-  const handleUserSend = useCallback(() => {
-    trackEvent('chatbot_message', { page: currentPage })
-  }, [currentPage])
+  // `label` says what else the message was: 'dictated' (some or all of it
+  // spoken with the microphone), 'document' (it carried one), or both.
+  const handleUserSend = useCallback(
+    (detail: { dictated: boolean; documents: number }) => {
+      const label = [
+        detail.dictated ? 'dictated' : '',
+        detail.documents > 0 ? 'document' : '',
+      ]
+        .filter(Boolean)
+        .join(', ')
+      trackEvent('chatbot_message', {
+        page: currentPage,
+        ...(label ? { label } : {}),
+      })
+    },
+    [currentPage]
+  )
+
+  // Funnel: visitors who attach a document, and files that couldn't be
+  // attached. `label` is the kind of file ('pdf', 'docx', 'text') or the
+  // reason it failed. Never the file's name or anything in it.
+  const handleAttach = useCallback(
+    (outcome: 'attached' | 'error', detail: string) => {
+      trackEvent('chatbot_attach', {
+        source: outcome,
+        label: detail,
+        page: currentPage,
+      })
+    },
+    [currentPage]
+  )
+
+  // Funnel: visitors who dictate a message, and dictation that failed.
+  // `label` is how it was started ('button' or 'shortcut', the ⌘D keys) or
+  // the browser's error code (e.g. 'not-allowed').
+  const handleDictation = useCallback(
+    (outcome: 'start' | 'error', detail?: string) => {
+      trackEvent('chatbot_dictate', {
+        source: outcome,
+        ...(detail ? { label: detail } : {}),
+        page: currentPage,
+      })
+    },
+    [currentPage]
+  )
 
   const handleTogglePill = useCallback(() => {
     if (isOpen) {
@@ -179,7 +249,12 @@ export default function Assistant() {
   }, [])
 
   const handleSuggest = useCallback(
-    (query: string, type?: string, turnIndex?: number) => {
+    (
+      query: string,
+      type?: string,
+      turnIndex?: number,
+      trigger?: HTMLElement
+    ) => {
       void fireLog({
         kind: 'suggest',
         query,
@@ -188,6 +263,20 @@ export default function Assistant() {
         currentPage,
         sessionId: getSessionId(),
       })
+      // A correction, feedback or message to the team opens the site's own
+      // form by the button; the suggest-a-listing forms are still Airtable's.
+      if (
+        trigger &&
+        (type === 'correction' || type === 'feedback' || type === 'contact')
+      ) {
+        openFeedbackForm({
+          kind: type,
+          entry: 'chatbot',
+          trigger,
+          fallbackHref: suggestFormUrl(type),
+        })
+        return
+      }
       window.open(suggestFormUrl(type), '_blank', 'noopener')
     },
     [currentPage, fireLog]
@@ -257,6 +346,11 @@ export default function Assistant() {
   const handleClear = useCallback(() => {
     chatRef.current?.clear()
     setHasMessages(false)
+    // The cleared chat is over: the next one gets its own session id, so its
+    // turns start a new row in the conversation log instead of overwriting
+    // this one. A reply the clear stopped mid-stream still reports on the
+    // old row (LiveTurn.sessionId).
+    rotateSessionId()
   }, [])
 
   // ── Delivery reporting ──────────────────────────────────────────────────
@@ -273,7 +367,11 @@ export default function Assistant() {
   const liveTurnRef = useRef<LiveTurn | null>(null)
   // A reply that arrived while the panel was closed or the tab hidden, not
   // yet brought into view.
-  const unseenRef = useRef<{ turnIndex: number; sentAt: number } | null>(null)
+  const unseenRef = useRef<{
+    turnIndex: number
+    sentAt: number
+    sessionId: string
+  } | null>(null)
 
   const reportDelivery = useCallback(
     (
@@ -293,7 +391,7 @@ export default function Assistant() {
         panelClosedAtMs: live.panelClosedAtMs,
         tabHiddenAtMs: live.tabHiddenAtMs,
         currentPage,
-        sessionId: getSessionId(),
+        sessionId: live.sessionId,
       })
     },
     [currentPage, fireLog]
@@ -311,14 +409,18 @@ export default function Assistant() {
       turnIndex: unseen.turnIndex,
       ms: Date.now() - unseen.sentAt,
       currentPage,
-      sessionId: getSessionId(),
+      sessionId: unseen.sessionId,
     })
   }, [currentPage, fireLog])
 
   const handleTurnLifecycle = useCallback(
     (e: TurnLifecycleEvent) => {
       if (e.phase === 'start') {
-        liveTurnRef.current = { turnIndex: e.turnIndex, sentAt: Date.now() }
+        liveTurnRef.current = {
+          turnIndex: e.turnIndex,
+          sentAt: Date.now(),
+          sessionId: getSessionId(),
+        }
         // Sending a new message means the panel is open and in use — any
         // earlier out-of-view reply has been superseded.
         unseenRef.current = null
@@ -329,7 +431,11 @@ export default function Assistant() {
       liveTurnRef.current = null
       reportDelivery(e.phase, live, e.ms, e.error)
       if (e.phase === 'received' && (!isOpenRef.current || !tabIsVisible())) {
-        unseenRef.current = { turnIndex: live.turnIndex, sentAt: live.sentAt }
+        unseenRef.current = {
+          turnIndex: live.turnIndex,
+          sentAt: live.sentAt,
+          sessionId: live.sessionId,
+        }
       }
     },
     [reportDelivery]
@@ -376,6 +482,9 @@ export default function Assistant() {
   }, [reportDelivery, reportSeenIfVisible])
 
   const buildBodyExtras = useCallback(async () => {
+    // Read before the geo lookup below can yield, so the turn goes to the
+    // conversation that was showing when it was sent.
+    const sessionId = getSessionId()
     const pageCtx = getPageContext()
     const referrer =
       typeof document !== 'undefined' && document.referrer
@@ -395,7 +504,7 @@ export default function Assistant() {
       referrer,
       utm,
       geoFallback,
-      sessionId: getSessionId(),
+      sessionId,
       // When the owner has excluded this browser, tell the server not to log
       // the turn — keeps their own testing out of the conversation log.
       noLog: isTrackingOptedOut() || undefined,
@@ -424,7 +533,7 @@ export default function Assistant() {
     <>
       <button
         type="button"
-        className={`${styles.pill} drop-shadow-dark`}
+        className={`${styles.pill} border-plus-fill drop-shadow-dark`}
         onClick={handleTogglePill}
         aria-label={
           isOpen ? 'Close the assistant' : 'Open the AISafety.com assistant'
@@ -445,7 +554,7 @@ export default function Assistant() {
       />
 
       <aside
-        className={`${styles.panel} ${isOpen ? styles.panelOpen : ''} ${isExpanded ? styles.panelExpanded : ''}`}
+        className={`${styles.panel} border-plus-fill ${isOpen ? styles.panelOpen : ''} ${isExpanded ? styles.panelExpanded : ''}`}
         role="dialog"
         aria-modal={isExpanded}
         aria-label="AISafety.com directory assistant"
@@ -462,37 +571,39 @@ export default function Assistant() {
           </div>
           <div className={styles.headerActions}>
             {hasMessages && (
-              <button
-                type="button"
-                className={styles.iconButton}
+              <Button
+                variant="clear"
+                size="xs"
+                icon="/images/icons/trash.svg"
+                iconPosition="only"
                 onClick={handleClear}
                 aria-label="Clear conversation"
-                title="Clear conversation"
-              >
-                <Icon src="/images/icons/trash.svg" size={16} />
-              </button>
+              />
             )}
-            <button
-              type="button"
-              className={`${styles.iconButton} ${styles.expandButton}`}
+            <Button
+              variant="clear"
+              size="xs"
+              icon={
+                isExpanded
+                  ? '/images/icons/shrink.svg'
+                  : '/images/icons/expand.svg'
+              }
+              iconPosition="only"
+              className={styles.expandButton}
               onClick={() => setIsExpanded(v => !v)}
-              aria-label={isExpanded ? 'Shrink assistant' : 'Expand assistant'}
-              title={isExpanded ? 'Shrink' : 'Expand'}
-            >
-              {isExpanded ? (
-                <Icon src="/images/icons/shrink.svg" size={16} />
-              ) : (
-                <Icon src="/images/icons/expand.svg" size={16} />
-              )}
-            </button>
-            <button
-              type="button"
-              className={styles.iconButton}
+              aria-label={isExpanded ? 'Shrink chatbot' : 'Expand chatbot'}
+            />
+            <Button
+              variant="clear"
+              size="xs"
+              icon="/images/icons/x.svg"
+              iconPosition="only"
               onClick={handleClose}
-              aria-label="Close assistant"
-            >
-              <Icon src="/images/icons/x.svg" size={16} />
-            </button>
+              aria-label="Close chatbot"
+              // An X plainly means close, so no tooltip (Melissa, 23
+              // November 2026).
+              tooltip={false}
+            />
           </div>
         </header>
 
@@ -511,6 +622,9 @@ export default function Assistant() {
           onTurnLifecycle={handleTurnLifecycle}
           onHasMessagesChange={setHasMessages}
           resizeKey={`${isOpen}-${isExpanded}`}
+          visible={isOpen}
+          onAttach={handleAttach}
+          onDictation={handleDictation}
         />
       </aside>
     </>

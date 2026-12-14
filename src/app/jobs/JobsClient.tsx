@@ -1,27 +1,49 @@
 'use client'
 
-import { useState, useMemo, useRef, useLayoutEffect, useEffect } from 'react'
+import {
+  useState,
+  useMemo,
+  useRef,
+  useLayoutEffect,
+  useEffect,
+  type Dispatch,
+  type SetStateAction,
+} from 'react'
 import FilterBar from '@/components/FilterBar'
 import FilterDropdown from '@/components/FilterDropdown'
 import ListingCard from '@/components/ListingCard'
+import ContributeButtons from '@/components/ContributeButtons'
 import { Job } from '@/lib/data/jobs'
 import { withUtm } from '@/lib/utm'
+import { formatDate } from '@/lib/format-date'
 import { placementsById } from '@/lib/placements'
 import { setPageContext } from '@/lib/assistant/page-context'
 import { filterItems, optionCounts } from '@/lib/filter-counts'
+import styles from './page.module.css'
 
 interface JobsClientProps {
   jobs: Job[]
 }
 
+// Public read-only view of the jobs on this page ("AISafety.com/jobs" in the
+// Jobs table's "Publicly shared" section). Its filter copies the site's view,
+// "Jobs AI Safety Only": when that filter changes, change this one too.
+const AIRTABLE_VIEW_URL =
+  'https://airtable.com/appF8XfZUGXtfi40E/shroBLhvX7XmuZRlO/tblyLelYCQjP6w3nV?viewControls=on'
+
+// The labels the published jobs carry. When the 80k data adds or renames
+// one, update this list and the chatbot's two copies (skillSet in
+// src/lib/assistant/prompt.ts and tools.ts) together.
 const skillSetOptions = [
+  'Communications',
   'Data',
+  'Engineering',
+  'Finance',
   'Information security',
   'Legal',
   'Management',
   'Operations',
   'Other',
-  'Outreach',
   'Policy',
   'Research',
   'Software engineering',
@@ -175,6 +197,9 @@ export default function JobsClient({ jobs }: JobsClientProps) {
   const [selectedCountries, setSelectedCountries] = useState<string[]>([])
   const [selectedDegrees, setSelectedDegrees] = useState<string[]>([])
   const savedScrollY = useRef<number | null>(null)
+  // Off-screen cards stop being redrawn from the first filter change on
+  // (page.module.css), which makes every change after it ~2–3x faster.
+  const [skipOffscreen, setSkipOffscreen] = useState(false)
 
   // Each job's slot in the full page order, stamped onto a click so the
   // dashboard can tie clicks to page position even after later reordering.
@@ -228,7 +253,13 @@ export default function JobsClient({ jobs }: JobsClientProps) {
       },
       workLocation: {
         selected: selectedWorkLocation,
-        matches: (job: Job, value: string) => job.workLocation === value,
+        // Hybrid roles carry both values ("Remote, On-site"), so they
+        // count under each option.
+        matches: (job: Job, value: string) =>
+          job.workLocation
+            .split(',')
+            .map(w => w.trim())
+            .includes(value),
       },
       country: {
         selected: selectedCountries,
@@ -319,15 +350,15 @@ export default function JobsClient({ jobs }: JobsClientProps) {
 
   const toggleFilter = (
     value: string,
-    current: string[],
-    setter: (v: string[]) => void
+    setter: Dispatch<SetStateAction<string[]>>
   ) => {
     savedScrollY.current = window.scrollY
-    if (current.includes(value)) {
-      setter(current.filter(v => v !== value))
-    } else {
-      setter([...current, value])
-    }
+    setSkipOffscreen(true)
+    setter(current =>
+      current.includes(value)
+        ? current.filter(v => v !== value)
+        : [...current, value]
+    )
   }
 
   useLayoutEffect(() => {
@@ -373,7 +404,7 @@ export default function JobsClient({ jobs }: JobsClientProps) {
           options={skillSetOptions}
           selected={selectedSkills}
           counts={skillCounts}
-          onToggle={v => toggleFilter(v, selectedSkills, setSelectedSkills)}
+          onToggle={v => toggleFilter(v, setSelectedSkills)}
         />
         <FilterDropdown
           trackingPage="Jobs"
@@ -382,9 +413,7 @@ export default function JobsClient({ jobs }: JobsClientProps) {
           options={experienceOptions}
           selected={selectedExperience}
           counts={experienceCounts}
-          onToggle={v =>
-            toggleFilter(v, selectedExperience, setSelectedExperience)
-          }
+          onToggle={v => toggleFilter(v, setSelectedExperience)}
         />
         <FilterDropdown
           trackingPage="Jobs"
@@ -393,7 +422,7 @@ export default function JobsClient({ jobs }: JobsClientProps) {
           options={roleTypeOptions}
           selected={selectedRoles}
           counts={roleCounts}
-          onToggle={v => toggleFilter(v, selectedRoles, setSelectedRoles)}
+          onToggle={v => toggleFilter(v, setSelectedRoles)}
         />
         <FilterDropdown
           trackingPage="Jobs"
@@ -402,9 +431,7 @@ export default function JobsClient({ jobs }: JobsClientProps) {
           options={workLocationOptions}
           selected={selectedWorkLocation}
           counts={workLocationCounts}
-          onToggle={v =>
-            toggleFilter(v, selectedWorkLocation, setSelectedWorkLocation)
-          }
+          onToggle={v => toggleFilter(v, setSelectedWorkLocation)}
         />
         <FilterDropdown
           trackingPage="Jobs"
@@ -413,9 +440,7 @@ export default function JobsClient({ jobs }: JobsClientProps) {
           options={countryOptions}
           selected={selectedCountries}
           counts={countryCounts}
-          onToggle={v =>
-            toggleFilter(v, selectedCountries, setSelectedCountries)
-          }
+          onToggle={v => toggleFilter(v, setSelectedCountries)}
         />
         <FilterDropdown
           trackingPage="Jobs"
@@ -424,18 +449,20 @@ export default function JobsClient({ jobs }: JobsClientProps) {
           options={degreeOptions}
           selected={selectedDegrees}
           counts={degreeCounts}
-          onToggle={v => toggleFilter(v, selectedDegrees, setSelectedDegrees)}
+          onToggle={v => toggleFilter(v, setSelectedDegrees)}
         />
       </FilterBar>
 
       <div className="flex gap-56px">
-        <div className="collection-list padding-bottom-40px width-9-col">
+        <ul
+          role="list"
+          className={`collection-list padding-bottom-40px width-9-col ${styles.cards} ${
+            skipOffscreen ? styles.skipOffscreen : ''
+          }`}
+        >
           {filteredJobs.map(job => {
             const posted = job.datePublished
-              ? new Date(job.datePublished + 'T00:00:00').toLocaleDateString(
-                  'en-GB',
-                  { day: 'numeric', month: 'long', year: 'numeric' }
-                )
+              ? formatDate(new Date(`${job.datePublished}T00:00:00Z`))
               : null
             const tokens = roleTokens(job)
             const roleTypeValue = tokens
@@ -462,6 +489,7 @@ export default function JobsClient({ jobs }: JobsClientProps) {
                     ? [
                         {
                           icon: '/images/icons/building.svg',
+                          label: 'Organization',
                           value: job.organization,
                         },
                       ]
@@ -470,6 +498,7 @@ export default function JobsClient({ jobs }: JobsClientProps) {
                     ? [
                         {
                           icon: '/images/icons/pin.svg',
+                          label: 'Location',
                           value: job.locations.join(' · '),
                         },
                       ]
@@ -480,6 +509,7 @@ export default function JobsClient({ jobs }: JobsClientProps) {
                     ? [
                         {
                           icon: '/images/icons/wrench.svg',
+                          label: null,
                           value: `Skillset: ${job.skillSet}`,
                         },
                       ]
@@ -488,6 +518,7 @@ export default function JobsClient({ jobs }: JobsClientProps) {
                     ? [
                         {
                           icon: '/images/icons/briefcase.svg',
+                          label: null,
                           value: `Min experience: ${job.minimumExperience}`,
                         },
                       ]
@@ -500,17 +531,30 @@ export default function JobsClient({ jobs }: JobsClientProps) {
                     ? [
                         {
                           icon: '/images/icons/grad-cap.svg',
+                          label: 'Required degree',
                           value: job.requiredDegree,
                         },
                       ]
                     : []),
                   ...(roleTypeValue
-                    ? [{ icon: roleTypeIcon, value: roleTypeValue }]
+                    ? [
+                        {
+                          icon: roleTypeIcon,
+                          label: 'Role type',
+                          value: roleTypeValue,
+                        },
+                      ]
                     : []),
                   // Compensation last so its presence/absence never shifts the
                   // rows above it.
                   ...(job.salary
-                    ? [{ icon: '/images/icons/money.svg', value: job.salary }]
+                    ? [
+                        {
+                          icon: '/images/icons/money.svg',
+                          label: 'Salary',
+                          value: job.salary,
+                        },
+                      ]
                     : []),
                 ]}
                 footnote={posted ? `Posted ${posted}` : undefined}
@@ -522,20 +566,32 @@ export default function JobsClient({ jobs }: JobsClientProps) {
             )
           })}
           {filteredJobs.length === 0 && (
-            <p className="paragraph-small color-teal-300">Nothing found.</p>
+            <li>
+              <p className="paragraph-small color-teal-grey-300">
+                Nothing found.
+              </p>
+            </li>
           )}
-        </div>
+        </ul>
 
         <div className="hide-mobile width-3-col">
-          <p className="paragraph-small padding-bottom-4px">Source:</p>
-          <a
-            href={withUtm('https://jobs.80000hours.org/', 'Jobs')}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="color-light-teal"
-          >
-            80,000 Hours Job Board
-          </a>
+          <div className="flex flex-col gap-16px">
+            <div>
+              <p className="paragraph-small padding-bottom-4px">Source:</p>
+              <a
+                href={withUtm('https://jobs.80000hours.org/', 'Jobs')}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="link paragraph-small"
+              >
+                80,000 Hours Job Board
+              </a>
+            </div>
+            <ContributeButtons
+              airtableUrl={AIRTABLE_VIEW_URL}
+              trackingPage="Jobs"
+            />
+          </div>
         </div>
       </div>
     </>

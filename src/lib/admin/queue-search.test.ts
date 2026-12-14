@@ -6,6 +6,7 @@ import {
   markRanges,
   matchDoc,
   parseQuery,
+  recordIdsIn,
   searchDoc,
   textsOf,
 } from './queue-search'
@@ -40,6 +41,13 @@ function item(over: Partial<QueueItem>): QueueItem {
     diff: null,
     summary: null,
     appliesTo: null,
+    ruleWording: null,
+    ruleWas: null,
+    ruleTest: null,
+    rulePublicPolicy: false,
+    ruleInstant: null,
+    rulePublic: null,
+    rulePublicChoice: null,
     verdict: 'Publish',
     reasons: ['Fits the events page: an in-person meetup on AI risk.'],
     rejectChips: [],
@@ -47,6 +55,10 @@ function item(over: Partial<QueueItem>): QueueItem {
     replyStatus: null,
     saidBy: null,
     replyTo: null,
+    replyAlso: [],
+    noReply: null,
+    alreadyReplied: null,
+    asked: null,
     rejectReply: null,
     rejectDrafts: {},
     rejectReason: null,
@@ -55,6 +67,16 @@ function item(over: Partial<QueueItem>): QueueItem {
     decidedAt: null,
     appliedAt: null,
     error: null,
+    reviewAgainOn: null,
+    cameBackOn: null,
+    flagUndo: false,
+    flagWas: null,
+    declined: false,
+    reopening: null,
+    pushback: null,
+    reopened: null,
+    declinedBefore: null,
+    passed: null,
     ...over,
   }
 }
@@ -74,6 +96,40 @@ describe('parseQuery', () => {
     expect(parseQuery('')).toBeNull()
     expect(parseQuery('   ')).toBeNull()
     expect(parseQuery('  Zürich  zurich AI ')?.words).toEqual(['zurich', 'ai'])
+  })
+
+  it('drops a lone hyphen, which is no word', () => {
+    expect(parseQuery('co - founding')?.words).toEqual(['co', 'founding'])
+    expect(parseQuery(' - ')).toBeNull()
+  })
+})
+
+describe('hyphens', () => {
+  const sprint = item({
+    name: 'AI Safety Co-founding Sprint',
+    title: 'AI Safety Co-founding Sprint',
+    fields: { Description: 'Meet a cofounder in San Francisco.' },
+  })
+
+  it('finds a hyphenated word typed without its hyphen, and back', () => {
+    expect(hit(sprint, 'cofounding')?.inName).toBe(true)
+    expect(hit(sprint, 'co-founding')?.inName).toBe(true)
+    expect(hit(sprint, 'co-founder')).not.toBeNull()
+    expect(hit(sprint, 'cof')?.inName).toBe(true)
+  })
+
+  it('still finds the part after a hyphen as a word of its own', () => {
+    expect(hit(sprint, 'founding')?.inName).toBe(true)
+    // A hyphen typed where none can sit finds nothing new.
+    expect(hit(sprint, 'sprin-t')?.inName).toBe(true)
+    expect(hit(sprint, 'ounding')).toBeNull()
+  })
+
+  it('marks the whole stretch, hyphen and all', () => {
+    expect(markRanges('AI Safety Co-founding Sprint', ['cofounding'])).toEqual([
+      [10, 21],
+    ])
+    expect(markRanges('Cofounder', ['co-founder'])).toEqual([[0, 9]])
   })
 })
 
@@ -153,6 +209,24 @@ describe('matchDoc', () => {
     expect(hit(request, 'could')?.excerpt?.label).toBe('Message')
   })
 
+  it('finds what Fable checked on a requested change', () => {
+    const correction = item({
+      type: 'Change',
+      source: 'Form',
+      verdict: 'Dismiss',
+      checked: [
+        {
+          claim: 'The group is not focused on AI safety',
+          found: 'Its site says it covers the full spectrum of AI safety.',
+          supports: 'no',
+          sources: ['https://aisafetybrazil.org/'],
+        },
+      ],
+    })
+    expect(hit(correction, 'spectrum')?.excerpt?.label).toBe('Fable checked')
+    expect(hit(item({}), 'spectrum')).toBeNull()
+  })
+
   it('reads the source text the way the page words it', () => {
     const comb = item({
       sourceExcerpt:
@@ -182,6 +256,41 @@ describe('matchDoc', () => {
     expect(hit(i, rid('other'))).toBeNull()
     // A bare "rec" is an ordinary word, found nowhere here.
     expect(hit(i, 'rec')).toBeNull()
+  })
+
+  it('finds a record id in the brackets or the link it was copied with', () => {
+    const i = item({})
+    expect(hit(i, `(${rid('live')})`)).not.toBeNull()
+    expect(hit(i, `${rid('live')},`)).not.toBeNull()
+    expect(
+      hit(i, `https://airtable.com/appX/tblY/viwZ/${rid('live')}?blocks=hide`)
+    ).not.toBeNull()
+    expect(hit(i, `https://aisafety.com/events#${rid('live')}`)).not.toBeNull()
+    expect(hit(i, `(${rid('other')})`)).toBeNull()
+    // Longer than an id: an ordinary word.
+    expect(hit(i, `${rid('live')}x`)).toBeNull()
+  })
+})
+
+describe('recordIdsIn', () => {
+  it('gives the ids as written, each once', () => {
+    expect(recordIdsIn('recLfD9z9MnrA9987')).toEqual(['recLfD9z9MnrA9987'])
+    expect(
+      recordIdsIn('the 2027 round (reckjoC9BgXtFz1I9) and recLfD9z9MnrA9987')
+    ).toEqual(['reckjoC9BgXtFz1I9', 'recLfD9z9MnrA9987'])
+    expect(recordIdsIn('recLfD9z9MnrA9987 recLfD9z9MnrA9987')).toEqual([
+      'recLfD9z9MnrA9987',
+    ])
+    expect(
+      recordIdsIn('https://aisafety.com/training#recLfD9z9MnrA9987')
+    ).toEqual(['recLfD9z9MnrA9987'])
+  })
+
+  it('leaves ordinary words alone', () => {
+    expect(recordIdsIn('')).toEqual([])
+    expect(recordIdsIn('record recurring pauseai')).toEqual([])
+    // One character short, and one too many.
+    expect(recordIdsIn('recLfD9z9MnrA998 recLfD9z9MnrA99870')).toEqual([])
   })
 })
 
@@ -215,5 +324,37 @@ describe('textsOf', () => {
     expect(textsOf([{ url: 'https://x', filename: 'logo.png' }])).toEqual([
       'logo.png',
     ])
+  })
+})
+
+describe('a change proposed in the Queue chat', () => {
+  const proposed = item({
+    type: 'Change',
+    source: 'Queue chat',
+    chatBy: 'Rob Grayson',
+    sourceExcerpt: 'The page now gives 12 December.',
+  })
+  it('is found by its words, labelled as the chat’s', () => {
+    expect(hit(proposed, 'december')?.excerpt?.label).toBe('Queue chat')
+  })
+  it('is found by who proposed it', () => {
+    expect(hit(proposed, 'grayson')).not.toBeNull()
+    expect(
+      hit(item({ source: 'Queue chat', chatBy: 'Rob Grayson' }), 'gray')
+    ).not.toBeNull()
+    // And an item nobody proposed in the chat has no such part.
+    expect(hit(item({}), 'grayson')).toBeNull()
+  })
+})
+
+describe('a change filed with "Change a listing"', () => {
+  it('is found by who filed it', () => {
+    const filed = item({
+      type: 'Change',
+      source: 'Form',
+      filedBy: 'Rob Grayson',
+    })
+    expect(hit(filed, 'grayson')?.excerpt?.label).toBe('Filed by')
+    expect(hit(item({ type: 'Change', source: 'Form' }), 'grayson')).toBeNull()
   })
 })

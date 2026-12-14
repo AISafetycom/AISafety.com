@@ -1,7 +1,7 @@
 'use client'
 
 import Image from 'next/image'
-import Icon from '@/components/Icon'
+import Button from '@/components/Button'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent, MutableRefObject } from 'react'
 import SearchBar from '@/components/SearchBar'
@@ -18,6 +18,8 @@ export interface MapSearchOrg {
   title: string
   tooltipTitle: string
   shortName: string | null
+  /** Names it had before a rebrand, searchable for a year. */
+  formerNames?: string[]
   category: string
   mapLogo: string | null
   // The listing's site, recorded with a pick so the dashboard can show it.
@@ -182,9 +184,13 @@ export default function MapSearch({
     for (const org of orgs) {
       // title is the 'Long name for cards' field, which carries bracketed
       // acronyms like "(CARMA)" — so acronym queries match real data.
-      const fields = [org.title, org.shortName ?? '', org.tooltipTitle].map(f =>
-        f.toLowerCase()
-      )
+      // A name it had before a rebrand finds it too, for a year.
+      const fields = [
+        org.title,
+        org.shortName ?? '',
+        org.tooltipTitle,
+        ...(org.formerNames ?? []),
+      ].map(f => f.toLowerCase())
       if (fields.some(f => f.startsWith(q))) prefix.push(org)
       else if (fields.some(f => f.includes(q))) rest.push(org)
     }
@@ -295,19 +301,16 @@ export default function MapSearch({
   if (!expanded) {
     return (
       <div ref={rootRef} className={className}>
-        <button
-          type="button"
-          className={styles['map-search-toggle']}
-          title="Search the map"
+        <Button
+          variant="teal"
+          icon="/images/icons/magnifying-glass-large.svg"
+          iconPosition="only"
           aria-label="Search the map"
+          // Below, the label would run past the left edge of the map.
+          tooltipPosition="right"
+          className={styles['map-search-toggle']}
           onClick={() => openSearch('button')}
-        >
-          <Icon
-            src="/images/icons/magnifying-glass.svg"
-            size={16}
-            className="color-white"
-          />
-        </button>
+        />
       </div>
     )
   }
@@ -339,7 +342,10 @@ export default function MapSearch({
         }}
       />
       {open && (
-        <div className={styles['map-search-results']} role="listbox">
+        <div
+          className={`${styles['map-search-results']} border-plus-fill`}
+          role="listbox"
+        >
           {results.map((org, i) => (
             <button
               key={org.id}
@@ -385,7 +391,7 @@ export default function MapSearch({
                 href={suggestEntryUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className={styles['map-search-suggest']}
+                className="link"
                 // Keep the input's blur from closing the list before the
                 // click lands (same trick as the result rows).
                 onMouseDown={event => event.preventDefault()}

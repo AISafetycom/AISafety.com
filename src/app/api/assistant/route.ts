@@ -2,6 +2,7 @@ import Anthropic from '@anthropic-ai/sdk'
 import { NextRequest, after } from 'next/server'
 import { isAdmin } from '@/lib/admin/auth'
 import { getCatalog } from '@/lib/assistant/catalog'
+import { placesWithCommunities } from '@/lib/assistant/named-places'
 import {
   PRODUCTION_PROMPT,
   PROMPT_VERSION,
@@ -12,6 +13,7 @@ import {
 import { DEFAULT_MODEL_ID } from '@/lib/assistant/models'
 import {
   buildApiMessages,
+  logContent,
   runAssistantStream,
   sseResponse,
   validateFullHistoryWithIndices,
@@ -77,6 +79,13 @@ function readGeo(
 }
 
 export async function POST(req: NextRequest) {
+  // When the visitor's message reached us — the turn's time in the log.
+  // Taken before anything that can stall (the rate-limit check, the body,
+  // the catalog load, which takes seconds on a cold instance), because the
+  // log orders a conversation's turns by it: a turn stamped late could pass
+  // for one sent after the visitor's next message, and the log would then
+  // drop that next turn as superseded (see placeTurn).
+  const arrivedAt = Date.now()
   if (!process.env.ANTHROPIC_API_KEY) {
     return new Response(
       JSON.stringify({ error: 'ANTHROPIC_API_KEY not configured' }),
@@ -151,10 +160,21 @@ export async function POST(req: NextRequest) {
     geo: readGeo(req, body.geoFallback),
     utm: body.utm ?? null,
     pageDates,
+    // Only the visitor's typed words in this message: not their approximate
+    // location, and not attached documents (a CV names every past city).
+    namedPlaces: placesWithCommunities(
+      catalog,
+      messages[messages.length - 1]?.role === 'user'
+        ? messages[messages.length - 1].content
+        : ''
+    ),
   }
   const apiMessages = buildApiMessages(messages, buildContextLine(ctx))
   const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY })
-  const userQuery = messages[messages.length - 1].content
+  // What the log shows as the visitor's message: their words, with a note if
+  // they dictated it and one in place of any attached document (its name and
+  // length, never its text).
+  const userQuery = logContent(messages[messages.length - 1])
   const startedAt = Date.now()
   // Settled here rather than inside the stream: isAdmin() reads cookies, which
   // are only available while the request itself is still in scope.
@@ -223,8 +243,9 @@ export async function POST(req: NextRequest) {
       after(
         storeConversationTurn({
           // When the user's message arrived (not when the log write runs), so
-          // the admin transcript can show real gaps between turns.
-          ts: new Date(startedAt).toISOString(),
+          // the admin transcript can show real gaps between turns, and the
+          // log can tell a late write from a re-send.
+          ts: new Date(arrivedAt).toISOString(),
           sessionId: body.sessionId ?? null,
           currentPage: ctx.currentPage,
           pageState: ctx.pageState ?? null,

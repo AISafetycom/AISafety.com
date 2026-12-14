@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   HOMEPAGE,
+  isBeforeSend,
   isBurst,
   isLikelyBot,
   LIST_ID_RE,
@@ -32,6 +33,13 @@ describe('parseLinkList', () => {
     const parsed = parseLinkList(list)
     expect(parsed?.c).toBe('Training · Week 39, 2026')
     expect(parsed?.links[1].k).toBe('recfEPy5dMqKPzLAc')
+  })
+
+  it('keeps which half of an A/B test the list went to, and nothing else', () => {
+    expect(parseLinkList({ ...list, ab: 'subject' })?.ab).toBe('subject')
+    expect(parseLinkList({ ...list, ab: 'preview' })?.ab).toBe('preview')
+    expect(parseLinkList({ ...list, ab: 'other' })?.ab).toBeUndefined()
+    expect(parseLinkList(list)?.ab).toBeUndefined()
   })
 
   it('sends only a bad entry to the homepage, keeping every link in its place', () => {
@@ -182,6 +190,20 @@ describe('isBurst', () => {
     for (const at of times) expect(isBurst(times, at)).toBe(false)
     expect(isBurst([0, 2 * S], 2 * S)).toBe(false)
     expect(isBurst([0], 0)).toBe(false)
+  })
+})
+
+describe('isBeforeSend', () => {
+  it('counts every click on an issue never sent as a test', () => {
+    expect(isBeforeSend(null, null, 5)).toBe(false)
+    expect(isBeforeSend(null, 10, 5)).toBe(false)
+  })
+
+  it('sets aside a test copy’s clicks until the issue goes out', () => {
+    expect(isBeforeSend(1, null, 5)).toBe(true)
+    expect(isBeforeSend(1, 10, 9)).toBe(true)
+    expect(isBeforeSend(1, '10', 10)).toBe(false)
+    expect(isBeforeSend('1', 10, 11)).toBe(false)
   })
 })
 

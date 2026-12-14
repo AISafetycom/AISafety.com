@@ -30,6 +30,7 @@ We lean toward work relevant to superintelligence, since we consider this to be 
 - Technical and theoretical alignment research, S-risk from AI, and gradual disempowerment worked on as a safety problem.
 - Governance aimed at catastrophic or frontier AI risk, held to the same content test as technical work: red lines, compute governance, frontier oversight, loss of control, concentration of power, international agreements, model-weight security.
 - Security of frontier AI itself: protecting model weights, hardware security, and verification for compute that others run. Enterprise and product security don't count.
+- Evaluations aimed at safety, including tests for dangerous capabilities, and trackers that show how fast frontier AI is advancing.
 - Major rationalist programs and content.
 - Cause-general effective altruism orgs, events, and programs that address AI x-risk among their causes.
 - Substantive single-author resources on superintelligence alignment. "Personal project" only counts against hobby-scale work.
@@ -40,18 +41,21 @@ We lean toward work relevant to superintelligence, since we consider this to be 
 These are real problems, they're just not what this site covers:
 
 - Bias and fairness, deepfakes, misinformation and AI persuasion, content moderation, surveillance, privacy and civil liberties, child safety, copyright, job displacement and the economic impact of AI, AI for good, and AI literacy about near-term harms.
+- Machine ethics and moral-reasoning evaluations, meaning work on whether models judge right and wrong, even when it is framed in alignment or x-risk terms. Work whose own subject is alignment or loss of control and that includes an ethics track is judged normally.
 - AI welfare, digital minds, AI consciousness, AI and animals.
+- Robot and physical AI safety, meaning whether robots and other embodied systems behave safely.
+- "Better futures" work, meaning how well the future goes if humanity survives, even when some sessions cover x-risk. S-risk and gradual disempowerment still count.
 - General AI policy, AI diplomacy, and great-power competition or export controls framed as geopolitics.
-- Tracking AI capabilities or the economics of AI without any safety work.
+- The economics of AI, and benchmarks, leaderboards, or evaluations that only measure or push what AI can do.
 - Enterprise AI security, AI for cybersecurity, adversarial ML without a safety motivation, and general tech, startup, or venture activity.
 - Biosecurity where the interventions are more bio than AI.
 - Anything that isn't particularly useful for a reader to be aware of.
 
-Advancing capabilities counts against a listing. The map shows the major AI companies under their own capabilities category so readers can see the whole field, but capabilities work doesn't earn a new listing: an organization that trains and ships frontier-style models is usually not a fit, even with a safety angle, and building, operating, or supplying compute is capabilities work.
+Advancing capabilities counts against a listing. The map shows the major AI companies under their own capabilities category so readers can see the whole field, but capabilities work doesn't earn a new listing: an organization that trains and ships frontier-style models is usually not a fit, even with a safety angle, and building, operating, or supplying compute is capabilities work. So are benchmarks that only measure what AI can do: the more of them there are, the faster capabilities research moves.
 
 ## What's the bar for the page I submitted to?
 
-Each page adds its own bar, and seriousness is a separate gate: on topic isn't the same as ready.
+Each page adds its own bar, and seriousness is a separate gate: on topic isn't the same as ready. If the only public link is an application form, with nothing that describes the program, that counts a little against it. A form that describes the program in detail counts as its page when we can check who runs it.
 
 **/map** – the field map of key organizations, programs, and projects.
 - The bar is higher here than for any of our other pages.
@@ -72,52 +76,68 @@ Each page adds its own bar, and seriousness is a separate gate: on topic isn't t
 - The event's own page needs to be finished. A placeholder page ("more info coming", a one-line description) isn't ready to list. Suggest it again once the page is done.
 - Protests: a movement's major or coordinated protests are listed, not a local chapter's own small protest.
 - A community's first meetup can be listed. Its later meetups and socials are covered by the community's own listing.
+- An event only for a group's existing members isn't listed, whatever its topic. Approval-required sign-up is fine.
+- A regular reading group is listed once, and it doesn't have to be its first session. Later sessions are covered by that listing, even when a week's reading is about x-risk. A community's reading group gets this one listing on top of its first meetup.
 - We also look at the care in an event's own materials – wrong or inconsistent details count against it, and an informal event from a group we don't already list has more to prove.
+- Beyond the rules above, small size alone doesn't hold back an on-topic event. It only counts alongside another problem, such as careless materials.
 
 **/training** – fellowships, courses, bootcamps, immersive workshops.
-- If it's really a job (salary, a manager, open-ended), it belongs on /jobs, not here.
+- If it's really a job (a manager, an open-ended role, or a single position on a careers page), it belongs on /jobs, not here.
+- A salary alone doesn't make it a job. A research residency people apply to in intake rounds, where residents pursue their own research for a fixed term, is listed here even when paid.
 - Expression-of-interest programs are too early.
 - So is a program with no dates yet. A confirmed cohort whose applications open later can be listed, but only once it has a start date, an end date, or an application deadline.
+- A call for mentors isn't a listing on its own. If the program's participant round has dates, we list that round instead, even before its applications open. The round has to be announced to participants – dates that appear only in the mentor call are too early.
 - Individual projects or streams within a larger program aren't listed, only the round itself.
 - Rationalist or effective altruism programs that aren't labeled AI safety can be listed if the link to the field is real.
+- A student group's small program can be listed when people outside the group can apply.
 - Standing programs live under the Recurring tab, but each new cohort generally still gets its own dated listing. Courses that re-run every few weeks are the exception: only the first cohort gets a dated listing, and the Recurring entry covers the rest.
+- A program can earn a Recurring listing once it has at least two rounds run or announced. One finished round plus an announced next round counts. A first round on its own gets a dated listing only.
+- Two rounds aren't enough alone. A Recurring listing also needs a program run at a professional level, so a university group's program has its rounds listed one at a time.
 
 **/funding** – funders, grant programs, and funding platforms.
 - The funder must explicitly and demonstrably fund AI x-risk work. Theoretical openness doesn't count, so general funders are out, though their dedicated safety programs are listed.
-- Cash only, no API credits or compute.
-- Fellowships where you do the work as part of a program go on /training. A grant-style one (a stipend, no employer) can go here.
+- Cash only, no API credits or compute. The money has to be the main offer. A small stipend alongside engineering time or compute isn't funding.
+- A micro-grant for one narrow task isn't listed, such as a few thousand dollars to write one report on the funder's own project. Small grants for any in-scope work are fine, and so is a well-funded call on a single topic.
+- Fellowships where you do the work as part of a program go on /training. A grant-style one (a stipend you can live or work on, no employer) can go here.
 - Funders that are closed for now or invitation-only stay on the page, flagged as not accepting.
+- A funder that has shut down or been inactive for a long time may be removed.
 
 **/communities** – local and online groups people can join.
 - A group needs its own joinable space (e.g. a channel in someone else's server doesn't count).
+- A chat space for studying one listed course's material is too narrow to list on its own. The course's listing covers it.
 - The main question is whether the group addresses x-risk: a multi-cause group where x-risk is only a sliver doesn't clear it.
-- Being new isn't held against you, nor is being national.
-- We look for x-risk activity people can see and join (public events, an open reading group, an active discussion space) and a home they can find. A group whose only footprint is a few event pages and a LinkedIn page is marginal but likely to be accepted.
-- A listed network's chapters are covered by the parent listing.
+- Being new isn't held against you, nor is being national. A group that hasn't held its first meetup yet can still be listed, and a site that calls itself pre-launch isn't a strike.
+- We look for a home people can find (a site, a join link, or an open discussion space) and x-risk framing there. The bar here is low, so a thin site that doesn't name an organizer can still be listed. A group whose only footprint is a few event pages and a LinkedIn page is marginal but likely to be accepted.
+- A listed network's chapters are covered by the parent listing. The exception is Impact Hubs' temporary coworking hubs: each city hub is listed on its own while it runs.
 - Coworking hubs go here, not on /map, although one that also runs its own programs can earn a /map entry too.
 
 **/self-study** – courses, curricula, guides, and reading lists built to teach.
 - A survey of the field or a research agenda isn't a learning resource.
 - Jailbreak and adversarial-ML material is borderline.
 - It has to be current, and we usually don't add near-duplicates of existing listings.
+- A resource built on someone else's reading list has to add a lot of its own. A concept map or summaries of that list usually aren't enough.
+- A resource that is mostly AI-written isn't listed.
 
 **/media-channels** – blogs, newsletters, podcasts, YouTube channels, forums, Twitter/X lists, books, and a few standalone articles.
 - AI safety has to be a substantial, recurring focus.
 - Blogs and newsletters also need some signal of significance e.g. a recognized author or organization, or a reasonable-sized audience (hundreds of subscribers, not dozens).
 - An organization's own newsletter or feed isn't a media channel, especially when the organization is already listed. Essays instead of announcements don't change that unless the publication stands apart as its own product.
+- A blog or newsletter that mainly sets out one person's own research agenda isn't listed.
+- A newsletter or blog focused on one country's AI policy isn't listed, except for the countries that matter most for frontier AI, such as the USA, China, and the UK.
 - A feed of teasers pointing at writing elsewhere isn't listed.
 - Standalone articles are rare: only canonical, evergreen introductions make it.
 
 **/founders** – incubators, accelerators, fiscal sponsors, venture funds, and tools for starting an AI safety organization.
 - Cause-general ones qualify if the organization addresses AI x-risk.
+- A fiscal sponsor is listed only when it offers sponsorship as a service of its own, not when it comes only with a funder's grants.
+- A directory that mostly lists what our own pages already cover (founder programs, funders, events) isn't added.
 
 **/advisors** – advising services: mostly career and contribution advice, plus some coaching and operational support.
+- Advisers are people you can talk to. An AI chatbot or automated advice tool isn't listed, however good the organization behind it.
 
-**/projects** – volunteer projects for the AI safety community, including project ideas looking for an owner.
-- The bar is lower here than on any other page. An early-stage project or an unstarted idea is fine, as long as it's a specific piece of work for AI safety with a real ask for volunteers or an owner.
-
-**/jobs** – synced from the 80,000 Hours job board.
+**/jobs** – a subset of the [80,000 Hours job board](https://jobs.80000hours.org).
 - Vacancies only, internships included: roles tagged as fellowship, course, funding, or volunteering are not listed.
+- We don't list jobs at frontier AI capability companies.
 - Submit roles to 80,000 Hours directly, using their [Propose a vacancy](https://jobs.80000hours.org/submit-role) form.
 
 **/donation-guide** – a curated guide with no listings.
@@ -127,6 +147,7 @@ Each page adds its own bar, and seriousness is a separate gate: on topic isn't t
 Sometimes that's a fair point.
 
 - Bars differ by page. A young organization can be on /communities long before it clears /map, and an organization that isn't on /map can still have its programs, events, or grants listed.
+- Size isn't the test. We weigh how plausibly the work reduces x-risk, so a small team with a strong theory of change can clear a bar that a much bigger safety effort doesn't.
 - Many calls are close.
 - Some listings predate today's bar, which keeps sharpening.
 - A few are deliberate one-off exceptions.
@@ -137,8 +158,8 @@ An existing listing isn't a guarantee, and we review and remove listings often.
 ## What can I do now?
 
 - **Resubmit when things change** via the page's "Suggest listing" button. If the decline was about focus, point us at the output that shows it.
-- **Tell us if we misread you.** If we missed x-risk work on your site or picked the wrong page, show us where. Reply to our email or use the "Send us an email" button.
+- **Tell us if we misread you.** If we missed x-risk work on your site or picked the wrong page, show us where. Reply to our email or use the "Send us a message" button.
 - **Suggest a correction.** If you think another listing shouldn't be there, use "Suggest correction" on that page and say why.
 
-Last updated: 25 September 2026
+Last updated: 11 December 2026
 `

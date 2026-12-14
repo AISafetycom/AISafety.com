@@ -3,6 +3,9 @@
 import { Fragment, useEffect, useState } from 'react'
 import base from '../page.module.css'
 import { FIELDS, OTHER_MAX, SECTIONS, maxLen, type Field } from './questions'
+import Button from '@/components/Button'
+import TextField from '@/components/TextField'
+import { withUtm } from '@/lib/utm'
 
 /** Answers by field key. Checkbox groups hold the ticked options; their
  *  free-text "Other" box is stored under `${key}Other`. */
@@ -24,10 +27,10 @@ function Text({ children }: { children: string }) {
         return m ? (
           <a
             key={i}
-            href={m[2]}
+            href={withUtm(m[2], 'Hackathon')}
             target="_blank"
             rel="noopener noreferrer"
-            className="color-light-teal"
+            className="link"
           >
             {m[1]}
           </a>
@@ -37,12 +40,6 @@ function Text({ children }: { children: string }) {
       })}
     </>
   )
-}
-
-/** Textareas grow with their content instead of scrolling internally. */
-function grow(el: HTMLTextAreaElement) {
-  el.style.height = 'auto'
-  el.style.height = `${el.scrollHeight + 2}px`
 }
 
 export default function DetailsForm() {
@@ -125,7 +122,7 @@ export default function DetailsForm() {
         className={`${base.thanks} border-plus-fill margin-bottom-56px padding-top-32px padding-bottom-32px padding-left-32px padding-right-32px`}
       >
         <h3 className="padding-bottom-16px">Thanks!</h3>
-        <p className="color-teal-300">
+        <p className="color-teal-grey-300">
           {done === 'emailed'
             ? 'We’ve emailed you a copy of your answers. If anything changes, just reply to that email.'
             : 'If anything changes, just let Bryce know.'}
@@ -142,7 +139,7 @@ export default function DetailsForm() {
         {f.hint && (
           <>
             <br />
-            <span className="paragraph-xs color-teal-400">
+            <span className="paragraph-xs color-teal-grey-300">
               <Text>{f.hint}</Text>
             </span>
           </>
@@ -155,63 +152,47 @@ export default function DetailsForm() {
       case 'email':
       case 'tel':
         return (
-          <div key={f.key} className={`${base.field} ${width}`}>
-            <label className="paragraph-small color-teal-300" htmlFor={f.key}>
-              {label}
-            </label>
-            <input
-              id={f.key}
-              type={f.type}
-              className="text-field"
-              value={values.text[f.key] ?? ''}
-              onChange={e => setText(f.key, e.target.value)}
-              required={f.required}
-              maxLength={maxLen(f)}
-            />
-          </div>
+          <TextField
+            key={f.key}
+            className={width}
+            label={label}
+            id={f.key}
+            type={f.type}
+            value={values.text[f.key] ?? ''}
+            onChange={e => setText(f.key, e.target.value)}
+            required={f.required}
+            maxLength={maxLen(f)}
+          />
         )
 
       case 'textarea':
         return (
-          <div key={f.key} className={`${base.field} ${width}`}>
-            <label className="paragraph-small color-teal-300" htmlFor={f.key}>
-              {label}
-            </label>
-            <textarea
-              id={f.key}
-              className={`text-field ${base.textarea}`}
-              value={values.text[f.key] ?? ''}
-              onChange={e => {
-                grow(e.target)
-                setText(f.key, e.target.value)
-              }}
-              required={f.required}
-              maxLength={maxLen(f)}
-            />
-          </div>
+          <TextField
+            as="textarea"
+            key={f.key}
+            className={width}
+            label={label}
+            id={f.key}
+            value={values.text[f.key] ?? ''}
+            onChange={e => setText(f.key, e.target.value)}
+            required={f.required}
+            maxLength={maxLen(f)}
+          />
         )
 
       case 'select':
         return (
-          <div key={f.key} className={`${base.field} ${width}`}>
-            <label className="paragraph-small color-teal-300" htmlFor={f.key}>
-              {label}
-            </label>
-            <select
-              id={f.key}
-              className="text-field cursor-pointer"
-              value={values.text[f.key] ?? ''}
-              onChange={e => setText(f.key, e.target.value)}
-              required={f.required}
-            >
-              <option value="">Select…</option>
-              {f.options.map(o => (
-                <option key={o} value={o}>
-                  {o}
-                </option>
-              ))}
-            </select>
-          </div>
+          <TextField
+            as="select"
+            key={f.key}
+            className={width}
+            label={label}
+            id={f.key}
+            options={f.options}
+            value={values.text[f.key] ?? ''}
+            onChange={e => setText(f.key, e.target.value)}
+            required={f.required}
+          />
         )
 
       case 'checkboxes': {
@@ -229,7 +210,10 @@ export default function DetailsForm() {
             aria-labelledby={`${f.key}-label`}
             className={`${base.field} ${base.full}`}
           >
-            <p id={`${f.key}-label`} className="paragraph-small color-teal-300">
+            <p
+              id={`${f.key}-label`}
+              className="paragraph-small color-teal-grey-300"
+            >
               {label}
             </p>
             <div className="flex flex-col gap-8px">
@@ -309,7 +293,7 @@ export default function DetailsForm() {
                 </h3>
               )}
               {s.intro && (
-                <p className="paragraph-small color-teal-300">{s.intro}</p>
+                <p className="paragraph-small color-teal-grey-300">{s.intro}</p>
               )}
             </div>
           )}
@@ -330,11 +314,11 @@ export default function DetailsForm() {
       </div>
 
       <div className={`${base.full} margin-top-16px`}>
-        <button type="submit" className="button-primary" disabled={busy}>
+        <Button type="submit" disabled={busy}>
           {busy ? 'Submitting…' : 'Submit'}
-        </button>
+        </Button>
         {error && (
-          <p className="paragraph-small color-orange margin-top-16px">
+          <p className="paragraph-small color-red-300 margin-top-16px">
             {error}
           </p>
         )}

@@ -75,14 +75,21 @@ export function setTrackingOptOut(optOut: boolean): void {
   } catch {
     // Storage unavailable (private mode); nothing to persist.
   }
+  // A session recording under way in this tab stops at once (the 'storage'
+  // event only reaches other tabs). src/lib/recordings/recorder.ts listens.
+  if (optOut && typeof window !== 'undefined')
+    window.dispatchEvent(new Event(TRACKING_OFF_EVENT))
 }
+
+/** Fired on window when this tab switches analytics off. */
+export const TRACKING_OFF_EVENT = 'aisafety:tracking-off'
 
 /** A stable, anonymous per-browser id (random UUID in localStorage) so the
  *  dashboard can count UNIQUE users — e.g. not double-counting one person who
  *  opens the chatbot ten times. No PII; first-party only. Returns undefined if
  *  storage is unavailable (private mode), in which case the event is still
  *  recorded, just not deduped. */
-function getVisitorId(): string | undefined {
+export function getVisitorId(): string | undefined {
   try {
     if (typeof localStorage === 'undefined') return undefined
     let id = localStorage.getItem(VID_KEY)
@@ -99,13 +106,27 @@ function getVisitorId(): string | undefined {
   }
 }
 
+/** An org's page (/stats/<token>) is a private link, so its token never goes
+ *  into either analytics system, the chatbot's log, or the footer's feedback
+ *  form: every one is recorded as '/stats'. The same goes for a candidate's
+ *  work test (/work-test/<token>), recorded as '/work-test'. */
+export function trackedPath(pathname: string): string {
+  if (pathname.startsWith('/stats/')) return '/stats'
+  if (pathname.startsWith('/work-test/')) return '/work-test'
+  return pathname
+}
+
 /** Fire a first-party event to /api/track. Prefers sendBeacon so it survives the
  *  navigation a click triggers; falls back to keepalive fetch. */
 function sendTrackEvent(payload: TrackPayload): void {
   // The owner can exclude their own browser from the stats.
   if (isTrackingOptedOut()) return
   try {
-    const body = JSON.stringify({ ...payload, vid: getVisitorId() })
+    const body = JSON.stringify({
+      ...payload,
+      ...(payload.page != null && { page: trackedPath(payload.page) }),
+      vid: getVisitorId(),
+    })
     if (typeof navigator !== 'undefined' && navigator.sendBeacon) {
       const queued = navigator.sendBeacon(
         '/api/track',
@@ -188,9 +209,9 @@ export function trackListingHover(
 
 /**
  * Track a visitor turning a filter value on (a sidebar checkbox or a dropdown
- * option) on a resource page. Deselections aren't recorded — the activation is
- * the expression of interest. `source` carries the filter group's title (e.g.
- * 'Type'), `label` the value picked (e.g. 'Fellowship').
+ * option) on a resource page. `source` carries the filter group's title (e.g.
+ * 'Type'), `label` the value picked (e.g. 'Fellowship'). Switching it off
+ * again is trackFilterRemove.
  */
 export function trackFilterApply(
   page: string,
@@ -202,6 +223,28 @@ export function trackFilterApply(
   window._paq?.push(['trackEvent', `Filters - ${page}`, group, value])
   sendTrackEvent({
     type: 'filter_apply',
+    page,
+    source: group,
+    label: value,
+  })
+}
+
+/**
+ * Track a visitor turning a filter value off again: unticking it, removing a
+ * city, or moving a range slider back to its full span. Same fields as
+ * trackFilterApply, so the two line up on the dashboard. Fire-and-forget like
+ * every tracking call.
+ */
+export function trackFilterRemove(
+  page: string,
+  group: string,
+  value: string
+): void {
+  if (typeof window === 'undefined') return
+  if (isTrackingOptedOut()) return
+  window._paq?.push(['trackEvent', `Filters removed - ${page}`, group, value])
+  sendTrackEvent({
+    type: 'filter_remove',
     page,
     source: group,
     label: value,
@@ -234,8 +277,9 @@ export function trackContributeClick(
 
 /**
  * Track a submit of the newsletter signup box (arrow click or Enter — both
- * fire the form's submit). Counts the attempt: the submit opens Substack's
- * subscribe page, so completion happens off-site. The email itself is never
+ * fire the form's submit). Counts the attempt. The box signs the reader up
+ * on the site (through ActiveCampaign), and how that ended is tracked too
+ * (trackNewsletterSignupSuccess / …Error). The email itself is never
  * recorded.
  */
 export function trackNewsletterSignup(page: string): void {
@@ -250,24 +294,55 @@ export function trackNewsletterSignup(page: string): void {
 }
 
 /**
- * Track a click on the newsletter signup box outside the email pill — the
- * card doubles as a link to the newsletter's own page, for visitors who want
- * to read it before subscribing.
+ * Track a signup through the box that went through: ActiveCampaign took the
+ * address and emailed the reader a link to confirm. On the newsletters page
+ * (/newsletter), which signs up to several at once, `newsletter` names the
+ * one whose confirmation email went out ('events'). The
+ * email itself is never recorded.
  */
-export function trackNewsletterView(page: string): void {
+export function trackNewsletterSignupSuccess(
+  page: string,
+  newsletter?: string
+): void {
   if (typeof window === 'undefined') return
   if (isTrackingOptedOut()) return
-  window._paq?.push(['trackEvent', `Newsletter - ${page}`, 'View'])
+  window._paq?.push(['trackEvent', `Newsletter - ${page}`, 'Signup success'])
   sendTrackEvent({
-    type: 'newsletter_view',
+    type: 'newsletter_signup_success',
     page,
-    label: 'Newsletter view',
+    label: 'Newsletter signup success',
+    ...(newsletter && { source: newsletter }),
   })
 }
 
 /**
- * Track a click on one of the footer's external links (the "Help us out" and
- * "Newsletters" columns) — outbound, so nothing else would record them.
+ * Track a signup through the box that showed the visitor an error instead
+ * instead. `reason` is the short code /api/subscribe answered
+ * with ('invalid_email', 'rate_limited', 'upstream', …), 'network' when the
+ * site couldn't be reached, or 'http_<status>' for an answer without one.
+ * The email itself is never recorded.
+ */
+export function trackNewsletterSignupError(page: string, reason: string): void {
+  if (typeof window === 'undefined') return
+  if (isTrackingOptedOut()) return
+  window._paq?.push([
+    'trackEvent',
+    `Newsletter - ${page}`,
+    'Signup error',
+    reason,
+  ])
+  sendTrackEvent({
+    type: 'newsletter_signup_error',
+    page,
+    label: 'Newsletter signup error',
+    source: reason,
+  })
+}
+
+/**
+ * Track a click on one of the footer's links (the "Help us out",
+ * "Newsletters", and "For press and developers" columns) — mostly outbound,
+ * so nothing else would record them.
  * `section` is the column heading, `label` the link text; `page` is stamped
  * with the path the footer was on, like page views.
  */
@@ -305,6 +380,58 @@ export function trackAirtableView(page: string, url: string): void {
  *  asset, opened the press email, or used one of the two entry buttons to
  *  jump down the page. */
 export type PressAction = 'copy' | 'download' | 'contact' | 'jump'
+
+export type SelectionMenuAction = 'open' | 'copy' | 'correction' | 'feedback'
+
+/**
+ * Track the menu that appears over selected text (SelectionMenu): it
+ * appearing ('open') and each of its buttons. `listing` is the card the text
+ * is on, when it is on one. The selected text itself is never recorded.
+ */
+export function trackSelectionMenu(
+  action: SelectionMenuAction,
+  listing?: { name: string; id?: string }
+): void {
+  if (typeof window === 'undefined') return
+  if (isTrackingOptedOut()) return
+  window._paq?.push(['trackEvent', 'Selection menu', action, listing?.name])
+  sendTrackEvent({
+    type: 'selection_menu',
+    page: trackedPath(window.location.pathname),
+    source: action,
+    label: listing?.name,
+    listingId: listing?.id,
+  })
+}
+
+/** How far a visitor got with the site's correction, feedback or contact
+ *  form (FeedbackPopover): it opening, it being sent, or sending failing. */
+export type FeedbackFormStage = 'open' | 'sent' | 'error'
+
+/**
+ * Track the site's correction, feedback and contact form. `kind` is which form,
+ * `entry` where it was opened from (the selection menu, the footer, a page's
+ * "Suggest a correction" button, the Field map's "Suggest correction" item,
+ * a link in a page's text, the chatbot); `listingId` the card's listing when the
+ * text was on one. What the visitor typed is never recorded.
+ */
+export function trackFeedbackForm(
+  stage: FeedbackFormStage,
+  kind: 'correction' | 'feedback' | 'contact',
+  entry: 'selection' | 'footer' | 'contribute' | 'map' | 'page' | 'chatbot',
+  listingId?: string
+): void {
+  if (typeof window === 'undefined') return
+  if (isTrackingOptedOut()) return
+  window._paq?.push(['trackEvent', 'Feedback form', stage, `${kind}/${entry}`])
+  sendTrackEvent({
+    type: 'feedback_form',
+    page: trackedPath(window.location.pathname),
+    source: stage,
+    label: `${kind}/${entry}`,
+    listingId,
+  })
+}
 
 /**
  * Track an action on the press and media page (/media). `label` names the
@@ -366,6 +493,32 @@ export function trackNavOverflowOpen(method: NavOverflowOpenMethod): void {
     type: 'nav_overflow_open',
     source: method,
     page: window.location.pathname,
+  })
+}
+
+/** What happened to the callcongress.ai banner: shown, its button clicked,
+ *  or closed with the ×. */
+export type CallBannerAction = 'view' | 'click' | 'close'
+
+/** Track the callcongress.ai banner (CallBanner). Views go to the site's own
+ *  analytics only: as a Matomo event every US visit would stop counting as a
+ *  bounce. Clicks and closes, which the visitor did, go to Matomo too. */
+export function trackCallBanner(action: CallBannerAction, url?: string): void {
+  if (typeof window === 'undefined') return
+  if (isTrackingOptedOut()) return
+  if (action !== 'view') {
+    window._paq?.push([
+      'trackEvent',
+      'Call banner',
+      action === 'click' ? 'Click' : 'Close',
+      url ?? window.location.pathname,
+    ])
+  }
+  sendTrackEvent({
+    type: 'call_banner',
+    source: action,
+    page: window.location.pathname,
+    url,
   })
 }
 
@@ -507,4 +660,16 @@ export function trackCardsButtonClick(page: string, label: string): void {
 export function trackCardsView(page: string): void {
   if (typeof window === 'undefined') return
   sendTrackEvent({ type: 'cards_view', page, label: 'Cards section' })
+}
+
+/**
+ * Track a visitor switching a page's tabs by clicking one (Communities'
+ * Online and Local). `label` is the tab switched to, as visitors see it. A
+ * tab opened from a shared link isn't a switch and isn't recorded.
+ */
+export function trackViewSwitch(page: string, label: string): void {
+  if (typeof window === 'undefined') return
+  if (isTrackingOptedOut()) return
+  window._paq?.push(['trackEvent', `Tabs - ${page}`, 'Switch', label])
+  sendTrackEvent({ type: 'view_switch', page, label })
 }

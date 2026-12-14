@@ -15,10 +15,33 @@ import type {
   UIToolCall,
 } from '@/lib/assistant/types'
 import { extractChips, stripChipTokens } from '@/lib/assistant/tokens'
+import {
+  MAP_FOCUS_EVENT,
+  firstMapOrgId,
+  type MapFocusDetail,
+} from '@/lib/assistant/map-focus'
+import {
+  isDroppedBeforeReply,
+  pauseBeforeRetry,
+} from '@/lib/assistant/dropped-connection'
+import {
+  MAX_ATTACHMENTS_PER_MESSAGE,
+  MAX_CONVERSATION_ATTACHMENT_CHARS,
+  attachmentChars,
+  documentKind,
+  fitToBudget,
+  type Attachment,
+} from '@/lib/assistant/attachments'
+import {
+  DocumentError,
+  documentErrorMessage,
+  extractDocument,
+} from '@/lib/assistant/extract-document'
+import AttachmentChip from './AttachmentChip'
 import Composer from './Composer'
 import MessageContent from './MessageContent'
 import ToolCallPill from './ToolCallPill'
-import Icon from '@/components/Icon'
+import Button from '@/components/Button'
 import styles from './Assistant.module.css'
 
 const SCROLL_LOCK_THRESHOLD = 60
@@ -191,7 +214,17 @@ export interface UIMessage {
   /** Visitor's thumbs rating of this assistant reply, if any. Kept in the
    *  session-persisted message so it survives a reload within the tab. */
   rating?: 'up' | 'down'
+  /** Documents the visitor attached to this message (user messages only), as
+   *  plain text. Sent along with the message on every turn, like its words. */
+  attachments?: Attachment[]
+  /** The visitor used the microphone for some or all of this message's words
+   *  (user messages only). Sent with the message so the log can show it. */
+  dictated?: boolean
 }
+
+/** Less room than this left in a conversation's document allowance counts as
+ *  none: a document cut to a few lines helps nobody. */
+const MIN_DOCUMENT_ROOM = 2000
 
 export interface ChatBodyHandle {
   clear: () => void
@@ -215,15 +248,76 @@ export interface TurnLifecycleEvent {
 
 /** One line for the delivery report on a failed turn: what went wrong and
  *  how much text had already arrived, so the admin log can tell a
- *  dead-on-arrival failure from a connection that dropped at the very end. */
+ *  dead-on-arrival failure from a connection that dropped at the very end.
+ *  `retryNote` says how this try relates to the automatic re-send. */
 function describeFailure(
   errorText: string | undefined,
-  arrivedChars: number
+  arrivedChars: number,
+  retryNote?: string
 ): string {
   const what = errorText ?? 'unknown error'
-  return arrivedChars > 0
-    ? `${what} (${arrivedChars} characters had arrived)`
-    : `${what} (nothing had arrived)`
+  const arrived =
+    arrivedChars > 0
+      ? `${arrivedChars} characters had arrived`
+      : 'nothing had arrived'
+  return `${what} (${arrived}${retryNote ? `, ${retryNote}` : ''})`
+}
+
+/** Renders one of the visitor's messages: the bubble with their words and,
+ *  when they attached documents, a pill for each above it. A message that is
+ *  documents alone shows just the pills. The edit button appears on hover. */
+function UserMessageView({
+  message,
+  onEdit,
+}: {
+  message: UIMessage
+  onEdit: () => void
+}) {
+  const editButton = (
+    <Button
+      variant="clear"
+      size="xs"
+      icon="/images/icons/pencil.svg"
+      iconPosition="only"
+      className={styles.editButton}
+      onClick={onEdit}
+      aria-label="Edit message"
+      tooltipPosition="above"
+    />
+  )
+  const bubble = message.content ? (
+    // data-rr-mask: hidden in session recordings.
+    <div className={styles.userMessage} data-rr-mask="">
+      {message.content}
+    </div>
+  ) : null
+  if (!message.attachments?.length) {
+    return (
+      <div className={styles.userMessageWrap}>
+        {editButton}
+        {bubble}
+      </div>
+    )
+  }
+  const documents = (
+    <ul
+      role="list"
+      className={`${styles.attachmentList} flex flex-wrap justify-end gap-4px`}
+    >
+      {message.attachments.map((a, i) => (
+        <AttachmentChip key={`${a.name}-${i}`} name={a.name} />
+      ))}
+    </ul>
+  )
+  return (
+    <div className="flex flex-col gap-4px">
+      {bubble && documents}
+      <div className={styles.userMessageWrap}>
+        {editButton}
+        {bubble ?? documents}
+      </div>
+    </div>
+  )
 }
 
 interface AssistantMessageViewProps {
@@ -232,7 +326,7 @@ interface AssistantMessageViewProps {
   // previously-shown listing still resolves even if this turn ran no search
   // (e.g. "show me that fund again").
   allCitations: CitationRef[]
-  onSuggest?: (query: string, type?: string) => void
+  onSuggest?: (query: string, type?: string, trigger?: HTMLElement) => void
   onCitationClick?: (c: CitationRef) => void
   onLinkClick?: (href: string, label: string) => void
 }
@@ -420,7 +514,12 @@ interface Props {
    *  `turnIndex` is the reply's position in the message list (matching its
    *  index in the stored history), so the admin can badge the button the
    *  visitor pressed. */
-  onSuggest?: (query: string, type?: string, turnIndex?: number) => void
+  onSuggest?: (
+    query: string,
+    type?: string,
+    turnIndex?: number,
+    trigger?: HTMLElement
+  ) => void
   /** `turnIndex` is the clicked card's position in the message list, which
    *  matches its index in the stored conversation history — so the admin can
    *  badge the exact card the visitor opened. */
@@ -438,7 +537,7 @@ interface Props {
   /** Fires when the user sends a message (typed or via a chip), excluding
    *  retries — lets the public chatbot count engagement while the admin
    *  playground (which doesn't pass this) stays out of the numbers. */
-  onUserSend?: () => void
+  onUserSend?: (detail: { dictated: boolean; documents: number }) => void
   /** Fires once when a reply's request goes out ('start') and once when it
    *  ends: 'received' (the stream finished and an answer showed), 'stopped'
    *  (the visitor pressed Stop / cleared the chat), or 'error' (the request
@@ -457,6 +556,17 @@ interface Props {
   /** When true, snap to bottom whenever the parent layout might have
    *  changed dimensions (e.g. panel expand toggle). */
   resizeKey?: string | number
+  /** False while the chat is out of sight (the public chatbot's panel is
+   *  closed). Stops dictation, so the microphone is never left on. */
+  visible?: boolean
+  /** Fires when the visitor attaches a document, or a file they picked
+   *  couldn't be attached. `detail` is the kind of file ('pdf', 'docx',
+   *  'text') or the reason it failed. Never the file's name or its text. */
+  onAttach?: (outcome: 'attached' | 'error', detail: string) => void
+  /** Fires when the visitor starts dictating (`detail` is how: 'button' or
+   *  'shortcut'), or dictation stops with an error (`detail` is the browser's
+   *  error code). */
+  onDictation?: (outcome: 'start' | 'error', detail?: string) => void
 }
 
 const ChatBody = forwardRef<ChatBodyHandle, Props>(function ChatBody(
@@ -477,12 +587,29 @@ const ChatBody = forwardRef<ChatBodyHandle, Props>(function ChatBody(
     closeOnEscape,
     onCloseEscape,
     resizeKey,
+    visible,
+    onAttach,
+    onDictation,
   },
   ref
 ) {
   const [messages, setMessages] = useState<UIMessage[]>([])
   const [input, setInput] = useState('')
+  // Whether the message being written has words from the microphone in it.
+  // Stays true if the visitor then edits them by hand; goes when the box is
+  // emptied, the message is sent, or the chat is cleared.
+  const [draftDictated, setDraftDictated] = useState(false)
+  const handleInput = useCallback((v: string) => {
+    setInput(v)
+    if (!v.trim()) setDraftDictated(false)
+  }, [])
   const [isWaiting, setIsWaiting] = useState(false)
+  // Documents picked for the message being written; they go out with it.
+  const [pendingAttachments, setPendingAttachments] = useState<Attachment[]>([])
+  // Whether a picked file is being read right now, and why the last one
+  // failed.
+  const [readingFile, setReadingFile] = useState(false)
+  const [attachError, setAttachError] = useState<string | null>(null)
   const abortRef = useRef<AbortController | null>(null)
   const bodyRef = useRef<HTMLDivElement>(null)
   const composerRef = useRef<HTMLTextAreaElement>(null)
@@ -496,6 +623,22 @@ const ChatBody = forwardRef<ChatBodyHandle, Props>(function ChatBody(
   useEffect(() => {
     onTurnLifecycleRef.current = onTurnLifecycle
   }, [onTurnLifecycle])
+  // Latest messages, so the automatic re-send can see whether the visitor has
+  // edited the failed turn away in the meantime.
+  const messagesRef = useRef(messages)
+  useEffect(() => {
+    messagesRef.current = messages
+  }, [messages])
+  // Latest waiting documents and onAttach, for the file reader: reading a
+  // file takes a moment, and the visitor may remove a document meanwhile.
+  const pendingAttachmentsRef = useRef(pendingAttachments)
+  useEffect(() => {
+    pendingAttachmentsRef.current = pendingAttachments
+  }, [pendingAttachments])
+  const onAttachRef = useRef(onAttach)
+  useEffect(() => {
+    onAttachRef.current = onAttach
+  }, [onAttach])
 
   // Hydrate from session storage (when key provided)
   useEffect(() => {
@@ -570,6 +713,9 @@ const ChatBody = forwardRef<ChatBodyHandle, Props>(function ChatBody(
   const handleClear = useCallback(() => {
     setMessages([])
     setInput('')
+    setDraftDictated(false)
+    setPendingAttachments([])
+    setAttachError(null)
     abortRef.current?.abort()
     abortRef.current = null
     setIsWaiting(false)
@@ -598,11 +744,26 @@ const ChatBody = forwardRef<ChatBodyHandle, Props>(function ChatBody(
   }, [])
 
   const send = useCallback(
-    async (text: string, historyOverride?: UIMessage[]) => {
+    async (
+      text: string,
+      historyOverride?: UIMessage[],
+      isAutoRetry = false
+    ) => {
       const trimmed = text.trim()
-      if (!trimmed || isWaiting) return
+      // A fresh message takes the documents waiting in the composer; a
+      // re-send already has its own in the history it was handed. A message
+      // may be documents alone, with nothing typed.
+      const documents = historyOverride ? [] : pendingAttachments
+      const hasDocuments = historyOverride
+        ? Boolean(
+            historyOverride[historyOverride.length - 1]?.attachments?.length
+          )
+        : documents.length > 0
+      if ((!trimmed && !hasDocuments) || isWaiting) return
       // A fresh user message (not a retry/regenerate) — funnel "sent a message".
-      if (!historyOverride) onUserSendRef.current?.()
+      const dictated = !historyOverride && draftDictated && Boolean(trimmed)
+      if (!historyOverride)
+        onUserSendRef.current?.({ dictated, documents: documents.length })
 
       const baseHistory: UIMessage[] = historyOverride ?? [
         ...messages,
@@ -610,11 +771,13 @@ const ChatBody = forwardRef<ChatBodyHandle, Props>(function ChatBody(
           id: `u-${Date.now()}`,
           role: 'user',
           content: trimmed,
-          events: [{ kind: 'text', text: trimmed }],
+          events: trimmed ? [{ kind: 'text', text: trimmed }] : [],
           toolCalls: [],
           citations: [],
           followUpChips: [],
           isStreaming: false,
+          ...(documents.length > 0 ? { attachments: documents } : {}),
+          ...(dictated ? { dictated: true } : {}),
         },
       ]
       const asstId = `a-${Date.now()}`
@@ -630,6 +793,11 @@ const ChatBody = forwardRef<ChatBodyHandle, Props>(function ChatBody(
       }
       setMessages([...baseHistory, asstMsg])
       setInput('')
+      if (!historyOverride) setDraftDictated(false)
+      if (!historyOverride) {
+        setPendingAttachments([])
+        setAttachError(null)
+      }
       setIsWaiting(true)
       requestAnimationFrame(() => {
         const el = bodyRef.current
@@ -651,8 +819,12 @@ const ChatBody = forwardRef<ChatBodyHandle, Props>(function ChatBody(
       // how much text had arrived by then.
       let errorText: string | undefined
       let arrivedChars = 0
+      // The connection dropped before anything arrived, so this try re-sends
+      // once by itself instead of showing the visitor an error.
+      let retryAutomatically = false
 
       try {
+        if (isAutoRetry) await pauseBeforeRetry(controller.signal)
         const extras =
           typeof bodyExtras === 'function'
             ? await bodyExtras()
@@ -664,6 +836,8 @@ const ChatBody = forwardRef<ChatBodyHandle, Props>(function ChatBody(
             messages: baseHistory.map(m => ({
               role: m.role,
               content: m.content,
+              ...(m.attachments?.length ? { attachments: m.attachments } : {}),
+              ...(m.dictated ? { dictated: true } : {}),
             })),
             ...extras,
           }),
@@ -695,6 +869,9 @@ const ChatBody = forwardRef<ChatBodyHandle, Props>(function ChatBody(
         let lastToolTextOffset = 0
         // The server reported a generation failure mid-stream.
         let sawServerError = false
+        // Every listing this turn's tool calls returned, to tell which of
+        // the reply's cards are Field map organizations (see below).
+        const turnListings: CitationRef[] = []
 
         while (true) {
           const { done, value } = await reader.read()
@@ -750,6 +927,7 @@ const ChatBody = forwardRef<ChatBodyHandle, Props>(function ChatBody(
             } else if (eventType === 'tool_call_done') {
               const incoming =
                 (data.listings as CitationRef[] | undefined) ?? []
+              turnListings.push(...incoming)
               setMessages(prev =>
                 prev.map(m => {
                   if (m.id !== asstId) return m
@@ -858,7 +1036,18 @@ const ChatBody = forwardRef<ChatBodyHandle, Props>(function ChatBody(
           )
         )
         if (answer.trim() !== '' && !sawServerError) outcome = 'received'
-        else if (!sawServerError) errorText = 'empty reply'
+        // A reply that shows a card for an organization on the Field map
+        // moves the map to it, like the map's own search. Only the Field map
+        // listens, so on any other page this does nothing.
+        if (outcome === 'received') {
+          const orgId = firstMapOrgId(answer, turnListings)
+          if (orgId)
+            window.dispatchEvent(
+              new CustomEvent<MapFocusDetail>(MAP_FOCUS_EVENT, {
+                detail: { id: orgId },
+              })
+            )
+        } else if (!sawServerError) errorText = 'empty reply'
       } catch (err) {
         if (err instanceof Error && err.name === 'AbortError') {
           outcome = 'stopped'
@@ -868,33 +1057,122 @@ const ChatBody = forwardRef<ChatBodyHandle, Props>(function ChatBody(
         } else {
           errorText =
             err instanceof Error ? `${err.name}: ${err.message}` : String(err)
-          setMessages(prev =>
-            prev.map(m =>
-              m.id === asstId
-                ? {
-                    ...m,
-                    error: err instanceof Error ? err.message : 'Network error',
-                    isStreaming: false,
-                  }
-                : m
+          retryAutomatically =
+            !isAutoRetry &&
+            isDroppedBeforeReply(err, arrivedChars) &&
+            messagesRef.current.some(m => m.id === asstId)
+          if (!retryAutomatically) {
+            setMessages(prev =>
+              prev.map(m =>
+                m.id === asstId
+                  ? {
+                      ...m,
+                      error:
+                        err instanceof Error ? err.message : 'Network error',
+                      isStreaming: false,
+                    }
+                  : m
+              )
             )
-          )
+          }
         }
       } finally {
         setIsWaiting(false)
         abortRef.current = null
+        const retryNote = retryAutomatically
+          ? 'retrying automatically'
+          : isAutoRetry
+            ? 'on the automatic retry'
+            : undefined
         onTurnLifecycleRef.current?.({
           phase: outcome,
           turnIndex,
           ms: Date.now() - sentAt,
           ...(outcome === 'error'
-            ? { error: describeFailure(errorText, arrivedChars) }
+            ? { error: describeFailure(errorText, arrivedChars, retryNote) }
             : {}),
         })
       }
+      // Same path as the Try again button: the failed bubble is replaced, the
+      // server stores the new reply in the same position, and it isn't counted
+      // as a new message. The visitor just keeps seeing the reply coming.
+      if (retryAutomatically) void send(trimmed, baseHistory, true)
     },
-    [bodyExtras, endpoint, isWaiting, messages]
+    [
+      bodyExtras,
+      endpoint,
+      isWaiting,
+      messages,
+      pendingAttachments,
+      draftDictated,
+    ]
   )
+
+  // Read each picked file into text, here in the browser, and line it up to
+  // go with the next message. A file that can't be read is explained under
+  // the message box; the ones that can still attach.
+  const handleAttachFiles = useCallback(async (files: File[]) => {
+    setAttachError(null)
+    for (const file of files) {
+      const waiting = pendingAttachmentsRef.current
+      if (waiting.length >= MAX_ATTACHMENTS_PER_MESSAGE) {
+        setAttachError(
+          `A message can carry up to ${MAX_ATTACHMENTS_PER_MESSAGE} documents.`
+        )
+        onAttachRef.current?.('error', 'too-many')
+        break
+      }
+      setReadingFile(true)
+      try {
+        let document = await extractDocument(file)
+        // What the conversation's document allowance still has room for,
+        // counting the documents already sent and the ones waiting.
+        const room =
+          MAX_CONVERSATION_ATTACHMENT_CHARS -
+          attachmentChars(messagesRef.current) -
+          attachmentChars([{ attachments: pendingAttachmentsRef.current }])
+        if (room < MIN_DOCUMENT_ROOM) {
+          setAttachError(
+            'This conversation has reached its limit for attached documents. Clear the chat to attach more.'
+          )
+          onAttachRef.current?.('error', 'conversation-full')
+          break
+        }
+        if (document.text.length > room) {
+          document = {
+            ...document,
+            text: fitToBudget(document.text, room).text,
+            truncated: true,
+          }
+        }
+        const attached = document
+        // Updated here as well as by the effect, so the next file in this
+        // same batch sees this one.
+        pendingAttachmentsRef.current = [
+          ...pendingAttachmentsRef.current,
+          attached,
+        ]
+        setPendingAttachments(prev => [...prev, attached])
+        onAttachRef.current?.(
+          'attached',
+          documentKind(file.name, file.type) ?? 'unknown'
+        )
+      } catch (err) {
+        const code = err instanceof DocumentError ? err.code : 'unreadable'
+        if (!(err instanceof DocumentError)) {
+          console.warn('[assistant] attaching a file failed', err)
+        }
+        setAttachError(documentErrorMessage(code))
+        onAttachRef.current?.('error', code)
+      }
+    }
+    setReadingFile(false)
+  }, [])
+
+  const handleRemoveAttachment = useCallback((index: number) => {
+    setPendingAttachments(prev => prev.filter((_, i) => i !== index))
+    setAttachError(null)
+  }, [])
 
   const handleChipClick = useCallback((chip: string) => void send(chip), [send])
 
@@ -921,6 +1199,11 @@ const ChatBody = forwardRef<ChatBodyHandle, Props>(function ChatBody(
       const target = messages[idx]
       if (target.role !== 'user') return
       setInput(target.content)
+      // Its documents go back to the composer with its words, and so does
+      // its dictation mark.
+      setPendingAttachments(target.attachments ?? [])
+      setDraftDictated(Boolean(target.dictated))
+      setAttachError(null)
       setMessages(messages.slice(0, idx))
     },
     [messages]
@@ -958,7 +1241,9 @@ const ChatBody = forwardRef<ChatBodyHandle, Props>(function ChatBody(
 
   return (
     <>
-      <div className={styles.body} ref={bodyRef}>
+      {/* data-selection-menu: selecting text in the messages brings up the
+          site's selection menu (Copy, Give feedback), as on a page. */}
+      <div className={styles.body} ref={bodyRef} data-selection-menu>
         {messages.length === 0 ? (
           <>
             {greeting && (
@@ -988,18 +1273,11 @@ const ChatBody = forwardRef<ChatBodyHandle, Props>(function ChatBody(
         ) : (
           messages.map((m, turnIndex) =>
             m.role === 'user' ? (
-              <div key={m.id} className={styles.userMessageWrap}>
-                <button
-                  type="button"
-                  className={styles.editButton}
-                  onClick={() => handleEdit(m.id)}
-                  aria-label="Edit message"
-                  title="Edit"
-                >
-                  <Icon src="/images/icons/pencil.svg" size={16} />
-                </button>
-                <div className={styles.userMessage}>{m.content}</div>
-              </div>
+              <UserMessageView
+                key={m.id}
+                message={m}
+                onEdit={() => handleEdit(m.id)}
+              />
             ) : (
               <div key={m.id} className={styles.message}>
                 <AssistantMessageView
@@ -1007,8 +1285,8 @@ const ChatBody = forwardRef<ChatBodyHandle, Props>(function ChatBody(
                   allCitations={allCitations}
                   onSuggest={
                     onSuggest
-                      ? (query: string, type?: string) =>
-                          onSuggest(query, type, turnIndex)
+                      ? (query: string, type?: string, trigger?: HTMLElement) =>
+                          onSuggest(query, type, turnIndex, trigger)
                       : undefined
                   }
                   onCitationClick={
@@ -1039,36 +1317,48 @@ const ChatBody = forwardRef<ChatBodyHandle, Props>(function ChatBody(
                 )}
                 {!m.isStreaming && !m.error && m.content.trim() && (
                   <div className={styles.feedbackRow}>
-                    <button
-                      type="button"
-                      className={`${styles.feedbackButton} ${styles.feedbackButtonUp}${m.rating === 'up' ? ` ${styles.feedbackButtonActive}` : ''}`}
+                    <Button
+                      variant="clear"
+                      size="xs"
+                      icon={
+                        m.rating === 'up'
+                          ? '/images/icons/thumbs-up-filled.svg'
+                          : '/images/icons/thumbs-up.svg'
+                      }
+                      iconPosition="only"
+                      className={`${styles.feedbackButtonUp}${m.rating === 'up' ? ` ${styles.feedbackButtonActive}` : ''}`}
                       onClick={() => handleRate(m.id, 'up')}
                       aria-label="Good response"
+                      tooltipPosition="above"
                       aria-pressed={m.rating === 'up'}
-                    >
-                      <Icon src="/images/icons/thumbs-up.svg" size={16} />
-                    </button>
-                    <button
-                      type="button"
-                      className={`${styles.feedbackButton} ${styles.feedbackButtonDown}${m.rating === 'down' ? ` ${styles.feedbackButtonActive}` : ''}`}
+                    />
+                    <Button
+                      variant="clear"
+                      size="xs"
+                      icon={
+                        m.rating === 'down'
+                          ? '/images/icons/thumbs-down-filled.svg'
+                          : '/images/icons/thumbs-down.svg'
+                      }
+                      iconPosition="only"
+                      className={`${styles.feedbackButtonDown}${m.rating === 'down' ? ` ${styles.feedbackButtonActive}` : ''}`}
                       onClick={() => handleRate(m.id, 'down')}
                       aria-label="Bad response"
+                      tooltipPosition="above"
                       aria-pressed={m.rating === 'down'}
-                    >
-                      <Icon src="/images/icons/thumbs-down.svg" size={16} />
-                    </button>
+                    />
                   </div>
                 )}
                 {m.error && (
                   <div className={styles.errorMessage}>
                     <span>{m.error}</span>
-                    <button
-                      type="button"
+                    <Button
+                      size="small"
                       className={styles.retryButton}
                       onClick={() => handleRetry(m.id)}
                     >
                       Try again
-                    </button>
+                    </Button>
                   </div>
                 )}
               </div>
@@ -1080,11 +1370,19 @@ const ChatBody = forwardRef<ChatBodyHandle, Props>(function ChatBody(
       <Composer
         ref={composerRef}
         value={input}
-        onChange={setInput}
+        onChange={handleInput}
+        onDictatedText={() => setDraftDictated(true)}
         onSubmit={handleSubmit}
         disabled={isWaiting && !abortRef.current}
         isStreaming={isWaiting}
         onStop={handleStop}
+        attachments={pendingAttachments}
+        readingFile={readingFile}
+        attachError={attachError}
+        onAttachFiles={handleAttachFiles}
+        onRemoveAttachment={handleRemoveAttachment}
+        visible={visible}
+        onDictationEvent={onDictation}
       />
     </>
   )

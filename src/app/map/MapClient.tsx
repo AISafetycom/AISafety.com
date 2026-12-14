@@ -1,18 +1,20 @@
 'use client'
 
 import dynamic from 'next/dynamic'
-import Icon from '@/components/Icon'
 import { useState, useMemo, useRef, useLayoutEffect, useCallback } from 'react'
-import FilterGroup from '@/components/FilterGroup'
-import FilterSidebar from '@/components/FilterSidebar'
+import Button from '@/components/Button'
+import FilterBar from '@/components/FilterBar'
+import FilterDropdown from '@/components/FilterDropdown'
 import ContributeButtons from '@/components/ContributeButtons'
 import RelativeDate from '@/components/RelativeDate'
-import MapOrgCard from './MapOrgCard'
+import ListingCard from '@/components/ListingCard'
+import { mapArea, mapOrgCardProps } from './card'
 import SearchBar from '@/components/SearchBar'
 import { trackCardsButtonClick } from '@/lib/analytics'
 import CardsViewTracker from '@/components/CardsViewTracker'
 import { placementsById } from '@/lib/placements'
 import { filterItems, optionCounts } from '@/lib/filter-counts'
+import { foldForSearch } from '@/lib/search'
 import { isPlacedOnMap } from '@/lib/map-images'
 import { SITE_PAGES } from '@/lib/site-pages'
 import styles from './page.module.css'
@@ -28,7 +30,7 @@ const D3Map = dynamic(() => import('./D3Map'), {
         justifyContent: 'center',
       }}
     >
-      <p className="paragraph-small color-teal-300">Loading map...</p>
+      <p className="paragraph-small color-teal-grey-300">Loading map...</p>
     </div>
   ),
 })
@@ -57,6 +59,8 @@ interface MapOrg {
   title: string
   tooltipTitle: string
   shortName: string | null
+  /** Names it had before a rebrand, searchable for a year. */
+  formerNames?: string[]
   description: string
   category: string
   status: string
@@ -134,11 +138,17 @@ export default function MapClient({
     (org: MapOrg) => {
       if (org.isMagic) return false
       if (!searchQuery) return true
-      const query = searchQuery.toLowerCase()
-      return (
-        org.title.toLowerCase().includes(query) ||
-        org.description.toLowerCase().includes(query)
-      )
+      // Folded like the site search: "tubingen" finds Tübingen.
+      const query = foldForSearch(searchQuery)
+      // The pin label ("EA Forum"), pin tooltip name and any name it had
+      // before a rebrand count as names too.
+      return [
+        org.title,
+        org.shortName ?? '',
+        org.tooltipTitle,
+        ...(org.formerNames ?? []),
+        org.description,
+      ].some(text => foldForSearch(text).includes(query))
     },
     [searchQuery]
   )
@@ -198,13 +208,21 @@ export default function MapClient({
 
   const savedScrollY = useRef<number | null>(null)
 
+  // Both toggles build on the latest state (functional updates), so a
+  // control that switches off several values in one go works.
   const toggleCategory = (category: string) => {
     savedScrollY.current = window.scrollY
-    if (selectedCategories.includes(category)) {
-      setSelectedCategories(selectedCategories.filter(c => c !== category))
-    } else {
-      setSelectedCategories([...selectedCategories, category])
-    }
+    setSelectedCategories(current =>
+      current.includes(category)
+        ? current.filter(c => c !== category)
+        : [...current, category]
+    )
+  }
+
+  const toggleStatus = (status: string) => {
+    savedScrollY.current = window.scrollY
+    if (status === 'Active') setShowActive(current => !current)
+    else setShowInactive(current => !current)
   }
 
   useLayoutEffect(() => {
@@ -222,19 +240,16 @@ export default function MapClient({
       <div className="padding-bottom-24px">
         <div ref={mapWrapperRef} className={styles['map-wrapper']}>
           <D3Map orgs={mapOrgs} suggestEntryUrl={suggestEntryLink} />
-          <button
+          <Button
             onClick={() => {
               trackCardsButtonClick('Map', 'View cards')
               scrollToCards()
             }}
-            className={`button-primary ${styles['scroll-button']}`}
+            className={styles['scroll-button']}
+            icon="/images/icons/arrow-down.svg"
           >
             View cards
-            <Icon
-              src="/images/icons/arrow-down.svg"
-              className="color-teal-bright-400"
-            />
-          </button>
+          </Button>
         </div>
       </div>
 
@@ -243,12 +258,12 @@ export default function MapClient({
         {lastUpdatedIso && (
           <RelativeDate
             iso={lastUpdatedIso}
-            className="padding-bottom-24px paragraph-small color-teal-300"
+            className="padding-bottom-24px paragraph-small color-teal-grey-300"
           />
         )}
         <h2 className="width-7-col padding-bottom-56px">
           An overview of the key{' '}
-          <span className="color-light-teal">
+          <span className="color-teal-300">
             organizations, programs, and other resources
           </span>{' '}
           in the AI safety space.
@@ -264,46 +279,50 @@ export default function MapClient({
               />
             </div>
 
-            <div className="collection-list padding-bottom-16px">
-              {filteredOrgs.map(org => (
-                <MapOrgCard
-                  key={org.id}
-                  org={org}
-                  placement={placements.get(org.id)}
-                />
-              ))}
-              {filteredOrgs.length === 0 && (
-                <p className="paragraph-small color-teal-300">Nothing found.</p>
-              )}
-            </div>
-          </div>
-
-          <div className="hide-mobile width-3-col">
-            <FilterSidebar>
-              <FilterGroup
+            <FilterBar count={filteredOrgs.length} noun="listing">
+              <FilterDropdown
                 trackingPage="Map"
                 title="Category"
+                icon="/images/icons/tag.svg"
                 options={categories}
                 selected={selectedCategories}
                 counts={categoryCounts}
                 onToggle={toggleCategory}
               />
-              <FilterGroup
+              <FilterDropdown
                 trackingPage="Map"
                 title="Status"
+                icon="/images/icons/check-in-circle.svg"
                 options={['Active', 'No longer active']}
-                selected={[
-                  ...(showActive ? ['Active'] : []),
-                  ...(showInactive ? ['No longer active'] : []),
-                ]}
+                selected={groups.status.selected}
                 counts={statusCounts}
-                onToggle={status => {
-                  savedScrollY.current = window.scrollY
-                  if (status === 'Active') setShowActive(!showActive)
-                  else setShowInactive(!showInactive)
-                }}
+                onToggle={toggleStatus}
               />
-            </FilterSidebar>
+            </FilterBar>
+
+            <ul role="list" className="collection-list padding-bottom-16px">
+              {filteredOrgs.map(org => (
+                <ListingCard
+                  key={org.id}
+                  {...mapOrgCardProps(org)}
+                  trackingPage="Map"
+                  listingId={org.id}
+                  placement={placements.get(org.id)}
+                  trackingSource="cards"
+                  trackingArea={mapArea(org)}
+                />
+              ))}
+              {filteredOrgs.length === 0 && (
+                <li>
+                  <p className="paragraph-small color-teal-grey-300">
+                    Nothing found.
+                  </p>
+                </li>
+              )}
+            </ul>
+          </div>
+
+          <div className="hide-mobile width-3-col">
             <ContributeButtons
               trackingPage="Map"
               suggestEntryUrl={suggestEntryLink}

@@ -1,22 +1,37 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { CampaignClicks } from '@/lib/newsletter-clicks'
 import type { Mail } from './mail'
 import {
   ALERTS_KEY,
   APPROVED_PREFIX,
+  CANCELED_KEY,
   type ApprovedRecord,
-  cronAuthorized,
   HEALTH_PREFIX,
   type HealthRecord,
+  healthMail,
   healthVerdict,
   LOCK_KEY,
   memoryWatchStore,
   readAlerts,
+  RECHECK_PREFIX,
+  type RecheckRecord,
+  recheckNews,
   runWatch,
   shortLabel,
   STATE_KEY,
   type WatchStore,
   waveOf,
 } from './newsletter-watch'
+
+// The warm-up switch, set per test so both sides of it stay covered whatever
+// the shipped value (off since 12 Oct 2026). On unless a test turns it off.
+const warmup = vi.hoisted(() => ({ on: true }))
+vi.mock('./newsletter-warmup', async importOriginal => ({
+  ...(await importOriginal<typeof import('./newsletter-warmup')>()),
+  get NEWSLETTER_WARMUP() {
+    return warmup.on
+  },
+}))
 
 /* ─── A pretend ActiveCampaign ────────────────────────────────────────────
    Campaigns as the v3 listing returns them, each campaign's lists, message
@@ -61,10 +76,21 @@ interface Fake {
   >
   /** Answer every request with this status (ActiveCampaign down). */
   down: number | null
+  /** Deletes ActiveCampaign refuses (v3 and v1), by campaign id. */
+  deleteRefuses: Set<string>
+  /** The next v3 DELETE of this campaign answers 502, having deleted it
+   *  ('gone') or not ('kept'). */
+  deleteNoAnswer: Map<string, 'gone' | 'kept'>
+  /** These start sending just as the delete comes (it is refused). */
+  startsOnDelete: Set<string>
 }
 
 let ac: Fake
 let calls: Array<{ method: string; url: URL }>
+/** Clicks counted on aisafety.com, by issue (none unless a test sets them). */
+let clickCounts: Record<string, CampaignClicks>
+/** The click store failing. */
+let clicksDown: boolean
 
 /** An AC date `msAgo` before `at`, in the account's -05:00 offset, the way
  *  the v3 API writes them ("2026-09-28T09:35:42-05:00"). */
@@ -119,9 +145,54 @@ async function approve(
   await store.set(APPROVED_PREFIX + id, approval(id, over))
 }
 
+/** A verdict the watcher gave on an earlier run (already emailed). */
+async function judged(
+  store: WatchStore,
+  id: string,
+  verdict: HealthRecord['verdict'],
+  over: Partial<HealthRecord> = {}
+) {
+  await store.set(HEALTH_PREFIX + id, {
+    campaignId: id,
+    listId: '6',
+    name: 'Events · Week 41, 2026 · wave 1/4',
+    baseName: 'Events · Week 41, 2026',
+    wave: 1,
+    waves: 4,
+    verdict,
+    reasons: verdict === 'red' ? ['hard bounces 2.5% (red at 2%)'] : [],
+    numbers: {
+      sendAmt: 1000,
+      hardBounces: verdict === 'red' ? 25 : 0,
+      softBounces: 0,
+      unsubscribes: 0,
+      spamComplaints: 0,
+      verifiedOpens: 400,
+    },
+    expected: 1000,
+    finishedAt: NOW.toISOString(),
+    checkedAt: NOW.toISOString(),
+    smallSample: false,
+    emailedAt: NOW.toISOString(),
+    ...over,
+  } satisfies HealthRecord)
+}
+
 beforeEach(() => {
+  warmup.on = true
+  clickCounts = {}
+  clicksDown = false
   process.env.ACTIVECAMPAIGN_URL = 'https://alignment23684.api-us1.com'
   process.env.ACTIVECAMPAIGN_KEY = KEY
+  // No Upstash, as on a laptop: Vercel's build has it set, and the cancel's
+  // approval lock (newsletter.ts) would then call the stubbed fetch too.
+  for (const name of [
+    'KV_REST_API_URL',
+    'KV_REST_API_TOKEN',
+    'UPSTASH_REDIS_REST_URL',
+    'UPSTASH_REDIS_REST_TOKEN',
+  ])
+    vi.stubEnv(name, '')
   ac = {
     campaigns: [],
     lists: {},
@@ -135,11 +206,21 @@ beforeEach(() => {
     },
     unsubTotals: {},
     down: null,
+    deleteRefuses: new Set(),
+    deleteNoAnswer: new Map(),
+    startsOnDelete: new Set(),
   }
   calls = []
+  const find = (id: string) => ac.campaigns.find(c => String(c.id) === id)
+  const remove = (id: string) =>
+    ac.campaigns.splice(
+      ac.campaigns.findIndex(c => String(c.id) === id),
+      1
+    )
   vi.stubGlobal('fetch', async (input: unknown, init?: RequestInit) => {
     const url = new URL(String(input))
-    calls.push({ method: init?.method ?? 'GET', url })
+    const method = init?.method ?? 'GET'
+    calls.push({ method, url })
     if (ac.down) return new Response('<html>502</html>', { status: ac.down })
     if (url.pathname === '/admin/api.php') {
       const action = url.searchParams.get('api_action')
@@ -154,17 +235,61 @@ beforeEach(() => {
           result_code: 1,
         })
       }
+      if (action === 'campaign_delete' && method === 'POST') {
+        const id = new URLSearchParams(String(init?.body)).get('id') ?? ''
+        const c = find(id)
+        if (
+          !c ||
+          ac.deleteRefuses.has(id) ||
+          !['0', '1', '7'].includes(c.status)
+        )
+          return Response.json({ result_code: 0, result_message: 'refused' })
+        remove(id)
+        return Response.json({ result_code: 1 })
+      }
       return Response.json({ result_code: 0, result_message: 'unexpected' })
     }
     const path = url.pathname.replace('/api/3/', '')
     if (path === 'campaigns') return Response.json({ campaigns: ac.campaigns })
-    let m = /^campaigns\/(\d+)\/campaignLists$/.exec(path)
+    let m = /^campaigns\/(\d+)\/delete$/.exec(path)
+    if (m && method === 'DELETE') {
+      const id = m[1]
+      const c = find(id)
+      const noAnswer = ac.deleteNoAnswer.get(id)
+      if (noAnswer) {
+        ac.deleteNoAnswer.delete(id)
+        if (noAnswer === 'gone' && c) remove(id)
+        return new Response('<html>502</html>', { status: 502 })
+      }
+      if (!c) return Response.json({ succeeded: 0, message: 'not found' })
+      if (ac.startsOnDelete.has(id)) {
+        c.status = '2'
+        return Response.json({ succeeded: 0, message: 'Campaign is sending.' })
+      }
+      if (ac.deleteRefuses.has(id) || !['0', '1', '7'].includes(c.status))
+        return Response.json({ succeeded: 0, message: 'Not allowed.' })
+      remove(id)
+      return Response.json({ succeeded: 1 })
+    }
+    m = /^campaigns\/(\d+)$/.exec(path)
+    if (m) {
+      const c = find(m[1])
+      return c
+        ? Response.json({ campaign: c })
+        : new Response('not found', { status: 404 })
+    }
+    m = /^campaigns\/(\d+)\/campaignLists$/.exec(path)
     if (m)
       return Response.json({
         campaignLists: (ac.lists[m[1]] ?? []).map(list => ({ list })),
       })
     m = /^campaigns\/(\d+)\/campaignMessages$/.exec(path)
-    if (m) return Response.json({ campaignMessages: [] })
+    if (m) {
+      const msg = find(m[1])?.message_id
+      return Response.json({
+        campaignMessages: msg ? [{ messageid: msg }] : [],
+      })
+    }
     m = /^messages\/(\d+)$/.exec(path)
     if (m) return Response.json({ message: { html: ac.messages[m[1]] ?? '' } })
     if (path === 'contacts') {
@@ -178,6 +303,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
   delete process.env.VERCEL_ENV
 })
 
@@ -191,7 +317,19 @@ function setup() {
     return true
   })
   const run = (at: Date = NOW, extra: { dry?: boolean } = {}) =>
-    runWatch({ now: at, store, mail, retryDelayMs: 0, ...extra })
+    runWatch({
+      now: at,
+      store,
+      mail,
+      retryDelayMs: 0,
+      clicks: async issues => {
+        if (clicksDown) throw new Error('Upstash down')
+        return new Map(
+          issues.map(i => [i, clickCounts[i] ?? { total: 0, links: [] }])
+        )
+      },
+      ...extra,
+    })
   return {
     store,
     sent,
@@ -279,6 +417,44 @@ describe('healthVerdict', () => {
   it('is amber when it went to nobody', () => {
     expect(healthVerdict({ ...ok, sendAmt: 0 }).verdict).toBe('amber')
   })
+  it('never rounds a rate onto the threshold it is judged by', () => {
+    // Week 41's Events wave 4/4 (12 October 2026): 146 of 976 read
+    // "verified opens 15% (red under 15%)".
+    expect(
+      healthVerdict({ ...ok, sendAmt: 976, verifiedOpens: 146 }).reasons
+    ).toEqual(['verified opens 14.96% (red under 15%)'])
+    expect(healthVerdict({ ...ok, verifiedOpens: 249 }).reasons).toEqual([
+      'verified opens 24.9% (amber under 25%)',
+    ])
+    expect(
+      healthVerdict({
+        ...ok,
+        sendAmt: 9600,
+        verifiedOpens: 4000,
+        spamComplaints: 10,
+      }).reasons
+    ).toEqual(['spam complaints 0.104% (red above 0.1%)'])
+    // One complaint in 999, or three in 2,990 (a whole-list send): 0.100%
+    // would still sit on the line.
+    expect(
+      healthVerdict({ ...ok, sendAmt: 999, spamComplaints: 1 }).reasons
+    ).toEqual(['spam complaints 0.1001% (red above 0.1%)'])
+    expect(
+      healthVerdict({
+        ...ok,
+        sendAmt: 2990,
+        verifiedOpens: 1196,
+        spamComplaints: 3,
+      }).reasons
+    ).toEqual(['spam complaints 0.1003% (red above 0.1%)'])
+    // Away from the line nothing changes (right on it: "2.0% (red at 2%)").
+    expect(healthVerdict({ ...ok, verifiedOpens: 100 }).reasons).toEqual([
+      'verified opens 10% (red under 15%)',
+    ])
+    expect(healthVerdict({ ...ok, verifiedOpens: 150 }).reasons).toEqual([
+      'verified opens 15% (amber under 25%)',
+    ])
+  })
 })
 
 /* ─── Campaign rules ─────────────────────────────────────────────────── */
@@ -286,23 +462,25 @@ describe('healthVerdict', () => {
 describe('runWatch: campaign status', () => {
   it('alerts once when a wave is held for review for over 20 minutes', async () => {
     const { store, sent, run } = setup()
+    // Wave 1: a later wave held without a wave before it would also be one
+    // to cancel (the approve-once tests below).
     ac.campaigns = [
       campaign({
         id: '201',
-        name: 'Events · Week 41, 2026 · wave 2/4',
+        name: 'Events · Week 41, 2026 · wave 1/4',
         status: '7',
         cdate: acDate(5 * MIN),
       }),
     ]
     ac.lists['201'] = ['6']
-    await approve(store, '201', { wave: 2 })
+    await approve(store, '201', { wave: 1 })
 
     expect((await run()).alerts).toEqual([])
 
     let s = await run(later(20 * MIN))
     expect(ids(s)).toEqual(['held:201'])
     expect(sent.map(m => m.subject)).toEqual([
-      'Newsletter: Events · Week 41 wave 2/4 is held for review by ActiveCampaign',
+      'Newsletter: Events · Week 41 wave 1/4 is held for review by ActiveCampaign',
     ])
     expect(sent[0].text).toContain('https://aisafety.com/admin/newsletter')
     expect(sent[0].text).toContain('https://alignment23684.activehosted.com')
@@ -470,6 +648,25 @@ describe('runWatch: sends that did not come through the page', () => {
     )
   })
 
+  it('watches Updates (list 9) for sends that skipped the page, like the other lists', async () => {
+    const { sent, run } = setup()
+    ac.campaigns = [
+      campaign({
+        id: '211',
+        name: 'Updates · Issue #5, 2026',
+        status: '1',
+        cdate: acDate(10 * MIN),
+        sdate: acDate(-5 * MIN),
+        segmentid: '0',
+      }),
+    ]
+    ac.lists = { '211': ['9'] }
+    expect(ids(await run())).toEqual(['unapproved:211'])
+    expect(sent[0].subject).toBe(
+      'Newsletter: Updates · Issue #5 was not sent through the approval page'
+    )
+  })
+
   it('stays quiet with a record, inside the grace minutes, and for old sends', async () => {
     const { store, run } = setup()
     ac.campaigns = [
@@ -539,6 +736,23 @@ describe('runWatch: warm-up waves', () => {
         c.url.searchParams.get('listid') === '6'
     )
     expect(counted?.url.searchParams.get('status')).toBe('1')
+  })
+
+  it('stays quiet about a whole-list send once the warm-up is off', async () => {
+    warmup.on = false
+    const { store, sent, run } = setup()
+    ac.campaigns = [
+      campaign({
+        id: '220',
+        status: '1',
+        segmentid: '0',
+        sdate: acDate(-8 * MIN),
+      }),
+    ]
+    ac.lists['220'] = ['6']
+    await approve(store, '220', { wave: null, waves: null, expected: 2889 })
+    expect((await run()).alerts).toEqual([])
+    expect(sent).toEqual([])
   })
 
   it('allows a whole-list send to a small list (rehearsals)', async () => {
@@ -638,8 +852,22 @@ describe('runWatch: drafts left on the real lists', () => {
     expect(calls.some(c => c.url.pathname.includes('/231/'))).toBe(false)
   })
 
-  it('leaves a draft alone while its waves are going out, not after the last', async () => {
-    const { store, run } = setup()
+  it('lets an Updates draft wait: it isn’t weekly, and may sit for a read-through', async () => {
+    const { run } = setup()
+    ac.campaigns = [
+      draft({
+        id: '234',
+        name: 'Updates · Issue #5, 2026',
+        cdate: acDate(96 * HOUR),
+      }),
+    ]
+    ac.lists['234'] = ['9']
+    ac.messages['900'] = `${MARKER}<p>Updates</p>`
+    expect((await run()).alerts).toEqual([])
+  })
+
+  it('leaves a draft alone while its waves are going out, and deletes it once every wave has gone', async () => {
+    const { store, sent, run } = setup()
     ac.campaigns = [
       draft(),
       campaign({
@@ -649,28 +877,394 @@ describe('runWatch: drafts left on the real lists', () => {
         cdate: acDate(DAY),
         ldate: acDate(DAY),
       }),
-    ]
-    ac.lists = { '230': ['6'], '240': ['6'] }
-    ac.messages['900'] = MARKER
-    await approve(store, '240', { waves: 2, expected: null })
-    expect((await run()).alerts).toEqual([])
-
-    ac.campaigns.push(
+      // Approve once: wave 2 was scheduled with wave 1.
       campaign({
         id: '241',
         name: 'Events · Week 41, 2026 · wave 2/2',
-        status: '5',
-        cdate: acDate(HOUR),
-        ldate: acDate(HOUR),
-      })
-    )
-    ac.lists['241'] = ['6']
+        status: '1',
+        cdate: acDate(DAY),
+        sdate: acDate(-HOUR),
+      }),
+    ]
+    ac.lists = { '230': ['6'], '240': ['6'], '241': ['6'] }
+    ac.messages['900'] = MARKER
+    await approve(store, '240', { waves: 2, expected: null })
     await approve(store, '241', { wave: 2, waves: 2, expected: null })
-    const s = await run(later(10 * MIN))
+    await judged(store, '240', 'green')
+    let s = await run()
+    expect(s.alerts).toEqual([])
+    expect(s.draftsDeleted).toEqual([])
+    expect(ac.campaigns.some(c => c.id === '230')).toBe(true)
+
+    // The last wave goes out: the draft has done its job and is deleted
+    // (only the campaign: the waves sent its message).
+    const last = ac.campaigns.find(c => c.id === '241')!
+    last.status = '5'
+    last.ldate = acDate(MIN, later(2 * HOUR))
+    s = await run(later(2 * HOUR))
+    expect(s.draftsDeleted).toEqual([
+      { campaignId: '230', name: 'Events · Week 41, 2026', outcome: 'deleted' },
+    ])
+    expect(s.alerts).toEqual([])
+    expect(sent).toEqual([])
+    expect(ac.campaigns.some(c => c.id === '230')).toBe(false)
+    expect(
+      calls.filter(
+        c => c.url.searchParams.get('api_action') === 'campaign_delete'
+      )
+    ).toHaveLength(1)
+  })
+
+  it('a finished issue’s draft it can’t delete is still flagged, to delete by hand', async () => {
+    const { store, run } = setup()
+    ac.campaigns = [
+      draft(),
+      ...[1, 2].map(k =>
+        campaign({
+          id: String(239 + k),
+          name: `Events · Week 41, 2026 · wave ${k}/2`,
+          status: '5',
+          cdate: acDate(DAY),
+          ldate: acDate(k === 1 ? DAY : HOUR),
+        })
+      ),
+    ]
+    ac.lists = { '230': ['6'], '240': ['6'], '241': ['6'] }
+    ac.messages['900'] = MARKER
+    ac.deleteRefuses.add('230')
+    await approve(store, '240', { waves: 2 })
+    await approve(store, '241', { wave: 2, waves: 2 })
+    await judged(store, '240', 'green')
+    const s = await run()
+    expect(s.draftsDeleted[0].outcome).toMatch(
+      /^refused: ActiveCampaign didn’t delete it/
+    )
     expect(ids(s)).toEqual(['draft:230'])
     expect(s.alerts[0].detail[0]).toContain(
       'every wave of it has already gone out'
     )
+  })
+})
+
+/* ─── Approve once: waves still to go (8 Oct 2026) ─────────────────────── */
+
+describe('runWatch: waves still to go (approve once)', () => {
+  const ISSUE = 'Events · Week 41, 2026'
+  /** Waves 1–4 of the issue on list 6, made by one approval 20 hours ago:
+   *  wave 1 sent (finished 19 hours ago), 2–4 scheduled a day apart from
+   *  its start (in 4, 28 and 52 hours). `over` changes a wave. */
+  async function issue(
+    store: WatchStore,
+    over: Record<number, Partial<FakeCampaign>> = {},
+    approvedAt = later(-20 * HOUR).toISOString()
+  ) {
+    ac.campaigns = [1, 2, 3, 4].map(k =>
+      campaign({
+        id: String(400 + k),
+        name: `${ISSUE} · wave ${k}/4`,
+        status: k === 1 ? '5' : '1',
+        segmentid: String(10 + k),
+        cdate: acDate(20 * HOUR),
+        sdate: acDate(20 * HOUR - (k - 1) * DAY),
+        ldate: k === 1 ? acDate(19 * HOUR) : null,
+        send_amt: k === 1 ? '1000' : '0',
+        total_amt: k === 1 ? '1000' : '0',
+        verified_unique_opens: k === 1 ? '400' : '0',
+        ...over[k],
+      })
+    )
+    for (const c of ac.campaigns) {
+      ac.lists[c.id] = ['6']
+      const k = Number(c.id) - 400
+      await approve(store, c.id, {
+        name: c.name,
+        wave: k,
+        waves: 4,
+        segmentId: `uuid-${k}`,
+        expected: 1000,
+        approvedAt,
+      })
+    }
+  }
+  const writes = () =>
+    calls
+      .filter(c => c.method !== 'GET')
+      .map(c => `${c.method} ${c.url.pathname.replace('/api/3/', '')}`)
+  const canceled = (ids: string[]) =>
+    ids.map(id => ({
+      campaignId: id,
+      name: `${ISSUE} · wave ${Number(id) - 400}/4`,
+      outcome: 'canceled',
+    }))
+
+  it('a red verdict cancels every later wave still scheduled, says so once, and touches nothing else', async () => {
+    const { store, sent, run } = setup()
+    await issue(store, { 1: { hardbounces: '25' } })
+    const s = await run()
+    expect(s.health).toEqual([{ campaignId: '401', verdict: 'red' }])
+    expect(s.canceled).toEqual(canceled(['402', '403', '404']))
+    expect(ac.campaigns.map(c => c.id)).toEqual(['401'])
+    expect(writes()).toEqual([
+      'DELETE campaigns/402/delete',
+      'DELETE campaigns/403/delete',
+      'DELETE campaigns/404/delete',
+    ])
+    expect(ids(s)).toEqual([`canceled:6:${ISSUE}:1`, 'health:401'])
+    const alert = s.alerts.find(a => a.id.startsWith('canceled:'))!
+    expect(alert.severity).toBe('red')
+    expect(alert.title).toBe(
+      'Events · Week 41: waves 2–4 canceled – wave 1 came back red'
+    )
+    expect(alert.detail).toEqual([
+      'The send watcher canceled waves 2–4 (campaigns 402, 403, 404) before they went out, because wave 1’s 18-hour check came back red: hard bounces 2.5% (red at 2%). Nobody got them.',
+      'Look at wave 1’s numbers on the newsletter page. To send the rest anyway, approve them again there and say why; otherwise leave them.',
+    ])
+    expect(sent.map(m => m.subject)).toEqual([
+      'Newsletter: Events · Week 41: waves 2–4 canceled – wave 1 came back red',
+      'Newsletter: Events · Week 41 wave 1/4 analytics: red – hold the next wave',
+    ])
+    expect(sent[1].text).toContain(
+      'The send watcher cancels the waves of it still scheduled.'
+    )
+    // Kept for the banner, and nothing more to do or say on the next run.
+    expect(
+      Object.keys(
+        (await store.get<{ events: object }>(CANCELED_KEY))?.events ?? {}
+      )
+    ).toEqual(['402', '403', '404'])
+    const again = await run(later(10 * MIN))
+    expect(again.canceled).toEqual([])
+    expect(ids(again)).toContain(`canceled:6:${ISSUE}:1`)
+    expect(sent).toHaveLength(2)
+    // Three days on, it rests.
+    expect(ids(await run(later(3 * DAY + HOUR)))).not.toContain(
+      `canceled:6:${ISSUE}:1`
+    )
+  })
+
+  it('leaves waves approved after the red verdict alone: that approval took a typed reason', async () => {
+    const { store, run } = setup()
+    await judged(store, '401', 'red', {
+      checkedAt: later(-2 * HOUR).toISOString(),
+    })
+    await issue(store, {}, later(-HOUR).toISOString())
+    await approve(store, '402', {
+      name: `${ISSUE} · wave 2/4`,
+      wave: 2,
+      approvedAt: later(-HOUR).toISOString(),
+      override: 'One bad domain bounced; fixed on the list',
+    })
+    const s = await run()
+    expect(s.canceled).toEqual([])
+    expect(writes()).toEqual([])
+  })
+
+  it('cancels nothing on amber', async () => {
+    const { store, run } = setup()
+    await issue(store, { 1: { verified_unique_opens: '200' } })
+    const s = await run()
+    expect(s.health).toEqual([{ campaignId: '401', verdict: 'amber' }])
+    expect(s.canceled).toEqual([])
+    expect(writes()).toEqual([])
+    expect(ac.campaigns).toHaveLength(4)
+  })
+
+  it('fail closed: a wave starting within the hour without a verdict on the one before is canceled, with every later one', async () => {
+    const { store, sent, run } = setup()
+    // Wave 1 was held for review for 13 hours and finished 10 hours ago:
+    // its verdict isn't due, and wave 2 starts in 50 minutes.
+    await issue(store, {
+      1: { sdate: acDate(23 * HOUR + 10 * MIN), ldate: acDate(10 * HOUR) },
+      2: { sdate: acDate(-50 * MIN) },
+    })
+    const s = await run()
+    expect(s.health).toEqual([])
+    expect(s.canceled).toEqual(canceled(['402', '403', '404']))
+    const alert = s.alerts.find(a => a.id.startsWith('canceled:'))!
+    expect(alert.title).toBe(
+      'Events · Week 41: waves 2–4 canceled – wave 1 has no health check'
+    )
+    expect(alert.detail[0]).toMatch(
+      /^Wave 2 was due to start 8 October 2026.*, but wave 1 has no 18-hour check yet, so the send watcher canceled waves 2–4 \(campaigns 402, 403, 404\) rather than send them unchecked\. Nobody got them\.$/
+    )
+    expect(sent.map(m => m.subject)).toEqual([
+      'Newsletter: Events · Week 41: waves 2–4 canceled – wave 1 has no health check',
+    ])
+  })
+
+  it('…not while the wave is more than an hour away', async () => {
+    const { store, run } = setup()
+    await issue(store, {
+      1: { sdate: acDate(22 * HOUR), ldate: acDate(10 * HOUR) },
+      2: { sdate: acDate(-2 * HOUR) },
+    })
+    const s = await run()
+    expect(s.canceled).toEqual([])
+    expect(writes()).toEqual([])
+  })
+
+  it('fail closed when ActiveCampaign doesn’t say when the wave before finished, or it is still going', async () => {
+    const { store, run } = setup()
+    await issue(store, {
+      1: { ldate: null },
+      2: { sdate: acDate(-30 * MIN) },
+    })
+    let s = await run()
+    expect(s.canceled.map(c => c.campaignId)).toEqual(['402', '403', '404'])
+    expect(
+      s.alerts.find(a => a.id.startsWith('canceled:'))!.detail[0]
+    ).toContain('ActiveCampaign doesn’t say when wave 1 finished')
+
+    const next = setup()
+    await issue(next.store, {
+      1: { status: '2', ldate: null },
+      2: { sdate: acDate(-30 * MIN) },
+    })
+    s = await next.run()
+    expect(s.canceled.map(c => c.campaignId)).toEqual(['402', '403', '404'])
+    expect(
+      s.alerts.find(a => a.id.startsWith('canceled:'))!.detail[0]
+    ).toContain('wave 1 is sending, not finished')
+  })
+
+  it('a wave sent anyway with a typed reason isn’t canceled for a missing verdict', async () => {
+    const { store, run } = setup()
+    await issue(store, {
+      1: { ldate: acDate(10 * HOUR) },
+      2: { sdate: acDate(-30 * MIN) },
+    })
+    await approve(store, '402', {
+      name: `${ISSUE} · wave 2/4`,
+      wave: 2,
+      approvedAt: later(-20 * HOUR).toISOString(),
+      override: 'The watcher was down; numbers checked by hand',
+    })
+    const s = await run()
+    expect(s.canceled).toEqual([])
+    expect(writes()).toEqual([])
+  })
+
+  it('never touches a wave that has started; one that starts as the cancel comes is said', async () => {
+    const { store, sent, run } = setup()
+    await issue(store, {
+      1: { hardbounces: '25' },
+      2: { status: '2', sdate: acDate(MIN), send_amt: '30' },
+    })
+    ac.startsOnDelete.add('403')
+    const s = await run()
+    expect(s.canceled).toEqual([
+      { campaignId: '403', name: `${ISSUE} · wave 3/4`, outcome: 'started' },
+      { campaignId: '404', name: `${ISSUE} · wave 4/4`, outcome: 'canceled' },
+    ])
+    expect(writes()).toEqual([
+      'DELETE campaigns/403/delete',
+      'DELETE campaigns/404/delete',
+    ])
+    expect(ac.campaigns.find(c => c.id === '402')?.status).toBe('2')
+    expect(ids(s)).toEqual([
+      'cancel-started:403',
+      `canceled:6:${ISSUE}:1`,
+      'health:401',
+    ])
+    expect(sent.map(m => m.subject)).toEqual(
+      expect.arrayContaining([
+        'Newsletter: Events · Week 41 wave 3 started before it could be canceled',
+        'Newsletter: Events · Week 41: wave 4 canceled – wave 1 came back red',
+      ])
+    )
+  })
+
+  it('a held later wave is never deleted: the alert says to cancel it on the page', async () => {
+    const { store, run } = setup()
+    await issue(store, { 1: { hardbounces: '25' }, 3: { status: '7' } })
+    const s = await run()
+    expect(s.canceled.map(c => c.campaignId)).toEqual(['402', '404'])
+    expect(writes()).not.toContain('DELETE campaigns/403/delete')
+    const held = s.alerts.find(a => a.id === 'cancel-held:403')!
+    expect(held.title).toBe(
+      'Events · Week 41 wave 3 is held for review and shouldn’t go out'
+    )
+    expect(held.detail[0]).toMatch(
+      /^Wave 1’s 18-hour check came back red: .*, so wave 3 shouldn’t go out, but it is held for ActiveCampaign’s review \(campaign 403\)/
+    )
+  })
+
+  it('a dry run cancels nothing and says what it would', async () => {
+    const { store, run } = setup()
+    await issue(store, { 1: { hardbounces: '25' } })
+    const before = JSON.stringify(store.dump())
+    const s = await run(NOW, { dry: true })
+    expect(s.canceled.map(c => [c.campaignId, c.outcome])).toEqual([
+      ['402', 'dry'],
+      ['403', 'dry'],
+      ['404', 'dry'],
+    ])
+    expect(writes()).toEqual([])
+    expect(JSON.stringify(store.dump())).toBe(before)
+  })
+
+  it('a cancel with no clear answer is tried again on the next run, and the alert says so meanwhile', async () => {
+    const { store, run } = setup()
+    await issue(store, { 1: { hardbounces: '25' } })
+    ac.deleteNoAnswer.set('402', 'kept')
+    let s = await run()
+    expect(s.canceled.map(c => [c.campaignId, c.outcome])).toEqual([
+      ['402', 'unclear'],
+      ['403', 'canceled'],
+      ['404', 'canceled'],
+    ])
+    expect(ids(s)).toEqual([
+      'cancel-failed:402',
+      `canceled:6:${ISSUE}:1`,
+      'health:401',
+    ])
+    expect(s.alerts.find(a => a.id === 'cancel-failed:402')!.title).toBe(
+      'The send watcher couldn’t cancel Events · Week 41 wave 2'
+    )
+    s = await run(later(10 * MIN))
+    expect(s.canceled).toEqual(canceled(['402']))
+    expect(ids(s)).toEqual([`canceled:6:${ISSUE}:1`, 'health:401'])
+    expect(s.alerts[0].title).toBe(
+      'Events · Week 41: waves 2–4 canceled – wave 1 came back red'
+    )
+
+    // When the unclear delete did land, the next run sees it gone.
+    const other = setup()
+    await issue(other.store, { 1: { hardbounces: '25' } })
+    ac.deleteNoAnswer.set('402', 'gone')
+    await other.run()
+    s = await other.run(later(10 * MIN))
+    expect(s.canceled).toEqual([])
+    expect(ids(s)).toEqual([`canceled:6:${ISSUE}:1`, 'health:401'])
+    expect(
+      (
+        await other.store.get<{ events: Record<string, { outcome: string }> }>(
+          CANCELED_KEY
+        )
+      )?.events['402'].outcome
+    ).toBe('canceled')
+  })
+
+  it('a wave made a moment ago whose approval record isn’t written yet is left for the next run', async () => {
+    const { store, run } = setup()
+    await issue(store, {
+      1: { hardbounces: '25' },
+      2: { cdate: acDate(MIN) },
+    })
+    await store.set(APPROVED_PREFIX + '402', null)
+    let s = await run()
+    expect(s.canceled.map(c => c.campaignId)).toEqual(['403', '404'])
+    s = await run(later(10 * MIN))
+    expect(s.canceled.map(c => c.campaignId)).toEqual(['402'])
+  })
+
+  it('leaves test lists alone', async () => {
+    const { store, run } = setup()
+    await issue(store, { 1: { hardbounces: '25' } })
+    for (const c of ac.campaigns) ac.lists[c.id] = ['5']
+    const s = await run()
+    expect(s.canceled).toEqual([])
+    expect(writes()).toEqual([])
   })
 })
 
@@ -697,22 +1291,34 @@ describe('runWatch: the account', () => {
     expect((await run(later(30 * MIN + 3 * DAY + MIN))).alerts).toEqual([])
   })
 
-  it('alerts at 4,950 contacts, and again at the limit itself', async () => {
+  it('says to move up a plan at 4,800, alerts at 4,950, and again at the limit itself', async () => {
     const { sent, run } = setup()
-    ac.account.subscriber_total = '4949'
-    ac.contactsTotal = 4949
+    ac.account.subscriber_total = '4799'
+    ac.contactsTotal = 4799
     expect((await run()).alerts).toEqual([])
-    ac.contactsTotal = 4950
-    expect(ids(await run(later(10 * MIN)))).toEqual(['contacts-cap'])
+    ac.contactsTotal = 4800
+    let s = await run(later(5 * MIN))
+    expect(ids(s)).toEqual(['contacts-cap'])
+    expect(s.alerts[0].severity).toBe('amber')
     expect(sent[0].subject).toBe(
+      'Newsletter: ActiveCampaign is at 4,800 of 5,000 contacts – time to move up a plan'
+    )
+    ac.contactsTotal = 4900
+    await run(later(8 * MIN))
+    expect(sent).toHaveLength(1)
+    ac.contactsTotal = 4950
+    s = await run(later(10 * MIN))
+    expect(ids(s)).toEqual(['contacts-cap'])
+    expect(s.alerts[0].severity).toBe('red')
+    expect(sent[1].subject).toBe(
       'Newsletter: ActiveCampaign is at 4,950 of 5,000 contacts – sends stop at 5,000'
     )
     ac.contactsTotal = 4990
     await run(later(20 * MIN))
-    expect(sent).toHaveLength(1)
+    expect(sent).toHaveLength(2)
     ac.account.subscriber_total = '5000'
     await run(later(30 * MIN))
-    expect(sent[1].subject).toBe(
+    expect(sent[2].subject).toBe(
       'Newsletter: ActiveCampaign is at its 5,000-contact limit – sends have stopped'
     )
   })
@@ -766,7 +1372,7 @@ describe('runWatch: ActiveCampaign unreachable', () => {
   })
 })
 
-/* ─── Health, 18 hours after ─────────────────────────────────────────── */
+/* ─── Health, 24 hours after (18 for a wave) ─────────────────────────── */
 
 describe('runWatch: health checks', () => {
   function sentWave(over: Partial<FakeCampaign> = {}) {
@@ -794,12 +1400,12 @@ describe('runWatch: health checks', () => {
     const s = await run()
     expect(s.health).toEqual([{ campaignId: '260', verdict: 'red' }])
     expect(sent.map(m => m.subject)).toEqual([
-      'Newsletter: Training · Week 41 wave 1/4 health check: red – hold the next wave',
+      'Newsletter: Training · Week 41 wave 1/4 analytics: red – hold the next wave',
     ])
     expect(sent[0].text).toContain(
       'Sent to: 1,000 (the approval expected 1,003)'
     )
-    expect(sent[0].text).toContain('Hard bounces: 25 (2.5%)')
+    expect(sent[0].text).toContain('Bounces: 25 (2.5%): 25 hard (2.5%), 0 soft')
     expect(sent[0].text).toContain('Unsubscribes: 12 (1.2%)')
     const record = await store.get<HealthRecord>(HEALTH_PREFIX + '260')
     expect(record?.verdict).toBe('red')
@@ -821,17 +1427,21 @@ describe('runWatch: health checks', () => {
     ).toHaveLength(1)
   })
 
-  it('emails a green check and raises nothing', async () => {
+  it('stores a green check, emails nothing and raises nothing', async () => {
+    // The Monday site pulse reports green checks (27 November 2026).
     const { store, sent, run } = setup()
     ac.campaigns = [sentWave()]
     ac.lists['260'] = ['7']
     await approve(store, '260', { listId: '7', expected: 1000 })
     const s = await run()
     expect(s.health).toEqual([{ campaignId: '260', verdict: 'green' }])
-    expect(sent[0].subject).toBe(
-      'Newsletter: Training · Week 41 wave 1/4 health check: green'
-    )
-    expect(sent).toHaveLength(1)
+    expect(sent).toEqual([])
+    const record = await store.get<HealthRecord>(HEALTH_PREFIX + '260')
+    expect(record?.verdict).toBe('green')
+    expect(record?.emailedAt).toBeNull()
+    // Nor on a later run.
+    await run(later(10 * MIN))
+    expect(sent).toEqual([])
     expect(s.alerts).toEqual([])
   })
 
@@ -848,15 +1458,46 @@ describe('runWatch: health checks', () => {
     )
   })
 
-  it('waits the full 18 hours, and skips Funding', async () => {
+  it('waits the full 18 hours, and skips the test lists', async () => {
     const { run } = setup()
     ac.campaigns = [
       sentWave({ ldate: acDate(17 * HOUR) }),
       sentWave({ id: '261', ldate: acDate(19 * HOUR) }),
     ]
-    ac.lists = { '260': ['7'], '261': ['8'] }
+    ac.lists = { '260': ['7'], '261': ['5'] }
     const s = await run()
     expect(s.health).toEqual([])
+  })
+
+  it('checks Funding since its move', async () => {
+    const { run } = setup()
+    ac.campaigns = [sentWave({ id: '261', ldate: acDate(19 * HOUR) })]
+    ac.lists = { '261': ['8'] }
+    const s = await run()
+    expect(s.health.map(h => h.campaignId)).toEqual(['261'])
+  })
+
+  it('gives Updates no verdict: on about 70 readers one complaint or bounce would always be red', async () => {
+    const { store, sent, run } = setup()
+    ac.campaigns = [
+      sentWave({
+        id: '262',
+        name: 'Updates · Issue #5, 2026',
+        ldate: acDate(19 * HOUR),
+        send_amt: '70',
+        total_amt: '70',
+        verified_unique_opens: '30',
+        hardbounces: '1',
+        segmentid: '0',
+      }),
+    ]
+    ac.lists = { '262': ['9'] }
+    ac.unsubTotals['262'] = { spam_complaints: '1', unsubscribes: '2' }
+    await approve(store, '262', { listId: '9', expected: 70 })
+    const s = await run()
+    expect(s.health).toEqual([])
+    expect(s.alerts).toEqual([])
+    expect(sent).toEqual([])
   })
 
   it('stores but does not email a check on a rehearsal to a few people', async () => {
@@ -877,7 +1518,8 @@ describe('runWatch: health checks', () => {
 
   it('retries a health email that did not go out, without rereading', async () => {
     const { store, sent, run, breakMail } = setup()
-    ac.campaigns = [sentWave()]
+    // Amber (bounces 1.5%): a green check isn't emailed at all.
+    ac.campaigns = [sentWave({ softbounces: '15' })]
     ac.lists['260'] = ['7']
     await approve(store, '260', { listId: '7', expected: 1000 })
     breakMail(true)
@@ -890,9 +1532,531 @@ describe('runWatch: health checks', () => {
       calls.filter(c => c.url.searchParams.has('campaignid'))
     ).toHaveLength(1)
   })
+
+  it('leaves low opens on an issue’s last wave off the banner, and looks to the next issue', async () => {
+    // Week 41's wave 4/4, its least engaged readers (12 October 2026).
+    const { store, sent, run } = setup()
+    ac.campaigns = [
+      sentWave({
+        name: 'Training · Week 41, 2026 · wave 4/4',
+        send_amt: '986',
+        total_amt: '986',
+        softbounces: '2',
+        unsubscribes: '2',
+        verified_unique_opens: '150',
+      }),
+      sentWave({
+        id: '261',
+        name: 'Events · Week 41, 2026 · wave 4/4',
+        send_amt: '976',
+        total_amt: '976',
+        softbounces: '2',
+        unsubscribes: '4',
+        verified_unique_opens: '146',
+      }),
+    ]
+    ac.lists = { '260': ['7'], '261': ['6'] }
+    await approve(store, '260', { listId: '7', wave: 4, expected: 986 })
+    await approve(store, '261', { listId: '6', wave: 4, expected: 976 })
+    const s = await run()
+    expect(s.health).toEqual([
+      { campaignId: '260', verdict: 'amber' },
+      { campaignId: '261', verdict: 'red' },
+    ])
+    expect(s.alerts).toEqual([])
+    expect(sent.map(m => m.subject)).toEqual([
+      'Newsletter: Training · Week 41 wave 4/4 analytics: amber – look before the next issue',
+      'Newsletter: Events · Week 41 wave 4/4 analytics: red – look before the next issue',
+    ])
+    expect(sent[1].text).toContain(
+      'Events · Week 41 wave 4/4 needs a look before the next issue goes out: verified opens 14.96% (red under 15%).'
+    )
+    expect(sent[1].text).toContain('Opened: 146 (14.96%)')
+    expect(sent[1].text).not.toContain('cancels the waves')
+    // Still nothing on the banner on later runs.
+    expect((await run(later(10 * MIN))).alerts).toEqual([])
+  })
+
+  it('still raises a last wave’s bounces, complaints or unsubscribes, for the next issue', async () => {
+    const { store, sent, run } = setup()
+    // Low opens on each, plus one other problem: a red hard bounce, red
+    // complaints, amber unsubscribes.
+    ac.campaigns = [
+      sentWave({
+        name: 'Training · Week 41, 2026 · wave 4/4',
+        hardbounces: '25',
+        verified_unique_opens: '100',
+      }),
+      sentWave({
+        id: '261',
+        name: 'Events · Week 41, 2026 · wave 4/4',
+        verified_unique_opens: '100',
+      }),
+      sentWave({
+        id: '262',
+        name: 'Training · Week 40, 2026 · wave 4/4',
+        unsubscribes: '60',
+        verified_unique_opens: '100',
+      }),
+    ]
+    ac.lists = { '260': ['7'], '261': ['6'], '262': ['7'] }
+    ac.unsubTotals['261'] = { spam_complaints: '2' }
+    for (const [id, listId] of [
+      ['260', '7'],
+      ['261', '6'],
+      ['262', '7'],
+    ])
+      await approve(store, id, { listId, wave: 4, expected: 1000 })
+    const s = await run()
+    expect(
+      s.alerts.map(a => [a.id, a.severity, a.title, a.detail]).sort()
+    ).toEqual([
+      [
+        'health:260',
+        'red',
+        'Training · Week 41 wave 4/4 health check: red – look before the next issue',
+        [
+          'hard bounces 2.5% (red at 2%); verified opens 10% (red under 15%). Sent to 1,000.',
+        ],
+      ],
+      [
+        'health:261',
+        'red',
+        'Events · Week 41 wave 4/4 health check: red – look before the next issue',
+        [
+          'spam complaints 0.2% (red above 0.1%); verified opens 10% (red under 15%). Sent to 1,000.',
+        ],
+      ],
+      [
+        'health:262',
+        'red',
+        'Training · Week 40 wave 4/4 health check: red – look before the next issue',
+        [
+          'verified opens 10% (red under 15%); unsubscribes 6.0% (amber above 5%). Sent to 1,000.',
+        ],
+      ],
+    ])
+    expect(sent.map(m => m.subject)).toContain(
+      'Newsletter: Training · Week 41 wave 4/4 analytics: red – look before the next issue'
+    )
+  })
+
+  it('keeps low opens on the banner while a later wave is to come', async () => {
+    const { store, run } = setup()
+    ac.campaigns = [
+      sentWave({ verified_unique_opens: '200' }),
+      sentWave({
+        id: '261',
+        name: 'Events · Week 41, 2026 · wave 2/4',
+        verified_unique_opens: '100',
+      }),
+    ]
+    ac.lists = { '260': ['7'], '261': ['6'] }
+    await approve(store, '260', { listId: '7', expected: 1000 })
+    await approve(store, '261', { listId: '6', wave: 2, expected: 1000 })
+    const s = await run()
+    expect(s.alerts.map(a => [a.id, a.title]).sort()).toEqual([
+      [
+        'health:260',
+        'Training · Week 41 wave 1/4 health check: amber – look before the next wave',
+      ],
+      [
+        'health:261',
+        'Events · Week 41 wave 2/4 health check: red – hold the next wave',
+      ],
+    ])
+  })
+
+  it('looks to the next issue after a whole-list send', async () => {
+    warmup.on = false
+    const { store, sent, run } = setup()
+    const dayOld = {
+      segmentid: '0',
+      cdate: acDate(26 * HOUR),
+      sdate: acDate(26 * HOUR),
+      ldate: acDate(25 * HOUR),
+    }
+    ac.campaigns = [
+      sentWave({
+        name: 'Training · Week 42, 2026',
+        ...dayOld,
+        verified_unique_opens: '200',
+      }),
+      sentWave({
+        id: '261',
+        name: 'Events · Week 42, 2026',
+        ...dayOld,
+      }),
+    ]
+    ac.lists = { '260': ['7'], '261': ['6'] }
+    const whole = { wave: null, waves: null, segmentId: null }
+    await approve(store, '260', { listId: '7', ...whole, expected: 1000 })
+    await approve(store, '261', { listId: '6', ...whole, expected: 1000 })
+    const s = await run()
+    expect(s.alerts.map(a => a.title)).toEqual([
+      'Training · Week 42 health check: amber – look before the next issue',
+    ])
+    // Events came back green: stored for the site pulse, not emailed.
+    expect(sent.map(m => m.subject)).toEqual([
+      'Newsletter: Training · Week 42 analytics: amber – look before the next issue',
+    ])
+    expect(sent[0].text).toContain(
+      'Training · Week 42 needs a look before the next issue: verified opens 20% (amber under 25%).'
+    )
+    expect(sent[0].text).not.toContain('next wave')
+    expect(s.health).toContainEqual({ campaignId: '261', verdict: 'green' })
+  })
+
+  it('still words a green update, for a direct call', () => {
+    const r: HealthRecord = {
+      campaignId: '261',
+      listId: '6',
+      name: 'Events · Week 42, 2026',
+      baseName: 'Events · Week 42, 2026',
+      wave: null,
+      waves: null,
+      verdict: 'green',
+      reasons: [],
+      numbers: {
+        sendAmt: 1000,
+        hardBounces: 0,
+        softBounces: 0,
+        unsubscribes: 1,
+        spamComplaints: 0,
+        verifiedOpens: 400,
+      },
+      expected: 1000,
+      finishedAt: NOW.toISOString(),
+      checkedAt: NOW.toISOString(),
+      smallSample: false,
+      emailedAt: null,
+      clicks: null,
+    }
+    const m = healthMail(r, 'https://aisafety.com')
+    expect(m.subject).toBe('Newsletter: Events · Week 42 analytics')
+    expect(m.text).toContain(
+      'How Events · Week 42 did in the 24 hours after it finished sending.\n'
+    )
+    expect(m.text).not.toContain('next wave')
+  })
+
+  it('gives the clicks, the most-clicked links and the last issue beside them', async () => {
+    warmup.on = false
+    const { store, sent, run } = setup()
+    const whole = { segmentid: '0' }
+    ac.campaigns = [
+      sentWave({
+        id: '261',
+        name: 'Events · Week 42, 2026',
+        ...whole,
+        cdate: acDate(26 * HOUR),
+        sdate: acDate(26 * HOUR),
+        ldate: acDate(25 * HOUR),
+        unsubscribes: '3',
+        // Amber (bounces 1.5%), so it's emailed: a green check isn't.
+        softbounces: '15',
+      }),
+      // A practice send since the last issue: too small to compare with.
+      sentWave({
+        id: '256',
+        name: 'Events · Week 42, 2026',
+        ...whole,
+        ldate: acDate(2 * DAY),
+        send_amt: '3',
+      }),
+      sentWave({
+        id: '250',
+        name: 'Events · Week 41, 2026',
+        ...whole,
+        ldate: acDate(8 * DAY),
+      }),
+    ]
+    ac.lists = { '261': ['6'] }
+    await approve(store, '261', {
+      listId: '6',
+      wave: null,
+      waves: null,
+      segmentId: null,
+      expected: 1000,
+    })
+    const earlier = (id: string, sendAmt: number): HealthRecord => ({
+      campaignId: id,
+      listId: '6',
+      name: 'Events · Week 41, 2026',
+      baseName: 'Events · Week 41, 2026',
+      wave: null,
+      waves: null,
+      verdict: 'green',
+      reasons: [],
+      numbers: {
+        sendAmt,
+        hardBounces: 0,
+        softBounces: 0,
+        unsubscribes: 9,
+        spamComplaints: 0,
+        verifiedOpens: 300,
+      },
+      expected: null,
+      finishedAt: new Date(NOW.getTime() - 8 * DAY).toISOString(),
+      checkedAt: new Date(NOW.getTime() - 7 * DAY).toISOString(),
+      smallSample: sendAmt < 50,
+      emailedAt: new Date(NOW.getTime() - 7 * DAY).toISOString(),
+      clicks: { total: 90, links: [] },
+    })
+    await store.set(HEALTH_PREFIX + '250', earlier('250', 900))
+    await store.set(HEALTH_PREFIX + '256', earlier('256', 3))
+    const link = (label: string, clicks: number) => ({
+      label,
+      url: `https://www.example.org/${clicks}`,
+      clicks,
+    })
+    clickCounts['Events · Week 42, 2026'] = {
+      total: 120,
+      links: [
+        link('MATS Winter Program', 40),
+        link('AI Safety Camp', 30),
+        link('ARENA 7.0', 20),
+        link('SPAR', 15),
+        link('BlueDot Impact', 10),
+        link('One more', 5),
+      ],
+    }
+
+    await run()
+    expect(sent.map(m => m.subject)).toEqual([
+      'Newsletter: Events · Week 42 analytics: amber – look before the next issue',
+    ])
+    const text = sent[0].text
+    expect(text).toContain('Opened: 400 (40%; last issue 33%)')
+    expect(text).toContain('Clicks: 120 (0.12 per email; last issue 0.10)')
+    expect(text).toContain('Unsubscribes: 3 (0.3%; last issue 1.0%)')
+    expect(text).toContain(
+      'Most-clicked links:\n1. MATS Winter Program (example.org): 40 clicks\n2. AI Safety Camp'
+    )
+    expect(text).toContain('5. BlueDot Impact (example.org): 10 clicks\n')
+    expect(text).not.toContain('One more')
+    expect(text).toContain(
+      'Last issue = Events · Week 41, at its own 24-hour mark.'
+    )
+    expect(text).toContain(
+      'Analytics: https://aisafety.com/admin/analytics?tab=newsletters'
+    )
+    // A warning also links the newsletter page.
+    expect(text).toContain('Newsletter page:')
+    expect(sent[0].html).toContain(
+      '<a href="https://www.example.org/40">MATS Winter Program</a>'
+    )
+    const record = await store.get<HealthRecord>(HEALTH_PREFIX + '261')
+    expect(record?.clicks?.total).toBe(120)
+    expect(record?.clicks?.links).toHaveLength(5)
+  })
+
+  it('still sends the update when the clicks can’t be read, and on a wave says so', async () => {
+    const { store, sent, run } = setup()
+    // Amber (bounces 1.5%), so it's emailed.
+    ac.campaigns = [sentWave({ softbounces: '15' })]
+    ac.lists['260'] = ['7']
+    await approve(store, '260', { listId: '7', expected: 1000 })
+    clicksDown = true
+    await run()
+    expect(sent.map(m => m.subject)).toEqual([
+      'Newsletter: Training · Week 41 wave 1/4 analytics: amber – look before the next wave',
+    ])
+    expect(sent[0].text).toContain(
+      'Clicks (every wave so far): couldn’t be read'
+    )
+    expect(sent[0].text).not.toContain('Most-clicked links')
+    // A wave is never compared with an earlier issue.
+    expect(sent[0].text).not.toContain('last issue')
+    const record = await store.get<HealthRecord>(HEALTH_PREFIX + '260')
+    expect(record?.clicks).toBeNull()
+  })
+
+  it('waits 24 hours for a whole-list send, 18 for a wave', async () => {
+    warmup.on = false
+    const { store, sent, run } = setup()
+    ac.campaigns = [
+      sentWave({ id: '260', name: 'Events · Week 42, 2026', segmentid: '0' }),
+      sentWave({ id: '261' }),
+    ]
+    ac.lists = { '260': ['6'], '261': ['7'] }
+    const whole = { wave: null, waves: null, segmentId: null }
+    await approve(store, '260', { listId: '6', ...whole, expected: 1000 })
+    await approve(store, '261', { listId: '7', expected: 1000 })
+    // 19 hours after both finished: only the wave is due. (Both are green,
+    // so neither is emailed: the checks themselves show the timing.)
+    let s = await run()
+    expect(s.health).toEqual([{ campaignId: '261', verdict: 'green' }])
+    // 24 hours after: the whole-list send too.
+    s = await run(later(5 * HOUR))
+    expect(s.health).toEqual([{ campaignId: '260', verdict: 'green' }])
+    expect(sent).toEqual([])
+  })
 })
 
 /* ─── Dedupe, email batching, lock, dry runs, read-only ──────────────── */
+
+describe('recheckNews (the three-day second look)', () => {
+  const n = {
+    sendAmt: 1000,
+    hardBounces: 5,
+    softBounces: 2,
+    unsubscribes: 10,
+    spamComplaints: 0,
+    verifiedOpens: 120,
+  }
+  it('says nothing when bounces, complaints and unsubscribes give the same verdict', () => {
+    expect(
+      recheckNews(n, { ...n, hardBounces: 6, unsubscribes: 30 })
+    ).toBeNull()
+  })
+  it('leaves opens out on both sides: low opens at 18 hours are old news', () => {
+    expect(recheckNews(n, { ...n, verifiedOpens: 400 })).toBeNull()
+  })
+  it('turns red on complaints that came in late', () => {
+    expect(recheckNews(n, { ...n, spamComplaints: 2 })).toEqual({
+      verdict: 'red',
+      reasons: ['spam complaints 0.2% (red above 0.1%)'],
+    })
+  })
+  it('turns amber on bounces that came in late', () => {
+    expect(recheckNews(n, { ...n, softBounces: 6 })?.verdict).toBe('amber')
+  })
+  it('says nothing when it was already as bad', () => {
+    const red = { ...n, hardBounces: 25 }
+    expect(recheckNews(red, { ...red, hardBounces: 30 })).toBeNull()
+  })
+})
+
+describe('runWatch: the three-day recheck', () => {
+  function sentWave(over: Partial<FakeCampaign> = {}) {
+    return campaign({
+      id: '260',
+      name: 'Training · Week 41, 2026 · wave 1/4',
+      status: '5',
+      cdate: acDate(20 * HOUR),
+      sdate: acDate(20 * HOUR),
+      ldate: acDate(19 * HOUR),
+      send_amt: '1000',
+      total_amt: '1000',
+      verified_unique_opens: '400',
+      ...over,
+    })
+  }
+  const v1Reads = () =>
+    calls.filter(
+      c =>
+        c.url.searchParams.get('api_action') ===
+        'campaign_report_unsubscription_totals'
+    ).length
+
+  it('reads a checked send again three days on, once, and alerts when complaints came in late', async () => {
+    const { store, sent, run } = setup()
+    ac.campaigns = [sentWave()]
+    ac.lists['260'] = ['7']
+    await approve(store, '260', { listId: '7', expected: 1000 })
+    await run()
+    // Green at 18 hours: stored, not emailed.
+    expect(sent).toEqual([])
+    // Not yet: two days on, nothing is read again.
+    await run(later(29 * HOUR))
+    expect(v1Reads()).toBe(1)
+
+    // Three days after it finished, the late complaints and bounces.
+    ac.campaigns = [sentWave({ hardbounces: '4', softbounces: '9' })]
+    ac.unsubTotals['260'] = { spam_complaints: '2' }
+    const s = await run(later(54 * HOUR))
+    expect(s.rechecks).toEqual([{ campaignId: '260', worse: 'red' }])
+    expect(ids(s)).toEqual(['recheck:260'])
+    expect(s.alerts[0].severity).toBe('red')
+    expect(sent.map(m => m.subject)).toEqual([
+      'Newsletter: Training · Week 41 wave 1/4 3-day recheck: now red',
+    ])
+    expect(sent[0].text).toContain(
+      'Read again three days after it finished: spam complaints 0.2% (red above 0.1%); bounces 1.3% (amber at 1%). At the 18-hour check it was green.'
+    )
+    expect(sent[0].text).toContain(
+      'Since then: hard bounces 0 → 4, soft bounces 0 → 9, spam complaints 0 → 2. Sent to 1,000.'
+    )
+    expect(sent[0].text).toContain('The watcher cancels nothing on a recheck')
+    const record = await store.get<RecheckRecord>(RECHECK_PREFIX + '260')
+    expect(record?.worse?.verdict).toBe('red')
+    expect(record?.numbers.spamComplaints).toBe(2)
+
+    // Once: no second read, no second email, the alert stays up.
+    const again = await run(later(54 * HOUR + 10 * MIN))
+    expect(again.rechecks).toEqual([])
+    expect(ids(again)).toEqual(['recheck:260'])
+    expect(sent).toHaveLength(1)
+    expect(v1Reads()).toBe(2)
+  })
+
+  it('stays quiet when nothing got worse, and never reads it twice', async () => {
+    const { store, sent, run } = setup()
+    ac.campaigns = [sentWave()]
+    ac.lists['260'] = ['7']
+    await approve(store, '260', { listId: '7', expected: 1000 })
+    await run()
+    ac.campaigns = [
+      sentWave({ verified_unique_opens: '600', hardbounces: '1' }),
+    ]
+    const s = await run(later(54 * HOUR))
+    expect(s.rechecks).toEqual([{ campaignId: '260', worse: null }])
+    expect(s.alerts).toEqual([])
+    // Green at 18 hours and no worse since: no email at all.
+    expect(sent).toEqual([])
+    await run(later(60 * HOUR))
+    expect(v1Reads()).toBe(2)
+  })
+
+  it('stores the clicks by then, for the site pulse, or null when unreadable', async () => {
+    const { store, run } = setup()
+    ac.campaigns = [sentWave(), sentWave({ id: '261' })]
+    ac.lists = { '260': ['7'], '261': ['7'] }
+    await approve(store, '260', { listId: '7', expected: 1000 })
+    await approve(store, '261', { listId: '7', expected: 1000 })
+    clickCounts['Training · Week 41, 2026'] = { total: 10, links: [] }
+    await run()
+    const links = Array.from({ length: 7 }, (_, i) => ({
+      label: `Link ${i + 1}`,
+      url: `https://example.org/${i + 1}`,
+      clicks: 40 - i,
+    }))
+    clickCounts['Training · Week 41, 2026'] = { total: 400, links }
+    ac.campaigns = [sentWave()]
+    await run(later(54 * HOUR))
+    const record = await store.get<RecheckRecord>(RECHECK_PREFIX + '260')
+    expect(record?.clicks).toEqual({ total: 400, links: links.slice(0, 5) })
+    expect(
+      (await store.get<HealthRecord>(HEALTH_PREFIX + '260'))?.clicks?.total
+    ).toBe(10)
+
+    clicksDown = true
+    ac.campaigns = [sentWave({ id: '261' })]
+    const s = await run(later(55 * HOUR))
+    // The recheck stands without them.
+    expect(s.rechecks).toEqual([{ campaignId: '261', worse: null }])
+    expect(
+      (await store.get<RecheckRecord>(RECHECK_PREFIX + '261'))?.clicks
+    ).toBeNull()
+  })
+
+  it('leaves rehearsals out, and a dry run reads but writes nothing', async () => {
+    const { store, run } = setup()
+    ac.campaigns = [
+      sentWave(),
+      sentWave({ id: '261', send_amt: '3', total_amt: '3' }),
+    ]
+    ac.lists = { '260': ['7'], '261': ['7'] }
+    await approve(store, '260', { listId: '7', expected: 1000 })
+    await approve(store, '261', { listId: '7' })
+    await run()
+    const s = await run(later(54 * HOUR), { dry: true })
+    expect(s.rechecks).toEqual([{ campaignId: '260', worse: null }])
+    expect(await store.get(RECHECK_PREFIX + '260')).toBeNull()
+    expect(await store.get(RECHECK_PREFIX + '261')).toBeNull()
+  })
+})
 
 describe('runWatch: plumbing', () => {
   it('retries an alert email that failed, then stops', async () => {
@@ -1068,18 +2232,6 @@ describe('runWatch: plumbing', () => {
 
 /* ─── Review of 29 Sept 2026: auth, flaps, ceilings, clocks ───────────── */
 
-describe('cronAuthorized', () => {
-  it('refuses without CRON_SECRET, with a wrong one and without a header', () => {
-    expect(cronAuthorized('Bearer x', undefined)).toBe(false)
-    expect(cronAuthorized('Bearer ', '')).toBe(false)
-    expect(cronAuthorized(null, 's3cret')).toBe(false)
-    expect(cronAuthorized('Bearer s3cre', 's3cret')).toBe(false)
-    expect(cronAuthorized('Bearer s3cret!', 's3cret')).toBe(false)
-    expect(cronAuthorized('s3cret', 's3cret')).toBe(false)
-    expect(cronAuthorized('Bearer s3cret', 's3cret')).toBe(true)
-  })
-})
-
 describe('runWatch: review hardening', () => {
   it('catches an old draft sent later from ActiveCampaign’s own screens', async () => {
     const { sent, run } = setup()
@@ -1253,7 +2405,7 @@ describe('runWatch: review hardening', () => {
     expect(doc?.mailLog).toHaveLength(20)
   })
 
-  it('puts alerts before health checks when the ceiling is near', async () => {
+  it('puts alerts before analytics updates when the ceiling is near', async () => {
     const { store, sent, run } = setup()
     ac.campaigns = ['320', '321', '322', '323', '324'].map((id, i) =>
       campaign({
@@ -1265,7 +2417,8 @@ describe('runWatch: review hardening', () => {
         ldate: acDate(19 * HOUR),
         send_amt: '1000',
         total_amt: '1000',
-        verified_unique_opens: '400',
+        // Amber (opens 20%), so each is emailed: a green check isn't.
+        verified_unique_opens: '200',
       })
     )
     ac.campaigns.push(campaign({ id: '325', status: '3' }))
@@ -1282,7 +2435,7 @@ describe('runWatch: review hardening', () => {
     await run(later(71 * MIN))
     expect(sent).toHaveLength(6)
     expect(
-      sent.filter(m => m.subject.includes('health check')).map(m => m.subject)
+      sent.filter(m => m.subject.includes(' analytics')).map(m => m.subject)
     ).toHaveLength(5)
   })
 
