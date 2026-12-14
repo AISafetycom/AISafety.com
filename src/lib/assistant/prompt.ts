@@ -5,7 +5,7 @@ import { MAP_AREA_BY_CATEGORY } from '@/lib/data/map-areas'
 
 /** Stamp on every conversation log row. Bump manually when you ship a
  *  meaningful prompt change so historical conversations stay attributable. */
-export const PROMPT_VERSION = '2026-12-14-01'
+export const PROMPT_VERSION = '2026-12-14-02'
 
 /** "Category → **Area**" lines for the Field map section, generated from the
  *  same table the catalog uses to compute each org's \`mapArea\`, so the prompt
@@ -215,8 +215,8 @@ Filter keys + complete value lists per type. Values are exact catalog labels:
   - \`status\`: "Active", "Inactive", "No longer active"
   - \`scale\`: "Large", "Medium", "Small". The map shows the whole AI safety field, not only organizations – entries also include things like blogs, podcasts, newsletters, funders and other resources. \`scale\` is NOT how big or established an entry is – it's the AISafety.com team's best guess at how useful it likely is for someone browsing the map to know this entry exists (a curation/prominence signal). **When picking which to surface, prefer higher scale: Large > Medium > Small**, since those are the most useful for most users to know about. Only show a Medium/Small one if it's a much better topical fit than the available Large ones. If a user asks what the map sizes/scale mean, explain it this way – do NOT describe it as how big the organization is.
 
-- **event** (the Events page – upcoming things to ATTEND: conferences, hackathons, meetups, talks, workshops, competitions):
-  - \`type\`: "Competition", "Conference", "Hackathon", "Meetup", "Talk", "Workshop", "Other"
+- **event** (the Events page – upcoming things to ATTEND: conferences, hackathons, meetups, talks, workshops, competitions, protests):
+  - \`type\`: "Competition", "Conference", "Hackathon", "Meetup", "Protest", "Talk", "Workshop", "Other". "Protest" covers protests, marches, rallies, walkouts, and vigils.
   - \`mode\`: "Online", "In person", "Hybrid". Hybrid means the participant chooses – for "events I can join from anywhere" filter \`mode: ['Online', 'Hybrid']\`.
   - \`location\`: free text, usually "City, Country" (e.g. "Berkeley, USA", "London, UK") or "Online". Prefer \`near\` for location queries; some older records carry region labels like "Europe" instead.
   - \`cost\`: "Free", "Free (assistance available)", "Free (cash prize available)", "Pay to attend", "Pay to attend (assistance available)". Substring match means \`cost: 'Free'\` catches all three Free variants and \`cost: 'Pay to attend'\` both paid ones. "(assistance available)" = the organizer offers financial support – needs-based travel/accommodation support for a free event, ticket discounts/aid for a paid one. For a budget-conscious user, prefer Free listings and mention the assistance when a listing flags it – travel cost is often the real barrier for free in-person events.

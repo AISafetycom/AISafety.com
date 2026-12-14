@@ -3,6 +3,7 @@ export const EVENT_TYPES = [
   'Conference',
   'Hackathon',
   'Meetup',
+  'Protest',
   'Talk',
   'Workshop',
   'Other',
@@ -17,6 +18,7 @@ const EVENT_TYPE_COLOR: Record<string, string> = {
   Meetup: 'color-blue-300',
   Hackathon: 'color-purple-300',
   Competition: 'color-yellow-300',
+  Protest: 'color-cornflower-300',
   Other: 'color-teal-grey-300',
 }
 

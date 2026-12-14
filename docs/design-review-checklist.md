@@ -60,7 +60,7 @@ The reviewer changes no code. After the report, the author fixes each finding, a
 
 - **D1.** Every color in an added or changed line is the one the guide's "Which color for what" table gives for that job, in CSS and in `className` alike. Picked by job, not by look.
 - **D2.** Old colors get the same treatment as new ones. There is no "new code only" rule: a color anywhere in a changed file that isn't the one the table gives for its job moves to the right one in the same change, and is listed (F1). In `globals.css` and shared components, which reach every page, that covers the class or component the change touches; any other wrong color there is listed for its own clean-up pull request. A border or background still on `--teal-grey-*` moves to the teal step the table names.
-- **D3.** Error text is `--red-300`. Orange, pink, blue, purple, yellow, and green are for tags. Old code that shows errors in another color is corrected too (D2).
+- **D3.** Error text is `--red-300`. Orange, pink, blue, cornflower, purple, yellow, and green are for tags. Old code that shows errors in another color is corrected too (D2).
 - **D4.** Text color in markup comes from a `.color-*` class on the element, not from a `color:` line in a new class, unless the color belongs to a state such as `:hover`. If the class it needs doesn't exist, that is a judgment call: list it.
 - **D5.** Borders and dividers are `--teal-800`, or the table's alt mix. A highlight line is `--teal-300`. A plain divider is the `.divider` class.
 - **D6.** For a job that isn't in the table, pick the closest best guess from the palette and list it for Melissa. It doesn't hold the change up.

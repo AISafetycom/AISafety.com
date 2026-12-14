@@ -72,6 +72,13 @@
   --blue-700: color-mix(in srgb, var(--blue-300) 30%, transparent);
   --blue-800: color-mix(in srgb, var(--blue-300) 12%, transparent);
 
+  /* Added 14 December 2026 for the /events Protest tag, when the six tag
+     colors had run out (Bryce's call, waiting for Melissa's ok): the hue
+     between blue and purple, made the same way as the others. */
+  --cornflower-300: #80b4ff;
+  --cornflower-700: color-mix(in srgb, var(--cornflower-300) 30%, transparent);
+  --cornflower-800: color-mix(in srgb, var(--cornflower-300) 12%, transparent);
+
   --purple-300: #b390ff;
   --purple-700: color-mix(in srgb, var(--purple-300) 30%, transparent);
   --purple-800: color-mix(in srgb, var(--purple-300) 12%, transparent);
@@ -358,6 +365,9 @@ label {
 .color-blue-300 {
   color: var(--blue-300);
 }
+.color-cornflower-300 {
+  color: var(--cornflower-300);
+}
 .color-purple-300 {
   color: var(--purple-300);
 }
@@ -382,6 +392,9 @@ label {
 }
 .bg-blue-300 {
   background-color: var(--blue-300);
+}
+.bg-cornflower-300 {
+  background-color: var(--cornflower-300);
 }
 .bg-purple-300 {
   background-color: var(--purple-300);
