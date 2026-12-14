@@ -136,6 +136,7 @@ import {
   firstName,
   fromLabel,
   fromRank,
+  handedNote,
   isWaiting,
   openSuggestion,
   standingBack,
@@ -528,6 +529,8 @@ const ICON = {
   reopen: '/images/icons/redo.svg',
   // A suggestion sent back to its author: an arrow back to them.
   sendBack: '/images/icons/undo.svg',
+  // A note for a teammate on an item (Note for Rob, queue-suggest.ts).
+  note: '/images/icons/speech-bubble.svg',
   trash: '/images/icons/trash.svg',
   policy: '/images/icons/document.svg',
   writing: '/images/icons/pencil.svg',
@@ -961,6 +964,11 @@ function dayMonthYear(iso: string): string {
 /** Who is signed in, under the name their decisions are kept by
  *  (queue-history.ts); null when the page was not told. */
 const MeContext = createContext<string | null>(null)
+
+/** Who a "Note for Rob" can go to (noteTarget): the people whose decisions
+ *  are checked first, by the names their own pages go by. Empty for anyone
+ *  who doesn't decide. */
+const TeamContext = createContext<readonly string[]>([])
 
 /** What a history line reads of an item. */
 function historyRow(item: QueueItem): HistoryRow {
@@ -2135,7 +2143,20 @@ const FRESH: Draft = {
 /** What the page sends about a teammate's suggestion or question
  *  (queue-suggest.ts): take it back or dismiss it, ask, answer, or send a
  *  suggestion back to its author with a note. */
-type ForBryceAction = 'withdraw' | 'ask' | 'answer' | 'sendBack'
+type ForBryceAction = 'withdraw' | 'ask' | 'answer' | 'sendBack' | 'note'
+
+/** Who a "Note for Rob" (Z) goes to: the first of the people whose
+ *  decisions are checked first, on an open item nothing waits on and
+ *  nothing is with anyone, for someone who decides it (queue-suggest.ts,
+ *  handedNote; Bryce, 14 Dec 2026). Null where no note can go. */
+function noteTarget(
+  item: QueueItem | null | undefined,
+  mode: QueueMode,
+  teammates: readonly string[]
+): string | null {
+  if (!item || mode !== 'edit' || !isOpen(item) || item.forBryce) return null
+  return teammates[0] ?? null
+}
 
 /** Someone else's suggestion that this person may send back to its author
  *  (queue-suggest.ts, SentBack): with full edit, on an open item. */
@@ -2191,6 +2212,9 @@ interface Toast {
   /** A suggestion sent back to its author: nothing to undo, the mark is
    *  the arrow back. */
   sentBack?: boolean
+  /** With sentBack: an item handed to a teammate with a note, so the mark
+   *  is the note's speech bubble. */
+  noted?: boolean
   /** A teammate's question answered: nothing to undo, so it offers Open
    *  and a close button. */
   answered?: boolean
@@ -2504,6 +2528,7 @@ export default function QueueAdmin({
   mode,
   canMoveMap = false,
   me = null,
+  teammates = [],
 }: {
   /** 'view': the same queue with nothing to click that would decide
    *  anything. 'suggest': everything works, and a decision is saved as a
@@ -2517,15 +2542,19 @@ export default function QueueAdmin({
    *  item's history: someone else's decision shows its name, your own
    *  does not (queue-history.ts). */
   me?: string | null
+  /** Who a "Note for Rob" can go to (TeamContext). */
+  teammates?: string[]
 }) {
   const canEdit = mode === 'edit' || mode === 'suggest'
   return (
     <MeContext.Provider value={me}>
-      <ModeContext.Provider value={mode}>
-        <MoveOthersContext.Provider value={canEdit && canMoveMap}>
-          <QueueInbox canEdit={canEdit} mode={mode} me={me} />
-        </MoveOthersContext.Provider>
-      </ModeContext.Provider>
+      <TeamContext.Provider value={teammates}>
+        <ModeContext.Provider value={mode}>
+          <MoveOthersContext.Provider value={canEdit && canMoveMap}>
+            <QueueInbox canEdit={canEdit} mode={mode} me={me} />
+          </MoveOthersContext.Provider>
+        </ModeContext.Provider>
+      </TeamContext.Provider>
     </MeContext.Provider>
   )
 }
@@ -2540,6 +2569,8 @@ function QueueInbox({
   me: string | null
 }) {
   const [items, setItems] = useState<QueueItem[] | null>(null)
+  // Who a "Note for Rob" can go to (noteTarget).
+  const teammates = useContext(TeamContext)
   // The list as it is now, for callbacks that must not go stale.
   const itemsRef = useRef(items)
   itemsRef.current = items
@@ -5108,6 +5139,45 @@ function QueueInbox({
     [forBryceAct, setDraft, ordered.walk, fableFirst, reveal]
   )
 
+  /** Hand an item nobody has suggested on to a teammate with a note, from
+   *  the card's note box (Note for Rob, Z; queue-suggest.ts, handedNote;
+   *  Bryce, 14 Dec 2026). Once it lands the page moves on, as after a send
+   *  back: the item waits folded under "With Rob" until they suggest. One
+   *  moved away from meanwhile pulls nobody anywhere. */
+  const noteFor = useCallback(
+    async (
+      item: QueueItem,
+      extra: Record<string, unknown>
+    ): Promise<string | null> => {
+      const to = typeof extra.to === 'string' ? extra.to : ''
+      const error = await forBryceAct(item, 'note', extra)
+      if (error) return error
+      setToast({
+        item,
+        no: false,
+        sentBack: true,
+        noted: true,
+        state: 'done',
+        text: `Sent to ${firstName(to)} with your note`,
+        sub: 'Nothing changed on the site',
+      })
+      if (selectedIdRef.current !== item.id) return null
+      const walk = ordered.walk
+      const i = walk.findIndex(x => x.id === item.id)
+      const free = (x: QueueItem) =>
+        x.id !== item.id && !pendingRef.current[x.id]
+      const next = fableFirst(
+        item.id,
+        walk.slice(i + 1).find(free) ??
+          walk.slice(0, Math.max(0, i)).reverse().find(free),
+        free
+      )
+      if (next) reveal(next)
+      return null
+    },
+    [forBryceAct, ordered.walk, fableFirst, reveal]
+  )
+
   /** Answer a teammate's question from its card. Once the answer lands the
    *  page moves on, as after a decision (Bryce, 11 Dec 2026: "When I
    *  answer, it should automatically go to the next listing for me to look
@@ -6852,12 +6922,16 @@ function QueueInbox({
           }
           break
         case 'z': {
-          // A question in From Rob: write the answer. With "Bryce checks
-          // first": ask Bryce about the item (queue-suggest.ts).
+          // A question in From Rob: write the answer. On an item with
+          // nothing on it: a note for Rob. With "Bryce checks first": ask
+          // Bryce about the item (queue-suggest.ts).
           const fb = item?.forBryce ?? null
           if (item && mode === 'edit' && fb?.kind === 'ask' && !fb.answer) {
             e.preventDefault()
             setAskFocus(n => n + 1)
+          } else if (item && noteTarget(item, mode, teammates)) {
+            e.preventDefault()
+            setAskingFor(item.id)
           } else if (item && mode === 'suggest' && !isWaiting(fb)) {
             e.preventDefault()
             setAskingFor(item.id)
@@ -7071,6 +7145,7 @@ function QueueInbox({
     popRejecting,
     itemView,
     mode,
+    teammates,
   ])
 
   // Enter or the down arrow in the search box goes to the first match, so
@@ -7846,7 +7921,9 @@ function QueueInbox({
                 onForBryce={(action, extra) =>
                   action === 'answer'
                     ? answerQuestion(selected, extra ?? {})
-                    : forBryceAct(selected, action, extra)
+                    : action === 'note'
+                      ? noteFor(selected, extra ?? {})
+                      : forBryceAct(selected, action, extra)
                 }
                 onSendBack={
                   canEdit &&
@@ -7918,15 +7995,17 @@ function QueueInbox({
                 src={
                   toast.reopen
                     ? ICON.reopen
-                    : toast.sentBack
-                      ? ICON.sendBack
-                      : toast.deleted
-                        ? ICON.trash
-                        : toast.later
-                          ? ICON.clock
-                          : toast.no
-                            ? ICON.x
-                            : ICON.check
+                    : toast.noted
+                      ? ICON.note
+                      : toast.sentBack
+                        ? ICON.sendBack
+                        : toast.deleted
+                          ? ICON.trash
+                          : toast.later
+                            ? ICON.clock
+                            : toast.no
+                              ? ICON.x
+                              : ICON.check
                 }
                 size={16}
               />
@@ -8198,6 +8277,14 @@ function QueueInbox({
                     on a question waiting for an answer, write the answer;{' '}
                     <kbd>⌘</kbd> <kbd>Enter</kbd> sends it and moves on to the
                     next item
+                    {teammates.length > 0 && (
+                      <>
+                        . On an item nothing waits on, write a note for{' '}
+                        {firstName(teammates[0])}: it goes to the top of{' '}
+                        {firstName(teammates[0])}&apos;s list until they suggest
+                        a decision
+                      </>
+                    )}
                   </dd>
                 </>
               )}
@@ -8331,12 +8418,17 @@ function ForBryceTag({ fb, item }: { fb: ForBryce; item: QueueItem }) {
   // Sent back: theirs to change, so an orange pill like a question's; on
   // the sender's own row, who has it.
   if (fb.kind === 'back') {
+    const note = fb.suggested === null
     return (
       <span
         className={`${styles.withIcon} ${styles.forBryceTag} ${styles.forBryceCall} ${styles.toneAsk}`}
       >
-        <Icon src={ICON.sendBack} size={12} />
-        {mine ? rowNote(fb, item.type) : `Sent back to ${firstName(fb.by)}`}
+        <Icon src={note ? ICON.note : ICON.sendBack} size={12} />
+        {mine
+          ? rowNote(fb, item.type)
+          : note
+            ? `Note for ${firstName(fb.by)}`
+            : `Sent back to ${firstName(fb.by)}`}
       </span>
     )
   }
@@ -9101,7 +9193,7 @@ function History({
               {/* The decider's note to whoever suggested it. */}
               {l.note && (
                 <span className={styles.historyNote}>
-                  Note to {firstName(l.suggested?.by)}: {l.note}
+                  Note to {firstName(l.suggested?.by ?? l.to)}: {l.note}
                 </span>
               )}
             </>
@@ -9223,9 +9315,12 @@ function ForBryceCard({
 }) {
   const mode = useContext(ModeContext)
   const me = useContext(MeContext)
+  const teammates = useContext(TeamContext)
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // Note for Rob: who it goes to, when there is more than one to pick from.
+  const [to, setTo] = useState<string | null>(null)
   const answerRef = useRef<HTMLTextAreaElement>(null)
   const seenTick = useRef(focusTick)
   useEffect(() => {
@@ -9260,7 +9355,21 @@ function ForBryceCard({
     setText('')
     onAsking(false)
   }
-  const box = (label: string, button: string, action: 'ask' | 'answer') => (
+  const noteTo = noteTarget(item, mode, teammates)
+  const noteFor = noteTo ? (to && teammates.includes(to) ? to : noteTo) : null
+  // What each box sends: the question, the answer, or the note and who it
+  // is for.
+  const payload = (action: 'ask' | 'answer' | 'note') =>
+    action === 'ask'
+      ? { question: text }
+      : action === 'answer'
+        ? { answer: text }
+        : { note: text, to: noteFor }
+  const box = (
+    label: string,
+    button: string,
+    action: 'ask' | 'answer' | 'note'
+  ) => (
     <>
       <textarea
         // Grows with what is typed, as the reply boxes do (Bryce, 11 Dec
@@ -9275,17 +9384,15 @@ function ForBryceCard({
         disabled={busy}
         aria-label={label}
         placeholder={label}
-        autoFocus={action === 'ask'}
+        autoFocus={action !== 'answer'}
         onChange={e => setText(e.target.value)}
         onKeyDown={e => {
           // Cmd+Enter sends, as in the chat box's long replies.
           if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && text.trim()) {
             e.preventDefault()
-            void send(action, {
-              [action === 'ask' ? 'question' : 'answer']: text,
-            })
+            void send(action, payload(action))
           }
-          if (e.key === 'Escape' && action === 'ask') {
+          if (e.key === 'Escape' && action !== 'answer') {
             e.stopPropagation()
             onAsking(false)
           }
@@ -9295,15 +9402,11 @@ function ForBryceCard({
         <button
           className={`${styles.button} ${styles.primary}`}
           disabled={busy || !text.trim()}
-          onClick={() =>
-            void send(action, {
-              [action === 'ask' ? 'question' : 'answer']: text,
-            })
-          }
+          onClick={() => void send(action, payload(action))}
         >
           {busy ? 'Sending…' : button}
         </button>
-        {action === 'ask' && (
+        {action !== 'answer' && (
           <button
             className={styles.ghost}
             disabled={busy}
@@ -9343,7 +9446,43 @@ function ForBryceCard({
         {error && <p className={`${styles.note} ${styles.no}`}>{error}</p>}
       </section>
     ) : null
-  if (!fb) return askBox
+  // Note for Rob (Z): someone who decides hands an item nothing waits on
+  // to a teammate, with a note (queue-suggest.ts, handedNote; Bryce, 14
+  // Dec 2026: "I want to be able to add a note to some of these for Rob").
+  const noteBox =
+    asking && noteFor ? (
+      <section className={`${styles.panel} ${styles.forBryce}`}>
+        <h3 className={`${styles.forBryceHead} ${styles.withIcon}`}>
+          <Icon src={ICON.note} size={12} />
+          Note for {firstName(noteFor)}
+        </h3>
+        <p className={styles.note}>
+          The item goes to the top of {firstName(noteFor)}&apos;s list with your
+          note, until they suggest a decision. Nothing changes on the site.
+        </p>
+        {teammates.length > 1 && (
+          <div className={styles.chips}>
+            {teammates.map(t => (
+              <button
+                key={t}
+                className={`${styles.chip} ${t === noteFor ? styles.chipOn : ''}`}
+                disabled={busy}
+                onClick={() => setTo(t)}
+              >
+                {firstName(t)}
+              </button>
+            ))}
+          </div>
+        )}
+        {box(
+          `Your note for ${firstName(noteFor)}`,
+          `Send to ${firstName(noteFor)}`,
+          'note'
+        )}
+        {error && <p className={`${styles.note} ${styles.no}`}>{error}</p>}
+      </section>
+    ) : null
+  if (!fb) return askBox ?? noteBox
   const mine = fb.by !== null && fb.by === me
   const who = mine ? 'You' : firstName(fb.by)
   const closed = !isOpen(item)
@@ -9402,7 +9541,8 @@ function ForBryceCard({
             {fb.sentBack.by !== null && fb.sentBack.by === me
               ? 'You'
               : firstName(fb.sentBack.by)}{' '}
-            sent it back first &ldquo;{fb.sentBack.note}&rdquo;
+            {fb.sentBack.handed ? 'sent a note first' : 'sent it back first'}{' '}
+            &ldquo;{fb.sentBack.note}&rdquo;
           </p>
         )}
         {closed ? (
@@ -9484,6 +9624,30 @@ function ForBryceCard({
     )
   } else if (fb.kind === 'decided') {
     body = <DecidedBody fb={fb} item={item} mine={mine} />
+  } else if (handedNote(fb)) {
+    // Handed to them with a note, nobody having suggested on it (Note for
+    // Rob, queue-suggest.ts).
+    const sender =
+      fb.sentBy !== null && fb.sentBy === me ? 'You' : firstName(fb.sentBy)
+    body = (
+      <>
+        <h3 className={`${styles.forBryceHead} ${styles.withIcon}`}>
+          <Icon src={ICON.note} size={12} />
+          {mine
+            ? `Note from ${sender}`
+            : `${sender} sent it to ${firstName(fb.by)}`}
+          <span className={styles.when}>{ago(fb.at)}</span>
+        </h3>
+        <p className={styles.quote}>{fb.note}</p>
+        <p className={styles.note}>
+          {closed
+            ? `It was ${item.status.toLowerCase()} since, so there is nothing left to do.`
+            : mine
+              ? 'Suggest a decision on it, or reply. Nothing has changed on the site.'
+              : `With ${firstName(fb.by)} until they suggest a decision. Nothing has changed on the site.`}
+        </p>
+      </>
+    )
   } else if (fb.kind === 'back') {
     // Sent back to its author to change (queue-suggest.ts, SentBack).
     const sender =
@@ -9496,10 +9660,12 @@ function ForBryceCard({
           <span className={styles.when}>{ago(fb.at)}</span>
         </h3>
         <p className={styles.quote}>{fb.note}</p>
-        <p className={styles.note}>
-          {who} suggested {suggestWord(fb.suggested, item.type)}
-          {fb.reason ? ` \u201c${fb.reason}\u201d` : ''}
-        </p>
+        {fb.suggested && (
+          <p className={styles.note}>
+            {who} suggested {suggestWord(fb.suggested, item.type)}
+            {fb.reason ? ` \u201c${fb.reason}\u201d` : ''}
+          </p>
+        )}
         <p className={styles.note}>
           {closed
             ? `It was ${item.status.toLowerCase()} since, so there is nothing left to change.`
@@ -9638,13 +9804,19 @@ function ExchangeBefore({ fb, item }: { fb: Question; item: QueueItem }) {
   if (!back && earlier.length === 0) return null
   return (
     <>
-      {back && (
-        <p className={styles.note}>
-          {name(back.sentBy)} sent it back &ldquo;{back.note}&rdquo; ·{' '}
-          {name(fb.by)} had suggested {suggestWord(back.suggested, item.type)}
-          {back.reason ? ` \u201c${back.reason}\u201d` : ''}
-        </p>
-      )}
+      {back &&
+        (back.suggested === null ? (
+          // A note handed to them (Note for Rob): no suggestion behind it.
+          <p className={styles.note}>
+            {name(back.sentBy)} sent a note &ldquo;{back.note}&rdquo;
+          </p>
+        ) : (
+          <p className={styles.note}>
+            {name(back.sentBy)} sent it back &ldquo;{back.note}&rdquo; ·{' '}
+            {name(fb.by)} had suggested {suggestWord(back.suggested, item.type)}
+            {back.reason ? ` \u201c${back.reason}\u201d` : ''}
+          </p>
+        ))}
       {earlier.map((turn, i) => (
         <p key={i} className={styles.note}>
           {name(fb.by)} asked &ldquo;{turn.question}&rdquo; · {name(turn.by)}{' '}
@@ -10002,6 +10174,22 @@ function Detail({
     >
       <Icon src={ICON.question} size={12} />
       Ask {CHECKER_NAME}
+    </button>
+  ) : null
+  // Someone who decides, on an item nothing waits on: hand it to Rob with a
+  // note (queue-suggest.ts, handedNote). The box opens where Rob's Ask
+  // Bryce box does.
+  const teammates = useContext(TeamContext)
+  const noteTo = readOnly ? null : noteTarget(item, checkMode, teammates)
+  const noteButton = noteTo ? (
+    <button
+      className={styles.ghost}
+      disabled={d.busy}
+      onClick={() => setAskingFor(item.id)}
+      title={`To the top of ${firstName(noteTo)}'s list with your note, until they suggest a decision. Nothing changes on the site.`}
+    >
+      <Icon src={ICON.note} size={12} />
+      Note for {firstName(noteTo)} <kbd>Z</kbd>
     </button>
   ) : null
   // Set aside with "Review again in a week": when it comes back. Until
@@ -12362,6 +12550,7 @@ function Detail({
               {suggestLabel(mode, 'Delete')} <kbd>X</kbd>
             </button>
             {askButton}
+            {noteButton}
             {replyHolds &&
               !recordWaits &&
               !d.busy &&

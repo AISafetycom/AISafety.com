@@ -10,6 +10,7 @@ import {
   forBryceOf,
   fromRank,
   fromLabel,
+  handedNote,
   hashOf,
   isWaiting,
   makePrint,
@@ -343,6 +344,48 @@ describe('a suggestion sent back', () => {
       sentBack: { note: ' ' },
     })
     expect(none).toMatchObject({ sentBack: null })
+  })
+
+  describe('a note handed to Rob with no suggestion (Note for Rob)', () => {
+    const note = {
+      ...back,
+      note: ' Ask them first ',
+      suggested: null,
+      reason: null,
+    }
+
+    it('is read with no call, as Rob’s, not waiting', () => {
+      const fb = forBryceOf(JSON.stringify(note))
+      expect(fb).toEqual({ ...note, note: 'Ask them first' })
+      expect(handedNote(fb)).toBe(true)
+      expect(isWaiting(fb)).toBe(false)
+      expect(standingBack(fb)).toEqual(fb)
+      expect(fromRank(fb)).toBe(5)
+      expect(rowNote(fb!, 'Add')).toBe('Note from Bryce')
+      // An older record with no `suggested` at all reads the same way.
+      const bare: Record<string, unknown> = { ...note }
+      delete bare.suggested
+      expect(handedNote(forBryceOf(bare))).toBe(true)
+    })
+
+    it('a send-back is not one', () => {
+      expect(handedNote(forBryceOf(back))).toBe(false)
+      expect(handedNote(null)).toBe(false)
+    })
+
+    it('a suggestion that answers it keeps that it was a note', () => {
+      const s = forBryceOf({
+        kind: 'suggest',
+        by: 'Rob Grayson',
+        at: AT,
+        did: 'accept',
+        print,
+        sentBack: { note: 'Ask them first', by: 'Bryce', handed: true },
+      })
+      expect(s).toMatchObject({
+        sentBack: { note: 'Ask them first', by: 'Bryce', handed: true },
+      })
+    })
   })
 
   describe('and asked about', () => {

@@ -163,6 +163,24 @@ describe('history lines for suggestions and questions', () => {
     // The sender is named after it, as on a decision.
     expect(namesItself(entry)).toBe(false)
   })
+  it('reads a note for Rob, with who it is for and the note kept', () => {
+    const raw = withEntry([], {
+      at: LATER,
+      by: 'Bryce',
+      did: 'note',
+      to: 'Rob Grayson',
+      note: ' Ask them about their x-risk work ',
+    })
+    const [entry] = historyOf(raw)
+    expect(entry).toMatchObject({
+      did: 'note',
+      by: 'Bryce',
+      to: 'Rob Grayson',
+      note: 'Ask them about their x-risk work',
+    })
+    expect(text([entry])).toEqual(['Sent it to Rob with a note'])
+    expect(namesItself(entry)).toBe(false)
+  })
 })
 
 describe('the decider’s note to whoever suggested it', () => {

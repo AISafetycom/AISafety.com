@@ -116,6 +116,14 @@ with the "Mac" dot at the top right.
    is under **From Bryce** with the note on top and no Got it; suggest again
    and Bryce's card shows "You sent it back first" with the old note.
 
+   To hand Rob an item nobody has suggested on: as Bryce, open any item
+   with nothing from Rob on it and press **Note for Rob** (or Z). Type the
+   note and press **Send to Rob** (or Cmd+Enter in the box). The toast says
+   nothing changed on the site, the page moves on, and the item waits
+   folded under **With Rob** ("Note for Rob" on its row). As Rob it is
+   under **From Bryce** with "Note from Bryce" on the card; suggest a
+   decision and Bryce's card shows "You sent a note first" with it.
+
    To reply to the note instead: as Rob, press **Reply to Bryce** on that
    card (or Z, or Ask Bryce in the bar). The question goes to Bryce's From
    Rob with the note above it. Bryce answers; Rob's card shows the note,

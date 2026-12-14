@@ -12,6 +12,7 @@ import {
   ALL_ACCESS,
   hasAnyAccess,
   parseAccess,
+  queueModeOf,
   type AccessFlags,
 } from './access'
 import { usersStore } from './users-store'
@@ -60,6 +61,20 @@ export async function findAdminUser(email: string): Promise<AdminUser | null> {
     console.error('[admin-users] could not read the user list:', err)
     return null
   }
+}
+
+/** The people whose Queue decisions are checked first (the 'suggest'
+ *  grant), by the name their own Queue page and its History go by
+ *  (findAdminUser): who a "Note for Rob" may go to (queue-suggest.ts). A
+ *  root admin always decides, so is never one. */
+export async function queueTeammates(): Promise<string[]> {
+  const out: string[] = []
+  for (const u of await usersStore.list()) {
+    if (queueModeOf(u.access) !== 'suggest' || isRootAdmin(u.email)) continue
+    const name = u.name ?? u.email
+    if (!out.includes(name)) out.push(name)
+  }
+  return out
 }
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/

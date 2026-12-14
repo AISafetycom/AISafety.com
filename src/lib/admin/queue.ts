@@ -189,6 +189,7 @@ import {
   exchangeBefore,
   firstName,
   forBryceOf,
+  handedNote,
   isWaiting,
   makePrint,
   MAX_SENT_EDITS,
@@ -2511,6 +2512,9 @@ async function decidedFor(
   const fb = item.forBryce ?? null
   const note = (dw.note ?? '').trim().slice(0, FOR_BRYCE_MAX_TEXT) || null
   if (!fb || fb.by === by) return null
+  // A note handed to them, decided before they acted on it: there was no
+  // suggestion of theirs to tell them about, so it simply goes.
+  if (handedNote(fb)) return null
   if (fb.kind === 'decided') {
     return { ...fb, at, decidedBy: by, did, note: note ?? fb.note }
   }
@@ -2522,12 +2526,13 @@ async function decidedFor(
     did,
     // A suggestion sent back and decided before its author suggested
     // again: what they had suggested.
+    // (A note handed to them has no suggestion, but it went above.)
     suggested:
-      fb.kind === 'suggest' || fb.kind === 'back'
-        ? fb.kind === 'suggest'
-          ? fb.did
-          : fb.suggested
-        : 'ask',
+      fb.kind === 'suggest'
+        ? fb.did
+        : fb.kind === 'back'
+          ? (fb.suggested ?? 'ask')
+          : 'ask',
     question: fb.kind === 'ask' ? fb.question : null,
     answer: fb.kind === 'ask' ? fb.answer : null,
     note,
@@ -4431,7 +4436,13 @@ export async function suggestItem(
     sentReply: sentReply ?? null,
     // The send-back it answers, so whoever decides it sees what they had
     // asked for. A question about the send-back came between, maybe.
-    sentBack: stood ? { note: stood.note, by: stood.sentBy } : null,
+    sentBack: stood
+      ? {
+          note: stood.note,
+          by: stood.sentBy,
+          ...(stood.suggested === null ? { handed: true as const } : {}),
+        }
+      : null,
   }
   await patchQueueRow(item.id, {
     ...fields,
@@ -4544,6 +4555,60 @@ export async function sendBackItem(
       suggested: { by: s.by, did: s.did },
       note: n,
     }),
+  })
+}
+
+/** "Note for Rob" (Z): an open item nobody has suggested on, handed to a
+ *  teammate with a note, by someone with full edit (queue-suggest.ts, a
+ *  SentBack with no suggestion; Bryce, 14 Dec 2026). Nothing is decided
+ *  and nothing changes on the listing: the item heads their list with the
+ *  note until they suggest or ask. `to` is their name as the page has it;
+ *  `teammates` are the names a note may go to (queueTeammates). */
+export async function noteForItem(
+  item: QueueItem,
+  note: string,
+  to: string,
+  teammates: readonly string[],
+  by: string | null
+): Promise<void> {
+  requireOpen(item)
+  if (!teammates.includes(to)) {
+    throw new QueueError(
+      'A note goes to someone whose decisions Bryce checks first. Reload the page.',
+      400
+    )
+  }
+  if (to === by) {
+    throw new QueueError('That note would be for yourself.', 400)
+  }
+  const fb = item.forBryce
+  if (fb) {
+    throw new QueueError(
+      fb.kind === 'suggest'
+        ? `${firstName(fb.by)}'s suggestion on this is waiting: send it back instead.`
+        : fb.kind === 'ask' && isWaiting(fb)
+          ? `${firstName(fb.by)}'s question on this is waiting: answer it instead.`
+          : `It is with ${firstName(fb.by)} already. Reload the page.`,
+      409
+    )
+  }
+  const n = note.trim().slice(0, FOR_BRYCE_MAX_TEXT)
+  if (!n) {
+    throw new QueueError(`Write the note for ${firstName(to)} first.`, 400)
+  }
+  const at = now()
+  const handed: SentBack = {
+    kind: 'back',
+    by: to,
+    at,
+    sentBy: by,
+    note: n,
+    suggested: null,
+    reason: null,
+  }
+  await patchQueueRow(item.id, {
+    [F.forBryce]: JSON.stringify(handed),
+    [F.history]: historyWith(item, { at, by, did: 'note', to, note: n }),
   })
 }
 

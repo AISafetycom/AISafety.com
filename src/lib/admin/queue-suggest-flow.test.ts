@@ -34,6 +34,7 @@ import {
   laterItem,
   LIST_FORMULA,
   listQueue,
+  noteForItem,
   QueueError,
   rejectItem,
   requireSuggestionSeen,
@@ -46,6 +47,7 @@ import {
   type SuggestInput,
 } from './queue'
 import {
+  handedNote,
   isWaiting,
   plainConfirm,
   standingBack,
@@ -1093,6 +1095,130 @@ describe('sending a suggestion back', () => {
     await sendBackItem(item, 'Check the dates', at, BRYCE)
     row[F.status] = 'Closed'
     await withdrawItem(await current(), ROB, false)
+    expect((await current()).forBryce).toBeNull()
+  })
+})
+
+describe('a note for Rob (Z)', () => {
+  const TEAM = [ROB]
+  const noted = async (note = 'Ask them about their x-risk work') => {
+    await noteForItem(await current(), note, ROB, TEAM, BRYCE)
+    return current()
+  }
+
+  it('hands the item to Rob with the note, decides nothing, and leaves it his', async () => {
+    writes = []
+    const now = await noted()
+    // One write, to the Queue row: nothing on the listing.
+    expect(writes.map(w => `${w.method} ${w.path.split('?')[0]}`)).toEqual([
+      `PATCH ${QUEUE}/${ID}`,
+    ])
+    expect(Object.keys(writes[0].fields ?? {}).sort()).toEqual(
+      [F.forBryce, F.history].sort()
+    )
+    expect(listing['Publish?']).toBeUndefined()
+    expect(now.status).toBe('Pending')
+    expect(now.decidedAt).toBeNull()
+    expect(now.forBryce).toEqual({
+      kind: 'back',
+      by: ROB,
+      at: expect.any(String),
+      sentBy: BRYCE,
+      note: 'Ask them about their x-risk work',
+      suggested: null,
+      reason: null,
+    })
+    expect(handedNote(now.forBryce)).toBe(true)
+    // Rob's to act on: nothing waits for Bryce, and it stands until he does.
+    expect(isWaiting(now.forBryce)).toBe(false)
+    expect(standingBack(now.forBryce)).not.toBeNull()
+    expect(last()).toMatchObject({
+      did: 'note',
+      by: BRYCE,
+      to: ROB,
+      note: 'Ask them about their x-risk work',
+    })
+  })
+
+  it('wants a note, a teammate, and an open item nothing is on', async () => {
+    writes = []
+    await expect(
+      noteForItem(await current(), '  ', ROB, TEAM, BRYCE)
+    ).rejects.toMatchObject({ status: 400 })
+    await expect(
+      noteForItem(await current(), 'Look again', 'Someone Else', TEAM, BRYCE)
+    ).rejects.toMatchObject({ status: 400 })
+    await expect(
+      noteForItem(await current(), 'Look again', ROB, TEAM, ROB)
+    ).rejects.toMatchObject({ status: 400 })
+    expect(writes).toEqual([])
+    // Rob's suggestion waits: Send back is the way, not a note.
+    await suggestItem(await current(), suggestion(), ROB)
+    await expect(
+      noteForItem(await current(), 'Look again', ROB, TEAM, BRYCE)
+    ).rejects.toMatchObject({ status: 409 })
+    await withdrawItem(await current(), ROB, false)
+    // With Rob already.
+    await noted()
+    await expect(
+      noteForItem(await current(), 'And again', ROB, TEAM, BRYCE)
+    ).rejects.toMatchObject({ status: 409 })
+    row[F.forBryce] = null
+    row[F.status] = 'Applied'
+    await expect(
+      noteForItem(await current(), 'Look again', ROB, TEAM, BRYCE)
+    ).rejects.toMatchObject({ status: 409 })
+  })
+
+  it('Rob suggests: the suggestion keeps the note for Bryce, marked as a note', async () => {
+    await noted('Check the dates first')
+    await suggestItem(await current(), suggestion(), ROB)
+    const fb = (await current()).forBryce
+    expect(fb).toMatchObject({
+      kind: 'suggest',
+      by: ROB,
+      sentBack: { note: 'Check the dates first', by: BRYCE, handed: true },
+    })
+    expect(isWaiting(fb)).toBe(true)
+  })
+
+  it('a send-back’s copy on a suggestion is not marked as a note', async () => {
+    await suggestItem(await current(), suggestion(), ROB)
+    const s = (await current()).forBryce
+    if (s?.kind !== 'suggest') throw new Error('no suggestion')
+    await sendBackItem(await current(), 'Use the green logo', s.at, BRYCE)
+    await suggestItem(await current(), suggestion(), ROB)
+    const fb = (await current()).forBryce
+    expect(fb?.kind === 'suggest' && fb.sentBack).toEqual({
+      note: 'Use the green logo',
+      by: BRYCE,
+    })
+  })
+
+  it('Rob can reply, and the note stays with the question', async () => {
+    await noted('Ask them about their x-risk work')
+    await askItem(await current(), 'By email, or on their form?', ROB)
+    const fb = (await current()).forBryce
+    expect(fb).toMatchObject({
+      kind: 'ask',
+      question: 'By email, or on their form?',
+      back: { kind: 'back', note: 'Ask them about their x-risk work' },
+    })
+    expect(isWaiting(fb)).toBe(true)
+    expect(standingBack(fb)?.suggested).toBeNull()
+  })
+
+  it('decided by Bryce before Rob acts: it simply goes, with nothing for Rob', async () => {
+    const now = await noted()
+    requireSuggestionSeen(now, null)
+    await rejectItem(now, 'Not in scope', null, BRYCE)
+    expect((await current()).forBryce).toBeNull()
+    expect(last()).toMatchObject({ did: 'reject', by: BRYCE })
+    expect(last().suggested).toBeUndefined()
+  })
+
+  it('set aside for a week: it goes too', async () => {
+    await laterItem(await noted(), BRYCE)
     expect((await current()).forBryce).toBeNull()
   })
 })

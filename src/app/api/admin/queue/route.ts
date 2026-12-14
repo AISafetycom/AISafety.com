@@ -96,7 +96,10 @@
   decision sent one, a word for them; it waits at the top of their list
   until their withdraw (Got it) clears it. Its History line names the
   suggester too, and keeps the note. answer, body { answer }, answers a
-  question (full edit only).
+  question (full edit only). note, body { note, to }, hands an open item
+  nobody has suggested on to `to`, one of the people whose decisions are
+  checked first, with the note ("Note for Rob", full edit only): it heads
+  their list until they suggest or ask (noteForItem).
 
   `agent` is { port, token } for the local agent on the owner's Mac (null
   when QUEUE_AGENT_SECRET is not set): the page calls it after an accept so
@@ -155,6 +158,7 @@ import {
   currentAdmin,
   queueMode,
 } from '@/lib/admin/auth'
+import { queueTeammates } from '@/lib/admin/users'
 import {
   CHECKER_NAME,
   parsePrint,
@@ -192,6 +196,7 @@ import {
   savePublicWording,
   saveRuleWording,
   seePosition,
+  noteForItem,
   sendBackItem,
   suggestItem,
   undoItem,
@@ -385,6 +390,7 @@ const ACTIONS = new Set([
   'ask',
   'answer',
   'sendBack',
+  'note',
 ])
 
 /** The actions that decide an item. With the 'suggest' grant they arrive as
@@ -458,7 +464,8 @@ async function decide(
       checkFirst &&
       ((DECISIONS.has(action) && !ownRule) ||
         action === 'answer' ||
-        action === 'sendBack')
+        action === 'sendBack' ||
+        action === 'note')
     ) {
       return json(
         {
@@ -467,7 +474,9 @@ async function decide(
               ? `Answers come from ${CHECKER_NAME} or someone else with full Queue edit.`
               : action === 'sendBack'
                 ? `Only ${CHECKER_NAME} or someone else with full Queue edit sends a suggestion back.`
-                : `${CHECKER_NAME} checks your decisions first, so nothing was decided. Reload the page, then send it as a suggestion.`,
+                : action === 'note'
+                  ? `Notes for the team come from ${CHECKER_NAME} or someone else with full Queue edit. Ask ${CHECKER_NAME} instead.`
+                  : `${CHECKER_NAME} checks your decisions first, so nothing was decided. Reload the page, then send it as a suggestion.`,
         },
         403
       )
@@ -548,6 +557,14 @@ async function decide(
         item,
         typeof body.note === 'string' ? body.note : '',
         typeof body.suggested === 'string' ? body.suggested : null,
+        by
+      )
+    } else if (action === 'note') {
+      await noteForItem(
+        item,
+        typeof body.note === 'string' ? body.note : '',
+        typeof body.to === 'string' ? body.to : '',
+        await queueTeammates(),
         by
       )
     } else if (action === 'accept') {
