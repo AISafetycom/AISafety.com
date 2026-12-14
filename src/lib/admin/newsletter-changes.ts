@@ -335,13 +335,19 @@ async function previewsFor(
   if (listed.length === 0) return {}
   const keys = [...new Set(listed.map(c => c.key))]
   const funding = [...new Set(listed.filter(c => c.site).map(c => c.key))]
-  return getPreviewListings([
+  const targets = [
     ...keys.flatMap(record => [
       { table: EVENTS_TABLE, record, edits: {} },
       { table: TRAINING_TABLE_ID, record, edits: {} },
     ]),
     ...funding.map(record => ({ table: FUNDING_TABLE, record, edits: {} })),
-  ])
+  ]
+  // One answer per target, in order. No target here has edits and each
+  // table/record pair is asked once, so keying them back is safe.
+  const found = await getPreviewListings(targets)
+  return Object.fromEntries(
+    targets.map((t, at) => [`${t.table}/${t.record}`, found[at] ?? null])
+  )
 }
 
 function allCards(groups: CardGroup[]): CardInfo[] {
