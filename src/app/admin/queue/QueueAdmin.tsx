@@ -5013,7 +5013,7 @@ function QueueInbox({
                 suggested: true,
                 state: 'done',
                 text: `Suggested ${word}`,
-                sub: `Waiting for ${CHECKER_NAME} · nothing has changed on the site`,
+                sub: `Waiting for ${CHECKER_NAME}`,
               }
             : prev
         )
@@ -5122,7 +5122,6 @@ function QueueInbox({
         sentBack: true,
         state: 'done',
         text: `Sent back to ${who}`,
-        sub: 'Nothing changed on the site',
       })
       const walk = ordered.walk
       const i = walk.findIndex(x => x.id === item.id)
@@ -5158,8 +5157,7 @@ function QueueInbox({
         sentBack: true,
         noted: true,
         state: 'done',
-        text: `Sent to ${firstName(to)} with your note`,
-        sub: 'Nothing changed on the site',
+        text: `Sent to ${firstName(to)}`,
       })
       if (selectedIdRef.current !== item.id) return null
       const walk = ordered.walk
@@ -8279,10 +8277,8 @@ function QueueInbox({
                     next item
                     {teammates.length > 0 && (
                       <>
-                        . On an item nothing waits on, write a note for{' '}
-                        {firstName(teammates[0])}: it goes to the top of{' '}
-                        {firstName(teammates[0])}&apos;s list until they suggest
-                        a decision
+                        . On any other item, a note for{' '}
+                        {firstName(teammates[0])}
                       </>
                     )}
                   </dd>
@@ -9456,10 +9452,6 @@ function ForBryceCard({
           <Icon src={ICON.note} size={12} />
           Note for {firstName(noteFor)}
         </h3>
-        <p className={styles.note}>
-          The item goes to the top of {firstName(noteFor)}&apos;s list with your
-          note, until they suggest a decision. Nothing changes on the site.
-        </p>
         {teammates.length > 1 && (
           <div className={styles.chips}>
             {teammates.map(t => (
@@ -9615,9 +9607,7 @@ function ForBryceCard({
           </>
         ) : (
           mode !== 'edit' && (
-            <p className={styles.note}>
-              Waiting for {CHECKER_NAME}. Nothing has changed on the site.
-            </p>
+            <p className={styles.note}>Waiting for {CHECKER_NAME}.</p>
           )
         )}
       </>
@@ -9639,13 +9629,11 @@ function ForBryceCard({
           <span className={styles.when}>{ago(fb.at)}</span>
         </h3>
         <p className={styles.quote}>{fb.note}</p>
-        <p className={styles.note}>
-          {closed
-            ? `It was ${item.status.toLowerCase()} since, so there is nothing left to do.`
-            : mine
-              ? 'Suggest a decision on it, or reply. Nothing has changed on the site.'
-              : `With ${firstName(fb.by)} until they suggest a decision. Nothing has changed on the site.`}
-        </p>
+        {closed && (
+          <p className={styles.note}>
+            It was {item.status.toLowerCase()} since.
+          </p>
+        )}
       </>
     )
   } else if (fb.kind === 'back') {
@@ -9671,7 +9659,7 @@ function ForBryceCard({
             ? `It was ${item.status.toLowerCase()} since, so there is nothing left to change.`
             : mine
               ? 'Change what the note asks, then suggest again. Your edits are still on it.'
-              : `With ${firstName(fb.by)} until they suggest again. Nothing has changed on the site.`}
+              : `With ${firstName(fb.by)} until they suggest again.`}
         </p>
       </>
     )
@@ -9719,7 +9707,7 @@ function ForBryceCard({
           <p className={styles.note}>
             {mine
               ? 'Change what the note asks, then suggest again. Your edits are still on it.'
-              : `With ${firstName(fb.by)} until they suggest again. Nothing has changed on the site.`}
+              : `With ${firstName(fb.by)} until they suggest again.`}
           </p>
         )}
       </>
@@ -10186,10 +10174,12 @@ function Detail({
       className={styles.ghost}
       disabled={d.busy}
       onClick={() => setAskingFor(item.id)}
-      title={`To the top of ${firstName(noteTo)}'s list with your note, until they suggest a decision. Nothing changes on the site.`}
+      title={`Note for ${firstName(noteTo)}`}
     >
       <Icon src={ICON.note} size={12} />
-      Note for {firstName(noteTo)} <kbd>Z</kbd>
+      {/* Without "for Rob", so the bar keeps to one line (Bryce, 14 Dec
+          2026), as Send back does; the tooltip names him. */}
+      Note <kbd>Z</kbd>
     </button>
   ) : null
   // Set aside with "Review again in a week": when it comes back. Until
@@ -12504,7 +12494,7 @@ function Detail({
               <button
                 className={styles.ghost}
                 disabled={d.busy}
-                title={`Back to ${firstName(sendBackTo.by)} with your note, to change and suggest again. Nothing changes on the site.`}
+                title={`Back to ${firstName(sendBackTo.by)} with your note, to change and suggest again.`}
                 onClick={onSendBack}
               >
                 <Icon src={ICON.sendBack} size={12} />
