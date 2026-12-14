@@ -27,7 +27,7 @@ vi.mock('./newsletter', async importOriginal => ({
 vi.mock('./queue', async importOriginal => ({
   ...(await importOriginal<typeof import('./queue')>()),
   listQueue: vi.fn(async () => []),
-  getPreviewListings: vi.fn(async () => ({})),
+  getPreviewListings: vi.fn(async () => []),
 }))
 
 import { fixListing, listingAlerts } from './newsletter-changes'
