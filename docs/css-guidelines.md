@@ -31,27 +31,27 @@ color: #a6dad9;
 
 Pick by job, not by look. If a job isn't listed here, ask Melissa before adding a variable.
 
-| Job                                      | Use                                                                                       |
-| ---------------------------------------- | ----------------------------------------------------------------------------------------- |
-| **Text**                                 |                                                                                           |
-| Default: headings, body text, input text | `--white` (already set on `body` and `h1`–`h3`)                                           |
-| Secondary text                           | `--teal-grey-300`                                                                         |
-| Text highlights                          | `--teal-300`                                                                              |
-| Links outside buttons                    | `--teal-300`, `--white`, or `--teal-grey-300`                                             |
-| Error text                               | `--red-300`                                                                               |
-| Inverse                                  | `--teal-900`                                                                              |
-| **Backgrounds**                          |                                                                                           |
-| Page background                          | `--teal-900` (set once on `body`)                                                         |
-| Solid surface default                    | `--teal-850` (the `.card` class)                                                          |
-| Solid surface light                      | `--white`                                                                                 |
-| Gradient surface default                 | `--teal-800` fading to `--teal-850`                                                       |
-| Gradient surface alt                     | `--teal-400` fading to `--teal-500`                                                       |
-| **Lines**                                |                                                                                           |
-| Border default and dividers default      | `--teal-800`                                                                              |
-| Border alt and dividers alt              | `color-mix(in srgb, var(--teal-300) 30%, transparent)`                                    |
-| Highlight                                | `--teal-300`                                                                              |
-| **Accents**                              |                                                                                           |
-| Tags                                     | `--orange-300`, `--pink-300`, `--green-300`, `--blue-300`, `--purple-300`, `--yellow-300` |
+| Job                                      | Use                                                                                                           |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| **Text**                                 |                                                                                                               |
+| Default: headings, body text, input text | `--white` (already set on `body` and `h1`–`h3`)                                                               |
+| Secondary text                           | `--teal-grey-300`                                                                                             |
+| Text highlights                          | `--teal-300`                                                                                                  |
+| Links outside buttons                    | `--teal-300`, `--white`, or `--teal-grey-300`                                                                 |
+| Error text                               | `--red-300`                                                                                                   |
+| Inverse                                  | `--teal-900`                                                                                                  |
+| **Backgrounds**                          |                                                                                                               |
+| Page background                          | `--teal-900` (set once on `body`)                                                                             |
+| Solid surface default                    | `--teal-850` (the `.card` class)                                                                              |
+| Solid surface light                      | `--white`                                                                                                     |
+| Gradient surface default                 | `--teal-800` fading to `--teal-850`                                                                           |
+| Gradient surface alt                     | `--teal-400` fading to `--teal-500`                                                                           |
+| **Lines**                                |                                                                                                               |
+| Border default and dividers default      | `--teal-800`                                                                                                  |
+| Border alt and dividers alt              | `color-mix(in srgb, var(--teal-300) 30%, transparent)`                                                        |
+| Highlight                                | `--teal-300`                                                                                                  |
+| **Accents**                              |                                                                                                               |
+| Tags                                     | `--orange-300`, `--pink-300`, `--green-300`, `--blue-300`, `--cornflower-300`, `--purple-300`, `--yellow-300` |
 
 Each color above also has a text class: `.color-` plus the variable's name, for example `--teal-grey-300` is `.color-teal-grey-300`. In markup, color text with the class.
 
