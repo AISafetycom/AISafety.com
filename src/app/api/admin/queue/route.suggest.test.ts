@@ -19,6 +19,8 @@ const h = vi.hoisted(() => ({
   // What a read of a record for the page answers (readTarget).
   target: null as Record<string, unknown> | null,
   targetReads: [] as unknown[][],
+  // Who a note may go to (queueTeammates).
+  teammates: ['Rob Grayson'] as string[],
 }))
 
 vi.mock('next/cache', () => ({
@@ -36,6 +38,10 @@ vi.mock('@/lib/admin/auth', () => ({
   }),
 }))
 vi.mock('@/lib/admin/queue-map', () => ({ mapForStrip: vi.fn() }))
+vi.mock('@/lib/admin/users', async importOriginal => ({
+  ...(await importOriginal<typeof import('@/lib/admin/users')>()),
+  queueTeammates: async () => h.teammates,
+}))
 vi.mock('@/lib/admin/queue', async importOriginal => {
   const real = await importOriginal<typeof import('@/lib/admin/queue')>()
   const { actorEmail } = await import('@/lib/admin/queue-actor')
@@ -79,6 +85,7 @@ vi.mock('@/lib/admin/queue', async importOriginal => {
     askItem: spy('askItem'),
     answerItem: spy('answerItem'),
     sendBackItem: spy('sendBackItem'),
+    noteForItem: spy('noteForItem'),
     flagItem: spy('flagItem'),
     unflagItem: spy('unflagItem'),
   }
@@ -148,6 +155,7 @@ describe('with "Bryce checks first"', () => {
       'later',
       'answer',
       'sendBack',
+      'note',
     ]) {
       const r = await post({ action })
       expect(r.status).toBe(403)
@@ -226,6 +234,22 @@ describe('with full edit', () => {
     expect(h.calls[0].args.slice(1)).toEqual([
       'Use the green text logo',
       AT,
+      'Bryce',
+    ])
+  })
+
+  it('hands an item to a teammate with a note, checked against who may get one', async () => {
+    const r = await post({
+      action: 'note',
+      note: 'Ask them about their x-risk work',
+      to: 'Rob Grayson',
+    })
+    expect(r.status).toBe(200)
+    expect(called()).toEqual(['noteForItem'])
+    expect(h.calls[0].args.slice(1)).toEqual([
+      'Ask them about their x-risk work',
+      'Rob Grayson',
+      ['Rob Grayson'],
       'Bryce',
     ])
   })

@@ -38,7 +38,9 @@
   both names, and `note` when the decider wrote one for them (9 Dec 2026):
   it stays here after they have read it on the item. `back` (11 Dec 2026)
   is a suggestion sent back to its author to change, with `suggested` and
-  the note that went with it.
+  the note that went with it. `note` (14 Dec 2026) is an item handed to a
+  teammate with a note ("Note for Rob"), with `to` (who it is for) and the
+  note.
 
   The team's chat server writes two kinds itself, for the writes it
   carries out (its Airtable gateway, ~/Queue airtable_wall.py): `wait` and
@@ -91,6 +93,7 @@ export type HistoryDid =
   | 'ask'
   | 'answer'
   | 'back'
+  | 'note'
   // A teammate's Fable chat changed the item's verdict and reasons, or
   // they put the earlier ones back (queue-flag.ts).
   | 'flag'
@@ -115,6 +118,7 @@ const DID: readonly string[] = [
   'ask',
   'answer',
   'back',
+  'note',
   'flag',
   'unflag',
   'live',
@@ -151,8 +155,11 @@ export interface HistoryEntry {
   /** See Suggested. */
   suggested?: Suggested
   /** A decision on someone's suggestion or question: the decider's note to
-   *  them (queue-suggest.ts, Decided). On `back`, what to change. */
+   *  them (queue-suggest.ts, Decided). On `back`, what to change. On
+   *  `note`, the note. */
   note?: string
+  /** On `note`: who the note was for. */
+  to?: string
   /** A decision on a change or a rule: the fingerprint of what the person
    *  decided on (queue-shown.ts). Kept for the Mac; never shown. */
   shown?: string
@@ -210,7 +217,11 @@ function asEntry(x: unknown): HistoryEntry | null {
       entry.suggested = { by: clean(s.by), did: what as Suggested['did'] }
     }
   }
-  if (entry.suggested && typeof o.note === 'string') {
+  if (did === 'note') {
+    const to = clean(o.to)
+    if (to) entry.to = to
+  }
+  if ((entry.suggested || did === 'note') && typeof o.note === 'string') {
     const note = o.note.trim().slice(0, MAX_NOTE)
     if (note) entry.note = note
   }
@@ -265,6 +276,7 @@ export function withEntry(
     held?: boolean
     suggested?: Suggested | null
     note?: string | null
+    to?: string | null
     shown?: string | null
     email?: string | null
   }
@@ -516,6 +528,8 @@ function decisionText(line: HistoryLine): string {
       return line.suggested
         ? `Answered ${firstName(line.suggested.by)}'s question`
         : 'Answered the question'
+    case 'note':
+      return `Sent it to ${firstName(line.to)} with a note`
     case 'back':
       return line.suggested && line.suggested.did !== 'ask'
         ? `Sent ${firstName(line.suggested.by)}'s suggestion (${suggestWord(line.suggested.did, line.type)}) back`

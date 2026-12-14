@@ -58,6 +58,15 @@
   sender's list it waits folded at the foot ("With Rob"). Like `decided`
   it is settled for the Mac: nothing waits for Bryce on the row.
 
+  The same record hands an item nobody has suggested on to a teammate,
+  with a note ("Note for Rob", Z; Bryce, 14 Dec 2026: "I want to be able
+  to add a note to some of these for Rob"). It is a send-back with no
+  suggestion behind it (`suggested` null) and goes the same way: it heads
+  their list with the note until they suggest or ask, and waits folded in
+  the sender's. So the Mac reads it as settled with no change of its own.
+  A decision on it before they act clears it, with no record for them:
+  there was no suggestion of theirs to tell them about.
+
   A question asked on a sent-back item is a reply to the note, and one
   asked on an answered question is a follow-up (Rob, 11 Dec 2026: "I
   cannot respond to his message … can we make it so we can continue the
@@ -133,7 +142,15 @@ export interface Suggestion {
   sentReply?: string | null
   /** The send-back this suggestion answers: the note that came with it,
    *  and who sent it. Absent or null when it answers none. */
-  sentBack?: { note: string; by: string | null } | null
+  sentBack?: SentBackNote | null
+}
+
+/** What a suggestion keeps of the send-back it answers. `handed` when it
+ *  was a note on an item they had not suggested on yet (Note for Rob). */
+export interface SentBackNote {
+  note: string
+  by: string | null
+  handed?: true
 }
 
 export interface Question {
@@ -199,19 +216,29 @@ export interface Decided {
 }
 
 /** A suggestion sent back to its author to change, with a note (see the
- *  top of this file): the item is theirs again. */
+ *  top of this file): the item is theirs again. Or an item handed to a
+ *  teammate with a note, with no suggestion behind it (`suggested` null). */
 export interface SentBack {
   kind: 'back'
-  /** Whose suggestion it was: who it is for. */
+  /** Whose suggestion it was, or who the note is for: who it is for. */
   by: string | null
   /** When it was sent back, ISO. */
   at: string
   sentBy: string | null
-  /** What to change. */
+  /** What to change, or what the note says. */
   note: string
-  /** Their suggestion as it was: its call and their reason. */
-  suggested: SuggestDid
+  /** Their suggestion as it was: its call and their reason. Null on a
+   *  note handed to them (handedNote). */
+  suggested: SuggestDid | null
   reason: string | null
+}
+
+/** A note handed to a teammate on an item they had not suggested on
+ *  (Note for Rob, see the top of this file), not a suggestion sent back. */
+export function handedNote(
+  fb: ForBryce | null | undefined
+): fb is SentBack & { suggested: null } {
+  return fb?.kind === 'back' && fb.suggested === null
 }
 
 export type ForBryce = Suggestion | Question | Decided | SentBack
@@ -373,8 +400,13 @@ function backOf(
   at: string
 ): SentBack | null {
   const note = text(r.note)
-  const suggested = r.suggested as SuggestDid
-  if (!note || !SUGGEST_DIDS.includes(suggested)) return null
+  // Null (or absent) on a note handed to them with no suggestion behind it.
+  const suggested =
+    r.suggested === null || r.suggested === undefined
+      ? null
+      : (r.suggested as SuggestDid)
+  if (!note) return null
+  if (suggested !== null && !SUGGEST_DIDS.includes(suggested)) return null
   return {
     kind: 'back',
     by,
@@ -455,11 +487,16 @@ export function standingBack(fb: ForBryce | null | undefined): SentBack | null {
 }
 
 /** A suggestion's `sentBack` as stored; null when it is not one. */
-function sentBackOf(v: unknown): { note: string; by: string | null } | null {
+function sentBackOf(v: unknown): SentBackNote | null {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return null
   const o = v as Record<string, unknown>
   const note = text(o.note)
-  return note ? { note, by: text(o.by, MAX_NAME) } : null
+  if (!note) return null
+  return {
+    note,
+    by: text(o.by, MAX_NAME),
+    ...(o.handed === true ? { handed: true as const } : {}),
+  }
 }
 
 /** Still waiting for someone with full edit: any suggestion, or a question
@@ -696,13 +733,17 @@ export function fromRank(fb: ForBryce | null | undefined): number {
 }
 
 /** A short line for the list row: "Rob suggests Publish", "Rob asked",
- *  "Bryce answered", "Bryce sent it back". */
+ *  "Bryce answered", "Bryce sent it back", "Note from Bryce". */
 export function rowNote(fb: ForBryce, type: 'Add' | 'Change' | 'Rule'): string {
   if (fb.kind === 'suggest') {
     return `${firstName(fb.by)} suggests ${suggestWord(fb.did, type)}`
   }
   if (fb.kind === 'decided') return decidedNote(fb, type)
-  if (fb.kind === 'back') return `${firstName(fb.sentBy)} sent it back`
+  if (fb.kind === 'back') {
+    return fb.suggested === null
+      ? `Note from ${firstName(fb.sentBy)}`
+      : `${firstName(fb.sentBy)} sent it back`
+  }
   if (fb.answer) return `${firstName(fb.answeredBy)} answered`
   return `${firstName(fb.by)} asked`
 }

@@ -4,6 +4,7 @@ import {
   queueMode,
   requireAccess,
 } from '@/lib/admin/auth'
+import { queueTeammates } from '@/lib/admin/users'
 import ChangeToolMark from './ChangeToolMark'
 import QueueAdmin from './QueueAdmin'
 
@@ -22,6 +23,21 @@ export default async function QueueAdminPage() {
   // the page can tell their own from someone else's.
   const me = await currentAdmin()
   const mode = (await queueMode()) ?? 'view'
+  // Who a "Note for Rob" can go to: the people whose decisions are checked
+  // first. Only someone who decides writes one. A list that can't be read
+  // leaves the button off rather than the page.
+  let teammates: string[] = []
+  if (mode === 'edit') {
+    try {
+      teammates = (await queueTeammates()).filter(
+        n => n !== (me?.name || me?.email)
+      )
+    } catch (e) {
+      console.warn(
+        `[admin-queue] could not read who a note can go to: ${e instanceof Error ? e.message : e}`
+      )
+    }
+  }
   return (
     <>
       {/* The listing pages load "Change a listing" for a browser that has
@@ -32,6 +48,7 @@ export default async function QueueAdminPage() {
         mode={mode}
         canMoveMap={await canEditMap()}
         me={me?.name || me?.email || null}
+        teammates={teammates}
       />
     </>
   )

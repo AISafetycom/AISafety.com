@@ -83,8 +83,7 @@ with the "Mac" dot at the top right.
 
 4. As Rob: open "Demo: Harbor City AI Safety Unconference", change a field
    or the reply, type a note, press **Suggest publish** (or A). The item moves
-   to the folded **With Bryce** section, the toast says nothing changed on
-   the site, and the card shows "You suggested Publish" with Take back. Try
+   to the folded **With Bryce** section, and the card shows "You suggested Publish" with Take back. Try
    **Suggest reject** on "Demo: Crypto and AI Builders" with a reason, and
    **Ask Bryce** on the decided "Demo: Safety Careers Evening" (open it from
    Done today).
@@ -111,10 +110,17 @@ with the "Mac" dot at the top right.
    To send a suggestion back instead: as Bryce, open Rob's suggestion and
    press **Send back to Rob** (or B) with the note box empty. Nothing is
    sent: the box asks "What should Rob change?". Type the note and press B
-   again (or Cmd+Enter in the box). The toast says nothing changed on the
-   site, and the item moves to the folded **With Rob** section. As Rob it
+   again (or Cmd+Enter in the box). The item moves to the folded **With Rob** section. As Rob it
    is under **From Bryce** with the note on top and no Got it; suggest again
    and Bryce's card shows "You sent it back first" with the old note.
+
+   To hand Rob an item nobody has suggested on: as Bryce, open any item
+   with nothing from Rob on it and press **Note** (or Z). Type the note
+   and press **Send to Rob** (or Cmd+Enter in the box). The page moves on,
+   and the item waits folded under **With Rob** ("Note for Rob" on its
+   row). As Rob it is
+   under **From Bryce** with "Note from Bryce" on the card; suggest a
+   decision and Bryce's card shows "You sent a note first" with it.
 
    To reply to the note instead: as Rob, press **Reply to Bryce** on that
    card (or Z, or Ask Bryce in the bar). The question goes to Bryce's From
