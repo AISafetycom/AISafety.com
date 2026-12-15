@@ -101,7 +101,9 @@
   checked first, with the note ("Note for Rob", full edit only): it heads
   their list until they suggest or ask (noteForItem). With { keep: true }
   and no `to` the note stays on the item, which goes to nobody (Keep here,
-  keepNote).
+  keepNote). note, ask and answer also take { pictures: [{ data }] }, the
+  screenshots pasted with them as base64 (queue-note-pictures.ts): four at
+  most, 1 MB each, 3 MB together, stored once the action's checks pass.
 
   `agent` is { port, token } for the local agent on the owner's Mac (null
   when QUEUE_AGENT_SECRET is not set): the page calls it after an accept so
@@ -206,8 +208,11 @@ import {
   unflagItem,
   waitItem,
   withdrawItem,
+  type NotePictures,
 } from '@/lib/admin/queue'
 import { notOwnPageRequest } from '@/lib/admin/own-page'
+import { sentNotePictures } from '@/lib/admin/queue-note-pictures'
+import { storeNotePictures } from '@/lib/admin/queue-note-store'
 import { actingAs } from '@/lib/admin/queue-actor'
 import { parseFlag } from '@/lib/admin/queue-flag'
 import { publicChoiceOf } from '@/lib/admin/queue-rule-instant'
@@ -513,6 +518,17 @@ async function decide(
     // With full edit, a decision on a teammate's suggestion or question may
     // carry a word for them (queue-suggest.ts, Decided).
     const note = typeof body.note === 'string' ? body.note : null
+    // Screenshots pasted into a note, a question or an answer
+    // (queue-note-pictures.ts): checked here, stored by the action once its
+    // own checks have passed, just before its write.
+    let pictures: NotePictures = []
+    if (action === 'note' || action === 'ask' || action === 'answer') {
+      const sent = sentNotePictures(body.pictures)
+      if (!sent.ok) return json({ error: sent.error }, 400)
+      if (sent.pictures.length) {
+        pictures = () => storeNotePictures(sent.pictures)
+      }
+    }
     let notPutBack: string[] = []
     if (action === 'suggest') {
       const did = body.did as SuggestDid
@@ -547,13 +563,15 @@ async function decide(
       await askItem(
         item,
         typeof body.question === 'string' ? body.question : '',
-        by
+        by,
+        pictures
       )
     } else if (action === 'answer') {
       await answerItem(
         item,
         typeof body.answer === 'string' ? body.answer : '',
-        by
+        by,
+        pictures
       )
     } else if (action === 'sendBack') {
       await sendBackItem(
@@ -564,14 +582,20 @@ async function decide(
       )
     } else if (action === 'note' && body.keep === true) {
       // Keep here: the note stays on the item, which goes to nobody.
-      await keepNote(item, typeof body.note === 'string' ? body.note : '', by)
+      await keepNote(
+        item,
+        typeof body.note === 'string' ? body.note : '',
+        by,
+        pictures
+      )
     } else if (action === 'note') {
       await noteForItem(
         item,
         typeof body.note === 'string' ? body.note : '',
         typeof body.to === 'string' ? body.to : '',
         await queueTeammates(),
-        by
+        by,
+        pictures
       )
     } else if (action === 'accept') {
       const choice = publicChoiceOf(body.public)

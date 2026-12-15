@@ -172,6 +172,7 @@ import {
   type Reopened,
   type Reopening,
 } from './queue-reopen'
+import { withPictures } from './queue-note-pictures'
 import {
   historyOf,
   MAX_NOTE as HISTORY_MAX_NOTE,
@@ -4442,7 +4443,13 @@ export async function suggestItem(
     // Their own question it takes the place of, answered or not.
     asked:
       fb?.kind === 'ask'
-        ? { question: fb.question, answer: fb.answer, by: fb.answeredBy }
+        ? {
+            question: fb.question,
+            answer: fb.answer,
+            by: fb.answeredBy,
+            ...withPictures('pictures', fb.pictures),
+            ...withPictures('answerPictures', fb.answerPictures),
+          }
         : null,
     sentEdits,
     sentReply: sentReply ?? null,
@@ -4453,6 +4460,7 @@ export async function suggestItem(
           note: stood.note,
           by: stood.sentBy,
           ...(stood.suggested === null ? { handed: true as const } : {}),
+          ...withPictures('pictures', stood.pictures),
         }
       : null,
   }
@@ -4570,6 +4578,16 @@ export async function sendBackItem(
   })
 }
 
+/** The screenshots that go with a note, a question or an answer
+ *  (queue-note-pictures.ts): their links, or a way to store them that the
+ *  action calls once its own checks have passed, so a refused one leaves
+ *  nothing on the picture store (the route's, queue-note-store.ts). */
+export type NotePictures = readonly string[] | (() => Promise<string[]>)
+
+async function picturesNow(pictures: NotePictures): Promise<string[]> {
+  return typeof pictures === 'function' ? pictures() : [...pictures]
+}
+
 /** "Note for Rob" (Z): an open item nobody has suggested on, handed to a
  *  teammate with a note, by someone with full edit (queue-suggest.ts, a
  *  SentBack with no suggestion; Bryce, 14 Dec 2026). Nothing is decided
@@ -4581,7 +4599,8 @@ export async function noteForItem(
   note: string,
   to: string,
   teammates: readonly string[],
-  by: string | null
+  by: string | null,
+  pictures: NotePictures = []
 ): Promise<void> {
   requireOpen(item)
   if (!teammates.includes(to)) {
@@ -4598,6 +4617,7 @@ export async function noteForItem(
   if (!n) {
     throw new QueueError(`Write the note for ${firstName(to)} first.`, 400)
   }
+  const links = await picturesNow(pictures)
   const at = now()
   const handed: SentBack = {
     kind: 'back',
@@ -4607,10 +4627,18 @@ export async function noteForItem(
     note: n,
     suggested: null,
     reason: null,
+    ...withPictures('pictures', links),
   }
   await patchQueueRow(item.id, {
     [F.forBryce]: JSON.stringify(handed),
-    [F.history]: historyWith(item, { at, by, did: 'note', to, note: n }),
+    [F.history]: historyWith(item, {
+      at,
+      by,
+      did: 'note',
+      to,
+      note: n,
+      pictures: links,
+    }),
   })
 }
 
@@ -4640,7 +4668,8 @@ function requireNothingOn(item: QueueItem): void {
 export async function keepNote(
   item: QueueItem,
   note: string,
-  by: string | null
+  by: string | null,
+  pictures: NotePictures = []
 ): Promise<void> {
   requireOpen(item)
   requireNothingOn(item)
@@ -4652,8 +4681,15 @@ export async function keepNote(
       400
     )
   }
+  const links = await picturesNow(pictures)
   await patchQueueRow(item.id, {
-    [F.history]: historyWith(item, { at: now(), by, did: 'note', note: n }),
+    [F.history]: historyWith(item, {
+      at: now(),
+      by,
+      did: 'note',
+      note: n,
+      pictures: links,
+    }),
   })
 }
 
@@ -4664,7 +4700,8 @@ export async function keepNote(
 export async function askItem(
   item: QueueItem,
   question: string,
-  by: string | null
+  by: string | null,
+  pictures: NotePictures = []
 ): Promise<void> {
   const q = question.trim().slice(0, FOR_BRYCE_MAX_TEXT)
   if (!q) throw new QueueError('Write the question first.', 400)
@@ -4677,6 +4714,7 @@ export async function askItem(
       409
     )
   }
+  const links = await picturesNow(pictures)
   const at = now()
   const asked: Question = {
     kind: 'ask',
@@ -4686,6 +4724,7 @@ export async function askItem(
     answer: null,
     answeredBy: null,
     answeredAt: null,
+    ...withPictures('pictures', links),
     ...exchangeBefore(fb, by),
   }
   await patchQueueRow(item.id, {
@@ -4699,7 +4738,8 @@ export async function askItem(
 export async function answerItem(
   item: QueueItem,
   answer: string,
-  by: string | null
+  by: string | null,
+  pictures: NotePictures = []
 ): Promise<void> {
   const fb = item.forBryce
   if (!fb || fb.kind !== 'ask' || fb.answer) {
@@ -4710,12 +4750,14 @@ export async function answerItem(
   }
   const a = answer.trim().slice(0, FOR_BRYCE_MAX_TEXT)
   if (!a) throw new QueueError('Write the answer first.', 400)
+  const links = await picturesNow(pictures)
   const at = now()
   const answered: Question = {
     ...fb,
     answer: a,
     answeredBy: by,
     answeredAt: at,
+    ...withPictures('answerPictures', links),
   }
   await patchQueueRow(item.id, {
     [F.forBryce]: JSON.stringify(answered),

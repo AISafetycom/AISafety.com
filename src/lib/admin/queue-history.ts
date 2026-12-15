@@ -42,7 +42,9 @@
   teammate with a note ("Note for Rob"), with `to` (who it is for) and the
   note. A `note` with no `to` (15 Dec 2026) is a note left on the item
   without handing it on (Keep here): the entry is all there is of it, and
-  the card shows the latest one while the item is open (keptNote).
+  the card shows the latest one while the item is open (keptNote). Either
+  keeps the links of the screenshots pasted with it as `pictures`
+  (queue-note-pictures.ts).
 
   The team's chat server writes two kinds itself, for the writes it
   carries out (its Airtable gateway, ~/Queue airtable_wall.py): `wait` and
@@ -68,6 +70,7 @@
   Dependency-free, so the page and the server share it.
 */
 
+import { notePicturesOf } from './queue-note-pictures'
 import {
   firstName,
   suggestWord,
@@ -162,6 +165,8 @@ export interface HistoryEntry {
   note?: string
   /** On `note`: who the note was for. None on a note kept on the item. */
   to?: string
+  /** On `note`: the screenshots that came with it. */
+  pictures?: string[]
   /** A decision on a change or a rule: the fingerprint of what the person
    *  decided on (queue-shown.ts). Kept for the Mac; never shown. */
   shown?: string
@@ -223,6 +228,8 @@ function asEntry(x: unknown): HistoryEntry | null {
   if (did === 'note') {
     const to = clean(o.to)
     if (to) entry.to = to
+    const pictures = notePicturesOf(o.pictures)
+    if (pictures.length) entry.pictures = pictures
   }
   if ((entry.suggested || did === 'note') && typeof o.note === 'string') {
     const note = o.note.trim().slice(0, MAX_NOTE)
@@ -280,6 +287,7 @@ export function withEntry(
     suggested?: Suggested | null
     note?: string | null
     to?: string | null
+    pictures?: string[]
     shown?: string | null
     email?: string | null
   }

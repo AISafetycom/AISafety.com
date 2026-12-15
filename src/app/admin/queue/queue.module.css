@@ -4058,3 +4058,34 @@ button.chatFileChip:hover {
   background: var(--q-danger);
   vertical-align: 1px;
 }
+
+/* Screenshots pasted into a note, a question or an answer (Bryce, 15 Dec
+   2026): as the chat's sent pictures, smaller, side by side. */
+.notePics {
+  margin-top: 8px;
+}
+
+.notePic img {
+  max-width: 150px;
+  max-height: 100px;
+}
+
+/* A note, question or answer box with its paperclip in the corner, left of
+   the resize grip. */
+.noteBox {
+  position: relative;
+}
+
+.noteBox .input {
+  display: block;
+  padding-right: 48px;
+}
+
+.noteBox .chatAttach {
+  right: 18px;
+}
+
+.noteBox .chatAttach:disabled {
+  opacity: 0.4;
+  cursor: default;
+}

@@ -124,6 +124,69 @@ describe('forBryceOf', () => {
   })
 })
 
+describe('screenshots on a record', () => {
+  const pic = (c: string) =>
+    `https://abc123.public.blob.vercel-storage.com/queue/notes/${c.repeat(32)}.png`
+  const ELSEWHERE = 'https://example.com/a.png'
+
+  it('a question keeps its own, and its answer’s once answered', () => {
+    expect(
+      forBryceOf({
+        kind: 'ask',
+        by: 'Rob',
+        at: AT,
+        question: 'Q',
+        pictures: [pic('a'), ELSEWHERE],
+        answerPictures: [pic('b')],
+      })
+    ).toMatchObject({ pictures: [pic('a')] })
+    // No answer, so no answer's pictures.
+    expect(
+      forBryceOf({
+        kind: 'ask',
+        at: AT,
+        question: 'Q',
+        answerPictures: [pic('b')],
+      })
+    ).not.toHaveProperty('answerPictures')
+    expect(
+      forBryceOf({
+        kind: 'ask',
+        at: AT,
+        question: 'Q',
+        answer: 'A',
+        answeredBy: 'Bryce',
+        answeredAt: AT,
+        answerPictures: [pic('b')],
+      })
+    ).toMatchObject({ answer: 'A', answerPictures: [pic('b')] })
+  })
+
+  it('a note handed on keeps its own, and nothing else is', () => {
+    const fb = forBryceOf({
+      kind: 'back',
+      by: 'Rob',
+      at: AT,
+      sentBy: 'Bryce',
+      note: 'See this',
+      suggested: null,
+      pictures: [ELSEWHERE, pic('c')],
+    })
+    expect(fb).toMatchObject({ kind: 'back', pictures: [pic('c')] })
+    expect(
+      forBryceOf({
+        kind: 'back',
+        by: 'Rob',
+        at: AT,
+        sentBy: 'Bryce',
+        note: 'See this',
+        suggested: null,
+        pictures: [ELSEWHERE],
+      })
+    ).not.toHaveProperty('pictures')
+  })
+})
+
 describe('the fingerprint', () => {
   it('reads a value the same whatever order its keys were written in', () => {
     expect(stableJson({ b: 1, a: [2, { d: 3, c: 4 }] })).toBe(

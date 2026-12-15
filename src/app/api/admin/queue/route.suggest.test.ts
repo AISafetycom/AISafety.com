@@ -21,6 +21,8 @@ const h = vi.hoisted(() => ({
   targetReads: [] as unknown[][],
   // Who a note may go to (queueTeammates).
   teammates: ['Rob Grayson'] as string[],
+  // What was sent to the picture store (storeNotePictures).
+  stored: [] as string[][],
 }))
 
 vi.mock('next/cache', () => ({
@@ -38,6 +40,12 @@ vi.mock('@/lib/admin/auth', () => ({
   }),
 }))
 vi.mock('@/lib/admin/queue-map', () => ({ mapForStrip: vi.fn() }))
+vi.mock('@/lib/admin/queue-note-store', () => ({
+  storeNotePictures: async (sent: string[]) => {
+    if (sent.length) h.stored.push(sent)
+    return sent.map(() => STORED)
+  },
+}))
 vi.mock('@/lib/admin/users', async importOriginal => ({
   ...(await importOriginal<typeof import('@/lib/admin/users')>()),
   queueTeammates: async () => h.teammates,
@@ -50,6 +58,15 @@ vi.mock('@/lib/admin/queue', async importOriginal => {
     async (...args: unknown[]) => {
       // Whose request it runs in: the address its History entry would carry.
       h.calls.push({ fn, args, as: actorEmail() })
+      // Screenshots are stored by the action once its checks pass: here,
+      // as it is called.
+      const last = args[args.length - 1]
+      if (typeof last === 'function') {
+        h.calls[h.calls.length - 1].args = [
+          ...args.slice(0, -1),
+          await (last as () => Promise<string[]>)(),
+        ]
+      }
       return fn === 'undoItem' ? [] : undefined
     }
   return {
@@ -106,6 +123,9 @@ const PRINT = makePrint({
   reply: null,
 })
 const AT = '2026-11-30T03:00:00.000Z'
+// A screenshot as the page sends it, and its link once stored.
+const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47]).toString('base64')
+const STORED = `https://abc123.public.blob.vercel-storage.com/queue/notes/${'a'.repeat(32)}.png`
 
 async function post(
   body: Record<string, unknown>,
@@ -131,6 +151,7 @@ const called = () => h.calls.map(c => c.fn)
 
 beforeEach(() => {
   h.calls = []
+  h.stored = []
   h.recordChecks = []
   h.recordMoved = false
   h.target = null
@@ -213,6 +234,22 @@ describe('with "Bryce checks first"', () => {
     // Taking back: only their own.
     expect(h.calls[4].args[2]).toBe(false)
   })
+
+  it('asks with screenshots too', async () => {
+    const r = await post({
+      action: 'ask',
+      question: 'This logo?',
+      pictures: [{ data: PNG }, { data: PNG }],
+    })
+    expect(r.status).toBe(200)
+    expect(h.stored).toEqual([[PNG, PNG]])
+    expect(h.calls[0]).toMatchObject({ fn: 'askItem' })
+    expect(h.calls[0].args.slice(1)).toEqual([
+      'This logo?',
+      'Rob Grayson',
+      [STORED, STORED],
+    ])
+  })
 })
 
 describe('with full edit', () => {
@@ -256,6 +293,7 @@ describe('with full edit', () => {
       'Rob Grayson',
       ['Rob Grayson'],
       'Bryce',
+      [],
     ])
   })
 
@@ -267,7 +305,76 @@ describe('with full edit', () => {
     })
     expect(r.status).toBe(200)
     expect(called()).toEqual(['keepNote'])
-    expect(h.calls[0].args.slice(1)).toEqual(['I’ll do this one', 'Bryce'])
+    expect(h.calls[0].args.slice(1)).toEqual(['I’ll do this one', 'Bryce', []])
+  })
+
+  it('stores the screenshots sent with a note, then passes their links on', async () => {
+    const r = await post({
+      action: 'note',
+      note: 'See the logo',
+      to: 'Rob Grayson',
+      pictures: [{ data: PNG }],
+    })
+    expect(r.status).toBe(200)
+    expect(h.stored).toEqual([[PNG]])
+    expect(called()).toEqual(['noteForItem'])
+    expect(h.calls[0].args[5]).toEqual([STORED])
+    await post({
+      action: 'note',
+      note: 'Mine',
+      keep: true,
+      pictures: [{ data: PNG }],
+    })
+    expect(h.calls[1]).toMatchObject({ fn: 'keepNote' })
+    expect(h.calls[1].args[3]).toEqual([STORED])
+  })
+
+  it('stores the screenshots sent with an answer', async () => {
+    h.item = {
+      ...h.item,
+      forBryce: {
+        kind: 'ask',
+        by: 'Rob Grayson',
+        at: AT,
+        question: 'This logo?',
+        answer: null,
+        answeredBy: null,
+        answeredAt: null,
+      },
+    }
+    const r = await post({
+      action: 'answer',
+      answer: 'Yes',
+      pictures: [{ data: PNG }],
+    })
+    expect(r.status).toBe(200)
+    expect(h.calls[0]).toMatchObject({ fn: 'answerItem' })
+    expect(h.calls[0].args.slice(1)).toEqual(['Yes', 'Bryce', [STORED]])
+  })
+
+  it('refuses screenshots over the limits, storing and writing nothing', async () => {
+    const five = Array.from({ length: 5 }, () => ({ data: PNG }))
+    const r = await post({
+      action: 'note',
+      note: 'See these',
+      to: 'Rob Grayson',
+      pictures: five,
+    })
+    expect(r.status).toBe(400)
+    expect(r.body.error).toBe('At most 4 screenshots go with one note.')
+    expect(h.stored).toEqual([])
+    expect(called()).toEqual([])
+    expect(
+      (await post({ action: 'note', note: 'x', keep: true, pictures: 'nope' }))
+        .status
+    ).toBe(400)
+    expect(called()).toEqual([])
+  })
+
+  it('takes no screenshots with any other action', async () => {
+    await post({ action: 'accept', pictures: [{ data: PNG }] })
+    expect(h.stored).toEqual([])
+    expect(called()).toEqual(['acceptItem'])
   })
 
   it('decides an item with no suggestion as before', async () => {

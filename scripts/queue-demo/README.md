@@ -133,6 +133,13 @@ with the "Mac" dot at the top right.
    above its fields (Rob's card shows it as "Note from Bryce"), and its
    History says "Left a note".
 
+   Screenshots: paste one into the Note box, Reply to Bryce or the answer
+   box (⌘V), drop a picture on it, or press the paperclip in its corner.
+   Up to four go with what is written and show under it, each opening full
+   size on a click. The demo has no picture store, so they are kept in the
+   row as data: links; the live site stores them on Blob under
+   `queue/notes/`.
+
 7. Start again from the seed at any time by deleting
    `.admin-dev/queue-demo.json` (the next request writes a fresh one), or by
    running `start.sh` with `--reset`. The server's log names every write
