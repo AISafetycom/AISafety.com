@@ -2234,6 +2234,10 @@ button.historyLine:hover .historyWhat {
   padding: 14px 40px 22px;
   background: var(--q-bg);
   border-top: 1px solid var(--q-border);
+  /* Over what scrolls behind it: the map strip's zoom buttons (z-index 5)
+     otherwise showed through the bar. Still under the map's tooltip and
+     the toast. */
+  z-index: 6;
 }
 
 .buttons {
