@@ -1175,19 +1175,43 @@ function Picture({
 
 /** What a logo Logo Prep recolored to read on the card (or on the map's
  *  white pin) looks like in its own colors, for beside it: so whoever
- *  decides can see whether the change is needed (Bryce, 15 Dec 2026). */
+ *  decides can see whether the change is needed (Bryce, 15 Dec 2026). It is
+ *  only there to compare, so it sits in a dashed box headed "Not used":
+ *  nobody should take it for what goes on the site (Bryce, the same day:
+ *  "make it more obvious that the original colors one will not be
+ *  published"). */
 const ORIGINAL_COLORS = 'Original colors'
-const ORIGINAL_COLORS_TIP = 'The same logo without the color change'
+const ORIGINAL_COLORS_TIP =
+  'Only to compare: the recolored logo is the one that goes on the site'
+
+function NotUsed({
+  row = false,
+  children,
+}: {
+  /** Picture and words side by side (the field list), not stacked. */
+  row?: boolean
+  children: React.ReactNode
+}) {
+  return (
+    <span
+      className={`${styles.notUsed} ${row ? styles.notUsedRow : ''}`}
+      title={ORIGINAL_COLORS_TIP}
+    >
+      {!row && <span className={styles.notUsedLabel}>Not used</span>}
+      {children}
+    </span>
+  )
+}
 
 function OriginalColors({
   file,
-  onWhite,
+  onWhite = false,
 }: {
   file: PreparedFile
-  onWhite: boolean
+  onWhite?: boolean
 }) {
   return (
-    <span title={ORIGINAL_COLORS_TIP}>
+    <NotUsed>
       <Picture
         key={file.url}
         url={file.url}
@@ -1196,7 +1220,7 @@ function OriginalColors({
         onWhite={onWhite}
         caption={ORIGINAL_COLORS}
       />
-    </span>
+    </NotUsed>
   )
 }
 
@@ -12125,17 +12149,26 @@ function Detail({
               originalOf={file =>
                 originalColorsOf(file, item.originalColors ?? [])
               }
-              renderPicture={(url, name, original) => (
-                <span title={original ? ORIGINAL_COLORS_TIP : undefined}>
+              renderPicture={(url, name, original) =>
+                original ? (
+                  <NotUsed>
+                    <Picture
+                      key={url ?? name ?? ''}
+                      url={url}
+                      fallback={null}
+                      name={name}
+                      caption={ORIGINAL_COLORS}
+                    />
+                  </NotUsed>
+                ) : (
                   <Picture
                     key={url ?? name ?? ''}
                     url={url}
                     fallback={null}
                     name={name}
-                    caption={original ? ORIGINAL_COLORS : undefined}
                   />
-                </span>
-              )}
+                )
+              }
               onUsePicture={async flag => {
                 onImage(
                   flag.field,
@@ -13636,16 +13669,21 @@ function ImageSlot({
         )
       })}
       {original && (
-        <span className={styles.thumbItem} title={ORIGINAL_COLORS_TIP}>
-          <SafeImg
-            src={original.url}
-            className={`${styles.thumb} ${showsOnWhite(field) ? styles.thumbOnWhite : ''}`}
-            empty={<span className={`${styles.thumb} ${styles.thumbEmpty}`} />}
-          />
-          <span className={styles.thumbDetails}>
-            <span className={styles.pictureName}>{ORIGINAL_COLORS}</span>
+        <NotUsed row>
+          <span className={styles.thumbItem}>
+            <SafeImg
+              src={original.url}
+              className={`${styles.thumb} ${showsOnWhite(field) ? styles.thumbOnWhite : ''}`}
+              empty={
+                <span className={`${styles.thumb} ${styles.thumbEmpty}`} />
+              }
+            />
+            <span className={styles.thumbDetails}>
+              <span className={styles.notUsedLabel}>Not used</span>
+              <span className={styles.pictureName}>{ORIGINAL_COLORS}</span>
+            </span>
           </span>
-        </span>
+        </NotUsed>
       )}
       {canUpload && (
         <span
