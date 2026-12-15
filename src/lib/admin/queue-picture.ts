@@ -119,20 +119,48 @@ function sameName(a: string, b: string): boolean {
   return norm(a) === norm(b)
 }
 
-/** Whether the old side is the record's picture now: 'same' when the
- *  attachment id or file name matches, 'other' when it names a different
- *  file, 'unknown' when it names none. */
-function matchLive(
-  v: unknown,
-  liveValue: unknown
-): 'same' | 'other' | 'unknown' {
+/** Whether the old side is the record's picture now: its attachment id, or
+ *  else its file name, matches. False when either side names no file. */
+function sameFile(v: unknown, liveValue: unknown): boolean {
   const id = idOf(v)
   const liveId = idOf(liveValue)
-  if (id && liveId) return id === liveId ? 'same' : 'other'
+  if (id && liveId) return id === liveId
   const name = fileNameOf(v)
   const liveName = fileNameOf(liveValue)
-  if (name && liveName) return sameName(name, liveName) ? 'same' : 'other'
-  return 'unknown'
+  return Boolean(name && liveName && sameName(name, liveName))
+}
+
+/** A field's pictures with their file names put back. The live read holds
+ *  them as bare Airtable links, which say nothing of the file, so on their
+ *  own they match no old side (`nameOf` looks a link's name up). Anything
+ *  that is not a list of links is handed back as it is. */
+export function withFileNames(
+  value: unknown,
+  nameOf: (url: string) => string | null | undefined
+): unknown {
+  if (!Array.isArray(value)) return value
+  return value.map(url => {
+    const filename = typeof url === 'string' ? nameOf(url) : null
+    return filename ? { url, filename } : url
+  })
+}
+
+/** What the old side of a proposed picture is drawn from. Once the change
+ *  is applied the record holds the new picture, sometimes under the old
+ *  one's file name, so the record is no guide: the copy Accept kept for
+ *  Undo (queue-before-picture.ts) is the old picture. Otherwise it is the
+ *  proposal's old side, with the record's own picture to stand in. */
+export function oldPicture(s: {
+  from: unknown
+  /** The record's field now, its file names included (withFileNames). */
+  live: unknown
+  /** The change was applied, and wrote this field. */
+  applied: boolean
+  /** What Accept kept of the field (the item's `before`). */
+  kept: unknown
+}): { value: unknown; live: unknown } {
+  if (!s.applied) return { value: s.from, live: s.live }
+  return { value: pictureUrl(s.kept) ? s.kept : s.from, live: undefined }
 }
 
 export interface PictureSide {
@@ -148,11 +176,10 @@ export interface PictureSide {
  * null when the value is not a picture.
  *
  * `liveValue` is the record's field now (from the live read). It stands in
- * for the value's own link when that is missing, expired or fails to load
- * – but only when it is the same file: after an Apply the record holds the
- * new picture, which must not show as the old one. When the old side names
- * no file, the record's picture stands in only while the item is `open`
- * (it is still what Accept would replace).
+ * for the value's own link when that is missing, expired or fails to load:
+ * always while the item is `open` (it is what Accept would replace), and
+ * once decided only when it is the same file, since after an Apply the
+ * record holds the new picture, which must not show as the old one.
  *
  * `pictureField` says the field holds pictures (the other side is one), so
  * a bare file name or any link on this side is a picture too.
@@ -176,9 +203,7 @@ export function pictureOf(
   const usable = own && !isExpiredAttachment(own) ? own : null
   const liveUrl = pictureUrl(liveValue)
   const live = liveUrl && !isExpiredAttachment(liveUrl) ? liveUrl : null
-  const match = matchLive(v, liveValue)
-  const standIn =
-    live && (match === 'same' || (match === 'unknown' && open)) ? live : null
+  const standIn = live && (open || sameFile(v, liveValue)) ? live : null
 
   return {
     url: usable ?? standIn,

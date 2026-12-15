@@ -261,9 +261,11 @@ import {
   fileNameOf,
   hasExpiredPicture,
   isImageLink,
+  oldPicture,
   pictureOf,
   showsOnWhite,
   touchesPicture,
+  withFileNames,
   type PictureSide,
 } from '@/lib/admin/queue-picture'
 import {
@@ -1259,6 +1261,12 @@ function rememberAttachments(
   }
 }
 
+/** A field of the live read with its pictures' file names, so a decided
+ *  change can tell whether the record still holds the old picture. */
+function withNames(value: unknown): unknown {
+  return withFileNames(value, url => attachmentMeta.get(url)?.filename)
+}
+
 const TYPE_LABEL: Record<string, string> = {
   'image/png': 'PNG',
   'image/jpeg': 'JPEG',
@@ -1784,10 +1792,13 @@ function searchDocOf(item: QueueItem): SearchDoc {
   )
 }
 
-/** An item their reply to a decline brought back sits atop Urgent. */
-const REPLIED: Urgency = { days: null, label: 'Replied to your decline' }
-// They answered the question he asked before deciding (queue-asked.ts).
-const ANSWERED: Urgency = { days: null, label: 'Answered your question' }
+// Their reply to a decline brought the item back, or they answered the
+// question he asked before deciding (queue-asked.ts). Either way someone
+// outside waits to hear from him, so the item heads Requests whatever its
+// source (Bryce, 15 Dec 2026: "Do those not go into requests? I feel like
+// they should"). Until then it headed Urgent, which is for dates.
+const REPLIED_LABEL = 'Replied to your decline'
+const ANSWERED_LABEL = 'Answered your question'
 
 /** Where the question he asked on an open item stands now, or null. */
 function askedNow(item: QueueItem): AskedState | null {
@@ -3705,6 +3716,9 @@ function QueueInbox({
       rules: 0,
     }
     const urgencies = new Map<string, Urgency>()
+    // Open items they wrote back on: 2 = a reply to a decline, 1 = an
+    // answer to his question. They head Requests in that order.
+    const heardBack = new Map<string, number>()
     const today = isoDate(dayStart)
     let open = 0
     // During a search: what each matching item matched, for its row.
@@ -3836,27 +3850,29 @@ function QueueInbox({
         continue
       }
       perKind[k]++
-      // Their reply to a decline brought it back: it can't wait either,
-      // nor can their answer to his question.
+      // They wrote back (a reply to his decline, or the answer to his
+      // question): it heads Requests, whatever its dates.
+      const heard = item.pushback ? 2 : question === 'answered' ? 1 : 0
+      if (heard) heardBack.set(item.id, heard)
       // A passed one is past its dates: only the reply is left.
-      const urgency = item.pushback
-        ? REPLIED
-        : question === 'answered'
-          ? ANSWERED
-          : item.passed
-            ? null
-            : urgencyOf(
-                item,
-                item.targetRecord ? listingDates[item.targetRecord] : undefined,
-                today
-              )
+      const urgency =
+        heard || item.passed
+          ? null
+          : urgencyOf(
+              item,
+              item.targetRecord ? listingDates[item.targetRecord] : undefined,
+              today
+            )
       if (urgency) {
         urgencies.set(item.id, urgency)
         urgentPerKind[k]++
       }
       if (k !== kind) continue
       if (fableTop.includes(item.id)) groups.fable.push(item)
-      else groups[urgency ? 'urgent' : sectionOf(item)].push(item)
+      else
+        groups[heard ? 'requests' : urgency ? 'urgent' : sectionOf(item)].push(
+          item
+        )
     }
     const oldest = (a: QueueItem, b: QueueItem) =>
       a.createdAt < b.createdAt ? -1 : 1
@@ -3867,13 +3883,8 @@ function QueueInbox({
       createdAt: i.createdAt,
       visitors: visitorsOf(i),
     })
-    const heard = (i: QueueItem) => {
-      const u = urgencies.get(i.id)
-      return u === REPLIED ? 2 : u === ANSWERED ? 1 : 0
-    }
-    groups.urgent.sort(
-      (a, b) => heard(b) - heard(a) || byUrgency(urgentAt(a), urgentAt(b))
-    )
+    const heard = (i: QueueItem) => heardBack.get(i.id) ?? 0
+    groups.urgent.sort((a, b) => byUrgency(urgentAt(a), urgentAt(b)))
     // An answer to his question heads the chats too: it is what changed.
     groups.fable.sort(
       (a, b) =>
@@ -3914,7 +3925,8 @@ function QueueInbox({
     groups.waiting.sort((a, b) =>
       (a.asked?.sentAt ?? '') < (b.asked?.sentAt ?? '') ? -1 : 1
     )
-    groups.requests.sort(oldest)
+    // What they wrote back on first, replies to a decline before answers.
+    groups.requests.sort((a, b) => heard(b) - heard(a) || oldest(a, b))
     groups.teamFinds.sort(byVerdict)
     groups.broom.sort(byVerdict)
     groups.rules.sort(oldest)
@@ -3926,6 +3938,9 @@ function QueueInbox({
     // Sub-heads only where a section spans more than one page; a section on
     // a single page lists its items as they are.
     const pages = noSections<PageGroup>()
+    // What they wrote back on stays above Requests' page sub-heads, so it
+    // heads the section whatever its page; its rows name their page.
+    const heardTop = groups.requests.filter(i => heardBack.has(i.id))
     for (const s of SECTIONS) {
       // Fable, Urgent, Waiting and the check-first sections keep their own
       // order; their rows name their page.
@@ -3939,9 +3954,16 @@ function QueueInbox({
         s === 'withTeam'
       )
         continue
-      const split = splitByPage(groups[s])
+      const split = splitByPage(
+        s === 'requests' && heardTop.length
+          ? groups[s].filter(i => !heardBack.has(i.id))
+          : groups[s]
+      )
       pages[s] = split.length > 1 ? split : []
     }
+    // The rows a section lists above its page sub-heads, if it has both.
+    const aboveSplit = (s: Section): QueueItem[] =>
+      s === 'requests' && pages[s].length ? heardTop : []
     // `walk` is every item in the open sections in list order, folded pages
     // included, with the page fold each one sits under; `flat` is what is
     // on screen.
@@ -3992,7 +4014,7 @@ function QueueInbox({
     if (search) {
       for (const s of SECTIONS) {
         const inOrder = pages[s].length
-          ? pages[s].flatMap(p => p.items)
+          ? [...aboveSplit(s), ...pages[s].flatMap(p => p.items)]
           : groups[s]
         for (const item of inOrder) {
           found[hits.get(item.id)?.inName ? 'name' : 'other'].push(item)
@@ -4006,6 +4028,7 @@ function QueueInbox({
         walk.push(...groups[s].filter(i => isOpen(i) && !pastFable.has(i.id)))
         continue
       }
+      walk.push(...aboveSplit(s))
       for (const p of pages[s]) {
         const foldKey = `${s}:${p.key}`
         for (const item of p.items) {
@@ -4020,6 +4043,7 @@ function QueueInbox({
     return {
       groups,
       pages,
+      requestsAbove: aboveSplit('requests'),
       pastFable,
       done,
       doneHits,
@@ -7770,65 +7794,89 @@ function QueueInbox({
                             Nothing waiting
                           </div>
                         ) : ordered.pages[section].length ? (
-                          ordered.pages[section].map(page => {
-                            const foldKey = `${section}:${page.key}`
-                            const folded = foldedPages[foldKey] === true
-                            return (
-                              <div key={page.key} className={styles.pageGroup}>
-                                <button
-                                  className={styles.pageHead}
-                                  onClick={e =>
-                                    togglePage(
-                                      foldKey,
-                                      e.shiftKey
-                                        ? ordered.pages[section].map(
-                                            p => `${section}:${p.key}`
-                                          )
-                                        : undefined
-                                    )
+                          <>
+                            {/* What they wrote back on heads Requests above
+                              its page sub-heads; its rows name their page. */}
+                            {section === 'requests' &&
+                              ordered.requestsAbove.map(item => (
+                                <Row
+                                  key={item.id}
+                                  item={item}
+                                  active={item.id === selectedId && !showDone}
+                                  working={pending[item.id] ?? null}
+                                  waits={item.id in replyWaits}
+                                  failed={
+                                    !pending[item.id] &&
+                                    Boolean(draft(item.id).error)
                                   }
-                                  aria-expanded={!folded}
+                                  fable={fableMarks[item.id]}
+                                  onClick={() => select(item.id)}
+                                  onLogoError={() => logoDied(item)}
+                                />
+                              ))}
+                            {ordered.pages[section].map(page => {
+                              const foldKey = `${section}:${page.key}`
+                              const folded = foldedPages[foldKey] === true
+                              return (
+                                <div
+                                  key={page.key}
+                                  className={styles.pageGroup}
                                 >
-                                  <span
-                                    className={`${styles.pageChevron} ${folded ? styles.groupChevronClosed : ''}`}
+                                  <button
+                                    className={styles.pageHead}
+                                    onClick={e =>
+                                      togglePage(
+                                        foldKey,
+                                        e.shiftKey
+                                          ? ordered.pages[section].map(
+                                              p => `${section}:${p.key}`
+                                            )
+                                          : undefined
+                                      )
+                                    }
+                                    aria-expanded={!folded}
                                   >
-                                    <Icon src={ICON.chevron} size={12} />
-                                  </span>
-                                  {page.label}
-                                  <span className={styles.pageCount}>
-                                    {page.items.length}
-                                  </span>
-                                  {folded && (
-                                    <FableDot mark={markAmong(page.items)} />
-                                  )}
-                                </button>
-                                <Collapse open={!folded}>
-                                  {page.items.map(item => (
-                                    <Row
-                                      key={item.id}
-                                      item={item}
-                                      active={
-                                        item.id === selectedId && !showDone
-                                      }
-                                      working={pending[item.id] ?? null}
-                                      waits={item.id in replyWaits}
-                                      failed={
-                                        !pending[item.id] &&
-                                        Boolean(draft(item.id).error)
-                                      }
-                                      fable={fableMarks[item.id]}
-                                      // Grouped by page (or rulebook): no page
-                                      // on the row.
-                                      showPage={false}
-                                      bareRule={section === 'rules'}
-                                      onClick={() => select(item.id)}
-                                      onLogoError={() => logoDied(item)}
-                                    />
-                                  ))}
-                                </Collapse>
-                              </div>
-                            )
-                          })
+                                    <span
+                                      className={`${styles.pageChevron} ${folded ? styles.groupChevronClosed : ''}`}
+                                    >
+                                      <Icon src={ICON.chevron} size={12} />
+                                    </span>
+                                    {page.label}
+                                    <span className={styles.pageCount}>
+                                      {page.items.length}
+                                    </span>
+                                    {folded && (
+                                      <FableDot mark={markAmong(page.items)} />
+                                    )}
+                                  </button>
+                                  <Collapse open={!folded}>
+                                    {page.items.map(item => (
+                                      <Row
+                                        key={item.id}
+                                        item={item}
+                                        active={
+                                          item.id === selectedId && !showDone
+                                        }
+                                        working={pending[item.id] ?? null}
+                                        waits={item.id in replyWaits}
+                                        failed={
+                                          !pending[item.id] &&
+                                          Boolean(draft(item.id).error)
+                                        }
+                                        fable={fableMarks[item.id]}
+                                        // Grouped by page (or rulebook): no page
+                                        // on the row.
+                                        showPage={false}
+                                        bareRule={section === 'rules'}
+                                        onClick={() => select(item.id)}
+                                        onLogoError={() => logoDied(item)}
+                                      />
+                                    ))}
+                                  </Collapse>
+                                </div>
+                              )
+                            })}
+                          </>
                         ) : (
                           list.map(item => (
                             <Row
@@ -8568,16 +8616,16 @@ function BackTag({ item }: { item: QueueItem }) {
 }
 
 /** On an open row he asked the submitter a question about: where that
- *  stands (queue-asked.ts). `told` = the row already says they answered. */
-function AskedTag({ item, told }: { item: QueueItem; told?: boolean }) {
+ *  stands (queue-asked.ts). */
+function AskedTag({ item }: { item: QueueItem }) {
   const state = isOpen(item) ? askedNow(item) : null
   const asked = item.asked
   if (!state || !asked) return null
   if (state === 'answered') {
-    return told ? null : (
+    return (
       <span className={`${styles.withIcon} ${styles.urgentTag}`}>
         <Icon src={ICON.requests} size={12} />
-        {ANSWERED.label}
+        {ANSWERED_LABEL}
       </span>
     )
   }
@@ -8819,14 +8867,7 @@ function Row({
               className={`${styles.withIcon} ${styles.urgentTag}`}
               title={urgencyNote}
             >
-              <Icon
-                src={
-                  urgency === REPLIED || urgency === ANSWERED
-                    ? ICON.requests
-                    : ICON.clock
-                }
-                size={12}
-              />
+              <Icon src={ICON.clock} size={12} />
               {urgency.label}
             </span>
           ) : (
@@ -8834,11 +8875,11 @@ function Row({
             isOpen(item) && (
               <span className={`${styles.withIcon} ${styles.urgentTag}`}>
                 <Icon src={ICON.requests} size={12} />
-                {REPLIED.label}
+                {REPLIED_LABEL}
               </span>
             )
           )}
-          <AskedTag item={item} told={urgency === ANSWERED} />
+          <AskedTag item={item} />
           {item.forBryce && <ForBryceTag fb={item.forBryce} item={item} />}
           <BackTag item={item} />
           <PassedTag item={item} />
@@ -11826,7 +11867,7 @@ function Detail({
                       change={c}
                       edit={draftable ? d.edits[c.field] : undefined}
                       page={item.page}
-                      live={live?.fields[c.field]}
+                      live={withNames(live?.fields[c.field])}
                       open={draftable}
                       onPutBack={
                         canChange
@@ -11851,7 +11892,13 @@ function Detail({
                     </span>
                     <span className={styles.from}>
                       {(() => {
-                        const pic = pictureOf(c.from, live?.fields[c.field], {
+                        const old = oldPicture({
+                          from: c.from,
+                          live: withNames(live?.fields[c.field]),
+                          applied: item.status === 'Applied',
+                          kept: item.before?.[c.field],
+                        })
+                        const pic = pictureOf(old.value, old.live, {
                           pictureField: touchesPicture(c),
                           open: draftable,
                         })

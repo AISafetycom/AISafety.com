@@ -4,10 +4,12 @@ import {
   hasExpiredPicture,
   isImageLink,
   namedFile,
+  oldPicture,
   pictureOf,
   pictureUrl,
   showsOnWhite,
   touchesPicture,
+  withFileNames,
 } from './queue-picture'
 
 // An Airtable link good for years, and one that ran out long ago.
@@ -132,6 +134,69 @@ describe('pictureOf', () => {
       pictureOf('https://example.org/brand/mark', null, { pictureField: true })
         ?.url
     ).toBe('https://example.org/brand/mark')
+  })
+})
+
+describe('the old side of a decided change', () => {
+  // The live read holds a picture field as bare links; the file names come
+  // beside it. Simon Institute on /map, 15 Dec 2026: the rejected change
+  // showed two empty boxes where the logos it kept should be.
+  const OLD = 'web-app-manifest-512x512 (1) (1).png'
+  const NEW = 'simon-institute-for-longterm-governance.svg'
+  const KEPT = 'https://x.public.blob.vercel-storage.com/queue/before/ab12.png'
+  const read = (filename: string) =>
+    withFileNames([FRESH], url => (url === FRESH ? filename : null))
+  const shown = (s: Parameters<typeof oldPicture>[0]) => {
+    const old = oldPicture(s)
+    return pictureOf(old.value, old.live, { pictureField: true, open: false })
+  }
+
+  it('shows the logo a rejected change left on the record', () => {
+    for (const from of [
+      OLD,
+      [{ filename: OLD }],
+      [{ id: 'att1', filename: OLD }],
+    ]) {
+      expect(
+        shown({ from, live: read(OLD), applied: false, kept: undefined })
+      ).toEqual({ url: FRESH, fallback: null, name: OLD })
+    }
+  })
+
+  it('shows the plain box when the record has since taken another logo', () => {
+    expect(
+      shown({ from: OLD, live: read(NEW), applied: false, kept: undefined })
+        ?.url
+    ).toBeNull()
+  })
+
+  it('shows the copy Accept kept once the change is applied', () => {
+    expect(
+      shown({
+        from: OLD,
+        live: read(NEW),
+        applied: true,
+        kept: [{ url: KEPT, filename: OLD }],
+      })
+    ).toEqual({ url: KEPT, fallback: null, name: OLD })
+  })
+
+  it('never shows the new logo as the old one, even under the same name', () => {
+    expect(
+      shown({ from: OLD, live: read(OLD), applied: true, kept: undefined })
+    ).toEqual({ url: null, fallback: null, name: OLD })
+  })
+
+  it('shows what the record holds while the item is open', () => {
+    expect(
+      pictureOf(OLD, read('replaced-since.png'), { pictureField: true })?.url
+    ).toBe(FRESH)
+  })
+
+  it('leaves a field with no pictures, or no known names, as it is', () => {
+    expect(withFileNames('text', () => 'x.png')).toBe('text')
+    expect(withFileNames(undefined, () => 'x.png')).toBeUndefined()
+    expect(withFileNames([FRESH], () => null)).toEqual([FRESH])
   })
 })
 
