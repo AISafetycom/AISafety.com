@@ -85,6 +85,7 @@ vi.mock('@/lib/admin/queue', async importOriginal => {
     askItem: spy('askItem'),
     answerItem: spy('answerItem'),
     sendBackItem: spy('sendBackItem'),
+    keepNote: spy('keepNote'),
     noteForItem: spy('noteForItem'),
     flagItem: spy('flagItem'),
     unflagItem: spy('unflagItem'),
@@ -160,6 +161,10 @@ describe('with "Bryce checks first"', () => {
       const r = await post({ action })
       expect(r.status).toBe(403)
     }
+    // A note kept on the item too: Ask Bryce is theirs.
+    expect(
+      (await post({ action: 'note', note: 'Mine', keep: true })).status
+    ).toBe(403)
     expect(called()).toEqual([])
     // Saying plainly that nothing happened: an old tab must not read it as
     // a suggestion saved.
@@ -252,6 +257,17 @@ describe('with full edit', () => {
       ['Rob Grayson'],
       'Bryce',
     ])
+  })
+
+  it('keeps a note on the item, handed to nobody, with keep', async () => {
+    const r = await post({
+      action: 'note',
+      note: 'I’ll do this one',
+      keep: true,
+    })
+    expect(r.status).toBe(200)
+    expect(called()).toEqual(['keepNote'])
+    expect(h.calls[0].args.slice(1)).toEqual(['I’ll do this one', 'Bryce'])
   })
 
   it('decides an item with no suggestion as before', async () => {

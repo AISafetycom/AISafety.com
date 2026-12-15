@@ -174,6 +174,7 @@ import {
 } from './queue-reopen'
 import {
   historyOf,
+  MAX_NOTE as HISTORY_MAX_NOTE,
   withEntry,
   type HistoryDid,
   type HistoryEntry,
@@ -4592,17 +4593,7 @@ export async function noteForItem(
   if (to === by) {
     throw new QueueError('That note would be for yourself.', 400)
   }
-  const fb = item.forBryce
-  if (fb) {
-    throw new QueueError(
-      fb.kind === 'suggest'
-        ? `${firstName(fb.by)}'s suggestion on this is waiting: send it back instead.`
-        : fb.kind === 'ask' && isWaiting(fb)
-          ? `${firstName(fb.by)}'s question on this is waiting: answer it instead.`
-          : `It is with ${firstName(fb.by)} already. Reload the page.`,
-      409
-    )
-  }
+  requireNothingOn(item)
   const n = note.trim().slice(0, FOR_BRYCE_MAX_TEXT)
   if (!n) {
     throw new QueueError(`Write the note for ${firstName(to)} first.`, 400)
@@ -4620,6 +4611,49 @@ export async function noteForItem(
   await patchQueueRow(item.id, {
     [F.forBryce]: JSON.stringify(handed),
     [F.history]: historyWith(item, { at, by, did: 'note', to, note: n }),
+  })
+}
+
+/** A note goes only on an item nothing is on: a suggestion or a question
+ *  waiting is answered another way, and one with someone already is
+ *  theirs. */
+function requireNothingOn(item: QueueItem): void {
+  const fb = item.forBryce
+  if (!fb) return
+  throw new QueueError(
+    fb.kind === 'suggest'
+      ? `${firstName(fb.by)}'s suggestion on this is waiting: send it back instead.`
+      : fb.kind === 'ask' && isWaiting(fb)
+        ? `${firstName(fb.by)}'s question on this is waiting: answer it instead.`
+        : `It is with ${firstName(fb.by)} already. Reload the page.`,
+    409
+  )
+}
+
+/** Keep here, in the Note box: a note left on an open item nothing is on,
+ *  handed to nobody (Bryce, 15 Dec 2026: "Sometimes I don't want it
+ *  actually to be sent to Rob. I want it to be left where it is."). Only
+ *  History changes, with a `note` entry that has no `to`: the item stays
+ *  where it is, and the card shows the note to everyone while it is open
+ *  (queue-history.ts, keptNote). The entry is all there is of it, so a
+ *  note too long for one is refused rather than cut. */
+export async function keepNote(
+  item: QueueItem,
+  note: string,
+  by: string | null
+): Promise<void> {
+  requireOpen(item)
+  requireNothingOn(item)
+  const n = note.trim()
+  if (!n) throw new QueueError('Write the note first.', 400)
+  if (n.length > HISTORY_MAX_NOTE) {
+    throw new QueueError(
+      `Keep the note under ${HISTORY_MAX_NOTE.toLocaleString('en-US')} characters.`,
+      400
+    )
+  }
+  await patchQueueRow(item.id, {
+    [F.history]: historyWith(item, { at: now(), by, did: 'note', note: n }),
   })
 }
 

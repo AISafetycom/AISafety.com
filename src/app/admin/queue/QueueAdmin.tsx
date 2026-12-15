@@ -124,6 +124,7 @@ import { isAcceptingApplications } from '@/lib/funding-status'
 import { goneFields, goneNote } from '@/lib/admin/queue-retired'
 import {
   decidedBy,
+  keptNote,
   lineText,
   listingLines,
   nameList,
@@ -5240,7 +5241,8 @@ function QueueInbox({
    *  the card's note box (Note for Rob, Z; queue-suggest.ts, handedNote;
    *  Bryce, 14 Dec 2026). Once it lands the page moves on, as after a send
    *  back: the item waits folded under "With Rob" until they suggest. One
-   *  moved away from meanwhile pulls nobody anywhere. */
+   *  moved away from meanwhile pulls nobody anywhere. Kept here instead
+   *  (`keep`), the note goes on the item and the page stays on it. */
   const noteFor = useCallback(
     async (
       item: QueueItem,
@@ -5249,6 +5251,8 @@ function QueueInbox({
       const to = typeof extra.to === 'string' ? extra.to : ''
       const error = await forBryceAct(item, 'note', extra)
       if (error) return error
+      // Kept here: the item stays, with the note on it.
+      if (extra.keep === true) return null
       setToast({
         item,
         no: false,
@@ -9304,7 +9308,10 @@ function History({
               {/* The decider's note to whoever suggested it. */}
               {l.note && (
                 <span className={styles.historyNote}>
-                  Note to {firstName(l.suggested?.by ?? l.to)}: {l.note}
+                  {l.suggested || l.to
+                    ? `Note to ${firstName(l.suggested?.by ?? l.to)}: `
+                    : 'Note: '}
+                  {l.note}
                 </span>
               )}
             </>
@@ -9432,6 +9439,8 @@ function ForBryceCard({
   const [error, setError] = useState<string | null>(null)
   // Note for Rob: who it goes to, when there is more than one to pick from.
   const [to, setTo] = useState<string | null>(null)
+  // Keep here was pressed: the note stays on the item (keptNote).
+  const [keeping, setKeeping] = useState(false)
   const answerRef = useRef<HTMLTextAreaElement>(null)
   const seenTick = useRef(focusTick)
   useEffect(() => {
@@ -9515,8 +9524,27 @@ function ForBryceCard({
           disabled={busy || !text.trim()}
           onClick={() => void send(action, payload(action))}
         >
-          {busy ? 'Sending…' : button}
+          {busy && !keeping ? 'Sending…' : button}
         </button>
+        {/* The note without handing the item on: it stays where it is, and
+            the note shows on it (Bryce, 15 Dec 2026: "Sometimes I don't
+            want it actually to be sent to Rob. I want it to be left where
+            it is."). */}
+        {action === 'note' && (
+          <button
+            className={styles.button}
+            disabled={busy || !text.trim()}
+            title="Saves the note on the item and leaves it where it is"
+            onClick={() => {
+              setKeeping(true)
+              void send('note', { note: text, keep: true }).finally(() =>
+                setKeeping(false)
+              )
+            }}
+          >
+            {keeping ? 'Saving…' : 'Keep here'}
+          </button>
+        )}
         {action !== 'answer' && (
           <button
             className={styles.ghost}
@@ -9589,7 +9617,33 @@ function ForBryceCard({
         {error && <p className={`${styles.note} ${styles.no}`}>{error}</p>}
       </section>
     ) : null
-  if (!fb) return askBox ?? noteBox
+  // A note kept on the item (Keep here, keptNote): above the fields, for
+  // everyone, while the item is open and nothing else is on it.
+  const kept =
+    !fb && (isOpen(item) || setAsideUntil(item))
+      ? keptNote(item.history ?? [])
+      : null
+  const keptBox = kept ? (
+    <section className={`${styles.panel} ${styles.forBryce}`}>
+      <h3 className={`${styles.forBryceHead} ${styles.withIcon}`}>
+        <Icon src={ICON.note} size={12} />
+        {kept.by !== null && kept.by === me
+          ? 'Your note'
+          : `Note from ${firstName(kept.by)}`}
+        <span className={styles.when}>{ago(kept.at)}</span>
+      </h3>
+      <p className={styles.quote}>{kept.note}</p>
+    </section>
+  ) : null
+  if (!fb) {
+    const open = askBox ?? noteBox
+    return keptBox || open ? (
+      <>
+        {keptBox}
+        {open}
+      </>
+    ) : null
+  }
   const mine = fb.by !== null && fb.by === me
   const who = mine ? 'You' : firstName(fb.by)
   const closed = !isOpen(item)
