@@ -8,6 +8,7 @@ import {
   exchangeBefore,
   firstName,
   forBryceOf,
+  fromAsked,
   fromRank,
   fromLabel,
   handedNote,
@@ -510,6 +511,37 @@ describe('the order inside a page in From Rob', () => {
       'delete',
       'none',
     ])
+  })
+})
+
+describe('the questions that head From Rob', () => {
+  it('is a question still waiting for an answer, and nothing else', () => {
+    const ask = forBryceOf({
+      kind: 'ask',
+      by: 'Rob',
+      at: AT,
+      question: 'Is this x-risk?',
+    })
+    const answered = forBryceOf({
+      kind: 'ask',
+      by: 'Rob',
+      at: AT,
+      question: 'Is this x-risk?',
+      answer: 'Yes',
+      answeredBy: 'Bryce',
+    })
+    const suggest = forBryceOf({
+      kind: 'suggest',
+      by: 'Rob',
+      at: AT,
+      did: 'accept',
+      print,
+    })
+    expect(fromAsked(ask)).toBe(true)
+    expect(answered?.kind).toBe('ask')
+    expect(fromAsked(answered)).toBe(false)
+    expect(fromAsked(suggest)).toBe(false)
+    expect(fromAsked(null)).toBe(false)
   })
 })
 
