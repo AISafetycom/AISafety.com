@@ -266,6 +266,12 @@ import {
   type PictureSide,
 } from '@/lib/admin/queue-picture'
 import {
+  originalColorsOf,
+  preparedNamed,
+  preparedShown,
+  type PreparedFile,
+} from '@/lib/admin/queue-prepared'
+import {
   addressIn,
   mailHref,
   sourceView,
@@ -1087,9 +1093,12 @@ function Picture({
   fallback,
   name,
   onWhite = false,
+  caption,
 }: PictureSide & {
   /** On white, as the picture shows on the site (showsOnWhite). */
   onWhite?: boolean
+  /** Said under the picture in place of its file name and size. */
+  caption?: string
 }) {
   const [dims, setDims] = useState<{ w: number; h: number } | null>(null)
   const [bytes, setBytes] = useState<number | null>(null)
@@ -1151,11 +1160,68 @@ function Picture({
           </button>
         )}
       </span>
-      {name && <span className={styles.pictureName}>{name}</span>}
-      {meta.length > 0 && (
-        <span className={styles.pictureMeta}>{meta.join(' · ')}</span>
+      {caption ? (
+        <span className={styles.pictureName}>{caption}</span>
+      ) : (
+        <>
+          {name && <span className={styles.pictureName}>{name}</span>}
+          {meta.length > 0 && (
+            <span className={styles.pictureMeta}>{meta.join(' · ')}</span>
+          )}
+        </>
       )}
     </span>
+  )
+}
+
+/** What a logo Logo Prep recolored to read on the card (or on the map's
+ *  white pin) looks like in its own colors, for beside it: so whoever
+ *  decides can see whether the change is needed (Bryce, 15 Dec 2026). It is
+ *  only there to compare, so it sits in a dashed box headed "Not used":
+ *  nobody should take it for what goes on the site (Bryce, the same day:
+ *  "make it more obvious that the original colors one will not be
+ *  published"). */
+const ORIGINAL_COLORS = 'Original colors'
+const ORIGINAL_COLORS_TIP =
+  'Only to compare: the recolored logo is the one that goes on the site'
+
+function NotUsed({
+  row = false,
+  children,
+}: {
+  /** Picture and words side by side (the field list), not stacked. */
+  row?: boolean
+  children: React.ReactNode
+}) {
+  return (
+    <span
+      className={`${styles.notUsed} ${row ? styles.notUsedRow : ''}`}
+      title={ORIGINAL_COLORS_TIP}
+    >
+      {!row && <span className={styles.notUsedLabel}>Not used</span>}
+      {children}
+    </span>
+  )
+}
+
+function OriginalColors({
+  file,
+  onWhite = false,
+}: {
+  file: PreparedFile
+  onWhite?: boolean
+}) {
+  return (
+    <NotUsed>
+      <Picture
+        key={file.url}
+        url={file.url}
+        fallback={null}
+        name={file.filename}
+        onWhite={onWhite}
+        caption={ORIGINAL_COLORS}
+      />
+    </NotUsed>
   )
 }
 
@@ -11759,13 +11825,26 @@ function Detail({
                         const pic = pictureOf(c.to, null, {
                           pictureField: touchesPicture(c),
                         })
-                        return pic ? (
-                          <Picture
-                            key={pic.url ?? ''}
-                            {...pic}
-                            onWhite={showsOnWhite(c.field)}
-                          />
-                        ) : null
+                        if (!pic) return null
+                        const original = originalColorsOf(
+                          preparedShown(c.to, item.preparedLogos ?? []),
+                          item.originalColors ?? []
+                        )
+                        return (
+                          <span className={styles.pictureSet}>
+                            <Picture
+                              key={pic.url ?? ''}
+                              {...pic}
+                              onWhite={showsOnWhite(c.field)}
+                            />
+                            {original && (
+                              <OriginalColors
+                                file={original}
+                                onWhite={showsOnWhite(c.field)}
+                              />
+                            )}
+                          </span>
+                        )
                       })() ??
                         (d.editing === c.field ? (
                           <FieldEditor
@@ -12075,14 +12154,29 @@ function Detail({
               onSetEdits={edits => setD({ edits })}
               pictureNow={pictureNow}
               prepared={item.preparedLogos ?? []}
-              renderPicture={(url, name) => (
-                <Picture
-                  key={url ?? name ?? ''}
-                  url={url}
-                  fallback={null}
-                  name={name}
-                />
-              )}
+              originalOf={file =>
+                originalColorsOf(file, item.originalColors ?? [])
+              }
+              renderPicture={(url, name, original) =>
+                original ? (
+                  <NotUsed>
+                    <Picture
+                      key={url ?? name ?? ''}
+                      url={url}
+                      fallback={null}
+                      name={name}
+                      caption={ORIGINAL_COLORS}
+                    />
+                  </NotUsed>
+                ) : (
+                  <Picture
+                    key={url ?? name ?? ''}
+                    url={url}
+                    fallback={null}
+                    name={name}
+                  />
+                )
+              }
               onUsePicture={async flag => {
                 onImage(
                   flag.field,
@@ -13131,7 +13225,8 @@ function Fields({
    *  the card; "rest" is every other field, under it. */
   part: 'main' | 'rest'
   /** The item, or what stands in for one: a listing found by its id. */
-  item: Pick<QueueItem, 'id' | 'page' | 'targetTable' | 'status'>
+  item: Pick<QueueItem, 'id' | 'page' | 'targetTable' | 'status'> &
+    Partial<Pick<QueueItem, 'preparedLogos' | 'originalColors'>>
   fields: Record<string, unknown>
   schema: FieldInfo[]
   /** Fields shown elsewhere on the item (Sort, by the Position picker; x
@@ -13253,6 +13348,8 @@ function Fields({
           field={k}
           urls={editedUrls ?? (isImageList(v) ? v : [])}
           edited={editedUrls !== null}
+          prepared={item.preparedLogos ?? []}
+          originals={item.originalColors ?? []}
           canUpload={isAttachment && !revising}
           onDone={urls => onImage(k, urls)}
         />
@@ -13411,6 +13508,8 @@ function ImageSlot({
   field,
   urls,
   edited = false,
+  prepared = [],
+  originals = [],
   canUpload,
   onDone,
 }: {
@@ -13419,6 +13518,11 @@ function ImageSlot({
   urls: string[]
   /** The pictures shown come from an edit on the page, not the record. */
   edited?: boolean
+  /** The row's Prepared logo files, and those Logo Prep recolored in their
+   *  original colors: a record picture that is one of them (the field
+   *  check put it there) shows its original colors beside it. */
+  prepared?: PreparedFile[]
+  originals?: PreparedFile[]
   canUpload: boolean
   onDone: (urls: string[]) => void
 }) {
@@ -13515,6 +13619,15 @@ function ImageSlot({
       }
     : {}
 
+  const held = !edited && urls.length === 1 ? attachmentMeta.get(urls[0]) : null
+  const original =
+    held?.filename && !deadThumbs.includes(urls[0])
+      ? originalColorsOf(
+          preparedNamed(held.filename, held.size, prepared),
+          originals
+        )
+      : null
+
   return (
     <span
       className={`${styles.imageSlot} ${over ? styles.imageSlotOver : ''}`}
@@ -13563,6 +13676,23 @@ function ImageSlot({
           </span>
         )
       })}
+      {original && (
+        <NotUsed row>
+          <span className={styles.thumbItem}>
+            <SafeImg
+              src={original.url}
+              className={`${styles.thumb} ${showsOnWhite(field) ? styles.thumbOnWhite : ''}`}
+              empty={
+                <span className={`${styles.thumb} ${styles.thumbEmpty}`} />
+              }
+            />
+            <span className={styles.thumbDetails}>
+              <span className={styles.notUsedLabel}>Not used</span>
+              <span className={styles.pictureName}>{ORIGINAL_COLORS}</span>
+            </span>
+          </span>
+        </NotUsed>
+      )}
       {canUpload && (
         <span
           className={`${styles.dropZone} ${over ? styles.dropZoneOver : ''} ${

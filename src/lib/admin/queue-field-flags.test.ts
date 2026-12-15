@@ -294,6 +294,7 @@ const logoFlag = {
 
 const prepared: PreparedFile[] = [
   {
+    id: 'att00000000000001',
     url: 'https://v5.airtableusercontent.com/p/1',
     filename: 'poseidon-research.webp',
     size: 8194,

@@ -1364,6 +1364,14 @@ a.pageNav:hover {
   color: var(--q-muted);
 }
 
+/* With a recolored logo's original colors under the proposed one, the arrow
+   points at the proposed logo (the one that goes on the site): level with
+   the middle of its 96px picture, not the middle of the whole row. */
+.diffRow:has(.notUsed) > .arrow {
+  align-self: start;
+  margin-top: 42px;
+}
+
 .from {
   color: var(--q-muted);
   text-decoration: line-through;
@@ -1404,6 +1412,40 @@ a.pageNav:hover {
   background: #1c3334;
   padding: 6px;
   box-sizing: border-box;
+}
+
+/* A proposed logo Logo Prep recolored, with its original colors beside it. */
+.pictureSet {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 16px;
+  max-width: 100%;
+}
+
+/* A recolored logo's original colors are only there to compare: a dashed
+   box headed "Not used", so nobody takes them for what goes on the site. */
+.notUsed {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px 10px;
+  border: 1px dashed var(--q-muted);
+  border-radius: 10px;
+}
+
+.notUsedRow {
+  flex-direction: row;
+  align-items: center;
+  padding: 6px 10px;
+}
+
+.notUsedLabel {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--q-muted);
 }
 
 /* /map's pin file sits on the map's white disc, so it shows on white. */
@@ -2923,6 +2965,12 @@ select.input {
 
   .arrow {
     transform: rotate(90deg);
+  }
+
+  /* Stacked, the arrow sits between the two sides again. */
+  .diffRow:has(.notUsed) > .arrow {
+    align-self: center;
+    margin-top: 0;
   }
 
   /* The row's cross sits on the field name's line. */

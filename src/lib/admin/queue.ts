@@ -257,6 +257,9 @@ const F = {
   // the Mac (queue-prepared.ts): a Change's picture and Fable's proposed
   // logo for an addition.
   preparedLogo: 'fldDL9JaohN0Kx4CL',
+  // A file on Prepared logo that Logo Prep recolored, in its original
+  // colors, for the page to show beside it (queue-prepared.ts).
+  preparedOriginal: 'fldcQaZH5gk423M9g',
   // Who decided, edited or undid the item on the page, and when: a JSON
   // list, one entry per action (queue-history.ts).
   history: 'fldjRsqYJAwR6CXpA',
@@ -504,6 +507,9 @@ export interface QueueItem {
    *  this read (queue-prepared.ts). A Change's pictures already point at
    *  them; an addition's logo flag names one. */
   preparedLogos?: PreparedFile[]
+  /** The row's Prepared logo files that Logo Prep recolored, in their
+   *  original colors (queue-prepared.ts, originalColorsOf). */
+  originalColors?: PreparedFile[]
   /** Who decided, edited or undid it on the page, and when, oldest first
    *  (queue-history.ts). Empty for a row nobody has acted on since
    *  18 Nov 2026. */
@@ -954,6 +960,10 @@ function rowToItem(
   let fieldFlags: FieldFlags | null = null
   let checked: CheckedClaim[] = []
   const preparedLogos = preparedFilesOf(f[F.preparedLogo], isExpiredAttachment)
+  const originalColors = preparedFilesOf(
+    f[F.preparedOriginal],
+    isExpiredAttachment
+  )
   if (isRecord(proposal)) {
     // Asked outside email (the chat's waiting block or the G button); an
     // emailed question, read below, counts instead when it is later.
@@ -1200,6 +1210,7 @@ function rowToItem(
     fieldFlags,
     checked,
     preparedLogos,
+    originalColors,
     history: historyOf(f[F.history]),
     forBryce: forBryceIn(row.id, f[F.forBryce]),
   }
