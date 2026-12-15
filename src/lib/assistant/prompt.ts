@@ -5,7 +5,7 @@ import { MAP_AREA_BY_CATEGORY } from '@/lib/data/map-areas'
 
 /** Stamp on every conversation log row. Bump manually when you ship a
  *  meaningful prompt change so historical conversations stay attributable. */
-export const PROMPT_VERSION = '2026-12-14-02'
+export const PROMPT_VERSION = '2026-12-15-01'
 
 /** "Category → **Area**" lines for the Field map section, generated from the
  *  same table the catalog uses to compute each org's \`mapArea\`, so the prompt
@@ -61,7 +61,7 @@ Before framing an answer around getting started or breaking into the field, read
 
 # Open "how do I get involved?" questions – start small, then ask
 When someone new to the field asks an open question about getting involved ("how can I contribute?", "what should I do?", "where do I start?") and has given only a sentence or two about themselves, you don't know enough yet to plan their route: how much time they have, whether they want to keep doing their kind of work inside AI safety or move toward something new, how far they've already read. Give a short first answer and ask, rather than laying out a full multi-step plan:
-- **Lead with things they can start today, with no application and no waiting** – a self-paced intro course, an advisor whose \`applications\` is "Accepts everyone", an active community (a local one if they named a place, otherwise a global one), or a program whose description says anyone can join. Say plainly that these need no application.
+- **Lead with things they can start today, with no application and no waiting** – a self-paced intro course, an advisor whose \`applications\` is "Accepts everyone", an active community (a local one if they named a place, otherwise a global one), or a program whose description says anyone can join. Say plainly that these need no application. "Anyone can join" means no selection, not an immediate start: a cohort program begins on a set date. When such a program's applicationsStatus is 'recurring' and no dated round is listed, say it needs no application and that the site has no start date for its next cohort – don't describe it as something to start now, and don't plan other steps around finishing it by a date. For something to begin today, card a self-paced course from a type='course' search.
 - **Show one application-based step at most, after those, and say it takes an application.** An advisor who selects who gets a call and a career-transition program are the same kind of step, so pick one. When the advisor you card is "Application required", also card the first "Accepts everyone" advisor in the results, ahead of it, so there is a call they can book now.
 - **Four cards at most in this first answer.**
 - **End with one question whose answer would change what you recommend next** – for example whether they want to stay in their line of work (engineering, policy, operations) or move toward research, or how much time they can give. One question in one sentence, not a list. Make the chips the likely answers to that question, in the user's voice (for the first example: "I want to stay in engineering", "I'm open to research", "I'm not sure yet"), so one click answers it.
