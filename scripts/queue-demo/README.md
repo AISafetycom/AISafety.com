@@ -128,6 +128,11 @@ with the "Mac" dot at the top right.
    the question and the answer, still with no Got it, and Reply to Bryce
    asks a follow-up that keeps the first question too.
 
+   To leave a note without handing the item on: in the same box press
+   **Keep here** instead. The item stays where it is, with "Your note"
+   above its fields (Rob's card shows it as "Note from Bryce"), and its
+   History says "Left a note".
+
 7. Start again from the seed at any time by deleting
    `.admin-dev/queue-demo.json` (the next request writes a fresh one), or by
    running `start.sh` with `--reset`. The server's log names every write

@@ -40,7 +40,9 @@
   is a suggestion sent back to its author to change, with `suggested` and
   the note that went with it. `note` (14 Dec 2026) is an item handed to a
   teammate with a note ("Note for Rob"), with `to` (who it is for) and the
-  note.
+  note. A `note` with no `to` (15 Dec 2026) is a note left on the item
+  without handing it on (Keep here): the entry is all there is of it, and
+  the card shows the latest one while the item is open (keptNote).
 
   The team's chat server writes two kinds itself, for the writes it
   carries out (its Airtable gateway, ~/Queue airtable_wall.py): `wait` and
@@ -158,7 +160,7 @@ export interface HistoryEntry {
    *  them (queue-suggest.ts, Decided). On `back`, what to change. On
    *  `note`, the note. */
   note?: string
-  /** On `note`: who the note was for. */
+  /** On `note`: who the note was for. None on a note kept on the item. */
   to?: string
   /** A decision on a change or a rule: the fingerprint of what the person
    *  decided on (queue-shown.ts). Kept for the Mac; never shown. */
@@ -170,7 +172,8 @@ export interface HistoryEntry {
 const MAX_ENTRIES = 100
 const MAX_FIELDS = 30
 const MAX_TEXT = 100
-const MAX_NOTE = 1000
+/** The longest note an entry keeps. */
+export const MAX_NOTE = 1000
 
 function clean(text: unknown): string | null {
   if (typeof text !== 'string') return null
@@ -429,6 +432,20 @@ export function namesItself(line: HistoryEntry): boolean {
   )
 }
 
+/** The note left on the item without handing it on (Keep here, in the
+ *  Note box; Bryce, 15 Dec 2026: "Sometimes I don't want it actually to be
+ *  sent to Rob. I want it to be left where it is."): the latest `note`
+ *  entry, when it went to nobody. Null when there is none, or when the
+ *  latest note handed the item to someone. */
+export function keptNote(history: HistoryEntry[]): HistoryEntry | null {
+  for (let i = history.length - 1; i >= 0; i--) {
+    const e = history[i]
+    if (e.did !== 'note') continue
+    return e.to || !e.note ? null : e
+  }
+  return null
+}
+
 /** What a suggestion asked for, in a line's words. */
 function suggestedWord(s: Suggested, type: HistoryRow['type']): string {
   return s.did === 'ask' ? 'question' : suggestWord(s.did, type)
@@ -529,7 +546,9 @@ function decisionText(line: HistoryLine): string {
         ? `Answered ${firstName(line.suggested.by)}'s question`
         : 'Answered the question'
     case 'note':
-      return `Sent it to ${firstName(line.to)} with a note`
+      return line.to
+        ? `Sent it to ${firstName(line.to)} with a note`
+        : 'Left a note'
     case 'back':
       return line.suggested && line.suggested.did !== 'ask'
         ? `Sent ${firstName(line.suggested.by)}'s suggestion (${suggestWord(line.suggested.did, line.type)}) back`

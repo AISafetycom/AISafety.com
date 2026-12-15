@@ -34,6 +34,7 @@ import {
   laterItem,
   LIST_FORMULA,
   listQueue,
+  keepNote,
   noteForItem,
   QueueError,
   rejectItem,
@@ -1167,6 +1168,51 @@ describe('a note for Rob (Z)', () => {
     row[F.status] = 'Applied'
     await expect(
       noteForItem(await current(), 'Look again', ROB, TEAM, BRYCE)
+    ).rejects.toMatchObject({ status: 409 })
+  })
+
+  it('Keep here: the note goes on the item, which goes to nobody', async () => {
+    writes = []
+    await keepNote(await current(), ' I’ll do this one ', BRYCE)
+    const now = await current()
+    // One write, of History alone: nothing on For Bryce or the listing.
+    expect(writes.map(w => `${w.method} ${w.path.split('?')[0]}`)).toEqual([
+      `PATCH ${QUEUE}/${ID}`,
+    ])
+    expect(Object.keys(writes[0].fields ?? {})).toEqual([F.history])
+    expect(listing['Publish?']).toBeUndefined()
+    expect(now.status).toBe('Pending')
+    expect(now.decidedAt).toBeNull()
+    expect(now.forBryce).toBeNull()
+    expect(last()).toMatchObject({
+      did: 'note',
+      by: BRYCE,
+      note: 'I’ll do this one',
+    })
+    expect(last()).not.toHaveProperty('to')
+    // It may still be handed to Rob afterwards.
+    await noted()
+    expect(handedNote((await current()).forBryce)).toBe(true)
+  })
+
+  it('Keep here wants a note that fits, on an open item nothing is on', async () => {
+    writes = []
+    await expect(keepNote(await current(), '  ', BRYCE)).rejects.toMatchObject({
+      status: 400,
+    })
+    // The entry is all there is of it: too long is refused, never cut.
+    await expect(
+      keepNote(await current(), 'x'.repeat(1001), BRYCE)
+    ).rejects.toMatchObject({ status: 400 })
+    expect(writes).toEqual([])
+    await suggestItem(await current(), suggestion(), ROB)
+    await expect(
+      keepNote(await current(), 'Mine', BRYCE)
+    ).rejects.toMatchObject({ status: 409 })
+    await withdrawItem(await current(), ROB, false)
+    row[F.status] = 'Applied'
+    await expect(
+      keepNote(await current(), 'Mine', BRYCE)
     ).rejects.toMatchObject({ status: 409 })
   })
 

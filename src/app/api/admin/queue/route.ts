@@ -99,7 +99,9 @@
   question (full edit only). note, body { note, to }, hands an open item
   nobody has suggested on to `to`, one of the people whose decisions are
   checked first, with the note ("Note for Rob", full edit only): it heads
-  their list until they suggest or ask (noteForItem).
+  their list until they suggest or ask (noteForItem). With { keep: true }
+  and no `to` the note stays on the item, which goes to nobody (Keep here,
+  keepNote).
 
   `agent` is { port, token } for the local agent on the owner's Mac (null
   when QUEUE_AGENT_SECRET is not set): the page calls it after an accept so
@@ -196,6 +198,7 @@ import {
   savePublicWording,
   saveRuleWording,
   seePosition,
+  keepNote,
   noteForItem,
   sendBackItem,
   suggestItem,
@@ -559,6 +562,9 @@ async function decide(
         typeof body.suggested === 'string' ? body.suggested : null,
         by
       )
+    } else if (action === 'note' && body.keep === true) {
+      // Keep here: the note stays on the item, which goes to nobody.
+      await keepNote(item, typeof body.note === 'string' ? body.note : '', by)
     } else if (action === 'note') {
       await noteForItem(
         item,

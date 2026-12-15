@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   historyOf,
+  keptNote,
   lineText,
   namesItself,
   rowLines,
@@ -180,6 +181,54 @@ describe('history lines for suggestions and questions', () => {
     })
     expect(text([entry])).toEqual(['Sent it to Rob with a note'])
     expect(namesItself(entry)).toBe(false)
+  })
+
+  it('reads a note kept on the item, which went to nobody', () => {
+    const raw = withEntry([], {
+      at: LATER,
+      by: 'Bryce',
+      did: 'note',
+      note: ' I’ll do this one since I’ve been in contact with them ',
+    })
+    const [entry] = historyOf(raw)
+    expect(entry).toEqual({
+      at: LATER,
+      by: 'Bryce',
+      did: 'note',
+      note: 'I’ll do this one since I’ve been in contact with them',
+    })
+    expect(text([entry])).toEqual(['Left a note'])
+    expect(namesItself(entry)).toBe(false)
+  })
+})
+
+describe('the note kept on the item (Keep here)', () => {
+  const kept = (note: string, at = AT): HistoryEntry => ({
+    at,
+    by: 'Bryce',
+    did: 'note',
+    note,
+  })
+  const handed = (note: string, at = AT): HistoryEntry => ({
+    ...kept(note, at),
+    to: 'Rob Grayson',
+  })
+  const accepted: HistoryEntry = { at: LATER, by: 'Bryce', did: 'accept' }
+
+  it('is the latest note, when it went to nobody', () => {
+    expect(keptNote([])).toBeNull()
+    expect(keptNote([kept('First'), kept('Second', LATER)])?.note).toBe(
+      'Second'
+    )
+    // Lines of other kinds after it leave it standing.
+    expect(keptNote([kept('Mine'), accepted])?.note).toBe('Mine')
+  })
+
+  it('is gone once a later note handed the item on', () => {
+    expect(keptNote([kept('Mine'), handed('For Rob', LATER)])).toBeNull()
+    expect(keptNote([handed('For Rob'), kept('Mine', LATER)])?.note).toBe(
+      'Mine'
+    )
   })
 })
 
