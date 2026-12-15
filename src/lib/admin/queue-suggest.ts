@@ -77,11 +77,17 @@
   Bryce" with no Got it, taking the question back puts the send-back in
   its place again, and the suggestion that ends it keeps the note.
 
+  Screenshots pasted into a note, a question or an answer (15 Dec 2026)
+  ride on the same records as links, `pictures` beside the words and
+  `answerPictures` beside an answer (queue-note-pictures.ts). Each is left
+  out when there are none, so a record without one reads as before.
+
   Dependency-free, so the page and the server share it.
 */
 
 import { CHECKER_NAME } from './access'
 import { LEFT_OUT_KEY } from './queue-left-out'
+import { withPictures } from './queue-note-pictures'
 import { copiedPicture } from './queue-prepared'
 
 export { CHECKER_NAME }
@@ -131,8 +137,15 @@ export interface Suggestion {
   /** The fields their edits set, for the card. */
   edited: string[]
   print: Print
-  /** Their question this suggestion took the place of, with its answer. */
-  asked: { question: string; answer: string | null; by: string | null } | null
+  /** Their question this suggestion took the place of, with its answer
+   *  and the screenshots that came with each (queue-note-pictures.ts). */
+  asked: {
+    question: string
+    answer: string | null
+    by: string | null
+    pictures?: string[]
+    answerPictures?: string[]
+  } | null
   /** The edits they sent with it, as the row kept them (the left-out list
    *  under its key included): what a decision is compared with, since the
    *  decider's own edits go onto the row before they decide. Absent on a
@@ -151,6 +164,8 @@ export interface SentBackNote {
   note: string
   by: string | null
   handed?: true
+  /** Screenshots that came with the note (queue-note-pictures.ts). */
+  pictures?: string[]
 }
 
 export interface Question {
@@ -162,6 +177,10 @@ export interface Question {
   answer: string | null
   answeredBy: string | null
   answeredAt: string | null
+  /** Screenshots pasted with the question, and with the answer
+   *  (queue-note-pictures.ts). Absent when there are none. */
+  pictures?: string[]
+  answerPictures?: string[]
   /** The send-back this question replies to, as it was (see the top of
    *  this file). Absent or null when it replies to none. */
   back?: SentBack | null
@@ -176,6 +195,9 @@ export interface QuestionTurn {
   answer: string
   /** Who answered. */
   by: string | null
+  /** As on a Question. */
+  pictures?: string[]
+  answerPictures?: string[]
 }
 
 /** One thing the decider changed from what the teammate sent: a field of
@@ -231,6 +253,8 @@ export interface SentBack {
    *  note handed to them (handedNote). */
   suggested: SuggestDid | null
   reason: string | null
+  /** Screenshots that came with the note (queue-note-pictures.ts). */
+  pictures?: string[]
 }
 
 /** A note handed to a teammate on an item they had not suggested on
@@ -338,6 +362,8 @@ export function forBryceOf(raw: unknown): ForBryce | null {
               question,
               answer: text(asked.answer),
               by: text(asked.by, MAX_NAME),
+              ...withPictures('pictures', asked.pictures),
+              ...withPictures('answerPictures', asked.answerPictures),
             }
           : null,
       ...('sentEdits' in r
@@ -386,6 +412,8 @@ export function forBryceOf(raw: unknown): ForBryce | null {
       answer,
       answeredBy: answer ? text(r.answeredBy, MAX_NAME) : null,
       answeredAt: answer ? when(r.answeredAt) : null,
+      ...withPictures('pictures', r.pictures),
+      ...(answer ? withPictures('answerPictures', r.answerPictures) : {}),
       ...('back' in r ? { back: questionBackOf(r.back) } : {}),
       ...('earlier' in r ? { earlier: earlierOf(r.earlier) } : {}),
     }
@@ -415,6 +443,7 @@ function backOf(
     note,
     suggested,
     reason: text(r.reason),
+    ...withPictures('pictures', r.pictures),
   }
 }
 
@@ -438,7 +467,13 @@ function earlierOf(v: unknown): QuestionTurn[] {
     const question = text(o.question)
     const answer = text(o.answer)
     if (question && answer) {
-      out.push({ question, answer, by: text(o.by, MAX_NAME) })
+      out.push({
+        question,
+        answer,
+        by: text(o.by, MAX_NAME),
+        ...withPictures('pictures', o.pictures),
+        ...withPictures('answerPictures', o.answerPictures),
+      })
     }
   }
   return trimEarlier(out)
@@ -467,7 +502,15 @@ export function exchangeBefore(
   const earlier = trimEarlier([
     ...(fb.earlier ?? []),
     ...(fb.answer
-      ? [{ question: fb.question, answer: fb.answer, by: fb.answeredBy }]
+      ? [
+          {
+            question: fb.question,
+            answer: fb.answer,
+            by: fb.answeredBy,
+            ...withPictures('pictures', fb.pictures),
+            ...withPictures('answerPictures', fb.answerPictures),
+          },
+        ]
       : []),
   ])
   return {
@@ -496,6 +539,7 @@ function sentBackOf(v: unknown): SentBackNote | null {
     note,
     by: text(o.by, MAX_NAME),
     ...(o.handed === true ? { handed: true as const } : {}),
+    ...withPictures('pictures', o.pictures),
   }
 }
 

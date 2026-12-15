@@ -1332,6 +1332,135 @@ describe('Ask Bryce', () => {
   })
 })
 
+describe('screenshots with a note, a question or an answer', () => {
+  const TEAM = [ROB]
+  const pic = (c: string) =>
+    `https://abc123.public.blob.vercel-storage.com/queue/notes/${c.repeat(32)}.png`
+  const A = pic('a')
+  const B = pic('b')
+  const C = pic('c')
+
+  it('a note for Rob keeps them on the note and on its History line', async () => {
+    await noteForItem(await current(), 'See the logo', ROB, TEAM, BRYCE, [A])
+    expect((await current()).forBryce).toMatchObject({
+      kind: 'back',
+      note: 'See the logo',
+      pictures: [A],
+    })
+    expect(last()).toMatchObject({ did: 'note', to: ROB, pictures: [A] })
+  })
+
+  it('a kept note keeps them on its History line', async () => {
+    await keepNote(await current(), 'Mine', BRYCE, [A, B])
+    expect((await current()).forBryce).toBeNull()
+    expect(last()).toMatchObject({
+      did: 'note',
+      note: 'Mine',
+      pictures: [A, B],
+    })
+  })
+
+  it('a question and its answer each keep their own', async () => {
+    await askItem(await current(), 'This logo?', ROB, [A])
+    expect((await current()).forBryce).toMatchObject({
+      kind: 'ask',
+      question: 'This logo?',
+      pictures: [A],
+    })
+    await answerItem(await current(), 'No, this one.', BRYCE, [B])
+    expect((await current()).forBryce).toMatchObject({
+      kind: 'ask',
+      pictures: [A],
+      answer: 'No, this one.',
+      answerPictures: [B],
+    })
+  })
+
+  it('they go with what came before: a follow-up, then a suggestion', async () => {
+    await noteForItem(await current(), 'See the logo', ROB, TEAM, BRYCE, [A])
+    await askItem(await current(), 'This one?', ROB, [B])
+    expect((await current()).forBryce).toMatchObject({
+      back: { note: 'See the logo', pictures: [A] },
+      pictures: [B],
+    })
+    await answerItem(await current(), 'Yes.', BRYCE, [C])
+    await askItem(await current(), 'And the dark one?', ROB)
+    const fb = (await current()).forBryce
+    expect(fb).toMatchObject({
+      kind: 'ask',
+      question: 'And the dark one?',
+      earlier: [
+        {
+          question: 'This one?',
+          answer: 'Yes.',
+          pictures: [B],
+          answerPictures: [C],
+        },
+      ],
+    })
+    expect(fb).not.toHaveProperty('pictures')
+    await answerItem(await current(), 'Also fine.', BRYCE)
+    await suggestItem(await current(), suggestion(), ROB)
+    const s = (await current()).forBryce
+    expect(s?.kind === 'suggest' && s.asked).toEqual({
+      question: 'And the dark one?',
+      answer: 'Also fine.',
+      by: BRYCE,
+    })
+    expect(s?.kind === 'suggest' && s.sentBack).toEqual({
+      note: 'See the logo',
+      by: BRYCE,
+      handed: true,
+      pictures: [A],
+    })
+  })
+
+  it('a suggestion after an answered question keeps both sides’ pictures', async () => {
+    await askItem(await current(), 'This logo?', ROB, [A])
+    await answerItem(await current(), 'Yes.', BRYCE, [B])
+    await suggestItem(await current(), suggestion(), ROB)
+    const s = (await current()).forBryce
+    expect(s?.kind === 'suggest' && s.asked).toEqual({
+      question: 'This logo?',
+      answer: 'Yes.',
+      by: BRYCE,
+      pictures: [A],
+      answerPictures: [B],
+    })
+  })
+
+  it('are stored only once the action’s own checks pass', async () => {
+    let stored = 0
+    const store = async () => {
+      stored++
+      return [A]
+    }
+    await expect(
+      keepNote(await current(), '  ', BRYCE, store)
+    ).rejects.toMatchObject({
+      status: 400,
+    })
+    await expect(
+      noteForItem(await current(), 'x', 'Someone Else', TEAM, BRYCE, store)
+    ).rejects.toMatchObject({ status: 400 })
+    await expect(
+      answerItem(await current(), 'Yes', BRYCE, store)
+    ).rejects.toMatchObject({
+      status: 409,
+    })
+    expect(stored).toBe(0)
+    await askItem(await current(), 'This logo?', ROB, store)
+    expect(stored).toBe(1)
+    expect((await current()).forBryce).toMatchObject({ pictures: [A] })
+  })
+
+  it('a note without them reads as it always did', async () => {
+    await noteForItem(await current(), 'Look again', ROB, TEAM, BRYCE)
+    expect((await current()).forBryce).not.toHaveProperty('pictures')
+    expect(last()).not.toHaveProperty('pictures')
+  })
+})
+
 describe('the list', () => {
   it('also reads every row whose For Bryce holds something, by field id', async () => {
     expect(LIST_FORMULA.startsWith('OR(')).toBe(true)

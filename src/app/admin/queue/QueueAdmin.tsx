@@ -122,6 +122,8 @@ import { SITE_PAGES } from '@/lib/site-pages'
 import { activityIcon } from '@/app/communities/activity-icon'
 import { isAcceptingApplications } from '@/lib/funding-status'
 import { goneFields, goneNote } from '@/lib/admin/queue-retired'
+import { base64Of, shrink } from '@/lib/admin/picture-shrink'
+import { NOTE_PICTURE_LIMITS } from '@/lib/admin/queue-note-pictures'
 import {
   decidedBy,
   keptNote,
@@ -9314,6 +9316,13 @@ function History({
                   {l.note}
                 </span>
               )}
+              {l.pictures && l.pictures.length > 0 && (
+                <span className={styles.historyNote}>
+                  {l.pictures.length === 1
+                    ? '1 screenshot'
+                    : `${l.pictures.length} screenshots`}
+                </span>
+              )}
             </>
           )
           return (
@@ -9394,6 +9403,130 @@ function verdictClass(item: { verdict: Verdict | null }): string {
   return styles.no
 }
 
+/** Opens a screenshot full size in a new tab. A browser opens no data:
+ *  link in a tab (the local demo keeps them so), so one gets a copy of
+ *  its bytes instead. */
+function openPicture(src: string) {
+  if (!src.startsWith('data:')) {
+    window.open(src, '_blank', 'noopener')
+    return
+  }
+  fetch(src)
+    .then(res => res.blob())
+    .then(b => window.open(URL.createObjectURL(b), '_blank', 'noopener'))
+    .catch(e => console.warn('[admin-queue] screenshot not opened', e))
+}
+
+/** The screenshots that came with a note, a question or an answer
+ *  (queue-note-pictures.ts), each opening full size. Nothing when there
+ *  are none. */
+function NotePictures({ pictures }: { pictures?: string[] }) {
+  if (!pictures?.length) return null
+  return (
+    <div className={`${styles.chatFiles} ${styles.notePics}`}>
+      {pictures.map((src, i) => (
+        <button
+          key={`${i}:${src.slice(-40)}`}
+          type="button"
+          className={`${styles.chatSentPic} ${styles.notePic}`}
+          onClick={() => openPicture(src)}
+          title="Open full size"
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={src} alt={`Screenshot ${i + 1}`} />
+        </button>
+      ))}
+    </div>
+  )
+}
+
+/** A screenshot pasted, dropped or picked into a note box, before it is
+ *  sent: shrunk already, with a link this page made for its thumbnail. */
+interface PastedPicture {
+  id: number
+  blob: Blob
+  url: string
+}
+let nextPastedId = 1
+
+/** The screenshots waiting in a note box (Bryce, 15 Dec 2026: "I'd also
+ *  like to be able to paste screenshots. And Rob should be able to as
+ *  well"): each shrunk as Change a listing's are (picture-shrink.ts), at
+ *  most NOTE_PICTURE_LIMITS.count, sent as base64 with the words. */
+function usePastedPictures() {
+  const [pictures, setPictures] = useState<PastedPicture[]>([])
+  const [error, setError] = useState<string | null>(null)
+  const held = useRef<PastedPicture[]>([])
+  useEffect(() => {
+    held.current = pictures
+  }, [pictures])
+  // The thumbnails' links go with the box.
+  useEffect(
+    () => () => {
+      for (const p of held.current) URL.revokeObjectURL(p.url)
+    },
+    []
+  )
+  const add = async (files: File[]) => {
+    const images = files.filter(f => f.type.startsWith('image/'))
+    if (!images.length) return
+    setError(null)
+    const room = NOTE_PICTURE_LIMITS.count - held.current.length
+    if (images.length > room) {
+      setError(
+        `At most ${NOTE_PICTURE_LIMITS.count} screenshots go with one note.`
+      )
+    }
+    const added: PastedPicture[] = []
+    for (const file of images.slice(0, Math.max(0, room))) {
+      try {
+        const blob = await shrink(file)
+        added.push({
+          id: nextPastedId++,
+          blob,
+          url: URL.createObjectURL(blob),
+        })
+      } catch (e) {
+        console.warn('[admin-queue] a screenshot was not added', e)
+        setError(
+          e instanceof Error && e.message.startsWith('That picture')
+            ? e.message
+            : `${file.name || 'That file'} is not a picture this can send.`
+        )
+      }
+    }
+    if (!added.length) return
+    setPictures(prev => {
+      const next = [...prev, ...added]
+      for (const p of next.slice(NOTE_PICTURE_LIMITS.count)) {
+        URL.revokeObjectURL(p.url)
+      }
+      return next.slice(0, NOTE_PICTURE_LIMITS.count)
+    })
+  }
+  const remove = (id: number) => {
+    setError(null)
+    const gone = held.current.find(p => p.id === id)
+    if (gone) URL.revokeObjectURL(gone.url)
+    setPictures(prev => prev.filter(p => p.id !== id))
+  }
+  const clear = () => {
+    for (const p of held.current) URL.revokeObjectURL(p.url)
+    setPictures([])
+    setError(null)
+  }
+  /** What goes with the action: nothing when there are none. */
+  const payload = async (): Promise<Record<string, unknown>> =>
+    held.current.length
+      ? {
+          pictures: await Promise.all(
+            held.current.map(async p => ({ data: await base64Of(p.blob) }))
+          ),
+        }
+      : {}
+  return { pictures, error, add, remove, clear, payload }
+}
+
 /** A suggestion or a question on the item (queue-suggest.ts), above its
  *  fields: the call and the reason first, then what came with it. For
  *  someone with full edit it takes an answer to a question; for
@@ -9441,6 +9574,9 @@ function ForBryceCard({
   const [to, setTo] = useState<string | null>(null)
   // Keep here was pressed: the note stays on the item (keptNote).
   const [keeping, setKeeping] = useState(false)
+  // Screenshots pasted into the box, sent with what is written.
+  const pasted = usePastedPictures()
+  const pickRef = useRef<HTMLInputElement>(null)
   const answerRef = useRef<HTMLTextAreaElement>(null)
   const seenTick = useRef(focusTick)
   useEffect(() => {
@@ -9466,13 +9602,25 @@ function ForBryceCard({
   ) => {
     setBusy(true)
     setError(null)
-    const failed = await onForBryce(action, extra)
+    // The screenshots in the box go with what is written in it.
+    let failed: string | null
+    try {
+      const pictures =
+        action === 'ask' || action === 'answer' || action === 'note'
+          ? await pasted.payload()
+          : {}
+      failed = await onForBryce(action, { ...extra, ...pictures })
+    } catch (e) {
+      console.warn('[admin-queue] screenshots not read', e)
+      failed = 'A screenshot could not be read. Remove it and paste it again.'
+    }
     setBusy(false)
     if (failed) {
       setError(failed)
       return
     }
     setText('')
+    pasted.clear()
     onAsking(false)
   }
   const noteTo = noteTarget(item, mode, teammates)
@@ -9491,31 +9639,96 @@ function ForBryceCard({
     action: 'ask' | 'answer' | 'note'
   ) => (
     <>
-      <textarea
-        // Grows with what is typed, as the reply boxes do (Bryce, 11 Dec
-        // 2026: "make boxes like this expand automatically while typing").
-        ref={el => {
-          if (action === 'answer') answerRef.current = el
-          fitToText(el)
-        }}
-        className={styles.input}
-        rows={3}
-        value={text}
-        disabled={busy}
-        aria-label={label}
-        placeholder={label}
-        autoFocus={action !== 'answer'}
-        onChange={e => setText(e.target.value)}
-        onKeyDown={e => {
-          // Cmd+Enter sends, as in the chat box's long replies.
-          if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && text.trim()) {
+      <div className={styles.noteBox}>
+        <textarea
+          // Grows with what is typed, as the reply boxes do (Bryce, 11 Dec
+          // 2026: "make boxes like this expand automatically while typing").
+          ref={el => {
+            if (action === 'answer') answerRef.current = el
+            fitToText(el)
+          }}
+          className={styles.input}
+          rows={3}
+          value={text}
+          disabled={busy}
+          aria-label={label}
+          placeholder={label}
+          autoFocus={action !== 'answer'}
+          onChange={e => setText(e.target.value)}
+          // A screenshot on the clipboard, or a picture dropped on the box,
+          // goes with the words (usePastedPictures).
+          onPaste={e => {
+            const files = Array.from(e.clipboardData?.files ?? [])
+            if (!files.some(f => f.type.startsWith('image/'))) return
             e.preventDefault()
-            void send(action, payload(action))
-          }
-          if (e.key === 'Escape' && action !== 'answer') {
-            e.stopPropagation()
-            onAsking(false)
-          }
+            void pasted.add(files)
+          }}
+          onDragOver={e => {
+            if (e.dataTransfer.types.includes('Files')) e.preventDefault()
+          }}
+          onDrop={e => {
+            const files = Array.from(e.dataTransfer.files)
+            if (!files.length) return
+            e.preventDefault()
+            void pasted.add(files)
+          }}
+          onKeyDown={e => {
+            // Cmd+Enter sends, as in the chat box's long replies.
+            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && text.trim()) {
+              e.preventDefault()
+              void send(action, payload(action))
+            }
+            if (e.key === 'Escape' && action !== 'answer') {
+              e.stopPropagation()
+              onAsking(false)
+            }
+          }}
+        />
+        {/* In the box's corner, as in the chat box: the buttons below stay
+            on one line. */}
+        <button
+          type="button"
+          className={styles.chatAttach}
+          disabled={busy || pasted.pictures.length >= NOTE_PICTURE_LIMITS.count}
+          aria-label="Add a screenshot"
+          title="Add a screenshot – or paste or drop one in the box"
+          onClick={() => pickRef.current?.click()}
+        >
+          <Icon src="/images/icons/paperclip.svg" size={16} />
+        </button>
+      </div>
+      {pasted.pictures.length > 0 && (
+        <div className={styles.chatFiles}>
+          {pasted.pictures.map((p, i) => (
+            <span key={p.id} className={styles.chatFileChip}>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={p.url} alt="" className={styles.chatFileThumb} />
+              <span className={styles.chatFileName}>Screenshot {i + 1}</span>
+              <button
+                type="button"
+                className={styles.chatQuoteX}
+                aria-label={`Remove screenshot ${i + 1}`}
+                disabled={busy}
+                onClick={() => pasted.remove(p.id)}
+              >
+                ×
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
+      {pasted.error && (
+        <p className={`${styles.note} ${styles.no}`}>{pasted.error}</p>
+      )}
+      <input
+        ref={pickRef}
+        type="file"
+        accept="image/png,image/jpeg,image/webp,image/gif"
+        multiple
+        hidden
+        onChange={e => {
+          void pasted.add(Array.from(e.target.files ?? []))
+          e.target.value = ''
         }}
       />
       <div className={styles.buttons}>
@@ -9633,6 +9846,7 @@ function ForBryceCard({
         <span className={styles.when}>{ago(kept.at)}</span>
       </h3>
       <p className={styles.quote}>{kept.note}</p>
+      <NotePictures pictures={kept.pictures} />
     </section>
   ) : null
   if (!fb) {
@@ -9697,6 +9911,14 @@ function ForBryceCard({
               : ''}
           </p>
         )}
+        {fb.asked && (
+          <NotePictures
+            pictures={[
+              ...(fb.asked.pictures ?? []),
+              ...(fb.asked.answerPictures ?? []),
+            ]}
+          />
+        )}
         {fb.sentBack && (
           <p className={styles.note}>
             {fb.sentBack.by !== null && fb.sentBack.by === me
@@ -9706,6 +9928,7 @@ function ForBryceCard({
             &ldquo;{fb.sentBack.note}&rdquo;
           </p>
         )}
+        {fb.sentBack && <NotePictures pictures={fb.sentBack.pictures} />}
         {closed ? (
           <p className={styles.note}>
             It was {item.status.toLowerCase()} after the suggestion
@@ -9798,6 +10021,7 @@ function ForBryceCard({
           <span className={styles.when}>{ago(fb.at)}</span>
         </h3>
         <p className={styles.quote}>{fb.note}</p>
+        <NotePictures pictures={fb.pictures} />
         {closed && (
           <p className={styles.note}>
             It was {item.status.toLowerCase()} since.
@@ -9817,6 +10041,7 @@ function ForBryceCard({
           <span className={styles.when}>{ago(fb.at)}</span>
         </h3>
         <p className={styles.quote}>{fb.note}</p>
+        <NotePictures pictures={fb.pictures} />
         {fb.suggested && (
           <p className={styles.note}>
             {who} suggested {suggestWord(fb.suggested, item.type)}
@@ -9842,6 +10067,7 @@ function ForBryceCard({
         </h3>
         <ExchangeBefore fb={fb} item={item} />
         <p className={styles.quote}>{fb.question}</p>
+        <NotePictures pictures={fb.pictures} />
         {mode === 'edit' ? (
           <>
             {box('Your answer', 'Answer', 'answer')}
@@ -9870,7 +10096,9 @@ function ForBryceCard({
         <p className={styles.note}>
           {mine ? 'You' : firstName(fb.by)} asked &ldquo;{fb.question}&rdquo;
         </p>
+        <NotePictures pictures={fb.pictures} />
         <p className={styles.quote}>{fb.answer}</p>
+        <NotePictures pictures={fb.answerPictures} />
         {/* About a send-back, which still stands: theirs to change. */}
         {fb.back && !closed && (
           <p className={styles.note}>
@@ -9964,9 +10192,12 @@ function ExchangeBefore({ fb, item }: { fb: Question; item: QueueItem }) {
       {back &&
         (back.suggested === null ? (
           // A note handed to them (Note for Rob): no suggestion behind it.
-          <p className={styles.note}>
-            {name(back.sentBy)} sent a note &ldquo;{back.note}&rdquo;
-          </p>
+          <>
+            <p className={styles.note}>
+              {name(back.sentBy)} sent a note &ldquo;{back.note}&rdquo;
+            </p>
+            <NotePictures pictures={back.pictures} />
+          </>
         ) : (
           <p className={styles.note}>
             {name(back.sentBy)} sent it back &ldquo;{back.note}&rdquo; ·{' '}
@@ -9975,10 +10206,18 @@ function ExchangeBefore({ fb, item }: { fb: Question; item: QueueItem }) {
           </p>
         ))}
       {earlier.map((turn, i) => (
-        <p key={i} className={styles.note}>
-          {name(fb.by)} asked &ldquo;{turn.question}&rdquo; · {name(turn.by)}{' '}
-          answered &ldquo;{turn.answer}&rdquo;
-        </p>
+        <Fragment key={i}>
+          <p className={styles.note}>
+            {name(fb.by)} asked &ldquo;{turn.question}&rdquo; · {name(turn.by)}{' '}
+            answered &ldquo;{turn.answer}&rdquo;
+          </p>
+          <NotePictures
+            pictures={[
+              ...(turn.pictures ?? []),
+              ...(turn.answerPictures ?? []),
+            ]}
+          />
+        </Fragment>
       ))}
     </>
   )

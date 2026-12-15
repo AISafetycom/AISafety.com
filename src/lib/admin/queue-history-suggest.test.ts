@@ -202,6 +202,45 @@ describe('history lines for suggestions and questions', () => {
   })
 })
 
+describe('screenshots on a note’s line', () => {
+  const PIC = `https://abc123.public.blob.vercel-storage.com/queue/notes/${'a'.repeat(32)}.png`
+
+  it('are kept with it, and only the store’s own', () => {
+    const raw = withEntry([], {
+      at: LATER,
+      by: 'Bryce',
+      did: 'note',
+      note: 'See this',
+      pictures: [PIC],
+    })
+    expect(historyOf(raw)[0]).toEqual({
+      at: LATER,
+      by: 'Bryce',
+      did: 'note',
+      note: 'See this',
+      pictures: [PIC],
+    })
+    // A hand edit's link from somewhere else is no screenshot of a note.
+    const edited = JSON.stringify([
+      {
+        at: LATER,
+        by: 'Bryce',
+        did: 'note',
+        note: 'See this',
+        pictures: ['https://example.com/x.png', PIC],
+      },
+    ])
+    expect(historyOf(edited)[0].pictures).toEqual([PIC])
+  })
+
+  it('are not kept on a line of another kind', () => {
+    const raw = JSON.stringify([
+      { at: LATER, by: 'Bryce', did: 'accept', pictures: [PIC] },
+    ])
+    expect(historyOf(raw)[0]).not.toHaveProperty('pictures')
+  })
+})
+
 describe('the note kept on the item (Keep here)', () => {
   const kept = (note: string, at = AT): HistoryEntry => ({
     at,
