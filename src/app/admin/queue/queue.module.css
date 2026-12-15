@@ -1364,6 +1364,14 @@ a.pageNav:hover {
   color: var(--q-muted);
 }
 
+/* With a recolored logo's original colors under the proposed one, the arrow
+   points at the proposed logo (the one that goes on the site): level with
+   the middle of its 96px picture, not the middle of the whole row. */
+.diffRow:has(.notUsed) > .arrow {
+  align-self: start;
+  margin-top: 42px;
+}
+
 .from {
   color: var(--q-muted);
   text-decoration: line-through;
@@ -2957,6 +2965,12 @@ select.input {
 
   .arrow {
     transform: rotate(90deg);
+  }
+
+  /* Stacked, the arrow sits between the two sides again. */
+  .diffRow:has(.notUsed) > .arrow {
+    align-self: center;
+    margin-top: 0;
   }
 
   /* The row's cross sits on the field name's line. */
