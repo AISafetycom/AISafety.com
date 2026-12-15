@@ -260,9 +260,11 @@ import {
   fileNameOf,
   hasExpiredPicture,
   isImageLink,
+  oldPicture,
   pictureOf,
   showsOnWhite,
   touchesPicture,
+  withFileNames,
   type PictureSide,
 } from '@/lib/admin/queue-picture'
 import {
@@ -1190,6 +1192,12 @@ function rememberAttachments(
   for (const list of Object.values(byField)) {
     for (const a of list) attachmentMeta.set(a.url, a)
   }
+}
+
+/** A field of the live read with its pictures' file names, so a decided
+ *  change can tell whether the record still holds the old picture. */
+function withNames(value: unknown): unknown {
+  return withFileNames(value, url => attachmentMeta.get(url)?.filename)
 }
 
 const TYPE_LABEL: Record<string, string> = {
@@ -11706,7 +11714,7 @@ function Detail({
                       change={c}
                       edit={draftable ? d.edits[c.field] : undefined}
                       page={item.page}
-                      live={live?.fields[c.field]}
+                      live={withNames(live?.fields[c.field])}
                       open={draftable}
                       onPutBack={
                         canChange
@@ -11731,7 +11739,13 @@ function Detail({
                     </span>
                     <span className={styles.from}>
                       {(() => {
-                        const pic = pictureOf(c.from, live?.fields[c.field], {
+                        const old = oldPicture({
+                          from: c.from,
+                          live: withNames(live?.fields[c.field]),
+                          applied: item.status === 'Applied',
+                          kept: item.before?.[c.field],
+                        })
+                        const pic = pictureOf(old.value, old.live, {
                           pictureField: touchesPicture(c),
                           open: draftable,
                         })
