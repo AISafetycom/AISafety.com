@@ -1406,6 +1406,15 @@ a.pageNav:hover {
   box-sizing: border-box;
 }
 
+/* A proposed logo Logo Prep recolored, with its original colors beside it. */
+.pictureSet {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 16px;
+  max-width: 100%;
+}
+
 /* /map's pin file sits on the map's white disc, so it shows on white. */
 .pictureOnWhite {
   background: var(--white);
