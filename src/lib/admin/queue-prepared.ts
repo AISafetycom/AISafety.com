@@ -18,6 +18,14 @@
     one in afterwards. Now the prepared file is what the page shows and
     Apply attaches; the logos duty stays as the fallback for a row Logo
     Prep had not reached yet.
+
+  A file Logo Prep recolored to read on the dark card (or the white map
+  pin) also comes in its original colors, on the row's "Prepared logo
+  (original colors)" field, so whoever decides can see whether the color
+  change is needed (Bryce, 15 Dec 2026). Each is named after the Prepared
+  logo file it belongs to by that file's attachment id
+  (~/Queue/queue_lib.py, put_original_colors): a file replaced since never
+  shows beside the wrong one.
 */
 
 import type { ProposedChange } from './queue'
@@ -26,6 +34,8 @@ import type { ProposedChange } from './queue'
 const QUEUE_TABLE_ID = 'tblonlKwIFJ7Aa8QN'
 
 export interface PreparedFile {
+  /** Airtable's id for the file on the row. */
+  id: string | null
   /** The file itself on Airtable (fresh: read with the row). */
   url: string
   filename: string
@@ -82,6 +92,7 @@ export function preparedFilesOf(
     if (typeof x.filename !== 'string' || !x.filename.trim()) continue
     if (expired(x.url)) continue
     out.push({
+      id: typeof x.id === 'string' && x.id ? x.id : null,
       url: x.url,
       filename: x.filename.trim().slice(0, 200),
       size: num(x.size),
@@ -121,6 +132,39 @@ export function preparedNamed(
         (size === null || f.size === null || f.size === size)
     ) ?? null
   )
+}
+
+/** The "-original-colors-<attachment id>" ending the Mac gives a file in
+ *  its original colors. */
+const ORIGINAL_COLORS_RE =
+  /-original-colors-(att[A-Za-z0-9]{14})\.[A-Za-z0-9]+$/
+
+/** Pure: the original-colors file that belongs to a Prepared logo file,
+ *  or null when Logo Prep did not recolor it. */
+export function originalColorsOf(
+  file: PreparedFile | null,
+  originals: PreparedFile[]
+): PreparedFile | null {
+  if (!file?.id) return null
+  return (
+    originals.find(o => ORIGINAL_COLORS_RE.exec(o.filename)?.[1] === file.id) ??
+    null
+  )
+}
+
+/** Pure: the Prepared logo file a change's proposed picture is: the same
+ *  link (withPreparedPictures put it there), else the same name (a picture
+ *  the Mac keeps on this row, whose link it renews on the proposal). */
+export function preparedShown(
+  to: unknown,
+  files: PreparedFile[]
+): PreparedFile | null {
+  const first: unknown = Array.isArray(to) ? to[0] : to
+  if (!isRecord(first)) return null
+  const byLink = files.find(f => f.url === first.url)
+  if (byLink) return byLink
+  const name = typeof first.filename === 'string' ? first.filename : null
+  return name ? (files.find(f => f.filename === name) ?? null) : null
 }
 
 function linkPicture(to: unknown): boolean {

@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
+  originalColorsOf,
   preparedFilesOf,
   preparedFor,
   preparedNamed,
+  preparedShown,
   withPreparedPictures,
   type PreparedFile,
 } from './queue-prepared'
@@ -30,6 +32,7 @@ describe('preparedFilesOf', () => {
       'heron-map.webp',
     ])
     expect(preparedFilesOf([card])[0]).toEqual({
+      id: 'att00000000000001',
       url: card.url,
       filename: 'heron.webp',
       size: 4000,
@@ -117,5 +120,54 @@ describe('withPreparedPictures', () => {
     expect(withPreparedPictures(changes, changes, [])).toBe(changes)
     const cleared = [{ field: 'Logo', from: 'old.png', to: null }]
     expect(withPreparedPictures(cleared, cleared, files)).toEqual(cleared)
+  })
+})
+
+describe('originalColorsOf', () => {
+  // A logo Logo Prep recolored also comes in its original colors, named
+  // after the Prepared logo file it belongs to (Bryce, 15 Dec 2026).
+  const files = preparedFilesOf([card, { ...pin, id: 'att00000000000002' }])
+  const original = {
+    ...card,
+    id: 'att0000000000000X',
+    url: 'https://v5.airtableusercontent.com/v3/u/1/original',
+    filename: 'heron-original-colors-att00000000000001.webp',
+  }
+  const originals = preparedFilesOf([original])
+
+  it('pairs a recolored file with its original colors by its id', () => {
+    expect(originalColorsOf(files[0], originals)?.url).toBe(original.url)
+  })
+
+  it('has none for a file that was not recolored, or was replaced since', () => {
+    expect(originalColorsOf(files[1], originals)).toBeNull()
+    const replaced = { ...files[0], id: 'att00000000000009' }
+    expect(originalColorsOf(replaced, originals)).toBeNull()
+    expect(originalColorsOf({ ...files[0], id: null }, originals)).toBeNull()
+    expect(originalColorsOf(null, originals)).toBeNull()
+  })
+})
+
+describe('preparedShown', () => {
+  const files = preparedFilesOf([card, pin])
+  it('finds the prepared file a change shows, by link and else by name', () => {
+    expect(preparedShown([{ url: card.url, filename: 'x' }], files)).toBe(
+      files[0]
+    )
+    expect(
+      preparedShown(
+        [
+          {
+            url: 'https://v5.airtableusercontent.com/renewed',
+            filename: 'heron-map.webp',
+          },
+        ],
+        files
+      )
+    ).toBe(files[1])
+    expect(
+      preparedShown([{ url: 'https://example.org/logo.png' }], files)
+    ).toBeNull()
+    expect(preparedShown('heron.webp', files)).toBeNull()
   })
 })

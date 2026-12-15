@@ -56,6 +56,7 @@ export default function FieldFlags({
   onSetEdits,
   pictureNow = () => undefined,
   prepared = [],
+  originalOf = () => null,
   renderPicture,
   onUsePicture,
   onUndoPicture,
@@ -77,7 +78,14 @@ export default function FieldFlags({
   /** The files on the row's Prepared logo field. */
   prepared?: PreparedFile[]
   /** Draws one picture with its name (the page's own picture box). */
-  renderPicture?: (url: string | null, name: string | null) => ReactNode
+  /** A prepared file Logo Prep recolored, in its original colors. */
+  originalOf?: (file: PreparedFile) => PreparedFile | null
+  /** `original`: the picture is a proposed logo's original colors. */
+  renderPicture?: (
+    url: string | null,
+    name: string | null,
+    original?: boolean
+  ) => ReactNode
   /** Use on a logo: writes the prepared file onto the record. Rejects with
    *  the reason it could not. */
   onUsePicture?: (flag: PictureFlag) => Promise<void>
@@ -148,13 +156,18 @@ export default function FieldFlags({
         pictures.map(({ flag, state, file }) => {
           const now = pictureNow(flag.field)
           // /map's pin file sits on the map's white disc: shown on white.
-          const pic = (url: string | null, name: string | null) => (
+          const pic = (
+            url: string | null,
+            name: string | null,
+            original = false
+          ) => (
             <span
               className={`${own.side} ${showsOnWhite(flag.field) ? own.onLight : ''}`}
             >
-              {renderPicture(url, name)}
+              {renderPicture(url, name, original)}
             </span>
           )
+          const original = state === 'open' ? originalOf(file) : null
           return (
             <div
               key={flag.field}
@@ -176,6 +189,7 @@ export default function FieldFlags({
                   </>
                 )}
                 {pic(file.url, file.filename)}
+                {original && pic(original.url, original.filename, true)}
               </div>
               {(flag.source || flag.prep) && (
                 <p className={own.source}>
