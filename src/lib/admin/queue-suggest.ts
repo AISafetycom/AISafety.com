@@ -732,6 +732,13 @@ export function fromRank(fb: ForBryce | null | undefined): number {
   return FROM_RANK[fb.kind === 'suggest' ? fb.did : 'ask'] ?? 5
 }
 
+/** A question still waiting for Bryce's answer ("Rob asked"): these head
+ *  From Rob, above every page (Bryce, 15 Dec 2026: "In the From Rob
+ *  section, let's have Rob asked put to the top"). */
+export function fromAsked(fb: ForBryce | null | undefined): boolean {
+  return fb?.kind === 'ask' && !fb.answer
+}
+
 /** A short line for the list row: "Rob suggests Publish", "Rob asked",
  *  "Bryce answered", "Bryce sent it back", "Note from Bryce". */
 export function rowNote(fb: ForBryce, type: 'Add' | 'Change' | 'Rule'): string {

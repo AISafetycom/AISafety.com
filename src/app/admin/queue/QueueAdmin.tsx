@@ -135,6 +135,7 @@ import {
   decidedWord,
   firstName,
   fromLabel,
+  fromAsked,
   fromRank,
   handedNote,
   isWaiting,
@@ -3820,18 +3821,25 @@ function QueueInbox({
         ? byUrgency(urgentAt(a), urgentAt(b))
         : 0) ||
       (fbAt(a) < fbAt(b) ? -1 : 1)
-    // From Rob is in page order, the site's nav order as in the other
-    // sections (rules by rulebook) (Bryce, 9 Dec 2026: "Please order From
-    // Rob by page"); inside each page, suggested Publish first, then
-    // questions, then Reject (fromRank; Bryce, 9 Dec 2026: "order
-    // secondarily by whether it's suggest publish, ask, or reject"), then
-    // as the other check-first sections. No sub-heads: its rows name their
-    // page.
-    groups.fromTeam = splitByPage(
-      groups.fromTeam.sort(
-        (a, b) => fromRank(a.forBryce) - fromRank(b.forBryce) || fromOrder(a, b)
-      )
-    ).flatMap(g => g.items)
+    // From Rob opens with his questions ("Rob asked"), whatever their page
+    // (fromAsked; Bryce, 15 Dec 2026: "In the From Rob section, let's have
+    // Rob asked put to the top"). Below them it is in page order, the
+    // site's nav order as in the other sections (rules by rulebook)
+    // (Bryce, 9 Dec 2026: "Please order From Rob by page"); inside each
+    // page, suggested Publish first, then Reject (fromRank; Bryce, 9 Dec
+    // 2026: "order secondarily by whether it's suggest publish, ask, or
+    // reject"), then as the other check-first sections. The questions
+    // keep that same order among themselves. No sub-heads: its rows name
+    // their page.
+    const fromSorted = groups.fromTeam.sort(
+      (a, b) => fromRank(a.forBryce) - fromRank(b.forBryce) || fromOrder(a, b)
+    )
+    const inPageOrder = (list: QueueItem[]) =>
+      splitByPage(list).flatMap(g => g.items)
+    groups.fromTeam = [
+      ...inPageOrder(fromSorted.filter(i => fromAsked(i.forBryce))),
+      ...inPageOrder(fromSorted.filter(i => !fromAsked(i.forBryce))),
+    ]
     groups.withBryce.sort(fromOrder)
     groups.withTeam.sort(fromOrder)
     groups.answered.sort(fromOrder)
