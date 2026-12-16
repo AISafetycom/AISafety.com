@@ -33,9 +33,9 @@ The reviewer changes no code. After the report, the author fixes each finding, a
 - **A2.** A component that nearly fits gets a new prop. A copy of it, or a look-alike built beside it, is a finding.
 - **A3.** No one-off overrides. New CSS that restyles a shared component from outside (a module class passed as its `className`, or a wrapper selector that reaches into it) is a finding. If the component looks wrong, its own file is fixed, so every use is fixed at once. A utility class that places a component is fine (a margin or a width class), and so is a `.color-*` class on `<Icon>`, which is how an icon gets its color. A utility class that changes `<Button>`'s own look (a color, padding, or paragraph class) is a finding (the guide, section 9: never style a button). On another shared component it is a judgment call: list it.
 - **A4.** A brand-new component or `.module.css` file is a judgment call: list it, with why no existing component fits. A new shared component also gets a section on the `/design-system` page (`src/app/design-system/page.tsx`); without one it is a finding.
-- **A6.** A button's `variant` and `size` come from the set in the guide, and icon-only buttons are `small` or `xs`. Nothing else is dressed up as a button: no `<div>`, `<span>`, or link given a button's border, fill, and padding. A chip, a tab, or a row that `<Button>` doesn't cover is fine.
+- **A6.** A button's `variant` and `size` come from the set in the guide, and icon-only buttons are `small` or `xs`, or `fill` inside another component such as a `<TextField>` or a toggle. Nothing else is dressed up as a button: no `<div>`, `<span>`, or link given a button's border, fill, and padding. A chip, a tab, or a row that `<Button>` doesn't cover is fine.
 - **A7.** Icons go through `<Icon>`, at 12, 16, 24, or 32px, from `/images/icons/`. An inline `<svg>` or an `<img>` used as an icon is a finding.
-- **A8.** Form fields use `.text-field` (on `<input>`, `<select>`, and `<textarea>`) and `.checkbox`. A new class that restyles a field's border, colors, or type is a finding. Textareas are a gap: `.text-field` is a one-line box and the design system has no textarea style yet. A textarea's height is a judgment call: list it. Its padding is hand-written spacing like any other, so on a page it fails the style check unless it has an exception with Melissa's ok (B7).
+- **A8.** Text boxes, text areas, and dropdowns are `<TextField>` (`<SearchBar>` for a search), and checkboxes use `.checkbox`. Field styles live in `TextField.module.css`, so a class elsewhere that restyles a field's border, colors, or type is a finding. A text area starts at 192px; another height is a judgment call: list it.
 
 ### B. Utility classes before new CSS
 
@@ -60,7 +60,7 @@ The reviewer changes no code. After the report, the author fixes each finding, a
 
 - **D1.** Every color in an added or changed line is the one the guide's "Which color for what" table gives for that job, in CSS and in `className` alike. Picked by job, not by look.
 - **D2.** Old colors get the same treatment as new ones. There is no "new code only" rule: a color anywhere in a changed file that isn't the one the table gives for its job moves to the right one in the same change, and is listed (F1). In `globals.css` and shared components, which reach every page, that covers the class or component the change touches; any other wrong color there is listed for its own clean-up pull request. A border or background still on `--teal-grey-*` moves to the teal step the table names.
-- **D3.** Error text is `--red-300`. Orange, pink, blue, cornflower, purple, yellow, and green are for tags. Old code that shows errors in another color is corrected too (D2).
+- **D3.** Error text is `--red-300` and success text is `--green-300`. Otherwise orange, pink, blue, cornflower, purple, yellow, and green are for tags. Old code that shows errors in another color is corrected too (D2).
 - **D4.** Text color in markup comes from a `.color-*` class on the element, not from a `color:` line in a new class, unless the color belongs to a state such as `:hover`. If the class it needs doesn't exist, that is a judgment call: list it.
 - **D5.** Borders and dividers are `--teal-800`, or the table's alt mix. A highlight line is `--teal-300`. A plain divider is the `.divider` class.
 - **D6.** For a job that isn't in the table, pick the closest best guess from the palette and list it for Melissa. It doesn't hold the change up.
@@ -68,7 +68,7 @@ The reviewer changes no code. After the report, the author fixes each finding, a
 ### E. States and motion
 
 - **E1.** Hover and focus transitions use `var(--hover-transition)`. A hand-written duration on a hover or focus change is a finding. Other timing (a panel sliding in, a fade) is a judgment call: list each new one.
-- **E2.** Anything a visitor can click or type in has hover, keyboard-focus, and disabled states. `<Button>` brings all three. `.text-field` brings only a focus style, so a field that can be disabled is a judgment call: list it. A new interactive piece that isn't built from them is a judgment call too: list it, with the states it has.
+- **E2.** Anything a visitor can click or type in has hover, keyboard-focus, and disabled states. `<Button>` and `<TextField>` bring all three. A new interactive piece that isn't built from them is a judgment call too: list it, with the states it has.
 - **E3.** A new shadow level, or a shadow somewhere the design has none, is a judgment call. (The script already holds shadows to `.drop-shadow` classes and `var(--shadow…)`.)
 
 ### F. Existing pages and Melissa's files

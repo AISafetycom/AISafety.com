@@ -210,10 +210,7 @@ export default function DetailsForm() {
             aria-labelledby={`${f.key}-label`}
             className={`${base.field} ${base.full}`}
           >
-            <p
-              id={`${f.key}-label`}
-              className="paragraph-small color-teal-grey-300"
-            >
+            <p id={`${f.key}-label`} className="paragraph-xs-bold color-white">
               {label}
             </p>
             <div className="flex flex-col gap-8px">
@@ -243,9 +240,7 @@ export default function DetailsForm() {
                 </label>
               )}
               {f.other && otherOpen && (
-                <input
-                  type="text"
-                  className="text-field"
+                <TextField
                   aria-label={f.other}
                   value={values.text[otherKey] ?? ''}
                   onChange={e => setText(otherKey, e.target.value)}

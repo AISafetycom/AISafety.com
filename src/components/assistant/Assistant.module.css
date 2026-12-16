@@ -490,61 +490,12 @@
   color: var(--teal-900);
 }
 
-/* Composer — single oval input with embedded circular send button */
+/* Composer — the message box, a <TextField> with its buttons inside */
 
 .composer {
   position: relative;
   padding: 12px 14px 14px;
   background-color: var(--teal-850);
-}
-
-.composerField {
-  position: relative;
-  display: flex;
-  align-items: flex-end;
-  background-color: var(--teal-900);
-  border: 1px solid var(--teal-800);
-  border-radius: 22px;
-  padding: 4px 4px 4px 18px;
-  transition: border-color var(--hover-transition);
-}
-
-.composerField:focus-within {
-  border-color: var(--teal-500);
-}
-
-.composerInput {
-  flex: 1;
-  /* One line is exactly 40px, the send button's height, so the text and the
-     button share a center line (9 + 22.4 line + 9, rounded by the auto-size
-     code in Composer.tsx). */
-  min-height: 40px;
-  max-height: 120px;
-  padding: 9px 8px 9px 0;
-  background-color: transparent;
-  border: none;
-  color: var(--white);
-  /* 16px+ prevents iOS Safari from auto-zooming when the input focuses. */
-  font-size: 16px;
-  line-height: 1.4;
-  letter-spacing: -0.2px;
-  resize: none;
-  outline: none;
-  font-family: inherit;
-}
-
-/* The hint stays on one line. Where the box is too narrow for it (a window
-   320px wide with both small buttons showing), it is cut short instead of
-   wrapping onto a second line that the box's edge would slice through. */
-.composerInput::placeholder {
-  overflow: hidden;
-  white-space: nowrap;
-}
-
-/* Send and Stop are <Button>s; this only keeps them from shrinking when the
-   message gets long. */
-.composerButton {
-  flex-shrink: 0;
 }
 
 /* A document attached to a message (AttachmentChip): a pill with the file's

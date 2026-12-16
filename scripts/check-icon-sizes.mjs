@@ -58,9 +58,9 @@ for (const file of walk(SRC_DIR)) {
 }
 
 // <Button icon="…"> draws its icon at 24px when it is icon-only at the small
-// size (the icon-only default), and 16px otherwise (src/components/Button.tsx),
-// unless an icon-only button passes iconSize={12}, so the same rule applies to
-// the file it gets.
+// size (the icon-only default) or fill, and 16px otherwise
+// (src/components/Button.tsx), unless an icon-only button passes iconSize={12},
+// so the same rule applies to the file it gets.
 // Props may hold arrow functions, so read each opening tag up to the first
 // `>` outside braces.
 for (const file of walk(SRC_DIR)) {
@@ -95,7 +95,7 @@ for (const file of walk(SRC_DIR)) {
     const size =
       iconOnly && iconSizeProp
         ? Number(iconSizeProp)
-        : iconOnly && sizeProp === 'small'
+        : iconOnly && (sizeProp === 'small' || sizeProp === 'fill')
           ? 24
           : 16
     if (size !== nat) {

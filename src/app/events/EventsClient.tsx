@@ -12,8 +12,8 @@ import {
   type SetStateAction,
 } from 'react'
 import { useSearchParams } from 'next/navigation'
-import Icon from '@/components/Icon'
 import ListingCard from '@/components/ListingCard'
+import TextField from '@/components/TextField'
 import FeaturedCard from '@/components/FeaturedCard'
 import ContributeButtons from '@/components/ContributeButtons'
 import FilterBar from '@/components/FilterBar'
@@ -181,61 +181,34 @@ function CitySearch({
 
   return (
     <div className={styles.nearMeSearch} ref={ref}>
-      <span className={styles.nearMeIcon} aria-hidden="true" />
-      <div
-        className={styles.nearMeField}
-        onClick={() => inputRef.current?.focus()}
-      >
-        {selectedCities.map(city => (
-          <span key={city} className={`paragraph-xs ${styles.cityChip}`}>
-            {city}
-            <button
-              type="button"
-              className={styles.cityChipRemove}
-              aria-label={`Remove ${city}`}
-              onClick={e => {
-                e.stopPropagation()
-                onRemove(city)
-              }}
-            >
-              <Icon src="/images/icons/x-small.svg" size={12} />
-            </button>
-          </span>
-        ))}
-        <input
-          ref={inputRef}
-          type="text"
-          className={`text-field ${styles.nearMeInput}`}
-          placeholder={
-            selectedCities.length > 0
-              ? 'Add another location'
-              : 'Type your city or country'
-          }
-          maxLength={256}
-          value={query}
-          onFocus={() => setOpen(true)}
-          onChange={e => {
-            setQuery(e.target.value)
-            setOpen(true)
-            setHighlighted(-1)
-          }}
-          onKeyDown={handleKeyDown}
-        />
-      </div>
-      {(query.length > 0 || selectedCities.length > 0) && (
-        <button
-          type="button"
-          className={styles.nearMeClear}
-          aria-label="Clear locations"
-          onClick={() => {
+      <TextField
+        aria-label="Find events near you"
+        icon="/images/icons/pin.svg"
+        inputRef={inputRef}
+        placeholder={
+          selectedCities.length > 0
+            ? 'Add another location'
+            : 'Type your city or country'
+        }
+        maxLength={256}
+        value={query}
+        onFocus={() => setOpen(true)}
+        onChange={e => {
+          setQuery(e.target.value)
+          setOpen(true)
+          setHighlighted(-1)
+        }}
+        onKeyDown={handleKeyDown}
+        tags={{ values: selectedCities, onRemove }}
+        clear={{
+          label: 'Clear locations',
+          onClick: () => {
             setQuery('')
             onClear()
             setOpen(false)
-          }}
-        >
-          <Icon src="/images/icons/x.svg" size={16} />
-        </button>
-      )}
+          },
+        }}
+      />
       {open && (matches.length > 0 || normalized !== '') && (
         <div className={`${styles.cityList} drop-shadow-dark`}>
           {matches.length > 0 ? (

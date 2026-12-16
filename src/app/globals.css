@@ -93,9 +93,10 @@
   --red-800: color-mix(in srgb, var(--red-300) 12%, transparent);
 
   /* Green was retired as the site's highlight on 19 July 2026 (PR #474):
-     highlights are --teal-300 again. Still used on purpose by the event and
-     training type colour classes (.color-green-300 / .bg-green-300) and a few
-     older admin styles; don't reach for it in new work. */
+     highlights are --teal-300 again. Still used on purpose for success
+     messages (a <TextField>'s), by the event and training type colour classes
+     (.color-green-300 / .bg-green-300) and a few older admin styles; don't
+     reach for it for anything else in new work. */
   --green-300: #7affb2;
   --green-700: color-mix(in srgb, var(--green-300) 30%, transparent);
   --green-800: color-mix(in srgb, var(--green-300) 12%, transparent);
@@ -142,7 +143,8 @@ select {
   font: inherit;
 }
 
-/* Every placeholder (the hint inside an empty text box) uses one color.
+/* Every placeholder (the hint inside an empty text box) uses one color,
+   except in a teal-alt <TextField>, which has a lighter one.
    Firefox dims placeholders by default, so reset the opacity. */
 ::placeholder {
   color: var(--teal-grey-500);
@@ -1023,45 +1025,9 @@ label {
    10. FORM & INPUT STYLES
    =============================== */
 
-.text-field {
-  width: 100%;
-  /* The default size, as the default <Button>, so a box and a button side
-     by side line up. */
-  height: 48px;
-  padding: 0 16px;
-  background-color: var(--teal-900);
-  border: 1px solid var(--teal-800);
-  border-radius: 16px;
-  color: var(--white);
-  /* Type inherits the default body text style. The reset's `font: inherit`
-     brings the font, size and weight but not the tracking. */
-  letter-spacing: inherit;
-}
-
-.text-field:focus {
-  border-color: var(--teal-300);
-  outline: none;
-}
-
-/* A box with an error (aria-invalid, as <TextField> and the /newsletter
-   email box set it): a red border, from the Figma text input set. The
-   message under it is .color-red-300. After :focus, so it stays red while
-   the box is being fixed. */
-.text-field[aria-invalid='true'] {
-  border-color: var(--red-300);
-}
-
-/* Native <select> arrows sit flush against the edge and ignore padding, so
-   draw our own (same chevron as the filter pills). The 16px image has 4px of
-   internal margin, so `right 12px` puts the visible chevron 16px from the
-   edge – matching the text's left padding. */
-select.text-field {
-  appearance: none;
-  padding-right: 48px;
-  background-image: url('/images/chevron-down.svg');
-  background-repeat: no-repeat;
-  background-position: right 12px center;
-}
+/* Text boxes, text areas and dropdowns are the <TextField> component
+   (src/components/TextField.tsx), not a class here. Their styles live in
+   TextField.module.css. */
 
 .checkbox {
   appearance: none;
@@ -1218,18 +1184,8 @@ select.text-field {
 
 /* tablet and smaller */
 @media (max-width: 991px) {
-  body {
-    letter-spacing: -0.3px;
-    font-size: 15px;
-    line-height: 165%;
-  }
-
-  /* iPhones zoom the page in on a focused box whose text is under 16px, so
-     typed text stays at 16px here while body text drops to 15px. */
-  .text-field {
-    font-size: 16px;
-  }
-
+  /* Only headings change size here. Body text and the paragraph classes are the
+     same at every width. */
   h1 {
     letter-spacing: -3.36px;
     font-size: 56px;
@@ -1245,28 +1201,6 @@ select.text-field {
     letter-spacing: -0.8px;
     font-size: 20px;
     line-height: 130%;
-  }
-
-  .paragraph-xs {
-    font-size: 11px;
-    line-height: 170%;
-  }
-
-  .paragraph-xs-bold {
-    font-size: 11px;
-    line-height: 170%;
-  }
-
-  .paragraph-small {
-    letter-spacing: -0.2px;
-    font-size: 13px;
-    line-height: 167.5%;
-  }
-
-  .paragraph-small-bold {
-    letter-spacing: -0.2px;
-    font-size: 13px;
-    line-height: 167.5%;
   }
 
   /* Add horizontal margins for tablet */

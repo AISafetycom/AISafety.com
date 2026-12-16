@@ -18,6 +18,7 @@ import {
 } from '@/lib/newsletter-signup'
 import styles from './NewsletterChooser.module.css'
 import Button from '@/components/Button'
+import TextField from '@/components/TextField'
 
 /** The newsletters on /newsletter, for a visitor to tick and sign up to, or
  *  (from the "Manage subscriptions" link in an issue) for a reader to see
@@ -287,7 +288,6 @@ function SignupForm({ newsletters }: { newsletters: Newsletter[] }) {
   const [state, setState] = useState<'idle' | 'sending' | 'done'>('idle')
   const [error, setError] = useState('')
   const [done, setDone] = useState('')
-  const statusId = useId()
   const sending = state === 'sending'
   const nameOf = (key: string) =>
     newsletters.find(n => n.key === key)?.name ?? key
@@ -386,39 +386,33 @@ function SignupForm({ newsletters }: { newsletters: Newsletter[] }) {
         }}
       />
       {state !== 'done' && (
-        <div className="flex items-center gap-16px padding-top-32px">
-          <input
+        <div className="flex items-start gap-16px padding-top-32px">
+          <TextField
             type="email"
             name="email"
             required
             autoComplete="email"
-            className="text-field"
+            className={styles.email}
             placeholder="Your email"
             aria-label="Your email"
             value={email}
             onChange={e => setEmail(e.target.value)}
-            aria-invalid={error ? true : undefined}
-            aria-describedby={error ? statusId : undefined}
+            error={error}
           />
-          <Button type="submit" disabled={sending}>
-            {sending ? 'Subscribing' : 'Subscribe'}
-          </Button>
+          <div className={`flex items-center ${styles.submit}`}>
+            <Button type="submit" disabled={sending}>
+              {sending ? 'Subscribing' : 'Subscribe'}
+            </Button>
+          </div>
         </div>
       )}
       {/* Always rendered, so screen readers announce what lands in it. */}
       <div
-        id={statusId}
         role="status"
         aria-live="polite"
-        className={
-          state === 'done'
-            ? 'color-teal-300 padding-top-32px'
-            : error
-              ? 'paragraph-xs color-red-300 padding-top-8px'
-              : ''
-        }
+        className={state === 'done' ? 'color-teal-300 padding-top-32px' : ''}
       >
-        {state === 'done' ? done : error}
+        {state === 'done' && done}
       </div>
       {/* Honeypot, as in the signup boxes: off-screen, hidden from screen
           readers, out of the tab order, with a name no browser fills in. */}

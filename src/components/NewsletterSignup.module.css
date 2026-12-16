@@ -24,50 +24,6 @@
   line-height: 24px;
 }
 
-.field {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  height: fit-content;
-  padding: 4px;
-  border: 1px solid transparent;
-  border-radius: 999px;
-  background-color: color-mix(in srgb, var(--teal-400) 20%, transparent);
-  cursor: text;
-}
-
-.field:focus-within {
-  border-color: color-mix(in srgb, var(--teal-400) 60%, transparent);
-}
-
-.input {
-  flex: 1 1 auto;
-  align-self: stretch;
-  min-width: 0;
-  /* With the field's own 4px, keeps the text 16px from the pill edge. */
-  padding-left: 12px;
-  border: none;
-  outline: none;
-  background-color: transparent;
-  color: var(--white);
-}
-
-.input:-webkit-autofill,
-.input:-webkit-autofill:hover,
-.input:-webkit-autofill:focus {
-  -webkit-text-fill-color: var(--white);
-  caret-color: var(--white);
-  transition: background-color 9999s ease-in-out 0s;
-}
-
-/* Shape and colors come from <Button>; this only keeps it from shrinking. */
-.submit {
-  flex: none;
-}
-
 /* Honeypot field: moved off-screen rather than display:none so naive bots
    still "see" and fill it. */
 .trap {

@@ -18,6 +18,17 @@
   border-bottom: 1px solid var(--teal-800);
 }
 
+/* The email field takes the room the Subscribe button leaves. */
+.email {
+  flex: 1;
+}
+
+/* As tall as the email field, so the button stays level with it on mobile,
+   where the button is shorter, and when an error shows under the field. */
+.submit {
+  height: 48px;
+}
+
 /* Honeypot field: moved off-screen rather than display:none so naive bots
    still "see" and fill it (as in NewsletterSignup.module.css). */
 .trap {

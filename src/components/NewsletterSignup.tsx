@@ -1,7 +1,7 @@
 'use client'
 
-import { useId, useState } from 'react'
-import Button from '@/components/Button'
+import { useState } from 'react'
+import TextField from '@/components/TextField'
 import {
   trackNewsletterSignup,
   trackNewsletterSignupError,
@@ -72,7 +72,6 @@ function ActiveCampaignSignup({
   const [already, setAlready] = useState(false)
   // Set when the reader still has to press the button in the email.
   const [confirm, setConfirm] = useState(false)
-  const statusId = useId()
   const sending = state === 'sending'
 
   async function handleSubmit(e: React.FormEvent) {
@@ -133,14 +132,6 @@ function ActiveCampaignSignup({
     }
   }
 
-  const status =
-    state === 'done' ? (already ? ALREADY : confirm ? CONFIRM : SUCCESS) : error
-  const statusStyle =
-    state === 'done'
-      ? 'paragraph-small color-teal-300'
-      : error
-        ? 'paragraph-xs color-red-300 padding-top-8px'
-        : ''
   return (
     <form
       className={`width-4-col ${styles.card}`}
@@ -150,43 +141,35 @@ function ActiveCampaignSignup({
       <p className={`paragraph-small ${styles.heading}`}>{heading}</p>
       <div>
         {state !== 'done' && (
-          // A label so clicks anywhere on the pill focus the input.
-          <label className={styles.field}>
-            <input
-              type="email"
-              name="email"
-              required
-              autoComplete="email"
-              className={`paragraph-small ${styles.input}`}
-              placeholder="Your email"
-              value={email}
-              onChange={e => setEmail(e.target.value)}
-              aria-invalid={error ? true : undefined}
-              aria-describedby={error ? statusId : undefined}
-            />
-            {/* A loading circle while the signup is on its way, so a
-                press of Enter visibly did something (Bryce, 8 Oct 2026).
-                handleSubmit ignores repeat presses while it sends. */}
-            <Button
-              type="submit"
-              size="small"
-              icon="/images/icons/arrow-right-large.svg"
-              iconPosition="only"
-              loading={sending}
-              aria-label={sending ? 'Subscribing' : 'Subscribe'}
-              className={`drop-shadow ${styles.submit}`}
-            />
-          </label>
+          <TextField
+            type="email"
+            name="email"
+            required
+            autoComplete="email"
+            aria-label="Your email"
+            placeholder="Your email"
+            value={email}
+            onChange={e => setEmail(e.target.value)}
+            error={error}
+            // A loading circle while the signup is on its way, so a press of
+            // Enter visibly did something (Bryce, 8 Oct 2026). handleSubmit
+            // ignores repeat presses while it sends.
+            button={{
+              label: sending ? 'Subscribing' : 'Subscribe',
+              type: 'submit',
+              loading: sending,
+            }}
+          />
         )}
-        {/* Always rendered, so screen readers announce what lands in it:
-            the error under the pill, or the success line in its place. */}
+        {/* Always rendered, so screen readers announce the success line when
+            it lands here, in the field's place. */}
         <div
-          id={statusId}
           role="status"
           aria-live="polite"
-          className={`${styles.status} ${statusStyle}`.trim()}
+          className={`paragraph-small color-teal-300 ${styles.status}`}
         >
-          {status}
+          {state === 'done' &&
+            (already ? ALREADY : confirm ? CONFIRM : SUCCESS)}
         </div>
       </div>
       {/* Honeypot: off-screen, hidden from screen readers, and out of the

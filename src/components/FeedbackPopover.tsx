@@ -376,6 +376,7 @@ function FeedbackForm({
         {askResource && (
           <TextField
             as="select"
+            variant="teal-alt"
             label="Which page is it on?"
             options={RESOURCE_CHOICES}
             placeholder="Choose a page"
@@ -388,6 +389,7 @@ function FeedbackForm({
 
         {askListing && (
           <TextField
+            variant="teal-alt"
             label="Which listing?"
             placeholder="Start typing its name"
             suggestions={suggestions}
@@ -410,6 +412,7 @@ function FeedbackForm({
 
         <TextField
           as="textarea"
+          variant="teal-alt"
           label={
             correction
               ? "What's wrong?"
@@ -425,6 +428,7 @@ function FeedbackForm({
         />
 
         <TextField
+          variant="teal-alt"
           type="email"
           label="Your email"
           // Optional on every form, but a message to the team wants a reply,

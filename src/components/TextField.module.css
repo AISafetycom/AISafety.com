@@ -1,24 +1,206 @@
-/* <TextField> — a label, the global .text-field box (its error border
-   included), and an error message. Only what .text-field doesn't already do
-   lives here. */
+/* <TextField> — the look of a text box, text area or dropdown. Its text type,
+   fill, border and side padding are global utility classes, put on it in
+   TextField.tsx; everything else is here. Values follow the Figma "Text inputs
+   / Pill" and "Text area" component sets (nodes 11770:14375 and
+   11789:15317). */
 
-/* A text area starts at about two lines and grows with its text (the
-   height is set in TextField.tsx as it's typed in). */
+/* Holds the box, and the suggestions that hang under it. */
+.control {
+  position: relative;
+}
+
+/* The box: a <select> or <textarea> itself, or the row around an <input>
+   with its icon and button. Fill and border: .border-plus-fill. */
+.box {
+  width: 100%;
+  /* As tall as the default <Button> on desktop, so the two line up side by
+     side. */
+  height: 48px;
+  border-radius: 24px;
+  /* The ring around the box (hover, focus, error, success). */
+  outline: 2px solid transparent;
+  outline-offset: 0;
+  transition:
+    background-color var(--hover-transition),
+    outline-color var(--hover-transition);
+}
+
+.small {
+  height: 40px;
+}
+
+.tealAlt {
+  background-color: var(--teal-800);
+  border-color: var(--teal-750);
+}
+/* Lighter than the usual --teal-grey-500, which is hard to read on this fill
+   (contrast 2.7 against 3.9). In Figma the teal alt text area has this color
+   and the teal alt text input still has the usual one. */
+.tealAlt::placeholder,
+.tealAlt .input::placeholder {
+  color: var(--teal-grey-400);
+}
+
+/* A browser's own dropdown arrow sits flush against the edge and ignores
+   padding, so draw our own (the filter pills' chevron). The 16px image has 4px
+   of its own margin, so 12px puts the chevron 16px from the edge, as the text
+   is on the left. */
+.select {
+  appearance: none;
+  padding: 0 40px 0 16px;
+  background-image: url('/images/chevron-down.svg');
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+}
+
+/* States. Error and success come last, so their ring stays while the box is
+   hovered or being fixed. */
+.box:focus,
+.box:has(.input:focus) {
+  outline: 2px solid color-mix(in srgb, var(--teal-400) 60%, transparent);
+}
+/* Only where there is a mouse: on a touch screen the hover ring would stay on
+   after a tap, as if the box still had the focus. */
+@media (hover: hover) {
+  .box:hover {
+    outline: 2px solid color-mix(in srgb, var(--teal-400) 60%, transparent);
+  }
+}
+.box:focus,
+.box:has(.input:focus) {
+  background-color: var(--teal-900);
+}
+.error,
+.error:hover,
+.error:focus,
+.error:has(.input:focus) {
+  outline: 2px solid color-mix(in srgb, var(--red-300) 60%, transparent);
+}
+.success,
+.success:hover,
+.success:focus,
+.success:has(.input:focus) {
+  outline: 2px solid color-mix(in srgb, var(--green-300) 60%, transparent);
+}
+
+/* No hover ring, pointer or tooltip on a disabled field. */
+.disabled {
+  pointer-events: none;
+}
+
+/* The row around an <input>. A click anywhere in it lands in the input
+   (InputBox in TextField.tsx). */
+.row {
+  cursor: text;
+}
+
+/* Room for a button at the right end, 2px in from the box's edge: its 1px
+   border and this 1px. */
+.snugEnd {
+  /* style-check: allow spacing (2px in from the edge with the 1px border, Melissa, 15 December 2026) */
+  padding: 1px 1px 1px 16px;
+}
+
+/* The <input> in the row: no look of its own, the row has it. */
+.input {
+  flex: 1;
+  align-self: stretch;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background-color: transparent;
+  color: inherit;
+}
+
+/* Chrome and Safari paint a filled-in email pale blue; keep the box's own
+   colors, as the newsletter signup box does. */
+.input:-webkit-autofill,
+.input:-webkit-autofill:hover,
+.input:-webkit-autofill:focus {
+  -webkit-text-fill-color: var(--white);
+  caret-color: var(--white);
+  transition: background-color 9999s ease-in-out 0s;
+}
+
+/* Tags: the box grows with the rows they fill, and the text box moves to a row
+   of its own once there's little room left beside them. */
+.tagged {
+  height: auto;
+}
+
+/* As tall as the inside of a one-row box. */
+.tags,
+.firstRow {
+  min-height: 46px;
+}
+
+.tags {
+  flex: 1;
+  min-width: 0;
+}
+
+.tags .input {
+  min-width: 160px;
+  min-height: 32px;
+}
+
+.tag {
+  border-radius: 100px;
+  white-space: nowrap;
+}
+
+/* A one-line text area with actions: it grows with its text up to 120px, then
+   scrolls, and the actions stay level with the last line. */
+.withActions {
+  height: auto;
+}
+
+.oneLine {
+  align-self: center;
+  max-height: 120px;
+  resize: none;
+  overflow-y: auto;
+}
+
+/* The hint stays on one line. Where the box is too narrow for it, it is cut
+   short instead of wrapping onto a second line that the box's edge would slice
+   through. */
+.oneLine::placeholder {
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+/* As tall as a button in a text box, so a <Button size="fill"> here matches
+   it. */
+.actions {
+  flex: none;
+  height: 44px;
+}
+
+/* A text area starts 192px tall and grows with its text (the height is set
+   in TextField.tsx as it's typed in). */
 .textarea {
   height: auto;
-  min-height: 80px;
+  min-height: 192px;
   padding: 16px;
+  border-radius: 16px;
   resize: vertical;
   overflow-y: hidden;
+}
+
+/* One text line tall, so the icon centers on a message's first line. */
+.messageIcon {
+  height: 1lh;
+}
+
+/* Stays on one line beside a long helper text. */
+.count {
+  white-space: nowrap;
 }
 
 /* A text box with suggestions: the list hangs under the box, as the
    /events "Find events near you" list does, on the shared surface
    (.border-plus-fill) with its shadow (.drop-shadow-dark). */
-.combo {
-  position: relative;
-}
-
 .suggestions {
   position: absolute;
   top: calc(100% + 8px);
