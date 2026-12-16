@@ -1,12 +1,14 @@
 import Button from '@/components/Button'
 import Icon from '@/components/Icon'
+import { TAG_COLOR_CLASS, type TagColor } from '@/lib/tag-colors'
 import styles from './Tag.module.css'
 
 /* A small colored label, such as a listing's type, built from the Figma "tag"
    component set (file xQcFkuYX4dACj17xRVfDYD, node 11852:17326):
 
      color  → color         orange | pink | green | blue | purple | yellow |
-                            teal | grey | white | clear
+                            teal | grey | white | clear, and cornflower (not
+                            in Figma), for the Protest event type
      icon   → iconPosition  none | left (Figma: preceding) |
                             right (Figma: trailing)
 
@@ -14,23 +16,6 @@ import styles from './Tag.module.css'
    is always the × that removes the tag: a clear <Button> in the tag's color,
    which calls onRemove. The rest of the tag isn't clickable. For a pill that
    goes somewhere, use <Pill>. */
-
-const COLOR_CLASS = {
-  orange: 'color-orange-300',
-  pink: 'color-pink-300',
-  green: 'color-green-300',
-  blue: 'color-blue-300',
-  purple: 'color-purple-300',
-  yellow: 'color-yellow-300',
-  teal: 'color-teal-400',
-  grey: 'color-teal-grey-300',
-  white: 'color-white',
-  clear: 'color-teal-grey-300',
-} as const
-
-export type TagColor = keyof typeof COLOR_CLASS
-
-export const TAG_COLORS = Object.keys(COLOR_CLASS) as TagColor[]
 
 export type TagProps = {
   /** The label. Also names the × for screen readers ("Remove Berlin"). */
@@ -73,7 +58,7 @@ export default function Tag({
 }: TagProps) {
   return (
     <span
-      className={`inline-flex items-center padding-left-8px paragraph-xs-bold ${COLOR_CLASS[color]} ${styles.tag} ${color === 'clear' ? styles.clear : ''} ${iconPosition === 'right' ? styles.removable : 'gap-4px padding-right-8px'} ${className}`}
+      className={`inline-flex items-center padding-left-8px paragraph-xs-bold ${TAG_COLOR_CLASS[color]} ${styles.tag} ${color === 'clear' ? styles.clear : ''} ${iconPosition === 'right' ? styles.removable : 'gap-4px padding-right-8px'} ${className}`}
     >
       {iconPosition === 'left' && (
         <Icon
@@ -91,6 +76,8 @@ export default function Tag({
           iconPosition="only"
           aria-label={`Remove ${children}`}
           tooltip="Remove"
+          // Leaves the cursor where it is, such as in the text box beside it.
+          onMouseDown={e => e.preventDefault()}
           onClick={onRemove}
           disabled={disabled}
         />

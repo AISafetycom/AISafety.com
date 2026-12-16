@@ -201,7 +201,7 @@ describe('siteFields', () => {
       name: ' DISPATCH  – AI Safety Comms Fellowship',
       description: '',
       logo: null,
-      pills: [],
+      tags: [],
       titleMeta: [
         { icon: '/images/icons/computer.svg', label: null, value: 'Online' },
         { icon: '/images/icons/calendar.svg', label: null, value: '' },
@@ -279,7 +279,7 @@ describe('compareCard', () => {
       name: 'Test Bench #1 – AI Safety Build Club',
       description: 'Short hands-on demo.',
       logo: null,
-      pills: [],
+      tags: [],
       titleMeta: [
         { icon: '/images/icons/pin.svg', label: null, value: 'Paris, France' },
         {

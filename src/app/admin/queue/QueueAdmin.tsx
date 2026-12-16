@@ -216,6 +216,7 @@ import { STATUS_ICONS as MAP_STATUS_ICONS } from '@/app/map/card'
 import { APPLICATIONS_ICONS as ADVISOR_APPLICATIONS_ICONS } from '@/app/advisors/card'
 import { trainingTypeColor } from '@/lib/training-types'
 import { eventTypeColor } from '@/lib/event-types'
+import { TAG_COLOR_CLASS } from '@/lib/tag-colors'
 import SitePreview, {
   forgetPreviews,
   prefetchPreview,
@@ -13323,7 +13324,7 @@ function typePills(
           className={styles.typePill}
           style={
             {
-              '--pill': `var(--${color(t).replace(/^color-/, '')})`,
+              '--pill': `var(--${TAG_COLOR_CLASS[color(t)].replace(/^color-/, '')})`,
             } as React.CSSProperties
           }
         >

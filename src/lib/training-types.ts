@@ -1,3 +1,5 @@
+import type { TagColor } from './tag-colors'
+
 export const TRAINING_TYPES = [
   'Fellowship',
   'Course',
@@ -8,16 +10,16 @@ export const TRAINING_TYPES = [
 
 export type TrainingType = (typeof TRAINING_TYPES)[number]
 
-const TRAINING_TYPE_COLOR: Record<string, string> = {
-  Fellowship: 'color-orange-300',
-  Bootcamp: 'color-pink-300',
-  Course: 'color-green-300',
-  'Immersive workshop': 'color-blue-300',
-  Other: 'color-teal-grey-300',
+const TRAINING_TYPE_COLOR: Record<string, TagColor> = {
+  Fellowship: 'orange',
+  Bootcamp: 'pink',
+  Course: 'green',
+  'Immersive workshop': 'blue',
+  Other: 'grey',
 }
 
-export function trainingTypeColor(type: string): string {
-  return TRAINING_TYPE_COLOR[type] ?? 'color-teal-400'
+export function trainingTypeColor(type: string): TagColor {
+  return TRAINING_TYPE_COLOR[type] ?? 'teal'
 }
 
 export const ENTRY_BARS = ['Low', 'Mid', 'High'] as const

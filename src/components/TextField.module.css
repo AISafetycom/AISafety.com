@@ -141,12 +141,7 @@
 
 .tags .input {
   min-width: 160px;
-  min-height: 32px;
-}
-
-.tag {
-  border-radius: 100px;
-  white-space: nowrap;
+  min-height: 24px;
 }
 
 /* A one-line text area with actions: it grows with its text up to 120px, then

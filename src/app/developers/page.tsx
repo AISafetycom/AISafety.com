@@ -1,6 +1,7 @@
 import type { Metadata } from 'next'
 import Button from '@/components/Button'
 import PageHeader from '@/components/PageHeader'
+import Tag from '@/components/Tag'
 import { ENDPOINTS } from '@/lib/api/registry'
 import {
   DATA_LICENSE,
@@ -136,9 +137,9 @@ export default function DevelopersPage() {
               {endpoint.filterFields.length > 0 && (
                 <span className={styles.tags}>
                   {endpoint.filterFields.map(field => (
-                    <span key={field} className={styles.tag}>
+                    <Tag key={field} color="clear">
                       {field}
-                    </span>
+                    </Tag>
                   ))}
                 </span>
               )}

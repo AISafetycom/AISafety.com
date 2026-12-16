@@ -1,8 +1,10 @@
 import Image from 'next/image'
 import Icon from './Icon'
 import CardLogo from './CardLogo'
+import Tag from './Tag'
 import TrackedLink from './TrackedLink'
 import type { ListingCardMeta } from './ListingCard'
+import { TAG_COLOR_CLASS, type TagColor } from '@/lib/tag-colors'
 import styles from './FeaturedCard.module.css'
 
 interface FeaturedCardProps {
@@ -22,7 +24,9 @@ interface FeaturedCardProps {
   count: number
   /** Extra classes for the card root (e.g. a width utility). */
   className?: string
-  accentClass?: string
+  /** Colors the tagline's tag and the bookmark, e.g. by the event's type.
+   *  Without it the tag is clear. */
+  accent?: TagColor
   /** Airtable record id of the featured listing, recorded with the click so it
    *  can be joined back to the source record. */
   trackingId?: string
@@ -68,7 +72,7 @@ export default function FeaturedCard({
   index,
   count,
   className,
-  accentClass,
+  accent,
   trackingId,
   trackingPosition,
   trackingSource,
@@ -96,9 +100,9 @@ export default function FeaturedCard({
       // (ListingCard carries it as its element id).
       data-listing-id={trackingId}
     >
-      {accentClass ? (
+      {accent ? (
         <span
-          className={`${styles.bookmark} ${styles.bookmarkAccent} ${accentClass}`}
+          className={`${styles.bookmark} ${styles.bookmarkAccent} ${TAG_COLOR_CLASS[accent]}`}
           aria-hidden="true"
         />
       ) : (
@@ -150,14 +154,11 @@ export default function FeaturedCard({
 
       {/* After the title in the page source, so a screen reader reads the
           title first; CSS order puts the tagline back at the top. */}
-      <span
-        className={`${styles.pill} ${accentClass ? styles.pillAccent : ''} paragraph-xs-bold ${accentClass ?? 'color-teal-grey-300'} inline-flex items-center gap-8px padding-left-8px padding-right-8px`}
-      >
-        <span
-          className={`${styles.dot} ${accentClass ? styles.dotAccent : 'bg-teal-300'}`}
-        />
-        {tagline}
-      </span>
+      <div className={`flex ${styles.tagline}`}>
+        <Tag color={accent ?? 'clear'} iconPosition="left">
+          {tagline}
+        </Tag>
+      </div>
 
       <p className="color-white padding-bottom-24px">{description}</p>
 

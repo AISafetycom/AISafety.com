@@ -1,7 +1,8 @@
 'use client'
 
 import { useState } from 'react'
-import Tag, { TAG_COLORS, type TagColor } from '@/components/Tag'
+import Tag from '@/components/Tag'
+import { TAG_COLORS, type TagColor } from '@/lib/tag-colors'
 
 /* <Tag> in every color, with each icon position, for the /design-system page.
    A client component because the × removes its tag (reload to bring it back). */

@@ -423,9 +423,7 @@ export default function EventsClient({ events }: EventsClientProps) {
               name={event.name}
               description={event.description}
               logo={event.logo}
-              accentClass={
-                event.type[0] ? eventTypeColor(event.type[0]) : undefined
-              }
+              accent={event.type[0] ? eventTypeColor(event.type[0]) : undefined}
               titleMeta={titleMetaFor(event)}
               meta={bottomMetaFor(event)}
               trackingPage="Events"
