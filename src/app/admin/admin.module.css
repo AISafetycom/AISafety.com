@@ -1669,3 +1669,59 @@
   font-size: 13px;
   color: var(--teal-grey-300);
 }
+
+/* ─── Phones ──────────────────────────────────────────────────────────── */
+
+/* The top bar in one row: the tabs, which slide sideways when there are
+   more than fit, and Sign out. Its name, the link to the site and whose
+   session it is go, so the page below gets the screen. The condition is the Queue's (queue/phone.ts). */
+@media (max-width: 640px), (max-width: 900px) and (max-height: 500px) {
+  .adminWrap {
+    min-height: 100dvh;
+  }
+
+  .adminHeaderInner {
+    flex-wrap: nowrap;
+    gap: 8px;
+    padding: 8px 12px;
+  }
+
+  .adminNav {
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  /* Placed on the screen, under the bar: the sliding tabs would cut it
+     off. */
+  .adminNavMenuList {
+    position: fixed;
+    top: 54px;
+    left: 12px;
+    right: 12px;
+  }
+
+  .adminNavMenuItem {
+    padding: 12px;
+  }
+
+  .adminBrand,
+  .adminNavDivider,
+  .adminBackLink,
+  .adminSignedInAs {
+    display: none;
+  }
+
+  .adminNavLink {
+    padding: 8px 10px;
+  }
+
+  .adminLogoutButton {
+    padding: 8px 10px;
+  }
+
+  /* The Queue with an item open has its own bar, with Back. */
+  .adminWrap:has([data-phone='item']) .adminHeader {
+    display: none;
+  }
+}

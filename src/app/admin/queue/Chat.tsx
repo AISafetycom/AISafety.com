@@ -60,6 +60,7 @@ import {
 } from '@/lib/admin/queue-markdown'
 import styles from './queue.module.css'
 import { useDictation } from './useDictation'
+import { usePhone } from './phone'
 import {
   recordSite,
   sendRecording,
@@ -641,6 +642,8 @@ export default function Chat({
   const dragDepth = useRef(0)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const endRef = useRef<HTMLDivElement>(null)
+  const rowRef = useRef<HTMLDivElement>(null)
+  const phone = usePhone()
   // The page's current values, readable from inside stream handlers.
   const editsRef = useRef(edits)
   editsRef.current = edits
@@ -1082,6 +1085,19 @@ export default function Chat({
   useEffect(() => {
     const opening = messages !== null && !openedRef.current
     if (opening) openedRef.current = true
+    if (phone) {
+      // There the panel is part of the page, which scrolls as one: opening
+      // an item leaves it at its top, and the page follows an answer only
+      // while the box to type in is on screen or just under its foot.
+      const row = rowRef.current
+      const at = row?.getBoundingClientRect()
+      if (!opening && live && row && at) {
+        if (at.bottom > 0 && at.top < window.innerHeight + 240) {
+          row.scrollIntoView({ block: 'nearest' })
+        }
+      }
+      return
+    }
     if (!opening && !atFootRef.current) return
     const box = endRef.current?.closest<HTMLElement>('[data-chat-scroll]')
     if (!box) return
@@ -1093,6 +1109,7 @@ export default function Chat({
     }
     box.scrollTop = box.scrollHeight
     // Only the opening reads the item: a list refresh must not scroll.
+    // Nor does turning a phone on its side.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [messages, live, note, queued, held])
 
@@ -2085,7 +2102,7 @@ export default function Chat({
           Reply
         </button>
       )}
-      <div className={styles.chatInputRow}>
+      <div className={styles.chatInputRow} ref={rowRef}>
         {quote && (
           <div className={styles.chatQuoteChip}>
             <span className={styles.chatQuoteText}>

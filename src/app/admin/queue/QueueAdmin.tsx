@@ -231,6 +231,7 @@ import Chat, {
 import { parseInline } from '@/lib/admin/queue-markdown'
 import RejectReason, { type RejectReasonControl } from './RejectReason'
 import FieldPicker from './FieldPicker'
+import { usePhone, usePhonePane } from './phone'
 import FieldFlags, { type PictureHeld } from './FieldFlags'
 import {
   FLAG_VERDICTS,
@@ -240,6 +241,7 @@ import {
 } from '@/lib/admin/queue-field-flags'
 import type { FableChange } from '@/lib/admin/queue-fable'
 import Position, { forgetOrder, usePageOrder } from './Position'
+import LogoViewer, { OpensLarge } from './LogoViewer'
 import MapSpot, { forgetMap, MoveOthersContext, notePlaced } from './MapSpot'
 import { spotOf, wantsSpot, withSpot } from '@/lib/admin/queue-spot'
 import type { Spot } from '@/lib/admin/map-spot'
@@ -331,7 +333,8 @@ const REFRESH_MIN_GAP_MS = 5 * 1000
 // (11 Dec 2026). A decision made just as they suggested is a line above the
 // list instead, all of them under one Got it. What someone with full edit
 // sent back waits folded at the foot of their list ("With Rob") until it
-// comes back as a new suggestion.
+// comes back as a new suggestion. All of these list the open tab's kind
+// alone; what has come back on another tab is counted on that tab.
 type Section =
   | 'fromTeam'
   | 'answered'
@@ -1097,9 +1100,12 @@ function Picture({
   url,
   fallback,
   name,
+  label,
   onWhite = false,
   caption,
 }: PictureSide & {
+  /** Which one it is, over it in the large view (LogoViewer.tsx). */
+  label: string
   /** On white, as the picture shows on the site (showsOnWhite). */
   onWhite?: boolean
   /** Said under the picture in place of its file name and size. */
@@ -1133,23 +1139,25 @@ function Picture({
     <span className={styles.picture}>
       <span className={styles.pictureFrame}>
         {src ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            key={src}
-            className={`${styles.pictureImg} ${onWhite ? styles.pictureOnWhite : ''}`}
-            src={src}
-            alt=""
-            onLoad={e => {
-              const el = e.currentTarget
-              if (el.naturalWidth) {
-                setDims({ w: el.naturalWidth, h: el.naturalHeight })
-              }
-            }}
-            onError={() => {
-              setBytes(null)
-              setFailed(prev => [...prev, src])
-            }}
-          />
+          <OpensLarge label={label} name={name} onWhite={onWhite}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              key={src}
+              className={`${styles.pictureImg} ${onWhite ? styles.pictureOnWhite : ''}`}
+              src={src}
+              alt=""
+              onLoad={e => {
+                const el = e.currentTarget
+                if (el.naturalWidth) {
+                  setDims({ w: el.naturalWidth, h: el.naturalHeight })
+                }
+              }}
+              onError={() => {
+                setBytes(null)
+                setFailed(prev => [...prev, src])
+              }}
+            />
+          </OpensLarge>
         ) : (
           <span className={`${styles.pictureImg} ${styles.pictureEmpty}`} />
         )}
@@ -1223,6 +1231,7 @@ function OriginalColors({
         url={file.url}
         fallback={null}
         name={file.filename}
+        label={ORIGINAL_COLORS}
         onWhite={onWhite}
         caption={ORIGINAL_COLORS}
       />
@@ -2631,9 +2640,11 @@ export default function QueueAdmin({
     <MeContext.Provider value={me}>
       <TeamContext.Provider value={teammates}>
         <ModeContext.Provider value={mode}>
-          <MoveOthersContext.Provider value={canEdit && canMoveMap}>
-            <QueueInbox canEdit={canEdit} mode={mode} me={me} />
-          </MoveOthersContext.Provider>
+          <LogoViewer>
+            <MoveOthersContext.Provider value={canEdit && canMoveMap}>
+              <QueueInbox canEdit={canEdit} mode={mode} me={me} />
+            </MoveOthersContext.Provider>
+          </LogoViewer>
         </ModeContext.Provider>
       </TeamContext.Provider>
     </MeContext.Provider>
@@ -2957,6 +2968,14 @@ function QueueInbox({
   // A decision opened from Done today: the item itself in place of the
   // list, with a way back (Bryce, 4 Oct 2026).
   const [doneOpen, setDoneOpen] = useState(false)
+  // On a phone the list and the item take turns on screen (phone.ts). Back
+  // at the list, the open items are in focus again, not Done today.
+  const { phone, listOnly, openPane, closePane } = usePhonePane(
+    useCallback(() => {
+      setShowDone(false)
+      setDoneOpen(false)
+    }, [])
+  )
   // Items whose chat shows Fable changed the listing: read it live, so the
   // changed fields can show its pictures and skip computed fields.
   const [fableIds, setFableIds] = useState<Record<string, true>>({})
@@ -3033,7 +3052,8 @@ function QueueInbox({
       window.removeEventListener('resize', fit)
       ro?.disconnect()
     }
-  }, [])
+    // A phone hides the header while an item is open: measured again then.
+  }, [listOnly])
 
   useEffect(() => {
     try {
@@ -3291,6 +3311,7 @@ function QueueInbox({
       return
     }
     setSelectedId(id)
+    openPane(true)
     if (!isOpen(hit)) {
       // Opened among the decisions, as a click on it there would (a rule's
       // "Open … in the Queue" button, 11 Dec 2026: the item itself, not
@@ -3307,7 +3328,7 @@ function QueueInbox({
     }
     // The focus-keeping effect below runs in this same pass, before the
     // selection above has landed; it clears the ref and stands aside.
-  }, [items])
+  }, [items, openPane])
 
   useEffect(() => {
     const onHash = () => {
@@ -3328,7 +3349,8 @@ function QueueInbox({
   // the list must not fill the back button.
   useEffect(() => {
     if (!items) return
-    const want = selectedId && !showDone ? `#${selectedId}` : ''
+    // On a phone's list no item is open, so a reload stays on the list.
+    const want = selectedId && !showDone && !listOnly ? `#${selectedId}` : ''
     if (window.location.hash === want) return
     if (!want && !window.location.hash) return
     window.history.replaceState(
@@ -3336,7 +3358,7 @@ function QueueInbox({
       '',
       window.location.pathname + window.location.search + want
     )
-  }, [items, selectedId, showDone])
+  }, [items, selectedId, showDone, listOnly])
 
   useEffect(() => {
     if (!agent) {
@@ -3484,9 +3506,11 @@ function QueueInbox({
 
   // The open item's replies are in front of Bryce: seen. So are those of a
   // decision opened from Done today, which otherwise would stay among its
-  // Fable chats after he had read them there.
+  // Fable chats after he had read them there. On a phone's list the item in
+  // focus is not on screen, so its replies are still unread.
   const openId =
     selectedId &&
+    !listOnly &&
     (!showDone || (doneOpen && selected !== null && !isOpen(selected)))
       ? selectedId
       : null
@@ -3705,6 +3729,13 @@ function QueueInbox({
       changes: 0,
       rules: 0,
     }
+    // How many of each kind came back from Bryce, for the switch: a
+    // decision among them is in no other count.
+    const answeredPerKind: Record<Kind, number> = {
+      additions: 0,
+      changes: 0,
+      rules: 0,
+    }
     // Each tab's waiting and done-today counts for the progress bar, which
     // shows the open tab only and ignores the search.
     const openPerKind: Record<Kind, number> = {
@@ -3787,10 +3818,11 @@ function QueueInbox({
         // (Bryce, 8 Dec 2026: "The from Rob section is getting a bit
         // hectic now that Rob is doing a bunch of stuff"). Until then it
         // listed every kind on every tab.
-        // What he sent back is per tab the same way.
+        // What he sent back is per tab the same way, and so are Rob's own
+        // "From Bryce" and "With Bryce" (Rob, 16 Dec 2026).
         const k = kindOf(item)
-        if ((placed !== 'fromTeam' && placed !== 'withTeam') || k === kind)
-          groups[placed].push(item)
+        if (k === kind) groups[placed].push(item)
+        if (placed === 'answered') answeredPerKind[k]++
         if (placed === 'withBryce' || placed === 'withTeam' || !isOpen(item))
           continue
         // Theirs to do: in the counts, and urgent first in its section.
@@ -3808,7 +3840,7 @@ function QueueInbox({
           urgencies.set(item.id, urgency)
           // On another tab nothing else shows it can't wait, so it is in
           // its own tab's urgent count on the switch.
-          if (placed === 'fromTeam') urgentPerKind[k]++
+          if (placed === 'fromTeam' || placed === 'answered') urgentPerKind[k]++
         }
         continue
       }
@@ -4060,6 +4092,7 @@ function QueueInbox({
       openPerKind,
       donePerKind,
       urgentPerKind,
+      answeredPerKind,
       urgencies,
     }
   }, [
@@ -5637,9 +5670,10 @@ function QueueInbox({
     (m: ListingMatch) => {
       setPicked({ record: m.record, query })
       setListingOpenFor(m.record)
+      openPane()
       if (detailRef.current) detailRef.current.scrollTop = 0
     },
-    [query]
+    [query, openPane]
   )
 
   /** Open a decision from the search's Earlier group: into the list the
@@ -5651,9 +5685,19 @@ function QueueInbox({
         prev && !prev.some(i => i.id === item.id) ? [...prev, item] : prev
       )
       showDecided(item.id)
+      openPane()
     },
-    [showDecided]
+    [showDecided, openPane]
   )
+
+  /** A tap on something to read: in focus, and on a phone in front. `select`
+   *  and `showDecided` alone leave a phone on its list (the search cleared, a
+   *  decision landing after he went back to the list). */
+  const pick = (item: QueueItem) => {
+    if (isOpen(item)) select(item.id)
+    else showDecided(item.id)
+    openPane()
+  }
 
   /** Open another item about the same listing, from a line of its history:
    *  one still waiting as the list opens it, a decision as the search's
@@ -6635,6 +6679,7 @@ function QueueInbox({
     setKind('rules')
     foldPage(`${sectionOf(item)}:${groupKeyOf(item)}`, false)
     select(item.id)
+    openPane()
   }
 
   // Undo pressed on a decision still on its way: undone the moment it lands.
@@ -7254,6 +7299,8 @@ function QueueInbox({
   // W, Q, A and R carry on from there.
   const toMatches = () => {
     searchRef.current?.blur()
+    // On a phone the keyboard goes and the matches stay, to pick one from.
+    if (phone) return
     const first = ordered.flat[0]
     if (first) select(first.id)
     else if (ordered.found.done[0]) showDecided(ordered.found.done[0].id)
@@ -7339,6 +7386,7 @@ function QueueInbox({
     const now = itemsRef.current?.find(i => i.id === id)
     if (now && !isOpen(now)) showDecided(now.id)
     else select(id)
+    openPane()
   }
   // The sections the list shows: those with something waiting, and
   // Requests on the additions and changes tabs even when it is empty.
@@ -7356,8 +7404,74 @@ function QueueInbox({
         ? withLabel(ordered.groups.withTeam.map(i => i.forBryce?.by ?? null))
         : SECTION_LABEL[section]
 
+  /** "3 done today": Done today in place of the item, or back to it. */
+  const toggleDone = () => {
+    setShowDone(v => !v)
+    setDoneOpen(false)
+    openPane()
+  }
+  // A phone's bar over an item: where it sits among the ones waiting, with
+  // an arrow each way in place of Tab and the arrow keys.
+  const walkAt =
+    pane === 'detail' && selected && isOpen(selected)
+      ? ordered.walk.findIndex(i => i.id === selected.id)
+      : -1
+
   return (
-    <div ref={rootRef} className={styles.queue}>
+    <div
+      ref={rootRef}
+      className={styles.queue}
+      data-phone={phone ? (listOnly ? 'list' : 'item') : undefined}
+    >
+      {phone && !listOnly && (
+        <div className={styles.phoneBar}>
+          <button className={styles.phoneBack} onClick={closePane}>
+            <Icon src={ICON.chevron} size={16} />
+            {searching
+              ? 'Search'
+              : (KINDS.find(k => k.key === kind)?.label ?? 'Queue')}
+          </button>
+          {/* Fable's verdict, whose panel comes after the fields on a phone:
+              a tap goes to it. */}
+          {pane === 'detail' && selected?.verdict && (
+            <button
+              className={`${styles.phoneVerdict} ${verdictClass(selected)}`}
+              title="Go to what Fable says"
+              onClick={() =>
+                detailRef.current
+                  ?.querySelector('[data-chat-scroll]')
+                  ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+              }
+            >
+              <Icon src={verdictIcon(selected)} size={12} />
+              {selected.verdict}
+            </button>
+          )}
+          {walkAt >= 0 && (
+            <>
+              <span className={styles.phoneAt}>
+                {walkAt + 1} of {ordered.walk.length}
+              </span>
+              <button
+                className={`${styles.phoneStep} ${styles.phonePrev}`}
+                aria-label="Previous item"
+                disabled={walkAt === 0}
+                onClick={() => move(-1)}
+              >
+                <Icon src={ICON.chevron} size={16} />
+              </button>
+              <button
+                className={styles.phoneStep}
+                aria-label="Next item"
+                disabled={walkAt === ordered.walk.length - 1}
+                onClick={() => move(1)}
+              >
+                <Icon src={ICON.chevron} size={16} />
+              </button>
+            </>
+          )}
+        </div>
+      )}
       <div className={styles.top}>
         <div className={styles.topLeft}>
           <h1 className={styles.h1}>Queue</h1>
@@ -7372,10 +7486,7 @@ function QueueInbox({
                 {' · '}
                 <button
                   className={`${styles.linkButton} ${showDone ? styles.linkButtonOn : ''}`}
-                  onClick={() => {
-                    setShowDone(v => !v)
-                    setDoneOpen(false)
-                  }}
+                  onClick={toggleDone}
                 >
                   {doneToday} done today
                   {/* A decision Fable is answering on, or has answered
@@ -7418,6 +7529,19 @@ function QueueInbox({
                     {ordered.urgentPerKind[k.key]}
                   </span>
                 )}
+                {/* Come back from Bryce on another tab: "From Bryce"
+                    lists them only there, so the count points the way. */}
+                {!searching &&
+                  kind !== k.key &&
+                  ordered.answeredPerKind[k.key] > 0 && (
+                    <span
+                      className={styles.segUrgent}
+                      title={`${ordered.answeredPerKind[k.key]} from ${CHECKER_NAME}`}
+                    >
+                      <Icon src={ICON.person} size={12} />
+                      {ordered.answeredPerKind[k.key]}
+                    </span>
+                  )}
                 {/* Fable at work on another tab: its "Fable chats"
                     items show only there, so the dot points the way. */}
                 {!searching && kind !== k.key && (
@@ -7449,7 +7573,7 @@ function QueueInbox({
             </span>
           )}
           <button
-            className={styles.ghost}
+            className={`${styles.ghost} ${styles.helpButton}`}
             onClick={() => setShowHelp(v => !v)}
             title="Keyboard shortcuts (?)"
           >
@@ -7552,10 +7676,7 @@ function QueueInbox({
                       {' · '}
                       <button
                         className={`${styles.linkButton} ${showDone ? styles.linkButtonOn : ''}`}
-                        onClick={() => {
-                          setShowDone(v => !v)
-                          setDoneOpen(false)
-                        }}
+                        onClick={toggleDone}
                       >
                         {ordered.found.done.length} done today <kbd>T</kbd>
                       </button>
@@ -7586,9 +7707,7 @@ function QueueInbox({
                   items={confirmed}
                   busy={clearing.busy}
                   error={clearing.error}
-                  onOpen={item =>
-                    isOpen(item) ? select(item.id) : showDecided(item.id)
-                  }
+                  onOpen={pick}
                   onGotIt={() => void clearConfirmed()}
                 />
               )}
@@ -7609,6 +7728,7 @@ function QueueInbox({
                     active={listingShown}
                     onClick={() => {
                       setListingOpenFor(foundListing.record)
+                      openPane()
                       if (detailRef.current) detailRef.current.scrollTop = 0
                     }}
                   />
@@ -7752,9 +7872,7 @@ function QueueInbox({
                           showKind
                           search={search}
                           hit={ordered.hits.get(item.id)}
-                          onClick={() =>
-                            decided ? showDecided(item.id) : select(item.id)
-                          }
+                          onClick={() => pick(item)}
                           onLogoError={() => logoDied(item)}
                         />
                       ))}
@@ -7812,7 +7930,7 @@ function QueueInbox({
                                     Boolean(draft(item.id).error)
                                   }
                                   fable={fableMarks[item.id]}
-                                  onClick={() => select(item.id)}
+                                  onClick={() => pick(item)}
                                   onLogoError={() => logoDied(item)}
                                 />
                               ))}
@@ -7870,7 +7988,7 @@ function QueueInbox({
                                         // on the row.
                                         showPage={false}
                                         bareRule={section === 'rules'}
-                                        onClick={() => select(item.id)}
+                                        onClick={() => pick(item)}
                                         onLogoError={() => logoDied(item)}
                                       />
                                     ))}
@@ -7910,11 +8028,7 @@ function QueueInbox({
                                   ? visitorsNote(item)
                                   : undefined
                               }
-                              onClick={() =>
-                                isOpen(item)
-                                  ? select(item.id)
-                                  : showDecided(item.id)
-                              }
+                              onClick={() => pick(item)}
                               onLogoError={() => logoDied(item)}
                             />
                           ))
@@ -8067,7 +8181,10 @@ function QueueInbox({
                 cheer={cheer?.kind === kind ? cheer.at : null}
                 onCheered={() => setCheer(null)}
                 onAgain={() => setCheer({ kind, id: '', at: Date.now() })}
-                onNext={chooseKind}
+                onNext={next => {
+                  chooseKind(next)
+                  closePane()
+                }}
               />
             ) : (
               <div className={styles.emptyDetail}>
@@ -8083,7 +8200,7 @@ function QueueInbox({
                         : listingMatches.length > 0
                           ? 'Nothing waiting matches the search. Listings that do are on the left.'
                           : 'Nothing waiting matches the search.'
-                  : 'Pick an item on the left.'}
+                  : 'Pick an item from the list.'}
               </div>
             )}
           </div>
@@ -10579,7 +10696,7 @@ function Detail({
   const noteTo = readOnly ? null : noteTarget(item, checkMode, teammates)
   const noteButton = noteTo ? (
     <button
-      className={styles.ghost}
+      className={`${styles.ghost} ${styles.inMore}`}
       disabled={d.busy}
       onClick={() => setAskingFor(item.id)}
       title={`Note for ${firstName(noteTo)}`}
@@ -10601,6 +10718,17 @@ function Detail({
   // would send can be read before picking one.
   const declineRef = useRef<HTMLElement>(null)
   const actionsRef = useRef<HTMLDivElement>(null)
+  const phone = usePhone()
+  // On a phone the bar holds the decision, and "More" the rest of it. It
+  // folds away again once something in it is pressed (a question's box
+  // opens at the top of the item, under it) and with the next item.
+  const [moreOpen, setMoreOpen] = useState(false)
+  const moreKey = `${item.id} ${askingFor} ${d.mode}`
+  const [moreWas, setMoreWas] = useState(moreKey)
+  if (moreWas !== moreKey) {
+    setMoreWas(moreKey)
+    setMoreOpen(false)
+  }
   const rejecting = d.mode === 'reject'
   // The panel beside the item stops above this bar, however tall the bar
   // is at rest: a teammate's has two rows, which hid the line under the
@@ -10615,7 +10743,10 @@ function Detail({
     const bar = actionsRef.current
     const box = bar?.parentElement
     if (!bar || !box || typeof ResizeObserver === 'undefined') return
+    // On a phone the toast sits above this bar, and is outside the item.
+    const page = bar.closest<HTMLElement>('[data-phone]')
     const measure = () => {
+      page?.style.setProperty('--q-bar-h', `${bar.offsetHeight}px`)
       if (rejectingRef.current) return
       box.style.setProperty('--q-actions-h', `${bar.offsetHeight}px`)
     }
@@ -10625,6 +10756,7 @@ function Detail({
     return () => {
       watch.disconnect()
       box.style.removeProperty('--q-actions-h')
+      page?.style.removeProperty('--q-bar-h')
     }
   }, [item.id])
   useEffect(() => {
@@ -12119,7 +12251,11 @@ function Detail({
                   )
                 }
                 return (
-                  <div key={c.field} className={styles.diffRow}>
+                  <div
+                    key={c.field}
+                    className={styles.diffRow}
+                    data-logo-set={c.field}
+                  >
                     <span className={styles.label}>
                       <FieldIcon
                         page={item.page}
@@ -12145,6 +12281,9 @@ function Detail({
                           <Picture
                             key={pic.url ?? ''}
                             {...pic}
+                            label={
+                              item.status === 'Applied' ? 'Before' : 'Current'
+                            }
                             onWhite={showsOnWhite(c.field)}
                           />
                         ) : (
@@ -12175,6 +12314,11 @@ function Detail({
                             <Picture
                               key={pic.url ?? ''}
                               {...pic}
+                              label={
+                                item.status === 'Applied'
+                                  ? 'After'
+                                  : 'Suggested'
+                              }
                               onWhite={showsOnWhite(c.field)}
                             />
                             {original && (
@@ -12497,14 +12641,16 @@ function Detail({
               originalOf={file =>
                 originalColorsOf(file, item.originalColors ?? [])
               }
-              renderPicture={(url, name, original) =>
-                original ? (
+              renderPicture={(url, name, which, onWhite) =>
+                which === 'original' ? (
                   <NotUsed>
                     <Picture
                       key={url ?? name ?? ''}
                       url={url}
                       fallback={null}
                       name={name}
+                      label={ORIGINAL_COLORS}
+                      onWhite={onWhite}
                       caption={ORIGINAL_COLORS}
                     />
                   </NotUsed>
@@ -12514,6 +12660,8 @@ function Detail({
                     url={url}
                     fallback={null}
                     name={name}
+                    label={which === 'current' ? 'Current' : 'Suggested'}
+                    onWhite={onWhite}
                   />
                 )
               }
@@ -12754,7 +12902,9 @@ function Detail({
           // without the cursor in it.
           <div key="why" className={`${styles.panel} ${motion.fade}`}>
             <input
-              autoFocus
+              // Optional, so on a phone the keyboard stays away until it is
+              // tapped: it would cover the buttons.
+              autoFocus={!phone}
               className={`${styles.input} ${styles.whyNote}`}
               value={d.note}
               disabled={d.busy}
@@ -12874,10 +13024,12 @@ function Detail({
             </div>
           </div>
         ) : (
-          <div className={styles.buttons}>
+          <div
+            className={`${styles.buttons} ${styles.decide} ${moreOpen ? styles.moreOpen : ''}`}
+          >
             {mode === 'suggest' && (
               <input
-                className={`${styles.input} ${styles.suggestNote}`}
+                className={`${styles.input} ${styles.suggestNote} ${styles.inMore}`}
                 value={d.note}
                 disabled={d.busy}
                 placeholder={`Note for ${CHECKER_NAME}, optional`}
@@ -12945,8 +13097,16 @@ function Detail({
                 Send back <kbd>B</kbd>
               </button>
             )}
+            {/* A phone only: the rest of the bar folds behind it. */}
             <button
-              className={styles.ghost}
+              className={`${styles.button} ${styles.moreButton}`}
+              aria-expanded={moreOpen}
+              onClick={() => setMoreOpen(on => !on)}
+            >
+              {moreOpen ? 'Less' : 'More'}
+            </button>
+            <button
+              className={`${styles.ghost} ${styles.inMore}`}
               disabled={d.busy}
               title="Out of the list for a week, then back for another look"
               onClick={() => act('later')}
@@ -12956,7 +13116,7 @@ function Detail({
             </button>
             {waitChoice(item) && (
               <button
-                className={styles.ghost}
+                className={`${styles.ghost} ${styles.inMore}`}
                 disabled={d.busy}
                 title={
                   waitChoice(item) === 'stop'
@@ -12973,7 +13133,7 @@ function Detail({
               </button>
             )}
             <button
-              className={styles.ghost}
+              className={`${styles.ghost} ${styles.inMore}`}
               disabled={d.busy}
               title="Gone for good, as if deleted in Airtable: no reply, nothing for Fable to learn, no Undo"
               onClick={() => setD({ mode: 'delete' })}
@@ -12981,7 +13141,7 @@ function Detail({
               <Icon src={ICON.trash} size={12} />
               {suggestLabel(mode, 'Delete')} <kbd>X</kbd>
             </button>
-            {askButton}
+            {askButton && <span className={styles.inMore}>{askButton}</span>}
             {noteButton}
             {replyHolds &&
               !recordWaits &&
@@ -13281,6 +13441,7 @@ function FableChangeRow({
       <Picture
         key={pic.url ?? ''}
         {...pic}
+        label={open ? 'After' : 'Before'}
         onWhite={showsOnWhite(change.field)}
       />
     ) : (
@@ -13288,7 +13449,7 @@ function FableChangeRow({
     )
   }
   return (
-    <div className={styles.diffRow}>
+    <div className={styles.diffRow} data-logo-set={change.field}>
       <span className={styles.label}>
         <FieldIcon
           page={page}
@@ -13349,7 +13510,10 @@ function LeftOutRow({
   const value = edit ?? change.to
   const to = pictureOf(value, null, { pictureField })
   return (
-    <div className={`${styles.diffRow} ${styles.leftOut}`}>
+    <div
+      className={`${styles.diffRow} ${styles.leftOut}`}
+      data-logo-set={change.field}
+    >
       <span className={styles.label}>
         <FieldIcon
           page={page}
@@ -13364,6 +13528,7 @@ function LeftOutRow({
           <Picture
             key={from.url ?? ''}
             {...from}
+            label="Current"
             onWhite={showsOnWhite(change.field)}
           />
         ) : (
@@ -13379,6 +13544,7 @@ function LeftOutRow({
             <Picture
               key={to.url ?? ''}
               {...to}
+              label="Suggested"
               onWhite={showsOnWhite(change.field)}
             />
           ) : (
@@ -13971,6 +14137,7 @@ function ImageSlot({
   return (
     <span
       className={`${styles.imageSlot} ${over ? styles.imageSlotOver : ''}`}
+      data-logo-set={field}
       title={
         canUpload ? 'Drop an image anywhere here to replace it' : undefined
       }
@@ -13985,17 +14152,23 @@ function ImageSlot({
               {deadThumbs.includes(src) ? (
                 <span className={`${styles.thumb} ${styles.thumbEmpty}`} />
               ) : (
-                <Image
-                  src={src}
-                  alt=""
-                  width={56}
-                  height={56}
-                  unoptimized
-                  className={`${styles.thumb} ${showsOnWhite(field) ? styles.thumbOnWhite : ''}`}
-                  // An expired link shows the plain box, not a broken
-                  // picture; the next live read brings a fresh one.
-                  onError={() => setDeadThumbs(prev => [...prev, src])}
-                />
+                <OpensLarge
+                  label={edited ? 'Edited' : 'Current'}
+                  name={meta?.filename ?? (edited ? fileNameOf(src) : null)}
+                  onWhite={showsOnWhite(field)}
+                >
+                  <Image
+                    src={src}
+                    alt=""
+                    width={56}
+                    height={56}
+                    unoptimized
+                    className={`${styles.thumb} ${showsOnWhite(field) ? styles.thumbOnWhite : ''}`}
+                    // An expired link shows the plain box, not a broken
+                    // picture; the next live read brings a fresh one.
+                    onError={() => setDeadThumbs(prev => [...prev, src])}
+                  />
+                </OpensLarge>
               )}
               {over && <span className={styles.thumbOverlay}>Replace</span>}
             </span>
@@ -14019,13 +14192,19 @@ function ImageSlot({
       {original && (
         <NotUsed row>
           <span className={styles.thumbItem}>
-            <SafeImg
-              src={original.url}
-              className={`${styles.thumb} ${showsOnWhite(field) ? styles.thumbOnWhite : ''}`}
-              empty={
-                <span className={`${styles.thumb} ${styles.thumbEmpty}`} />
-              }
-            />
+            <OpensLarge
+              label={ORIGINAL_COLORS}
+              name={original.filename}
+              onWhite={showsOnWhite(field)}
+            >
+              <SafeImg
+                src={original.url}
+                className={`${styles.thumb} ${showsOnWhite(field) ? styles.thumbOnWhite : ''}`}
+                empty={
+                  <span className={`${styles.thumb} ${styles.thumbEmpty}`} />
+                }
+              />
+            </OpensLarge>
             <span className={styles.thumbDetails}>
               <span className={styles.notUsedLabel}>Not used</span>
               <span className={styles.pictureName}>{ORIGINAL_COLORS}</span>

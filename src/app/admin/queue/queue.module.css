@@ -137,7 +137,8 @@
   opacity: 0.75;
 }
 
-/* Beside a kind that is not on screen: how many of its items can't wait. */
+/* Beside a kind: how many of its items can't wait, and, when it is not on
+   screen, how many came back from Bryce. */
 .segUrgent {
   display: inline-flex;
   align-items: center;
@@ -2963,7 +2964,10 @@ select.input {
     gap: 4px;
   }
 
+  /* No wider than itself, or it turns around the middle of the row and
+     lands outside it. */
   .arrow {
+    justify-self: start;
     transform: rotate(90deg);
   }
 
@@ -2974,6 +2978,11 @@ select.input {
   }
 
   /* The row's cross sits on the field name's line. */
+  .droppable .diffRow > .label {
+    grid-row: 1;
+    grid-column: 1;
+  }
+
   .dropEdit {
     grid-row: 1;
     grid-column: 1;
@@ -4088,4 +4097,412 @@ button.chatFileChip:hover {
 .noteBox .chatAttach:disabled {
   opacity: 0.4;
   cursor: default;
+}
+
+/* ─── Touch screens ──────────────────────────────────────────────────── */
+
+/* No keys to press, so none are named; and what shows on a pointer's hover
+   is always there. */
+@media (hover: none) {
+  .queue kbd,
+  .queue .helpButton {
+    display: none;
+  }
+
+  .edit,
+  .pictureDownload {
+    opacity: 1;
+  }
+}
+
+/* ─── Phones (Rob, 16 December 2026) ─────────────────────────────────── */
+
+/* The list, or the item picked from it, never both (phone.ts). This
+   condition is phone.ts's: change them together. */
+
+/* Only on a phone: the bar over an item, and "More" in the buttons. */
+.phoneBar,
+.moreButton {
+  display: none;
+}
+
+@media (max-width: 640px), (max-width: 900px) and (max-height: 500px) {
+  /* An iPhone zooms the page in on any box whose letters are under 16px. */
+  .queue input,
+  .queue textarea,
+  .queue select,
+  .otherBox::after {
+    font-size: 16px;
+  }
+
+  /* The two lie on top of each other and take turns, rather than one
+     leaving the page: the list keeps its place while an item is read. */
+  .split {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  .listCol,
+  .detail {
+    grid-area: 1 / 1;
+  }
+
+  .listCol {
+    max-height: none;
+    border-bottom: none;
+  }
+
+  .queue[data-phone='list'] .detail,
+  .queue[data-phone='item'] .listCol {
+    visibility: hidden;
+  }
+
+  .queue[data-phone='item'] .top {
+    display: none;
+  }
+
+  /* The top: the name and the counts, then the three kinds across it. */
+  .top {
+    padding: 10px 12px;
+  }
+
+  .topLeft {
+    flex: 1;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    min-width: 0;
+  }
+
+  .topRight {
+    position: absolute;
+    top: 10px;
+    right: 12px;
+  }
+
+  .segmented {
+    flex: 1 0 100%;
+    margin-left: 0;
+  }
+
+  .segmented button {
+    flex: 1 1 auto;
+    min-height: 36px;
+    padding: 3px 4px;
+    font-size: 13px;
+    white-space: nowrap;
+  }
+
+  .segCount,
+  .segUrgent {
+    margin-left: 4px;
+  }
+
+  .search {
+    height: 42px;
+  }
+
+  .searchClear {
+    width: 36px;
+    height: 36px;
+  }
+
+  .group {
+    --q-group-head: 44px;
+  }
+
+  .pageHead {
+    min-height: 44px;
+  }
+
+  .row {
+    padding-top: 12px;
+    padding-bottom: 12px;
+  }
+
+  .rowTitle {
+    font-size: 15px;
+  }
+
+  .rowMeta {
+    font-size: 13px;
+  }
+
+  .earlierRow {
+    min-height: 40px;
+  }
+
+  /* Over an item: back to the list, where it sits, and an arrow each way. */
+  .phoneBar {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex: none;
+    height: 48px;
+    padding: 0 4px;
+    border-bottom: 1px solid var(--q-border);
+    background: var(--q-panel);
+  }
+
+  .phoneBack,
+  .phoneVerdict,
+  .phoneStep {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 44px;
+    min-width: 44px;
+    border: none;
+    background: none;
+    color: var(--q-accent);
+    font: inherit;
+    font-size: 15px;
+    font-weight: 500;
+  }
+
+  .phoneBack {
+    margin-right: auto;
+    padding: 0 12px 0 8px;
+  }
+
+  /* The one chevron there is points down. */
+  .phoneBack > :first-child {
+    transform: rotate(90deg);
+  }
+
+  .phonePrev > :first-child {
+    transform: rotate(180deg);
+  }
+
+  .phoneStep:disabled {
+    color: var(--q-border-strong);
+  }
+
+  .phoneVerdict {
+    padding: 0 8px;
+    font-size: 13px;
+    white-space: nowrap;
+  }
+
+  .phoneVerdict.yes {
+    color: var(--q-accent);
+  }
+
+  .phoneVerdict.maybe {
+    color: var(--q-warn);
+  }
+
+  .phoneVerdict.no {
+    color: var(--q-danger);
+  }
+
+  .phoneAt {
+    white-space: nowrap;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+    color: var(--q-muted);
+  }
+
+  .detail {
+    padding: 16px 16px 0;
+  }
+
+  .links {
+    margin-left: 0;
+  }
+
+  /* One page to scroll: Fable's panel is as long as it needs to be, rather
+     than a box that scrolls inside it. */
+  .detailAside {
+    max-height: none;
+    overflow: visible;
+    padding: 14px;
+  }
+
+  .chatInputRow {
+    position: static;
+    margin: 0 -14px;
+    padding: 10px 14px 14px;
+    /* clear of the buttons pinned to the foot of the screen */
+    scroll-margin-bottom: calc(var(--q-actions-h, 73px) + 8px);
+  }
+
+  .chatInput {
+    min-height: 42px;
+  }
+
+  /* The hint stays on one line; only typed words need the 16px. */
+  .chatInput::placeholder {
+    font-size: 14px;
+  }
+
+  .fieldGrid {
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  }
+
+  /* The decision, always in reach: the two big buttons, and the rest of the
+     bar behind "More". */
+  .actions {
+    margin: 0 -16px;
+    padding: 10px 16px;
+  }
+
+  .actions .button,
+  .actions .ghost {
+    height: 44px;
+    padding: 0 12px;
+    justify-content: center;
+    font-size: 14px;
+    white-space: nowrap;
+  }
+
+  .actions .buttons {
+    gap: 8px;
+  }
+
+  .decide > .button,
+  .actions .panel .button {
+    flex: 1 1 auto;
+  }
+
+  /* Their words and colors say it; without the icons the two and "More"
+     keep to one line. */
+  .decide > .button > [aria-hidden='true'] {
+    display: none;
+  }
+
+  .decide > .moreButton {
+    display: inline-flex;
+    flex: 0 0 auto;
+    color: var(--q-text-2);
+  }
+
+  .decide:not(.moreOpen) > .inMore {
+    display: none;
+  }
+
+  .decide > .inMore {
+    flex: 1 1 100%;
+    max-width: none;
+  }
+
+  .decide .ghost {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .decide > .ghost:not(.inMore) {
+    flex: 1 1 auto;
+    width: auto;
+    justify-content: center;
+  }
+
+  .decide > .suggestNote {
+    height: 44px;
+  }
+
+  /* Why it can't go yet reads above the buttons it stops. */
+  .decide > .note {
+    flex: 1 1 100%;
+    order: -1;
+  }
+
+  /* Long reasons scroll in their own box, or the first would sit off the
+     top of the screen. */
+  .actions .panel {
+    max-height: 60vh;
+    max-height: 60dvh;
+    overflow-y: auto;
+  }
+
+  .chip {
+    min-height: 40px;
+    padding: 9px 12px;
+    border-radius: 20px;
+    font-size: 14px;
+  }
+
+  .otherBox {
+    display: grid;
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+
+  .other,
+  .otherBox::after {
+    padding-top: 9px;
+    padding-bottom: 9px;
+  }
+
+  .whyNote {
+    height: 44px;
+  }
+
+  /* Done today: the buttons go under the name. */
+  .doneRow {
+    flex-wrap: wrap;
+  }
+
+  .doneActions {
+    flex-wrap: wrap;
+    margin-left: 38px;
+  }
+
+  .doneRow .rowBody {
+    flex: 1 1 0;
+  }
+
+  /* Above the buttons, not over them. */
+  .toast {
+    bottom: 12px;
+    width: calc(100vw - 24px);
+    max-width: none;
+  }
+
+  .queue[data-phone='item'] .toast {
+    bottom: calc(var(--q-bar-h, 64px) + 12px);
+  }
+
+  /* What happened and the cross on one line, the buttons under them. */
+  .toast {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .toastBody {
+    flex: 1 1 0;
+    min-width: 60%;
+    margin-right: 0;
+  }
+
+  .toastClose {
+    order: 1;
+  }
+
+  .toast .rowLogo {
+    display: none;
+  }
+
+  .toastUndo,
+  .toastClose {
+    min-width: 40px;
+    height: 40px;
+  }
+
+  .toastUndo {
+    flex: 1 1 auto;
+    justify-content: center;
+    order: 2;
+  }
+
+  .rulePop {
+    inset: 12px 12px calc(12px + var(--pop-lift, 0px));
+    width: auto;
+    padding: 16px;
+  }
+
+  .emptyDetail,
+  .tabDone {
+    padding: 56px 20px;
+  }
 }
