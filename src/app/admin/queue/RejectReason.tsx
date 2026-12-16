@@ -7,6 +7,7 @@ import { insertDictated, isDictationKey } from '@/lib/admin/queue-dictation'
 import { base64Of } from './Chat'
 import styles from './queue.module.css'
 import { useDictation } from './useDictation'
+import { usePhone } from './phone'
 
 // The reject panel's "Other reason…" box, with dictation (Bryce, 16 Nov
 // 2026: "Let's add dictation to this"). It works as the Fable chat's does:
@@ -66,6 +67,7 @@ export default function RejectReason({
   onCancel: () => void
   control?: React.Ref<RejectReasonControl>
 }) {
+  const phone = usePhone()
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const micRef = useRef<HTMLButtonElement>(null)
   const valueRef = useRef(value)
@@ -247,10 +249,11 @@ export default function RejectReason({
         {/* Focused as the panel opens, so a reason can be typed straight
             away (Bryce, 24 Sept 2026). While it is still empty the number
             keys keep picking a chip, and Esc cancels the reject as it does
-            outside the box. */}
+            outside the box. Not on a phone, where the keyboard would cover
+            the reasons to pick from. */}
         <textarea
           ref={inputRef}
-          autoFocus
+          autoFocus={!phone}
           rows={1}
           className={`${styles.input} ${styles.other}`}
           placeholder={placeholder}

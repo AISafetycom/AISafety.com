@@ -66,3 +66,12 @@
   white-space: nowrap;
   text-overflow: clip;
 }
+
+/* Phones (queue/phone.ts): the value goes under the field's name. */
+@media (max-width: 640px), (max-width: 900px) and (max-height: 500px) {
+  .row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+    min-height: 44px;
+  }
+}

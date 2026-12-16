@@ -182,3 +182,10 @@
   cursor: default;
   opacity: 0.6;
 }
+
+/* Phones (queue/phone.ts): a button a finger can hit. */
+@media (max-width: 640px), (max-width: 900px) and (max-height: 500px) {
+  .use {
+    height: 40px;
+  }
+}

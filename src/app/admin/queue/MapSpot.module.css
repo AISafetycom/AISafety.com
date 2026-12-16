@@ -80,3 +80,19 @@
   height: 400px;
   min-height: 0;
 }
+
+/* Phones (queue/phone.ts): a finger on the map moves the map, so it leaves
+   room beside it to scroll the page. */
+@media (max-width: 640px), (max-width: 900px) and (max-height: 500px) {
+  .frame > div:first-child {
+    height: 280px;
+  }
+
+  .numbers {
+    margin-left: 0;
+  }
+
+  .number input {
+    height: 40px;
+  }
+}
