@@ -174,8 +174,8 @@
   height: 44px;
 }
 
-/* A text area starts 192px tall and grows with its text (the height is set
-   in TextField.tsx as it's typed in). */
+/* A text area starts 192px tall, or 104px on mobile, and grows with its text
+   (the height is set in TextField.tsx as it's typed in). */
 .textarea {
   height: auto;
   min-height: 192px;
@@ -183,6 +183,14 @@
   border-radius: 16px;
   resize: vertical;
   overflow-y: hidden;
+}
+
+/* Short enough for the correction form, the tallest in a pop-up, to fit on a
+   small phone with its Send button. */
+@media (max-width: 991px) {
+  .textarea {
+    min-height: 104px;
+  }
 }
 
 /* One text line tall, so the icon centers on a message's first line. */

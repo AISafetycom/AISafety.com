@@ -197,7 +197,7 @@ Use the `<TextField>` component (`src/components/TextField.tsx`) for anything pe
 Its options use the same names as the Figma "Text inputs / Pill" and "Text area" components:
 
 - `variant`: `teal` (the default) or `teal-alt`, for a field on a card or popover, which are teal themselves
-- `size`: `default` (48px) or `small` (40px). A text area has one size: it starts at 192px and grows as it's typed in.
+- `size`: `default` (48px) or `small` (40px). A text area has one size: it starts at 192px (104px on mobile) and grows as it's typed in.
 - `label`, or an `aria-label` when no label shows, or `aria-labelledby` when the label is elsewhere on the page. `optional` adds "(optional)" after the label.
 - `icon` with `iconPosition`, text boxes only: `left` (the default) or `right`
 - `button`, text boxes only: the round button inside the right end of the box
