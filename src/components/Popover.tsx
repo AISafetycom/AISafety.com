@@ -130,8 +130,11 @@ export default function Popover({
         side,
       })
       // Off the bottom of the screen when it opens (a tall form by text low
-      // on a phone): scroll it into view, once.
+      // on a phone): scroll it into view, once. It's moved into place first:
+      // by the footer it hangs past the end of the page, which only then gets
+      // long enough to scroll that far.
       if (!side && placed.scroll > 0) {
+        el.style.top = `${placed.top}px`
         window.scrollBy({ top: placed.scroll, behavior: 'smooth' })
       }
       side = placed.side
