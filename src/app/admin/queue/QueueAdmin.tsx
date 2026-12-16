@@ -241,6 +241,7 @@ import {
 } from '@/lib/admin/queue-field-flags'
 import type { FableChange } from '@/lib/admin/queue-fable'
 import Position, { forgetOrder, usePageOrder } from './Position'
+import LogoViewer, { OpensLarge } from './LogoViewer'
 import MapSpot, { forgetMap, MoveOthersContext, notePlaced } from './MapSpot'
 import { spotOf, wantsSpot, withSpot } from '@/lib/admin/queue-spot'
 import type { Spot } from '@/lib/admin/map-spot'
@@ -1098,9 +1099,12 @@ function Picture({
   url,
   fallback,
   name,
+  label,
   onWhite = false,
   caption,
 }: PictureSide & {
+  /** Which one it is, over it in the large view (LogoViewer.tsx). */
+  label: string
   /** On white, as the picture shows on the site (showsOnWhite). */
   onWhite?: boolean
   /** Said under the picture in place of its file name and size. */
@@ -1134,23 +1138,25 @@ function Picture({
     <span className={styles.picture}>
       <span className={styles.pictureFrame}>
         {src ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            key={src}
-            className={`${styles.pictureImg} ${onWhite ? styles.pictureOnWhite : ''}`}
-            src={src}
-            alt=""
-            onLoad={e => {
-              const el = e.currentTarget
-              if (el.naturalWidth) {
-                setDims({ w: el.naturalWidth, h: el.naturalHeight })
-              }
-            }}
-            onError={() => {
-              setBytes(null)
-              setFailed(prev => [...prev, src])
-            }}
-          />
+          <OpensLarge label={label} name={name} onWhite={onWhite}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              key={src}
+              className={`${styles.pictureImg} ${onWhite ? styles.pictureOnWhite : ''}`}
+              src={src}
+              alt=""
+              onLoad={e => {
+                const el = e.currentTarget
+                if (el.naturalWidth) {
+                  setDims({ w: el.naturalWidth, h: el.naturalHeight })
+                }
+              }}
+              onError={() => {
+                setBytes(null)
+                setFailed(prev => [...prev, src])
+              }}
+            />
+          </OpensLarge>
         ) : (
           <span className={`${styles.pictureImg} ${styles.pictureEmpty}`} />
         )}
@@ -1224,6 +1230,7 @@ function OriginalColors({
         url={file.url}
         fallback={null}
         name={file.filename}
+        label={ORIGINAL_COLORS}
         onWhite={onWhite}
         caption={ORIGINAL_COLORS}
       />
@@ -2632,9 +2639,11 @@ export default function QueueAdmin({
     <MeContext.Provider value={me}>
       <TeamContext.Provider value={teammates}>
         <ModeContext.Provider value={mode}>
-          <MoveOthersContext.Provider value={canEdit && canMoveMap}>
-            <QueueInbox canEdit={canEdit} mode={mode} me={me} />
-          </MoveOthersContext.Provider>
+          <LogoViewer>
+            <MoveOthersContext.Provider value={canEdit && canMoveMap}>
+              <QueueInbox canEdit={canEdit} mode={mode} me={me} />
+            </MoveOthersContext.Provider>
+          </LogoViewer>
         </ModeContext.Provider>
       </TeamContext.Provider>
     </MeContext.Provider>
@@ -12219,7 +12228,11 @@ function Detail({
                   )
                 }
                 return (
-                  <div key={c.field} className={styles.diffRow}>
+                  <div
+                    key={c.field}
+                    className={styles.diffRow}
+                    data-logo-set={c.field}
+                  >
                     <span className={styles.label}>
                       <FieldIcon
                         page={item.page}
@@ -12245,6 +12258,9 @@ function Detail({
                           <Picture
                             key={pic.url ?? ''}
                             {...pic}
+                            label={
+                              item.status === 'Applied' ? 'Before' : 'Current'
+                            }
                             onWhite={showsOnWhite(c.field)}
                           />
                         ) : (
@@ -12275,6 +12291,11 @@ function Detail({
                             <Picture
                               key={pic.url ?? ''}
                               {...pic}
+                              label={
+                                item.status === 'Applied'
+                                  ? 'After'
+                                  : 'Suggested'
+                              }
                               onWhite={showsOnWhite(c.field)}
                             />
                             {original && (
@@ -12597,14 +12618,16 @@ function Detail({
               originalOf={file =>
                 originalColorsOf(file, item.originalColors ?? [])
               }
-              renderPicture={(url, name, original) =>
-                original ? (
+              renderPicture={(url, name, which, onWhite) =>
+                which === 'original' ? (
                   <NotUsed>
                     <Picture
                       key={url ?? name ?? ''}
                       url={url}
                       fallback={null}
                       name={name}
+                      label={ORIGINAL_COLORS}
+                      onWhite={onWhite}
                       caption={ORIGINAL_COLORS}
                     />
                   </NotUsed>
@@ -12614,6 +12637,8 @@ function Detail({
                     url={url}
                     fallback={null}
                     name={name}
+                    label={which === 'current' ? 'Current' : 'Suggested'}
+                    onWhite={onWhite}
                   />
                 )
               }
@@ -13393,6 +13418,7 @@ function FableChangeRow({
       <Picture
         key={pic.url ?? ''}
         {...pic}
+        label={open ? 'After' : 'Before'}
         onWhite={showsOnWhite(change.field)}
       />
     ) : (
@@ -13400,7 +13426,7 @@ function FableChangeRow({
     )
   }
   return (
-    <div className={styles.diffRow}>
+    <div className={styles.diffRow} data-logo-set={change.field}>
       <span className={styles.label}>
         <FieldIcon
           page={page}
@@ -13461,7 +13487,10 @@ function LeftOutRow({
   const value = edit ?? change.to
   const to = pictureOf(value, null, { pictureField })
   return (
-    <div className={`${styles.diffRow} ${styles.leftOut}`}>
+    <div
+      className={`${styles.diffRow} ${styles.leftOut}`}
+      data-logo-set={change.field}
+    >
       <span className={styles.label}>
         <FieldIcon
           page={page}
@@ -13476,6 +13505,7 @@ function LeftOutRow({
           <Picture
             key={from.url ?? ''}
             {...from}
+            label="Current"
             onWhite={showsOnWhite(change.field)}
           />
         ) : (
@@ -13491,6 +13521,7 @@ function LeftOutRow({
             <Picture
               key={to.url ?? ''}
               {...to}
+              label="Suggested"
               onWhite={showsOnWhite(change.field)}
             />
           ) : (
@@ -14083,6 +14114,7 @@ function ImageSlot({
   return (
     <span
       className={`${styles.imageSlot} ${over ? styles.imageSlotOver : ''}`}
+      data-logo-set={field}
       title={
         canUpload ? 'Drop an image anywhere here to replace it' : undefined
       }
@@ -14097,17 +14129,23 @@ function ImageSlot({
               {deadThumbs.includes(src) ? (
                 <span className={`${styles.thumb} ${styles.thumbEmpty}`} />
               ) : (
-                <Image
-                  src={src}
-                  alt=""
-                  width={56}
-                  height={56}
-                  unoptimized
-                  className={`${styles.thumb} ${showsOnWhite(field) ? styles.thumbOnWhite : ''}`}
-                  // An expired link shows the plain box, not a broken
-                  // picture; the next live read brings a fresh one.
-                  onError={() => setDeadThumbs(prev => [...prev, src])}
-                />
+                <OpensLarge
+                  label={edited ? 'Edited' : 'Current'}
+                  name={meta?.filename ?? (edited ? fileNameOf(src) : null)}
+                  onWhite={showsOnWhite(field)}
+                >
+                  <Image
+                    src={src}
+                    alt=""
+                    width={56}
+                    height={56}
+                    unoptimized
+                    className={`${styles.thumb} ${showsOnWhite(field) ? styles.thumbOnWhite : ''}`}
+                    // An expired link shows the plain box, not a broken
+                    // picture; the next live read brings a fresh one.
+                    onError={() => setDeadThumbs(prev => [...prev, src])}
+                  />
+                </OpensLarge>
               )}
               {over && <span className={styles.thumbOverlay}>Replace</span>}
             </span>
@@ -14131,13 +14169,19 @@ function ImageSlot({
       {original && (
         <NotUsed row>
           <span className={styles.thumbItem}>
-            <SafeImg
-              src={original.url}
-              className={`${styles.thumb} ${showsOnWhite(field) ? styles.thumbOnWhite : ''}`}
-              empty={
-                <span className={`${styles.thumb} ${styles.thumbEmpty}`} />
-              }
-            />
+            <OpensLarge
+              label={ORIGINAL_COLORS}
+              name={original.filename}
+              onWhite={showsOnWhite(field)}
+            >
+              <SafeImg
+                src={original.url}
+                className={`${styles.thumb} ${showsOnWhite(field) ? styles.thumbOnWhite : ''}`}
+                empty={
+                  <span className={`${styles.thumb} ${styles.thumbEmpty}`} />
+                }
+              />
+            </OpensLarge>
             <span className={styles.thumbDetails}>
               <span className={styles.notUsedLabel}>Not used</span>
               <span className={styles.pictureName}>{ORIGINAL_COLORS}</span>

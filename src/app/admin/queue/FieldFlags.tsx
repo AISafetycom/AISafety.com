@@ -77,14 +77,16 @@ export default function FieldFlags({
   pictureNow?: (field: string) => PictureHeld | undefined
   /** The files on the row's Prepared logo field. */
   prepared?: PreparedFile[]
-  /** Draws one picture with its name (the page's own picture box). */
   /** A prepared file Logo Prep recolored, in its original colors. */
   originalOf?: (file: PreparedFile) => PreparedFile | null
-  /** `original`: the picture is a proposed logo's original colors. */
+  /** Draws one picture with its name (the page's own picture box).
+   *  `original`: a proposed logo's original colors. `onWhite`: /map's pin
+   *  file sits on the map's white disc, so it shows on white. */
   renderPicture?: (
     url: string | null,
     name: string | null,
-    original?: boolean
+    which: 'current' | 'suggested' | 'original',
+    onWhite: boolean
   ) => ReactNode
   /** Use on a logo: writes the prepared file onto the record. Rejects with
    *  the reason it could not. */
@@ -155,16 +157,13 @@ export default function FieldFlags({
       {renderPicture &&
         pictures.map(({ flag, state, file }) => {
           const now = pictureNow(flag.field)
-          // /map's pin file sits on the map's white disc: shown on white.
           const pic = (
             url: string | null,
             name: string | null,
-            original = false
+            which: 'current' | 'suggested' | 'original'
           ) => (
-            <span
-              className={`${own.side} ${showsOnWhite(flag.field) ? own.onLight : ''}`}
-            >
-              {renderPicture(url, name, original)}
+            <span className={own.side}>
+              {renderPicture(url, name, which, showsOnWhite(flag.field))}
             </span>
           )
           const original = state === 'open' ? originalOf(file) : null
@@ -174,22 +173,23 @@ export default function FieldFlags({
               className={`${own.flag} ${state === 'used' ? own.flagUsed : ''}`}
             >
               <span className={own.field}>{flag.field}</span>
-              <div className={own.pictures}>
+              <div className={own.pictures} data-logo-set={flag.field}>
                 {state === 'open' && (
                   <>
                     {pic(
                       now?.url ?? null,
                       now === null || (now === undefined && !flag.from)
                         ? 'No logo'
-                        : (now?.filename ?? flag.from?.file ?? null)
+                        : (now?.filename ?? flag.from?.file ?? null),
+                      'current'
                     )}
                     <span className={own.arrow} aria-hidden="true">
                       →
                     </span>
                   </>
                 )}
-                {pic(file.url, file.filename)}
-                {original && pic(original.url, original.filename, true)}
+                {pic(file.url, file.filename, 'suggested')}
+                {original && pic(original.url, original.filename, 'original')}
               </div>
               {(flag.source || flag.prep) && (
                 <p className={own.source}>
