@@ -137,7 +137,8 @@
   opacity: 0.75;
 }
 
-/* Beside a kind that is not on screen: how many of its items can't wait. */
+/* Beside a kind: how many of its items can't wait, and, when it is not on
+   screen, how many came back from Bryce. */
 .segUrgent {
   display: inline-flex;
   align-items: center;
