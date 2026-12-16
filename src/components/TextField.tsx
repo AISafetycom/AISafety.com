@@ -323,13 +323,13 @@ function InputBox({
     <div
       className={join(
         'flex gap-8px padding-left-16px',
-        tags ? 'items-start' : actions ? 'items-end' : 'items-center',
+        tags ? 'flex-wrap items-start' : actions ? 'items-end' : 'items-center',
         // The × then lines up with where a right icon sits.
         clear ? 'padding-right-8px' : 'padding-right-16px',
         className,
         styles.row,
-        tags && styles.tagged,
-        Boolean(actions) && styles.withActions,
+        tags && `${styles.autoHeight} ${styles.tagged}`,
+        Boolean(actions) && styles.autoHeight,
         Boolean(button || actions) && styles.snugEnd
       )}
       // A click on the pill's padding or its icon goes to the box that's typed

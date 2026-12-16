@@ -11,6 +11,8 @@ export type Labelled =
   | { label: ReactNode }
   /** No label to see, so the box needs a name for screen readers. */
   | { label?: never; 'aria-label': string }
+  /** The label is a <label> elsewhere on the page: its id. */
+  | { label?: never; 'aria-labelledby': string }
 
 export interface FieldProps {
   /** Adds "(optional)" after the label, or this text in its place. */

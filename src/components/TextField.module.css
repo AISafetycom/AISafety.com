@@ -15,8 +15,9 @@
   position: relative;
 }
 
-/* The box: a <textarea> itself, or the row around an <input> with its icon and
-   button. Fill and border: .border-plus-fill. */
+/* The box: a <textarea> or <select> itself, or the row around an <input> or a
+   one-line <textarea> with its icon and buttons. Fill and border:
+   .border-plus-fill. */
 .box {
   width: 100%;
   /* As tall as the default <Button> on desktop, so the two line up side by
@@ -51,6 +52,7 @@
    hovered or being fixed. */
 .box:focus,
 .box:has(.input:focus) {
+  background-color: var(--teal-900);
   outline: 2px solid color-mix(in srgb, var(--teal-400) 60%, transparent);
 }
 /* Only where there is a mouse: on a touch screen the hover ring would stay on
@@ -59,10 +61,6 @@
   .box:hover {
     outline: 2px solid color-mix(in srgb, var(--teal-400) 60%, transparent);
   }
-}
-.box:focus,
-.box:has(.input:focus) {
-  background-color: var(--teal-900);
 }
 .error,
 .error:hover,
@@ -82,8 +80,8 @@
   pointer-events: none;
 }
 
-/* The row around an <input>. A click anywhere in it lands in the input
-   (InputBox in TextField.tsx). */
+/* The row around an <input> or a one-line <textarea>. A click anywhere in it
+   lands in the box that's typed in (InputBox in TextField.tsx). */
 .row {
   cursor: text;
 }
@@ -116,16 +114,24 @@
   transition: background-color 9999s ease-in-out 0s;
 }
 
-/* Tags: the box grows with the rows they fill, and the text box moves to a row
-   of its own once there's little room left beside them. */
-.tagged {
+/* A box that grows with what's in it: rows of tags, or a one-line text area's
+   text. */
+.autoHeight {
   height: auto;
 }
 
-/* As tall as the inside of a one-row box. */
-.tags,
+/* Tags: the text box moves to a row of its own once there's little room left
+   beside them. One row of tags sits in the middle of a box as tall as the
+   others. */
+.tagged {
+  min-height: 48px;
+  align-content: center;
+}
+
+/* As tall as one row of tags with the space above and below it, so the icon and
+   the × stay level with the first row. */
 .firstRow {
-  min-height: 46px;
+  height: 40px;
 }
 
 .tags {
@@ -145,10 +151,6 @@
 
 /* A one-line text area with actions: it grows with its text up to 120px, then
    scrolls, and the actions stay level with the last line. */
-.withActions {
-  height: auto;
-}
-
 .oneLine {
   align-self: center;
   padding: 8px 0;

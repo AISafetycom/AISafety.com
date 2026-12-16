@@ -124,7 +124,8 @@ function CitySearch({
   const [query, setQuery] = useState('')
   return (
     <TextField
-      aria-label="Find events near you"
+      id="near-me"
+      aria-labelledby="near-me-label"
       icon={PIN}
       placeholder={
         selectedCities.length > 0
@@ -477,9 +478,13 @@ export default function EventsClient({ events }: EventsClientProps) {
 
         {mode === 'in-person' && (
           <div className={`border-only margin-bottom-32px ${styles.nearMe}`}>
-            <p className="paragraph-small padding-bottom-16px">
+            <label
+              id="near-me-label"
+              htmlFor="near-me"
+              className="paragraph-small padding-bottom-16px"
+            >
               Find events near you
-            </p>
+            </label>
             <CitySearch
               cities={cities}
               selectedCities={selectedCities}
