@@ -44,7 +44,8 @@ import styles from './TextField.module.css'
      (not in Figma)           → tags            picked values, before the text
      (not in Figma)           → actions         buttons at the end of a text
                                                 area that starts one line tall
-     Label                    → label, or an aria-label for a box without one
+     Label                    → label, or an aria-label for a box without one,
+                                or aria-labelledby when it's elsewhere
      Helper text              → helper
      Character limit          → characterLimit  stops typing there, and counts
      Completed with error     → error           the message

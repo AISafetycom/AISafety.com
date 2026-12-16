@@ -198,7 +198,7 @@ Its options use the same names as the Figma "Text inputs / Pill" and "Text area"
 
 - `variant`: `teal` (the default) or `teal-alt`, for a field on a card or popover, which are teal themselves
 - `size`: `default` (48px) or `small` (40px). A text area has one size: it starts at 192px and grows as it's typed in.
-- `label`, or an `aria-label` when no label shows. `optional` adds "(optional)" after the label.
+- `label`, or an `aria-label` when no label shows, or `aria-labelledby` when the label is elsewhere on the page. `optional` adds "(optional)" after the label.
 - `icon` with `iconPosition`, text boxes only: `left` (the default) or `right`
 - `button`, text boxes only: the round button inside the right end of the box
 - `tags`, text boxes only: values already picked, each in a pill with a × (the cities in "Find events near you")

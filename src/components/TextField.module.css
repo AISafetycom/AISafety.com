@@ -122,7 +122,7 @@
 
 /* Tags: the text box moves to a row of its own once there's little room left
    beside them. One row of tags sits in the middle of a box as tall as the
-   others. */
+   others at the default size. */
 .tagged {
   min-height: 48px;
   align-content: center;
