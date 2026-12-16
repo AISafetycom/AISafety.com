@@ -1188,43 +1188,50 @@ label {
     letter-spacing: -0.3px;
     font-size: 15px;
     line-height: 165%;
+    font-weight: 300;
   }
 
   h1 {
     letter-spacing: -3.36px;
     font-size: 56px;
+    line-height: 115%;
+    /* font-weight 300 inherited */
   }
 
   h2 {
     letter-spacing: -0.96px;
     font-size: 24px;
     line-height: 125%;
+    /* font-weight 300 inherited */
   }
 
   h3 {
     letter-spacing: -0.8px;
     font-size: 20px;
     line-height: 130%;
+    /* font-weight 300 inherited */
   }
 
   .paragraph-xs {
     font-size: 11px;
     line-height: 170%;
+    letter-spacing: -0.165px;
   }
 
   .paragraph-xs-bold {
     font-size: 11px;
     line-height: 170%;
+    letter-spacing: -0.165px;
   }
 
   .paragraph-small {
-    letter-spacing: -0.2px;
+    letter-spacing: -0.26px;
     font-size: 13px;
     line-height: 167.5%;
   }
 
   .paragraph-small-bold {
-    letter-spacing: -0.2px;
+    letter-spacing: -0.26px;
     font-size: 13px;
     line-height: 167.5%;
   }
