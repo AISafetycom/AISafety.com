@@ -200,3 +200,18 @@
 .rowAt .after {
   visibility: visible;
 }
+
+/* Phones (queue/phone.ts): rows a finger can hit. */
+@media (max-width: 640px), (max-width: 900px) and (max-height: 500px) {
+  .row {
+    min-height: 44px;
+  }
+
+  .move {
+    height: 40px;
+  }
+
+  .controls {
+    margin-left: 0;
+  }
+}

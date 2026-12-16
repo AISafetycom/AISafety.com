@@ -180,8 +180,14 @@ function NavMenu({
     <div
       className={styles.adminNavMenu}
       ref={box}
-      onMouseEnter={enter}
-      onMouseLeave={leave}
+      // A mouse only: a tap also counts as the pointer arriving, and opened
+      // the menu just before its own click closed it again.
+      onPointerEnter={e => {
+        if (e.pointerType === 'mouse') enter()
+      }}
+      onPointerLeave={e => {
+        if (e.pointerType === 'mouse') leave()
+      }}
     >
       <button
         type="button"
