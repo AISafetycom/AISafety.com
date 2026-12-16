@@ -410,7 +410,7 @@ function SignupForm({ newsletters }: { newsletters: Newsletter[] }) {
       <div
         role="status"
         aria-live="polite"
-        className={state === 'done' ? 'color-teal-300 padding-top-32px' : ''}
+        className={state === 'done' ? 'color-green-300 padding-top-32px' : ''}
       >
         {state === 'done' && done}
       </div>
@@ -537,7 +537,7 @@ function ManageForm({
         className={
           status
             ? status.ok
-              ? 'color-teal-300 padding-top-24px'
+              ? 'color-green-300 padding-top-24px'
               : 'paragraph-small color-red-300 padding-top-24px'
             : ''
         }

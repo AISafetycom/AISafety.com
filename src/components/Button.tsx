@@ -44,12 +44,12 @@ type Look =
       tooltipPosition?: never
     }
   /** Just an icon, in a circle: small (40px, the default here) with a 24px
-      icon, or xs (32px) with a 16px icon (or 12px with iconSize). fill is as
-      tall as the box it sits in, with a 24px icon: only for a button inside
-      another component, such as a <TextField> or a toggle. There is no 48px
-      icon-only button. Needs an aria-label so screen readers can name it, and
-      shows that label as a <Tooltip> on hover and keyboard focus (not while
-      disabled). */
+      icon, or xs (32px) with a 16px icon (or 12px with iconSize). fill is
+      4px shorter than the box it sits in (2px above and below), with a 24px
+      icon: only for a button inside another component, such as a <TextField>
+      or a toggle. There is no 48px icon-only button. Needs an aria-label so
+      screen readers can name it, and shows that label as a <Tooltip> on hover
+      and keyboard focus (not while disabled). */
   | ({
       children?: never
       icon: string

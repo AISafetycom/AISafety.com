@@ -36,11 +36,9 @@
   width: 340px;
 }
 
-/* Collapsed state: a round icon button, sized to the zoom control buttons.
-   The expanded field matches this height so nothing jumps on open. Fill +
-   border come from the global .border-plus-fill class; hover fill matches
-   the zoom controls (MapControls.module.css). */
-/* A <Button> (teal, small, icon only); this adds only its shadow over the map. */
+/* Collapsed state: a <Button> (teal, small, icon only), sized to the zoom
+   control buttons. The expanded field matches its height so nothing jumps on
+   open. This adds only its shadow over the map. */
 .map-search-toggle {
   box-shadow: 0px 12px 24px 0px
     color-mix(in srgb, var(--teal-900) 50%, transparent);

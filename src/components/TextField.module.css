@@ -1,16 +1,22 @@
-/* <TextField> — the look of a text box, text area or dropdown. Its text type,
-   fill, border and side padding are global utility classes, put on it in
-   TextField.tsx; everything else is here. Values follow the Figma "Text inputs
-   / Pill" and "Text area" component sets (nodes 11770:14375 and
-   11789:15317). */
+/* <TextField> — the look of a text box or text area. Its text type, fill and
+   border are global utility classes, put on it in Field.tsx, as is a plain text
+   box's side padding in TextField.tsx; everything else is here. Values follow
+   the Figma "Text inputs / Pill" and "Text area" component sets (nodes
+   11770:14375 and 11789:15317). */
+
+/* The whole field. Lets it get narrower than the box's natural width when it
+   shares a row with a button on a small phone. */
+.field {
+  min-width: 0;
+}
 
 /* Holds the box, and the suggestions that hang under it. */
 .control {
   position: relative;
 }
 
-/* The box: a <select> or <textarea> itself, or the row around an <input>
-   with its icon and button. Fill and border: .border-plus-fill. */
+/* The box: a <textarea> itself, or the row around an <input> with its icon and
+   button. Fill and border: .border-plus-fill. */
 .box {
   width: 100%;
   /* As tall as the default <Button> on desktop, so the two line up side by
@@ -39,18 +45,6 @@
 .tealAlt::placeholder,
 .tealAlt .input::placeholder {
   color: var(--teal-grey-400);
-}
-
-/* A browser's own dropdown arrow sits flush against the edge and ignores
-   padding, so draw our own (the filter pills' chevron). The 16px image has 4px
-   of its own margin, so 12px puts the chevron 16px from the edge, as the text
-   is on the left. */
-.select {
-  appearance: none;
-  padding: 0 40px 0 16px;
-  background-image: url('/images/chevron-down.svg');
-  background-repeat: no-repeat;
-  background-position: right 12px center;
 }
 
 /* States. Error and success come last, so their ring stays while the box is
@@ -113,7 +107,7 @@
 }
 
 /* Chrome and Safari paint a filled-in email pale blue; keep the box's own
-   colors, as the newsletter signup box does. */
+   colors. */
 .input:-webkit-autofill,
 .input:-webkit-autofill:hover,
 .input:-webkit-autofill:focus {
@@ -157,6 +151,7 @@
 
 .oneLine {
   align-self: center;
+  padding: 8px 0;
   max-height: 120px;
   resize: none;
   overflow-y: auto;
@@ -198,23 +193,22 @@
   white-space: nowrap;
 }
 
-/* A text box with suggestions: the list hangs under the box, as the
-   /events "Find events near you" list does, on the shared surface
-   (.border-plus-fill) with its shadow (.drop-shadow-dark). */
+/* A text box with suggestions: the dropdown hangs under the box, over what's
+   below it, on the shared surface (.border-plus-fill) with its shadow
+   (.drop-shadow-dark). */
 .suggestions {
   position: absolute;
   top: calc(100% + 8px);
   left: 0;
   right: 0;
-  z-index: 1;
+  z-index: 5;
   max-height: 280px;
   padding: 8px;
   border-radius: 16px;
   overflow-y: auto;
 }
 
-/* A suggestion lights up under the pointer or the arrow keys, as the
-   /events list's places do. */
+/* A suggestion lights up under the pointer or the arrow keys. */
 .suggestion {
   padding: 12px 16px;
   border-radius: 8px;

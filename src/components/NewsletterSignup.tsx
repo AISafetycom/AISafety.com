@@ -166,7 +166,7 @@ function ActiveCampaignSignup({
         <div
           role="status"
           aria-live="polite"
-          className={`paragraph-small color-teal-300 ${styles.status}`}
+          className={`paragraph-small color-green-300 ${styles.status}`}
         >
           {state === 'done' &&
             (already ? ALREADY : confirm ? CONFIRM : SUCCESS)}

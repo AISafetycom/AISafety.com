@@ -3,6 +3,7 @@ import FieldDemos from './FieldDemos'
 import Button from '@/components/Button'
 import CallBanner from '@/components/CallBanner'
 import FeedbackFormLink from '@/components/FeedbackFormLink'
+import Select from '@/components/Select'
 import TextField from '@/components/TextField'
 import { CORRECTIONS_FORM, FEEDBACK_FORM } from '@/lib/selection-feedback'
 import ListingLogo from '@/components/ListingLogo'
@@ -28,6 +29,7 @@ const ARROW = '/images/icons/arrow-right.svg'
 const PERSON = '/images/icons/person.svg'
 const MAIL = '/images/icons/mail.svg'
 const FIELD_VARIANTS = ['teal', 'teal-alt'] as const
+const CHOICES = ['First choice', 'Second choice']
 const TOOLTIP_POSITIONS = ['below', 'above', 'left', 'right'] as const
 
 export default function DesignSystemPage() {
@@ -194,9 +196,10 @@ export default function DesignSystemPage() {
 
       <h2 className="padding-top-40px padding-bottom-12px">Text fields</h2>
       <p className="paragraph-small color-teal-grey-300 padding-bottom-24px">
-        Text boxes, text areas and dropdowns. Hover and click into one to see
-        its other states. A text area grows as you type. Teal-alt is for cards
-        and popovers, which are teal themselves.
+        For typing: text boxes and text areas. Hover and click into one to see
+        its other states. A text area grows as you type, and a text box can open
+        a dropdown of matches. Teal-alt is for cards and popovers, which are
+        teal themselves.
       </p>
       <div className="flex flex-col gap-40px">
         {FIELD_VARIANTS.map(variant => (
@@ -294,14 +297,6 @@ export default function DesignSystemPage() {
                   icon={MAIL}
                   placeholder="No label"
                 />
-                <TextField
-                  as="select"
-                  className="width-4-col"
-                  variant={variant}
-                  size={size}
-                  label="Dropdown"
-                  options={['First choice', 'Second choice']}
-                />
               </div>
             ))}
             <div className="flex flex-wrap items-start gap-24px">
@@ -345,6 +340,45 @@ export default function DesignSystemPage() {
           <SuggestionsDemo />
         </section>
         <FieldDemos />
+      </div>
+
+      <h2 className="padding-top-40px padding-bottom-12px">Select menu</h2>
+      <p className="paragraph-small color-teal-grey-300 padding-bottom-24px">
+        For picking one choice from a short, fixed list, with nothing to type.
+        The list that opens is the browser&apos;s own.
+      </p>
+      <div className="flex flex-col gap-40px">
+        {FIELD_VARIANTS.map(variant => (
+          <section key={variant} className="flex flex-col gap-24px">
+            <h3>{variant}</h3>
+            <div className="flex flex-wrap items-start gap-24px">
+              {SIZES.map(size => (
+                <Select
+                  key={size}
+                  className="width-4-col"
+                  variant={variant}
+                  size={size}
+                  label={size}
+                  options={CHOICES}
+                />
+              ))}
+              <Select
+                className="width-4-col"
+                variant={variant}
+                label="Error"
+                options={CHOICES}
+                error="Choose one to continue."
+              />
+              <Select
+                className="width-4-col"
+                variant={variant}
+                label="Disabled"
+                options={CHOICES}
+                disabled
+              />
+            </div>
+          </section>
+        ))}
       </div>
 
       <h2 className="padding-top-40px padding-bottom-12px">Listing logo</h2>

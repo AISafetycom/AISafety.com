@@ -4,6 +4,7 @@ import { Fragment, useEffect, useState } from 'react'
 import base from '../page.module.css'
 import { FIELDS, OTHER_MAX, SECTIONS, maxLen, type Field } from './questions'
 import Button from '@/components/Button'
+import Select from '@/components/Select'
 import TextField from '@/components/TextField'
 import { withUtm } from '@/lib/utm'
 
@@ -182,8 +183,7 @@ export default function DetailsForm() {
 
       case 'select':
         return (
-          <TextField
-            as="select"
+          <Select
             key={f.key}
             className={width}
             label={label}

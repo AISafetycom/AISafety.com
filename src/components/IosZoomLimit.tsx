@@ -1,13 +1,13 @@
 'use client'
 
 import { useEffect } from 'react'
-import { isIos, withZoomLimit } from '@/lib/ios-zoom'
+import { isIosSafari, withZoomLimit } from '@/lib/ios-zoom'
 
-/** Stops iPhones and iPads zooming the page in when a text box is tapped
+/** Stops Safari on iPhones and iPads zooming the page in when a text box is tapped
  *  (src/lib/ios-zoom.ts). Renders nothing. */
 export default function IosZoomLimit() {
   useEffect(() => {
-    if (!isIos(navigator)) return
+    if (!isIosSafari(navigator)) return
     const limit = () => {
       const viewport = document.querySelector<HTMLMetaElement>(
         'meta[name="viewport"]'

@@ -94,7 +94,7 @@
 
   /* Green was retired as the site's highlight on 19 July 2026 (PR #474):
      highlights are --teal-300 again. Still used on purpose for success
-     messages (a <TextField>'s), by the event and training type colour classes
+     messages, by the event and training type colour classes
      (.color-green-300 / .bg-green-300) and a few older admin styles; don't
      reach for it for anything else in new work. */
   --green-300: #7affb2;
@@ -1025,7 +1025,7 @@ label {
    10. FORM & INPUT STYLES
    =============================== */
 
-/* Text boxes, text areas and dropdowns are the <TextField> component
+/* Text boxes and text areas are the <TextField> component
    (src/components/TextField.tsx), not a class here. Their styles live in
    TextField.module.css. */
 
@@ -1184,8 +1184,12 @@ label {
 
 /* tablet and smaller */
 @media (max-width: 991px) {
-  /* Only headings change size here. Body text and the paragraph classes are the
-     same at every width. */
+  body {
+    letter-spacing: -0.3px;
+    font-size: 15px;
+    line-height: 165%;
+  }
+
   h1 {
     letter-spacing: -3.36px;
     font-size: 56px;
@@ -1201,6 +1205,28 @@ label {
     letter-spacing: -0.8px;
     font-size: 20px;
     line-height: 130%;
+  }
+
+  .paragraph-xs {
+    font-size: 11px;
+    line-height: 170%;
+  }
+
+  .paragraph-xs-bold {
+    font-size: 11px;
+    line-height: 170%;
+  }
+
+  .paragraph-small {
+    letter-spacing: -0.2px;
+    font-size: 13px;
+    line-height: 167.5%;
+  }
+
+  .paragraph-small-bold {
+    letter-spacing: -0.2px;
+    font-size: 13px;
+    line-height: 167.5%;
   }
 
   /* Add horizontal margins for tablet */

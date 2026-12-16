@@ -1,7 +1,7 @@
 /* A round swatch. The ring around it shows the colors that are as dark as the
    page. */
 .ring {
-  border: 1px solid var(--teal-750);
+  border: 1px solid var(--teal-800);
   border-radius: 50%;
   overflow: hidden;
 }
@@ -14,9 +14,11 @@
 }
 
 .gradient {
+  background-color: transparent;
   background-image: linear-gradient(to right, var(--teal-800), var(--teal-850));
 }
 
 .gradientAlt {
+  background-color: transparent;
   background-image: linear-gradient(to right, var(--teal-400), var(--teal-500));
 }

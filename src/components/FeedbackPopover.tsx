@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { usePathname } from 'next/navigation'
 import Button from '@/components/Button'
 import Popover, { pageBox } from '@/components/Popover'
+import Select from '@/components/Select'
 import TextField from '@/components/TextField'
 import { trackFeedbackForm, trackedPath } from '@/lib/analytics'
 import type { SearchEntry } from '@/lib/data/search-index'
@@ -374,8 +375,7 @@ function FeedbackForm({
         )}
 
         {askResource && (
-          <TextField
-            as="select"
+          <Select
             variant="teal-alt"
             label="Which page is it on?"
             options={RESOURCE_CHOICES}

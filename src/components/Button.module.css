@@ -37,8 +37,9 @@
   height: 32px;
 }
 
-/* As tall as the box around it: a button inside another component, such as a
-   <TextField> or a toggle. */
+/* A button inside another component, such as a <TextField> or a toggle: 4px
+   shorter than the box around it, 2px above and below. It fills the room
+   inside that box, so the box's own border and padding make the 2px. */
 .fill {
   flex: none;
   height: 100%;
@@ -175,8 +176,8 @@
   }
 }
 
-/* On mobile the default size drops to the small size's height and padding. Its
-   label stays .paragraph-small-bold. */
+/* On mobile the default size drops to the small size, as the global
+   .paragraph-small-bold text does. */
 @media (max-width: 991px) {
   .default {
     height: 40px;

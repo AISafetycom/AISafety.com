@@ -79,7 +79,7 @@ Just use the HTML tags (`h1`, `h2`, `h3`) — they're already styled. Never writ
 
 ### 4. Typography
 
-Assign the relevant paragraph class to every p tag (other than the default, which is already styled). Never write CSS for typography. Only headings get smaller on mobile: default text and the paragraph classes are the same size at every width.
+Assign the relevant paragraph class to every p tag (other than the default, which is already styled). Never write CSS for typography.
 
 ```tsx
 // Good
@@ -171,7 +171,7 @@ Never style a button. Use the `<Button>` component (`src/components/Button.tsx`)
 - `variant`: `white` (the default), `teal`, `teal-alt`, `clear`, `clear-border`
 - `size`: `default` (48px) or `small` (40px) for buttons with a label
 - `icon` with `iconPosition`: `preceding`, `trailing` (the default) or `only`. Label buttons use a 16px icon.
-- Icon-only buttons come in `small` (40px, the default, with a 24px icon) or `xs` (32px, with a 16px icon), never 48px. On an `xs` one, `iconSize={12}` swaps in the 12px icon (the × on a filter pill). The one exception is `fill`, for a button inside another component, such as a `<TextField>` or a toggle: it's as tall as the box it sits in, with a 24px icon. They need an `aria-label`, which also shows as a tooltip on hover and focus (not while disabled).
+- Icon-only buttons come in `small` (40px, the default, with a 24px icon) or `xs` (32px, with a 16px icon), never 48px. On an `xs` one, `iconSize={12}` swaps in the 12px icon (the × on a filter pill). The one exception is `fill`, for a button inside another component, such as a `<TextField>` or a toggle: it's 4px shorter than the box it sits in, which leaves a 2px gap above and below (44px in a 48px box, 36px in a 40px one), with a 24px icon. Every icon-only button needs an `aria-label` (its name, which screen readers read out because there's no visible text), which also shows as a tooltip on hover and focus (not while disabled).
 
 Hover, focus and disabled styles come for free. The text uses the global `.paragraph-small-bold` / `.paragraph-xs-bold` classes, so never set fonts on a button.
 
@@ -190,9 +190,11 @@ It renders a `<button>`. For a link that looks like a button, pass the link with
 }
 ```
 
-### 10. Forms
+### 10. Text fields
 
-Use the `<TextField>` component (`src/components/TextField.tsx`) for a text box, text area or dropdown. Its options use the same names as the Figma "Text inputs / Pill" and "Text area" components:
+Use the `<TextField>` component (`src/components/TextField.tsx`) for anything people type in: a text box or a text area. A text box can also open a dropdown of matches as they type, like the city filter on `/events`. For a search box, use `<SearchBar>`, which is a `<TextField>` with a clear button built in.
+
+Its options use the same names as the Figma "Text inputs / Pill" and "Text area" components:
 
 - `variant`: `teal` (the default) or `teal-alt`, for a field on a card or popover, which are teal themselves
 - `size`: `default` (48px) or `small` (40px). A text area has one size: it starts at 192px and grows as it's typed in.
@@ -200,26 +202,23 @@ Use the `<TextField>` component (`src/components/TextField.tsx`) for a text box,
 - `icon` with `iconPosition`, text boxes only: `left` (the default) or `right`
 - `button`, text boxes only: the round button inside the right end of the box
 - `tags`, text boxes only: values already picked, each in a pill with a × (the cities in "Find events near you")
+- `suggestions`, text boxes only: a dropdown under the box with what matches as someone types ("Which listing?" in the correction form). `onSuggestion` says which one was picked, and `noSuggestions` is the line shown when nothing matches. Add `showAllSuggestions` when the list is short enough to look through, and it opens in full before anything is typed (the city filter on `/events`).
 - `actions`, text areas only: buttons at the right end. The text area then starts one line tall and grows (the chatbot's message box).
-- `clear`, text boxes only: a × that shows once something is typed. For a search box, use `<SearchBar>`, which is a `<TextField>` with this built in.
+- `clear`, text boxes only: a × that shows once something is typed
 - `helper`: a line of help under the box
 - `characterLimit`, text boxes and text areas: stops typing at that many characters and counts them under the box
 - `error` and `success`: a message under the box, and a red or green ring around the box
 
-Hover, focus and disabled styles come for free. Field styles live in `TextField.module.css`, with none in `globals.css`, and typed text uses the same paragraph classes as all other text (`paragraph-small`, or `paragraph-xs` at the small size). Use `.checkbox` for checkboxes. Don't create custom input styles.
+Hover, focus and disabled styles come for free. Field styles live in `TextField.module.css`, with none in `globals.css`, and typed text uses the same paragraph classes as all other text (`paragraph-small`, or `paragraph-xs` at the small size). Don't create custom text field styles.
 
 ```tsx
 // Good
 <TextField label="Email" type="email" icon="/images/icons/mail.svg" required />
 <TextField as="textarea" label="What's wrong?" characterLimit={2000} />
-<TextField as="select" label="Which page?" options={pages} />
-<input type="checkbox" className="checkbox" />
+<TextField label="Which listing?" suggestions={listings} onSuggestion={pick} />
 
 // Bad
 .new-class-with-text-field-styling {
-  [styling]
-}
-.new-class-with-checkbox-styling {
   [styling]
 }
 ```

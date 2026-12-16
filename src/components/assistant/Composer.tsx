@@ -218,7 +218,7 @@ const Composer = forwardRef<HTMLTextAreaElement, Props>(function Composer(
             )}
             {dictation.supported && (
               <Button
-                variant={dictation.listening ? 'teal-alt' : 'clear'}
+                variant={dictation.listening ? 'teal' : 'clear'}
                 size="xs"
                 icon="/images/icons/microphone.svg"
                 iconPosition="only"
@@ -236,7 +236,7 @@ const Composer = forwardRef<HTMLTextAreaElement, Props>(function Composer(
             )}
             {isStreaming ? (
               <Button
-                variant="teal-alt"
+                variant="teal"
                 size="fill"
                 icon="/images/icons/stop-large.svg"
                 iconPosition="only"
