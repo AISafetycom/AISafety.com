@@ -346,9 +346,7 @@ function InputBox({
     >
       {iconPosition === 'left' && iconEl}
       {tags ? (
-        <div
-          className={`flex flex-wrap items-center gap-8px padding-top-8px padding-bottom-8px ${styles.tags}`}
-        >
+        <div className={`flex flex-wrap items-center gap-8px ${styles.tags}`}>
           {tags.values.map(value => (
             <Tag
               key={value}

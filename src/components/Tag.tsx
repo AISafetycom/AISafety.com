@@ -58,7 +58,7 @@ export default function Tag({
 }: TagProps) {
   return (
     <span
-      className={`inline-flex items-center padding-left-8px paragraph-xs-bold ${TAG_COLOR_CLASS[color]} ${styles.tag} ${color === 'clear' ? styles.clear : ''} ${iconPosition === 'right' ? styles.removable : 'gap-4px padding-right-8px'} ${className}`}
+      className={`inline-flex items-center paragraph-xs-bold ${TAG_COLOR_CLASS[color]} ${styles.tag} ${color === 'clear' ? styles.clear : ''} ${iconPosition === 'left' ? styles.iconLeft : 'padding-left-8px'} ${iconPosition === 'right' ? styles.removable : 'gap-4px padding-right-8px'} ${className}`}
     >
       {iconPosition === 'left' && (
         <Icon

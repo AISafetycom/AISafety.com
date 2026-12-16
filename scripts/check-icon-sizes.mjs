@@ -108,6 +108,19 @@ for (const file of walk(SRC_DIR)) {
   }
 }
 
+// <Tag icon="…"> always draws its icon at 12px (src/components/Tag.tsx).
+for (const file of walk(SRC_DIR)) {
+  const src = readFileSync(file, 'utf8')
+  for (const m of src.matchAll(/<Tag\b[^>]*?\bicon="([^"]+)"/g)) {
+    const nat = native[m[1]]
+    if (nat === undefined || nat === 12) continue
+    const line = src.slice(0, m.index).split('\n').length
+    mismatches.push(
+      `${file}:${line}  ${m[1]} is ${nat}px but this <Tag> shows it at 12px`
+    )
+  }
+}
+
 if (dynamic.length) {
   console.log(
     `\nℹ ${dynamic.length} dynamic-src <Icon> usage(s) (not auto-checkable):`

@@ -1,6 +1,6 @@
 /* <Tag> — shape, and a border and fill mixed from the text color, which a
-   .color-* class in Tag.tsx sets. Spacing and text type come from global
-   classes there too. Values follow the Figma "tag" component set
+   .color-* class in Tag.tsx sets. Text type and the other spacing come from
+   global classes there too. Values follow the Figma "tag" component set
    (node 11852:17326). */
 
 .tag {
@@ -16,6 +16,12 @@
 .clear {
   border-color: color-mix(in srgb, var(--teal-400) 30%, transparent);
   background-color: transparent;
+}
+
+/* With an icon on the left, which has its own space around the shape. */
+.iconLeft {
+  /* style-check: allow spacing (Figma's 6px before a left icon) */
+  padding-left: 6px;
 }
 
 /* With a ×: its 16px hover circle is 3px from the tag's border above, below

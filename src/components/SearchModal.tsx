@@ -160,6 +160,8 @@ export default function SearchModal({
         lastKeyNavRef.current = Date.now()
         setActiveIndex(i => Math.max(i - 1, 0))
       } else if (e.key === 'Enter') {
+        // On a button, such as the × on the filter tag, Enter presses it.
+        if ((e.target as Element).closest('button')) return
         // On touch devices the soft keyboard's Go/Return key fires Enter.
         // Dismiss the keyboard instead of opening the active result —
         // mobile users tap to navigate, not Enter.

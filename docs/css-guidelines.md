@@ -201,7 +201,7 @@ Its options use the same names as the Figma "Text inputs / Pill" and "Text area"
 - `label`, or an `aria-label` when no label shows, or `aria-labelledby` when the label is elsewhere on the page. `optional` adds "(optional)" after the label.
 - `icon` with `iconPosition`, text boxes only: `left` (the default) or `right`
 - `button`, text boxes only: the round button inside the right end of the box
-- `tags`, text boxes only: values already picked, each in a pill with a × (the cities in "Find events near you")
+- `tags`, text boxes only: values already picked, each in a `<Tag>` with a × (the cities in "Find events near you")
 - `suggestions`, text boxes only: a dropdown under the box with what matches as someone types ("Which listing?" in the correction form). `onSuggestion` says which one was picked, and `noSuggestions` is the line shown when nothing matches. Add `showAllSuggestions` when the list is short enough to look through, and it opens in full before anything is typed (the city filter on `/events`).
 - `actions`, text areas only: buttons at the right end. The text area then starts one line tall and grows (the chatbot's message box).
 - `clear`, text boxes only: a × that shows once something is typed

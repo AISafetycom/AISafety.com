@@ -134,9 +134,12 @@
   height: 40px;
 }
 
+/* The padding is here because .padding-bottom-8px shrinks on phones, which
+   would leave less space below the tags than above. */
 .tags {
   flex: 1;
   min-width: 0;
+  padding: 8px 0;
 }
 
 .tags .input {

@@ -13,7 +13,7 @@ export default function TagDemo() {
       {TAG_COLORS.map(color => {
         const label = `${color[0].toUpperCase()}${color.slice(1)} tag`
         return (
-          <div key={color} className="flex items-center gap-24px">
+          <div key={color} className="flex flex-wrap items-center gap-24px">
             <Tag color={color}>{label}</Tag>
             <Tag color={color} iconPosition="left">
               {label}
@@ -30,7 +30,7 @@ export default function TagDemo() {
           </div>
         )
       })}
-      <div className="flex items-center gap-24px">
+      <div className="flex flex-wrap items-center gap-24px">
         <Tag
           color="teal"
           iconPosition="left"
