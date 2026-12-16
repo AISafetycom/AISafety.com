@@ -1,0 +1,28 @@
+/* <Tag> — shape, and a border and fill mixed from the text color, which a
+   .color-* class in Tag.tsx sets. Spacing and text type come from global
+   classes there too. Values follow the Figma "tag" component set
+   (node 11852:17326). */
+
+.tag {
+  flex: none;
+  height: 24px;
+  border: 1px solid color-mix(in srgb, currentColor 30%, transparent);
+  border-radius: 999px;
+  background-color: color-mix(in srgb, currentColor 12%, transparent);
+  white-space: nowrap;
+}
+
+/* clear: an outline only. */
+.clear {
+  border-color: color-mix(in srgb, var(--teal-400) 30%, transparent);
+  background-color: transparent;
+}
+
+/* With a ×: its 16px hover circle is 3px from the tag's border above, below
+   and on the right. */
+.removable {
+  /* style-check: allow spacing (2px to the circle leaves Figma's 4px between the label and the ×) */
+  gap: 2px;
+  /* style-check: allow spacing (the circle is 3px from the border on every side, Melissa, 16 December 2026) */
+  padding-right: 3px;
+}

@@ -37,6 +37,22 @@
   height: 32px;
 }
 
+/* The × on a <Tag>, in the tag's own color. */
+.xxs {
+  height: 16px;
+  color: inherit;
+}
+/* The area you can press is 24px: as tall as the tag, out to its right end. */
+.xxs::after {
+  content: '';
+  position: absolute;
+  inset: -5px;
+}
+/* The focus ring hugs the circle, so it doesn't cover the tag's label. */
+.xxs:focus-visible {
+  outline-offset: 0;
+}
+
 /* A button inside another component, such as a <TextField> or a toggle: 4px
    shorter than the box around it, 2px above and below. It fills the room
    inside that box, so the box's own border and padding make the 2px. */
@@ -124,6 +140,10 @@
 }
 .clear:disabled::before {
   display: none;
+}
+/* On a <Tag>, the fill is the tag's own color. */
+.xxs.clear::before {
+  background-color: color-mix(in srgb, currentColor 30%, transparent);
 }
 .clear:disabled {
   color: var(--teal-grey-500);
