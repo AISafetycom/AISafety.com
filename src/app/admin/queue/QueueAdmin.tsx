@@ -333,7 +333,8 @@ const REFRESH_MIN_GAP_MS = 5 * 1000
 // (11 Dec 2026). A decision made just as they suggested is a line above the
 // list instead, all of them under one Got it. What someone with full edit
 // sent back waits folded at the foot of their list ("With Rob") until it
-// comes back as a new suggestion.
+// comes back as a new suggestion. All of these list the open tab's kind
+// alone; what has come back on another tab is counted on that tab.
 type Section =
   | 'fromTeam'
   | 'answered'
@@ -3728,6 +3729,13 @@ function QueueInbox({
       changes: 0,
       rules: 0,
     }
+    // How many of each kind came back from Bryce, for the switch: a
+    // decision among them is in no other count.
+    const answeredPerKind: Record<Kind, number> = {
+      additions: 0,
+      changes: 0,
+      rules: 0,
+    }
     // Each tab's waiting and done-today counts for the progress bar, which
     // shows the open tab only and ignores the search.
     const openPerKind: Record<Kind, number> = {
@@ -3810,10 +3818,11 @@ function QueueInbox({
         // (Bryce, 8 Dec 2026: "The from Rob section is getting a bit
         // hectic now that Rob is doing a bunch of stuff"). Until then it
         // listed every kind on every tab.
-        // What he sent back is per tab the same way.
+        // What he sent back is per tab the same way, and so are Rob's own
+        // "From Bryce" and "With Bryce" (Rob, 16 Dec 2026).
         const k = kindOf(item)
-        if ((placed !== 'fromTeam' && placed !== 'withTeam') || k === kind)
-          groups[placed].push(item)
+        if (k === kind) groups[placed].push(item)
+        if (placed === 'answered') answeredPerKind[k]++
         if (placed === 'withBryce' || placed === 'withTeam' || !isOpen(item))
           continue
         // Theirs to do: in the counts, and urgent first in its section.
@@ -3831,7 +3840,7 @@ function QueueInbox({
           urgencies.set(item.id, urgency)
           // On another tab nothing else shows it can't wait, so it is in
           // its own tab's urgent count on the switch.
-          if (placed === 'fromTeam') urgentPerKind[k]++
+          if (placed === 'fromTeam' || placed === 'answered') urgentPerKind[k]++
         }
         continue
       }
@@ -4083,6 +4092,7 @@ function QueueInbox({
       openPerKind,
       donePerKind,
       urgentPerKind,
+      answeredPerKind,
       urgencies,
     }
   }, [
@@ -7519,6 +7529,19 @@ function QueueInbox({
                     {ordered.urgentPerKind[k.key]}
                   </span>
                 )}
+                {/* Come back from Bryce on another tab: "From Bryce"
+                    lists them only there, so the count points the way. */}
+                {!searching &&
+                  kind !== k.key &&
+                  ordered.answeredPerKind[k.key] > 0 && (
+                    <span
+                      className={styles.segUrgent}
+                      title={`${ordered.answeredPerKind[k.key]} from ${CHECKER_NAME}`}
+                    >
+                      <Icon src={ICON.person} size={12} />
+                      {ordered.answeredPerKind[k.key]}
+                    </span>
+                  )}
                 {/* Fable at work on another tab: its "Fable chats"
                     items show only there, so the dot points the way. */}
                 {!searching && kind !== k.key && (
