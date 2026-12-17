@@ -49,9 +49,12 @@
   inset: -5px;
 }
 /* The <Tag> draws the focus ring, 2px outside the whole tag (Tag.module.css):
-   one 2px outside the circle would cover the end of the label. */
-.xxs:focus-visible {
-  outline: none;
+   one 2px outside the circle would cover the end of the label. Browsers that
+   can't draw the tag's ring (no :has()) keep the ×'s own. */
+@supports selector(:has(*)) {
+  .xxs:focus-visible {
+    outline: none;
+  }
 }
 
 /* A button inside another component, such as a <TextField> or a toggle: 4px

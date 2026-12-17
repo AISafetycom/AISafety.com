@@ -143,26 +143,6 @@ export default function DesignSystemPage() {
                 aria-label="Clear filter"
                 disabled
               />
-              {/* xxs (16px) is clear only: the × on a tag. */}
-              {variant === 'clear' && (
-                <>
-                  <Button
-                    variant="clear"
-                    size="xxs"
-                    icon="/images/icons/x-small.svg"
-                    iconPosition="only"
-                    aria-label="Remove"
-                  />
-                  <Button
-                    variant="clear"
-                    size="xxs"
-                    icon="/images/icons/x-small.svg"
-                    iconPosition="only"
-                    aria-label="Remove"
-                    disabled
-                  />
-                </>
-              )}
             </div>
           </section>
         ))}

@@ -172,6 +172,7 @@ export default function Button<C extends ElementType = 'button'>(
           text={tooltipText}
           size={size === 'xs' || size === 'xxs' ? 'small' : 'default'}
           position={tooltipPosition}
+          inTag={size === 'xxs'}
         />
       )}
     </>
