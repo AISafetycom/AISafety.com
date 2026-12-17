@@ -12,6 +12,7 @@ export const TAG_COLOR_CLASS = {
   grey: 'color-teal-grey-300',
   white: 'color-white',
   clear: 'color-teal-grey-300',
+  opaque: 'color-teal-900',
 } as const
 
 export type TagColor = keyof typeof TAG_COLOR_CLASS

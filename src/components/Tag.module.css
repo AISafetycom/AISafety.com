@@ -18,6 +18,12 @@
   background-color: transparent;
 }
 
+/* opaque: solid white. */
+.opaque {
+  border-color: var(--white);
+  background-color: var(--white);
+}
+
 /* With an icon on the left, which has its own space around the shape. */
 .iconLeft {
   /* style-check: allow spacing (Figma's 6px before a left icon) */

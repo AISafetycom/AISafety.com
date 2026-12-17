@@ -7,14 +7,15 @@ import styles from './Tag.module.css'
    component set (file xQcFkuYX4dACj17xRVfDYD, node 11852:17326):
 
      color  → color         orange | pink | green | blue | purple | yellow |
-                            teal | grey | white | clear, and cornflower (not
-                            in Figma), for the Protest event type
+                            teal | grey | white | clear | opaque, and
+                            cornflower (not in Figma), for the Protest event
+                            type
      icon   → iconPosition  none | left (Figma: preceding) |
                             right (Figma: trailing)
 
    On the left is a 12px icon, a dot unless `icon` names another. On the right
-   is always the × that removes the tag: a clear <Button> in the tag's color,
-   which calls onRemove. The rest of the tag isn't clickable. For a pill that
+   is always the × that removes the tag: a clear <Button> in the tag's color
+   (grey on opaque), which calls onRemove. The rest of the tag isn't clickable. For a pill that
    goes somewhere, use <Pill>. */
 
 export type TagProps = {
@@ -58,29 +59,36 @@ export default function Tag({
 }: TagProps) {
   return (
     <span
-      className={`inline-flex items-center paragraph-xs-bold ${TAG_COLOR_CLASS[color]} ${styles.tag} ${color === 'clear' ? styles.clear : ''} ${iconPosition === 'left' ? styles.iconLeft : 'padding-left-8px'} ${iconPosition === 'right' ? styles.removable : 'gap-4px padding-right-8px'} ${className}`}
+      className={`inline-flex items-center paragraph-xs-bold ${TAG_COLOR_CLASS[color]} ${styles.tag} ${color === 'clear' ? styles.clear : ''} ${color === 'opaque' ? `${styles.opaque} drop-shadow` : ''} ${iconPosition === 'left' ? styles.iconLeft : 'padding-left-8px'} ${iconPosition === 'right' ? styles.removable : 'gap-4px padding-right-8px'} ${className}`}
     >
       {iconPosition === 'left' && (
         <Icon
           src={icon}
           size={12}
-          className={color === 'clear' ? 'color-teal-400' : ''}
+          className={
+            color === 'clear' || color === 'opaque' ? 'color-teal-400' : ''
+          }
         />
       )}
       {children}
       {iconPosition === 'right' && (
-        <Button
-          variant="clear"
-          size="xxs"
-          icon="/images/icons/x-small.svg"
-          iconPosition="only"
-          aria-label={`Remove ${children}`}
-          tooltip="Remove"
-          // Leaves the cursor where it is, such as in the text box beside it.
-          onMouseDown={e => e.preventDefault()}
-          onClick={onRemove}
-          disabled={disabled}
-        />
+        // The × takes the color around it: the label's, or grey on opaque.
+        <span
+          className={`inline-flex ${color === 'opaque' ? 'color-teal-grey-500' : ''}`}
+        >
+          <Button
+            variant="clear"
+            size="xxs"
+            icon="/images/icons/x-small.svg"
+            iconPosition="only"
+            aria-label={`Remove ${children}`}
+            tooltip="Remove"
+            // Leaves the cursor where it is, such as in the text box beside it.
+            onMouseDown={e => e.preventDefault()}
+            onClick={onRemove}
+            disabled={disabled}
+          />
+        </span>
       )}
     </span>
   )

@@ -37,7 +37,7 @@
   height: 32px;
 }
 
-/* The × on a <Tag>, in the tag's own color. */
+/* The × on a <Tag>, in the color of the text around it. */
 .xxs {
   height: 16px;
   color: inherit;
@@ -141,7 +141,7 @@
 .clear:disabled::before {
   display: none;
 }
-/* On a <Tag>, the fill is the tag's own color. */
+/* On a <Tag>, the fill is the ×'s own color. */
 .xxs.clear::before {
   background-color: color-mix(in srgb, currentColor 30%, transparent);
 }
