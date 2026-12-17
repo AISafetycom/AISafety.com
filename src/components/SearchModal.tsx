@@ -256,7 +256,7 @@ export default function SearchModal({
           <SearchIcon />
           {activeType && (
             <Tag
-              color="white"
+              color="opaque"
               iconPosition="right"
               onRemove={() => setActiveType(null)}
             >

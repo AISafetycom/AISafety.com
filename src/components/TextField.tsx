@@ -355,7 +355,7 @@ function InputBox({
           {tags.values.map(value => (
             <Tag
               key={value}
-              color="white"
+              color="opaque"
               iconPosition="right"
               onRemove={() => tags.onRemove(value)}
             >
