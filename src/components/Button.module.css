@@ -48,9 +48,10 @@
   position: absolute;
   inset: -5px;
 }
-/* The focus ring hugs the circle, so it doesn't cover the tag's label. */
+/* The <Tag> draws the focus ring, 2px outside the whole tag (Tag.module.css):
+   one 2px outside the circle would cover the end of the label. */
 .xxs:focus-visible {
-  outline-offset: 0;
+  outline: none;
 }
 
 /* A button inside another component, such as a <TextField> or a toggle: 4px

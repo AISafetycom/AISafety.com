@@ -15,8 +15,9 @@ import styles from './Tag.module.css'
 
    On the left is a 12px icon, a dot unless `icon` names another. On the right
    is always the × that removes the tag: a clear <Button> in the tag's color
-   (grey on opaque), which calls onRemove. The rest of the tag isn't clickable. For a pill that
-   goes somewhere, use <Pill>. */
+   (grey on opaque), which calls onRemove. The rest of the tag isn't clickable.
+   There is no disabled state: none is designed yet. For a pill that goes
+   somewhere, use <Pill>. */
 
 export type TagProps = {
   /** The label. Also names the × for screen readers ("Remove Berlin"). */
@@ -29,22 +30,18 @@ export type TagProps = {
       iconPosition?: 'none'
       icon?: never
       onRemove?: never
-      disabled?: never
     }
   | {
       iconPosition: 'left'
       /** A 12px icon shape in /images/icons/ (its name ends in -small). */
       icon?: string
       onRemove?: never
-      disabled?: never
     }
   | {
       iconPosition: 'right'
       icon?: never
       /** Called when the × is pressed. Take the tag off the page here. */
       onRemove: () => void
-      /** Greys out the × so the tag can't be removed. */
-      disabled?: boolean
     }
 )
 
@@ -54,7 +51,6 @@ export default function Tag({
   iconPosition = 'none',
   icon = '/images/icons/dot-small.svg',
   onRemove,
-  disabled = false,
   className = '',
 }: TagProps) {
   return (
@@ -86,7 +82,6 @@ export default function Tag({
             // Leaves the cursor where it is, such as in the text box beside it.
             onMouseDown={e => e.preventDefault()}
             onClick={onRemove}
-            disabled={disabled}
           />
         </span>
       )}

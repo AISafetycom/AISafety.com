@@ -310,6 +310,11 @@ function InputBox({
   disabled?: boolean
   children: ReactNode
 }) {
+  if (tags && disabled) {
+    throw new Error(
+      "<TextField> with tags can't be disabled: a <Tag> has no disabled state yet."
+    )
+  }
   // With tags the box can be several rows tall: what's beside them stays level
   // with the first row.
   const beside = (el: ReactNode) =>
@@ -353,7 +358,6 @@ function InputBox({
               color="white"
               iconPosition="right"
               onRemove={() => tags.onRemove(value)}
-              disabled={disabled}
             >
               {value}
             </Tag>

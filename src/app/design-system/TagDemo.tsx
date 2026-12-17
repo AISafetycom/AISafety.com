@@ -38,9 +38,6 @@ export default function TagDemo() {
         >
           Another icon
         </Tag>
-        <Tag color="teal" iconPosition="right" onRemove={() => {}} disabled>
-          Disabled
-        </Tag>
       </div>
     </div>
   )

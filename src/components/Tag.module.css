@@ -24,16 +24,23 @@
   background-color: var(--white);
 }
 
+/* The keyboard focus ring of the × goes around the whole tag, 2px outside it,
+   as the cards' rings do (Button.module.css takes it off the ×). */
+.tag:has(:focus-visible) {
+  outline: 2px solid var(--teal-400);
+  outline-offset: 2px;
+}
+
 /* With an icon on the left, which has its own space around the shape. */
 .iconLeft {
-  /* style-check: allow spacing (Figma's 6px before a left icon) */
+  /* style-check: allow spacing (Figma's 6px before a left icon, Melissa, 17 December 2026) */
   padding-left: 6px;
 }
 
 /* With a ×: its 16px hover circle is 3px from the tag's border above, below
    and on the right. */
 .removable {
-  /* style-check: allow spacing (2px to the circle leaves Figma's 4px between the label and the ×) */
+  /* style-check: allow spacing (2px to the circle leaves Figma's 4px between the label and the ×, Melissa, 17 December 2026) */
   gap: 2px;
   /* style-check: allow spacing (the circle is 3px from the border on every side, Melissa, 16 December 2026) */
   padding-right: 3px;
