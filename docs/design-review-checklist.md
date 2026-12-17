@@ -35,7 +35,7 @@ The reviewer changes no code. After the report, the author fixes each finding, a
 - **A4.** A brand-new component or `.module.css` file is a judgment call: list it, with why no existing component fits. A new shared component also gets a section on the `/design-system` page (`src/app/design-system/page.tsx`); without one it is a finding.
 - **A6.** A button's `variant` and `size` come from the set in the guide, and icon-only buttons are `small` or `xs`. Nothing else is dressed up as a button: no `<div>`, `<span>`, or link given a button's border, fill, and padding. A chip, a tab, or a row that `<Button>` doesn't cover is fine.
 - **A7.** Icons go through `<Icon>`, at 12, 16, 24, or 32px, from `/images/icons/`. An inline `<svg>` or an `<img>` used as an icon is a finding.
-- **A8.** Form fields use `.text-field` (on `<input>`, `<select>`, and `<textarea>`) and `.checkbox`. A new class that restyles a field's border, colors, or type is a finding. Textareas are a gap: `.text-field` is a one-line box and the design system has no textarea style yet. A textarea's height is a judgment call: list it. Its padding is hand-written spacing like any other, so on a page it fails the style check unless it has an exception with Melissa's ok (B7).
+- **A8.** Form fields use `.text-field` (on `<input>`, `<select>`, and `<textarea>`) and `<Checkbox>`. A new class that restyles a field's border, colors, or type is a finding. Textareas are a gap: `.text-field` is a one-line box and the design system has no textarea style yet. A textarea's height is a judgment call: list it. Its padding is hand-written spacing like any other, so on a page it fails the style check unless it has an exception with Melissa's ok (B7).
 
 ### B. Utility classes before new CSS
 
