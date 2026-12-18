@@ -3,7 +3,6 @@
 import {
   Suspense,
   useCallback,
-  useEffect,
   useMemo,
   useRef,
   useState,
@@ -12,8 +11,8 @@ import {
   type SetStateAction,
 } from 'react'
 import { useSearchParams } from 'next/navigation'
-import Icon from '@/components/Icon'
 import ListingCard from '@/components/ListingCard'
+import TextField from '@/components/TextField'
 import FeaturedCard from '@/components/FeaturedCard'
 import ContributeButtons from '@/components/ContributeButtons'
 import FilterBar from '@/components/FilterBar'
@@ -27,7 +26,6 @@ import StickyBar, { scrollToAnchor } from '@/components/StickyBar'
 import { EVENT_TYPES, eventTypeColor } from '@/lib/event-types'
 import { selectFeatured, withRandomStandIns } from '@/lib/featured'
 import { trackFilterApply, trackFilterRemove } from '@/lib/analytics'
-import { foldForSearch } from '@/lib/search'
 import { gridListings, placementsById } from '@/lib/placements'
 import type { EventListing } from '@/lib/data/events'
 import { bottomMetaFor, eventCardProps, parseISO, titleMetaFor } from './card'
@@ -108,6 +106,8 @@ function emptyStateMessage(
   return `No results found for ${cost}${noun} ${modeLabel}${applications}. Try adjusting the filters.`
 }
 
+const PIN = '/images/icons/pin.svg'
+
 function CitySearch({
   cities,
   selectedCities,
@@ -122,150 +122,42 @@ function CitySearch({
   onClear: () => void
 }) {
   const [query, setQuery] = useState('')
-  const [open, setOpen] = useState(false)
-  const [highlighted, setHighlighted] = useState(-1)
-  const ref = useRef<HTMLDivElement>(null)
-  const inputRef = useRef<HTMLInputElement>(null)
-
-  useEffect(() => {
-    if (!open) return
-    function handleClick(e: MouseEvent) {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false)
-    }
-    function handleEsc(e: KeyboardEvent) {
-      if (e.key === 'Escape') setOpen(false)
-    }
-    document.addEventListener('mousedown', handleClick)
-    document.addEventListener('keydown', handleEsc)
-    return () => {
-      document.removeEventListener('mousedown', handleClick)
-      document.removeEventListener('keydown', handleEsc)
-    }
-  }, [open])
-
-  // Folded like the site search: "washington dc" finds "Washington D.C.".
-  const normalized = foldForSearch(query.trim())
-  const matches = cities.filter(
-    c => foldForSearch(c).includes(normalized) && !selectedCities.includes(c)
-  )
-
-  function selectCity(city: string) {
-    setQuery('')
-    onAdd(city)
-    setOpen(false)
-    setHighlighted(-1)
-    inputRef.current?.focus()
-  }
-
-  function handleKeyDown(e: React.KeyboardEvent) {
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      e.preventDefault()
-      if (!open) {
-        setOpen(true)
-        return
-      }
-      if (matches.length === 0) return
-      const delta = e.key === 'ArrowDown' ? 1 : -1
-      setHighlighted(h => (h + delta + matches.length) % matches.length)
-    } else if (e.key === 'Enter') {
-      if (open && highlighted >= 0 && highlighted < matches.length) {
-        e.preventDefault()
-        selectCity(matches[highlighted])
-      }
-    } else if (e.key === 'Backspace') {
-      if (query === '' && selectedCities.length > 0) {
-        onRemove(selectedCities[selectedCities.length - 1])
-      }
-    }
-  }
-
   return (
-    <div className={styles.nearMeSearch} ref={ref}>
-      <span className={styles.nearMeIcon} aria-hidden="true" />
-      <div
-        className={styles.nearMeField}
-        onClick={() => inputRef.current?.focus()}
-      >
-        {selectedCities.map(city => (
-          <span key={city} className={`paragraph-xs ${styles.cityChip}`}>
-            {city}
-            <button
-              type="button"
-              className={styles.cityChipRemove}
-              aria-label={`Remove ${city}`}
-              onClick={e => {
-                e.stopPropagation()
-                onRemove(city)
-              }}
-            >
-              <Icon src="/images/icons/x-small.svg" size={12} />
-            </button>
-          </span>
-        ))}
-        <input
-          ref={inputRef}
-          type="text"
-          className={`text-field ${styles.nearMeInput}`}
-          placeholder={
-            selectedCities.length > 0
-              ? 'Add another location'
-              : 'Type your city or country'
-          }
-          maxLength={256}
-          value={query}
-          onFocus={() => setOpen(true)}
-          onChange={e => {
-            setQuery(e.target.value)
-            setOpen(true)
-            setHighlighted(-1)
-          }}
-          onKeyDown={handleKeyDown}
-        />
-      </div>
-      {(query.length > 0 || selectedCities.length > 0) && (
-        <button
-          type="button"
-          className={styles.nearMeClear}
-          aria-label="Clear locations"
-          onClick={() => {
-            setQuery('')
-            onClear()
-            setOpen(false)
-          }}
-        >
-          <Icon src="/images/icons/x.svg" size={16} />
-        </button>
-      )}
-      {open && (matches.length > 0 || normalized !== '') && (
-        <div className={`${styles.cityList} drop-shadow-dark`}>
-          {matches.length > 0 ? (
-            matches.map((city, i) => (
-              <button
-                key={city}
-                type="button"
-                ref={
-                  i === highlighted
-                    ? el => el?.scrollIntoView({ block: 'nearest' })
-                    : undefined
-                }
-                className={`paragraph-small ${styles.cityOption} ${
-                  i === highlighted ? styles.cityOptionHighlighted : ''
-                }`}
-                onMouseEnter={() => setHighlighted(i)}
-                onClick={() => selectCity(city)}
-              >
-                <span className={styles.cityOptionIcon} aria-hidden="true" />
-                {city}
-              </button>
-            ))
-          ) : (
-            <p className={`paragraph-small ${styles.cityEmpty}`}>
-              No events found in that city.
-            </p>
-          )}
-        </div>
-      )}
-    </div>
+    <TextField
+      id="near-me"
+      aria-labelledby="near-me-label"
+      icon={PIN}
+      placeholder={
+        selectedCities.length > 0
+          ? 'Add another location'
+          : 'Type your city or country'
+      }
+      maxLength={256}
+      value={query}
+      onChange={e => setQuery(e.target.value)}
+      onKeyDown={e => {
+        // With nothing typed, Backspace takes off the last city.
+        if (e.key === 'Backspace' && !query && selectedCities.length > 0)
+          onRemove(selectedCities[selectedCities.length - 1])
+      }}
+      suggestions={cities
+        .filter(city => !selectedCities.includes(city))
+        .map(city => ({ value: city, icon: PIN }))}
+      showAllSuggestions
+      onSuggestion={city => {
+        setQuery('')
+        onAdd(city)
+      }}
+      noSuggestions="No events found in that city."
+      tags={{ values: selectedCities, onRemove }}
+      clear={{
+        label: 'Clear locations',
+        onClick: () => {
+          setQuery('')
+          onClear()
+        },
+      }}
+    />
   )
 }
 
@@ -586,9 +478,13 @@ export default function EventsClient({ events }: EventsClientProps) {
 
         {mode === 'in-person' && (
           <div className={`border-only margin-bottom-32px ${styles.nearMe}`}>
-            <p className="paragraph-small padding-bottom-16px">
+            <label
+              id="near-me-label"
+              htmlFor="near-me"
+              className="paragraph-small padding-bottom-16px"
+            >
               Find events near you
-            </p>
+            </label>
             <CitySearch
               cities={cities}
               selectedCities={selectedCities}

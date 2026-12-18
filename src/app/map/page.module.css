@@ -36,67 +36,30 @@
   width: 340px;
 }
 
-/* Collapsed state: a round icon button, sized to the zoom control buttons.
-   The expanded field matches this height so nothing jumps on open. Fill +
-   border come from the global .border-plus-fill class; hover fill matches
-   the zoom controls (MapControls.module.css). */
-/* A <Button> (teal, small, icon only); this adds only its shadow over the map. */
+/* Collapsed state: a <Button> (teal, small, icon only), sized to the zoom
+   control buttons. The expanded field matches its height so nothing jumps on
+   open. This adds only its shadow over the map. */
 .map-search-toggle {
   box-shadow: 0px 12px 24px 0px
     color-mix(in srgb, var(--teal-900) 50%, transparent);
   -webkit-tap-highlight-color: transparent;
 }
 
-/* Expanded field and dropdown copy the /events "Find events near you" box
-   (.nearMe* in events/page.module.css). The field tint there is 10%
-   bright-teal over the page background; mixed over teal-900 here so the
-   floating field stays opaque and legible on top of the map artwork. */
-.map-search-icon {
-  position: absolute;
-  left: 14px;
-  top: 20px;
-  transform: translateY(-50%);
-  z-index: 1;
-  width: 16px;
-  height: 16px;
-  background-color: var(--teal-grey-300);
-  -webkit-mask: url('/images/icons/magnifying-glass.svg') no-repeat center /
-    contain;
-  mask: url('/images/icons/magnifying-glass.svg') no-repeat center / contain;
-  pointer-events: none;
-}
-
+/* The open field, a small <SearchBar>, as tall as the button it opens from.
+   This adds its shadow over the map and the unfurling, rounded as the field
+   is. */
 .map-search-input {
-  height: 40px;
-  padding-left: 38px;
-  /* Same outline as the collapsed circle and the zoom controls; the global
-     .text-field focus style still brightens it to teal-400 while typing. */
-  border: 1px solid var(--teal-800);
-  border-radius: 20px;
-  background-color: color-mix(in srgb, var(--teal-400) 10%, var(--teal-900));
-  color: var(--white);
-  font-size: 15px;
-  font-weight: 300;
+  border-radius: 24px;
   box-shadow: 0px 12px 24px 0px
     color-mix(in srgb, var(--teal-900) 50%, transparent);
   /* The field mounts on expand, so a mount animation from the collapsed
-     button's width and color makes the circle appear to morph open. */
+     button's width makes the circle appear to morph open. */
   animation: map-search-expand 0.08s ease-out;
-}
-
-/* iOS zooms the page in whenever it focuses a field under 16px, which yanks
-   the map about as the keyboard appears. 16px is the threshold, not a design
-   choice — the desktop size above is unchanged. */
-@media (max-width: 991px) and (pointer: coarse) {
-  .map-search-input {
-    font-size: 16px;
-  }
 }
 
 @keyframes map-search-expand {
   from {
     width: 40px;
-    background-color: var(--teal-850);
   }
   to {
     width: 100%;
@@ -117,7 +80,6 @@
   }
   to {
     width: 40px;
-    background-color: var(--teal-850);
   }
 }
 

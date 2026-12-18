@@ -39,6 +39,7 @@ Pick by job, not by look. If a job isn't listed here, ask Melissa before adding 
 | Text highlights                          | `--teal-300`                                                                                                  |
 | Links outside buttons                    | `--teal-300`, `--white`, or `--teal-grey-300`                                                                 |
 | Error text                               | `--red-300`                                                                                                   |
+| Success text                             | `--green-300`                                                                                                 |
 | Inverse                                  | `--teal-900`                                                                                                  |
 | **Backgrounds**                          |                                                                                                               |
 | Page background                          | `--teal-900` (set once on `body`)                                                                             |
@@ -170,7 +171,7 @@ Never style a button. Use the `<Button>` component (`src/components/Button.tsx`)
 - `variant`: `white` (the default), `teal`, `teal-alt`, `clear`, `clear-border`
 - `size`: `default` (48px) or `small` (40px) for buttons with a label
 - `icon` with `iconPosition`: `preceding`, `trailing` (the default) or `only`. Label buttons use a 16px icon.
-- Icon-only buttons come in `small` (40px, the default, with a 24px icon) or `xs` (32px, with a 16px icon), never 48px. On an `xs` one, `iconSize={12}` swaps in the 12px icon (the × on a filter pill). They need an `aria-label`, which also shows as a tooltip on hover and focus (not while disabled).
+- Icon-only buttons come in `small` (40px, the default, with a 24px icon) or `xs` (32px, with a 16px icon), never 48px. On an `xs` one, `iconSize={12}` swaps in the 12px icon (the × on a filter pill). The one exception is `fill`, for a button inside another component, such as a `<TextField>` or a toggle: it's 4px shorter than the box it sits in, which leaves a 2px gap above and below (44px in a 48px box, 36px in a 40px one), with a 24px icon. Every icon-only button needs an `aria-label` (its name, which screen readers read out because there's no visible text), which also shows as a tooltip on hover and focus (not while disabled).
 
 Hover, focus and disabled styles come for free. The text uses the global `.paragraph-small-bold` / `.paragraph-xs-bold` classes, so never set fonts on a button.
 
@@ -189,15 +190,34 @@ It renders a `<button>`. For a link that looks like a button, pass the link with
 }
 ```
 
-### 10. Forms
+### 10. Text fields and checkboxes
 
-Use the `<TextField>` component (`src/components/TextField.tsx`) for a labeled text box, text area or dropdown: it puts the label above the global `.text-field` box, adds "(optional)" when asked, grows a text area as it's typed in, and shows an error message under the box in red. Use the `<Checkbox>` component (`src/components/Checkbox.tsx`) for checkboxes: it is the box only, so put its text in a `<label>` around it, or tie a `<label>` to it with `htmlFor`. Don't create custom input styles.
+Use the `<TextField>` component (`src/components/TextField.tsx`) for anything people type in: a text box or a text area. A text box can also open a dropdown of matches as they type, like the city filter on `/events`. For a search box, use `<SearchBar>`, which is a `<TextField>` with a clear button built in.
+
+Its options use the same names as the Figma "Text inputs / Pill" and "Text area" components:
+
+- `variant`: `teal` (the default) or `teal-alt`, for a field on a card or popover, which are teal themselves
+- `size`: `default` (48px) or `small` (40px). A text area has one size: it starts at 192px (104px on mobile) and grows as it's typed in.
+- `label`, or an `aria-label` when no label shows, or `aria-labelledby` when the label is elsewhere on the page. `optional` adds "(optional)" after the label.
+- `icon` with `iconPosition`, text boxes only: `left` (the default) or `right`
+- `button`, text boxes only: the round button inside the right end of the box
+- `tags`, text boxes only: values already picked, each in a pill with a × (the cities in "Find events near you")
+- `suggestions`, text boxes only: a dropdown under the box with what matches as someone types ("Which listing?" in the correction form). `onSuggestion` says which one was picked, and `noSuggestions` is the line shown when nothing matches. Add `showAllSuggestions` when the list is short enough to look through, and it opens in full before anything is typed (the city filter on `/events`).
+- `actions`, text areas only: buttons at the right end. The text area then starts one line tall and grows (the chatbot's message box).
+- `clear`, text boxes only: a × that shows once something is typed
+- `helper`: a line of help under the box
+- `characterLimit`, text boxes and text areas: stops typing at that many characters and counts them under the box
+- `error` and `success`: a message under the box, and a red or green ring around the box
+
+Hover, focus and disabled styles come for free. Field styles live in `TextField.module.css`, with none in `globals.css`, and typed text uses the same paragraph classes as all other text (`paragraph-small`, or `paragraph-xs` at the small size). Don't create custom text field styles.
+
+Use the `<Checkbox>` component (`src/components/Checkbox.tsx`) for checkboxes: it is the box only, so put its text in a `<label>` around it, or tie a `<label>` to it with `htmlFor`. Don't create custom checkbox styles.
 
 ```tsx
 // Good
-<TextField label="Email" type="email" required />
-<TextField as="textarea" label="What's wrong?" />
-<TextField as="select" label="Which page?" options={pages} />
+<TextField label="Email" type="email" icon="/images/icons/mail.svg" required />
+<TextField as="textarea" label="What's wrong?" characterLimit={2000} />
+<TextField label="Which listing?" suggestions={listings} onSuggestion={pick} />
 <label className="flex items-center gap-8px cursor-pointer">
   <Checkbox checked={on} onChange={e => setOn(e.target.checked)} />
   <span className="paragraph-small color-white">Label</span>
@@ -205,9 +225,6 @@ Use the `<TextField>` component (`src/components/TextField.tsx`) for a labeled t
 
 // Bad
 .new-class-with-text-field-styling {
-  [styling]
-}
-.new-class-with-checkbox-styling {
   [styling]
 }
 ```

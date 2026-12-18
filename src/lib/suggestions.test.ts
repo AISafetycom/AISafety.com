@@ -36,8 +36,21 @@ describe('matchSuggestions', () => {
     ])
   })
 
-  it('shows at most max, and nothing for an empty box', () => {
-    expect(matchSuggestions(list, 'e', 2)).toHaveLength(2)
-    expect(matchSuggestions(list, '  ')).toEqual([])
+  it('ignores accents and the dots in initials', () => {
+    const cities = [{ value: 'Zürich' }, { value: 'Washington D.C., USA' }]
+    expect(matchSuggestions(cities, 'zurich')).toEqual([cities[0]])
+    expect(matchSuggestions(cities, 'washington dc')).toEqual([cities[1]])
+  })
+
+  it('shows 8 at most, and nothing for an empty box', () => {
+    const many = Array.from({ length: 12 }, (_, i) => ({ value: `City ${i}` }))
+    expect(matchSuggestions(many, 'city')).toHaveLength(8)
+    expect(matchSuggestions(many, '  ')).toEqual([])
+  })
+
+  it('shows them all with showAll', () => {
+    const many = Array.from({ length: 12 }, (_, i) => ({ value: `City ${i}` }))
+    expect(matchSuggestions(many, 'city', true)).toHaveLength(12)
+    expect(matchSuggestions(many, '', true)).toEqual(many)
   })
 })

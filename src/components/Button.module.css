@@ -37,6 +37,14 @@
   height: 32px;
 }
 
+/* A button inside another component, such as a <TextField> or a toggle: 4px
+   shorter than the box around it, 2px above and below. It fills the room
+   inside that box, so the box's own border and padding make the 2px. */
+.fill {
+  flex: none;
+  height: 100%;
+}
+
 .iconOnly {
   padding: 0;
   aspect-ratio: 1;

@@ -1,82 +1,170 @@
 'use client'
 
 import type {
+  ComponentPropsWithRef,
   InputHTMLAttributes,
   ReactNode,
-  SelectHTMLAttributes,
+  Ref,
   TextareaHTMLAttributes,
 } from 'react'
-import { useId, useLayoutEffect, useRef, useState } from 'react'
+import {
+  useId,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react'
+import Button from '@/components/Button'
+import Field, {
+  boxAria,
+  boxClass,
+  join,
+  typeClass,
+  type FieldProps,
+  type Labelled,
+} from '@/components/Field'
+import Icon from '@/components/Icon'
 import ListingLogo from '@/components/ListingLogo'
 import { matchSuggestions, type Suggestion } from '@/lib/suggestions'
 import styles from './TextField.module.css'
 
-/* A form field: its label, the box, and an error message under it. Built
-   from the Figma text input set (file xQcFkuYX4dACj17xRVfDYD, "page-wide
-   forms"): default, focus (the box's border lightens), error (a red border
-   and message) and disabled. The box itself is the global .text-field.
+/* Anything that's typed in: its label, the box, and the lines under it. Built from the
+   Figma "Text inputs / Pill" and "Text area" component sets (file
+   xQcFkuYX4dACj17xRVfDYD, nodes 11770:14375 and 11789:15317). Prop names
+   mirror the Figma properties so design and code use the same words:
 
-     <TextField label="Email" type="email" required />
-     <TextField as="textarea" label="What's wrong?" />
-     <TextField as="select" label="Which page?" options={['Events', …]} />
+     Style                    → variant         teal | teal-alt (on a card or
+                                                popover, where teal would
+                                                disappear)
+     Size                     → size            default (48px) | small (40px)
+     Icons                    → icon, iconPosition   left | right
+     Button                   → button          the round button inside the box
+     (not in Figma)           → clear           a × that shows once there's text
+     (not in Figma)           → suggestions     a dropdown of what matches
+     (not in Figma)           → tags            picked values, before the text
+     (not in Figma)           → actions         buttons at the end of a text
+                                                area that starts one line tall
+     Label                    → label, or an aria-label for a box without one,
+                                or aria-labelledby when it's elsewhere
+     Helper text              → helper
+     Character limit          → characterLimit  stops typing there, and counts
+     Completed with error     → error           the message
+     Completed with success   → success         the message
+     Inactive                 → disabled
+     Hover, focus             → nothing to pass
+
+     <TextField label="Email" type="email" icon="/images/icons/mail.svg"
+       button={{ label: 'Subscribe', type: 'submit' }} />
+     <TextField as="textarea" label="What's wrong?" characterLimit={2000} />
      <TextField label="Which listing?" suggestions={[{ value: 'ARENA' }, …]}
        onSuggestion={pick} />
 
    A text area grows with what's typed instead of scrolling. A text box with
-   suggestions lists the ones that match what's typed under it, as the
-   /events "Find events near you" box does; the arrow keys and Enter or a
-   click pick one. */
+   suggestions opens a dropdown of the ones that match what's typed; the arrow
+   keys and Enter or a click pick one. A menu with nothing to type is a
+   <Select>. */
 
-interface Common {
-  /** Shown above the box, and read out for it. */
-  label: ReactNode
-  /** Adds "(optional)" after the label, or this text in its place. */
-  optional?: boolean | string
-  /** Shown under the box in red; the box is marked invalid. */
-  error?: string
-  /** Classes on the field's wrapper, e.g. its place in a grid. */
-  className?: string
+/** The round button at the right end of a text box. */
+interface FieldButton {
+  /** Read out for it, and its tooltip. */
+  label: string
+  /** A 24px shape in /images/icons/. Default: the right arrow. */
+  icon?: string
+  /** 'submit' sends the form the box is in. Default 'button'. */
+  type?: 'button' | 'submit'
+  onClick?: () => void
+  /** Spins while something is on its way. */
+  loading?: boolean
 }
 
-type InputField = Common & {
-  as?: 'input'
-  /** Shown under the box as it's typed in, the ones that match. */
-  suggestions?: readonly Suggestion[]
-  /** Called with a suggestion's value when one is picked. */
-  onSuggestion?: (value: string) => void
-  /** Shown in the list when something is typed and nothing matches. */
-  noSuggestions?: string
-} & Omit<InputHTMLAttributes<HTMLInputElement>, 'className'>
+/** The × at the right end of a text box, there once it holds something. */
+interface FieldClear {
+  /** Read out for it, and its tooltip. */
+  label: string
+  onClick: () => void
+}
 
-type TextAreaField = Common & {
+/** Values already picked, each in a pill with a × (the cities in "Find events
+ *  near you"). The box grows as they fill more rows. */
+interface FieldTags {
+  values: readonly string[]
+  onRemove: (value: string) => void
+}
+
+interface InputBoxProps {
+  variant?: 'teal' | 'teal-alt'
+  size?: 'default' | 'small'
+  /** A 16px shape in /images/icons/. */
+  icon?: string
+  /** Which end of the box the icon sits at. Default 'left'. */
+  iconPosition?: 'left' | 'right'
+  button?: FieldButton
+  clear?: FieldClear
+  tags?: FieldTags
+}
+
+type InputField = FieldProps &
+  InputBoxProps & {
+    as?: 'input'
+    /** The <input> itself, e.g. to put the cursor in it. */
+    inputRef?: Ref<HTMLInputElement>
+    /** The most characters it takes, counted under the box ("16 / 100"). */
+    characterLimit?: number
+    /** Opens a dropdown under the box as it's typed in, with the ones that
+     *  match. */
+    suggestions?: readonly Suggestion[]
+    /** Lists all of them while the box is empty, and every match, not only the
+     *  first 8: for a list short enough to look through. */
+    showAllSuggestions?: boolean
+    /** Called with a suggestion's value when one is picked. */
+    onSuggestion?: (value: string) => void
+    /** Shown in the dropdown when something is typed and nothing matches. */
+    noSuggestions?: string
+  } & Omit<InputHTMLAttributes<HTMLInputElement>, 'className' | 'size'>
+
+type TextAreaField = FieldProps & {
   as: 'textarea'
+  /** The <textarea> itself, e.g. to put the cursor in it. */
+  inputRef?: Ref<HTMLTextAreaElement>
+  /** Buttons at the right end, e.g. a <Button size="fill">. The text area then
+   *  starts one line tall, in the pill, and scrolls once it's a few lines
+   *  (the chatbot's message box). */
+  actions?: ReactNode
+  /** The most characters it takes, counted under the box ("16 / 2000"). */
+  characterLimit?: number
 } & Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'className'>
 
-type SelectField = Common & {
-  as: 'select'
-  options: readonly string[]
-  /** The first, empty choice. Default "Select…". */
-  placeholder?: string
-} & Omit<SelectHTMLAttributes<HTMLSelectElement>, 'className'>
+export type TextFieldProps = Labelled & (InputField | TextAreaField)
 
-export type TextFieldProps = InputField | TextAreaField | SelectField
-
-/** Grow a text area to fit its text (the +2 is its top and bottom border). */
+/** Grow a text area to fit its text and its own border. One that isn't shown
+ *  yet measures 0, and keeps its starting height. */
 function grow(el: HTMLTextAreaElement) {
   el.style.height = 'auto'
-  el.style.height = `${el.scrollHeight + 2}px`
+  if (el.scrollHeight === 0) return
+  el.style.height = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`
 }
 
-// The field's own props; everything else goes on the box. A dropdown's
-// placeholder is its first, empty choice; a text box's is the box's own.
+// The field's own props; everything else goes on the box.
 const OWN_PROPS = [
   'as',
   'label',
   'optional',
+  'variant',
+  'size',
+  'icon',
+  'iconPosition',
+  'button',
+  'clear',
+  'tags',
+  'actions',
+  'inputRef',
+  'helper',
+  'characterLimit',
   'error',
+  'success',
   'className',
-  'options',
   'suggestions',
+  'showAllSuggestions',
   'onSuggestion',
   'noSuggestions',
 ] as const
@@ -84,7 +172,6 @@ const OWN_PROPS = [
 function boxAttributes(props: TextFieldProps): Record<string, unknown> {
   const rest: Record<string, unknown> = { ...props }
   for (const key of OWN_PROPS) delete rest[key]
-  if (props.as === 'select') delete rest.placeholder
   return rest
 }
 
@@ -96,106 +183,266 @@ export default function TextField(props: TextFieldProps) {
   useLayoutEffect(() => {
     if (areaRef.current) grow(areaRef.current)
   }, [props.value])
-  const { label, optional, error, className } = props
+  useImperativeHandle(
+    props.as === 'textarea' ? props.inputRef : undefined,
+    () => areaRef.current as HTMLTextAreaElement
+  )
+  // For the count under a box that keeps its own value (no `value` prop).
+  const [typed, setTyped] = useState(String(props.defaultValue ?? '').length)
+
+  const { variant, error, success } = props
+  const size = props.as === 'textarea' ? 'default' : props.size
+  const limit = props.characterLimit
+  const length = props.value === undefined ? typed : String(props.value).length
   const id = props.id ?? ownId
-  const errorId = `${id}-error`
   const attributes = {
     ...boxAttributes(props),
     id,
-    ...(error && { 'aria-invalid': true, 'aria-describedby': errorId }),
+    ...(limit !== undefined && { maxLength: limit }),
+    ...boxAria(id, props, props['aria-describedby'], limit !== undefined),
   }
+  const type = typeClass(size)
+  const boxClasses = boxClass({ variant, size, error, success })
 
   let box: ReactNode
   if (props.as === 'textarea') {
-    const { onInput } = props
-    box = (
+    const { onInput, actions } = props
+    const areaAttributes: ComponentPropsWithRef<'textarea'> = {
+      ...attributes,
+      ref: areaRef,
+      onInput: e => {
+        grow(e.currentTarget)
+        setTyped(e.currentTarget.value.length)
+        onInput?.(e)
+      },
+    }
+    box = actions ? (
+      <InputBox className={boxClasses} actions={actions}>
+        <textarea
+          rows={1}
+          {...areaAttributes}
+          className={join(type, styles.input, styles.oneLine)}
+        />
+      </InputBox>
+    ) : (
       <textarea
-        {...(attributes as TextareaHTMLAttributes<HTMLTextAreaElement>)}
-        ref={areaRef}
-        className={`text-field ${styles.textarea}`}
-        onInput={e => {
-          grow(e.currentTarget)
-          onInput?.(e)
-        }}
-      />
-    )
-  } else if (props.as === 'select') {
-    const { options, placeholder = 'Select…' } = props
-    box = (
-      <select
-        {...(attributes as SelectHTMLAttributes<HTMLSelectElement>)}
-        className="text-field cursor-pointer"
-      >
-        <option value="">{placeholder}</option>
-        {options.map(o => (
-          <option key={o} value={o}>
-            {o}
-          </option>
-        ))}
-      </select>
-    )
-  } else if (props.suggestions) {
-    box = (
-      <SuggestingInput
-        attributes={attributes as InputHTMLAttributes<HTMLInputElement>}
-        suggestions={props.suggestions}
-        onSuggestion={props.onSuggestion}
-        noSuggestions={props.noSuggestions}
+        {...areaAttributes}
+        className={join(type, boxClasses, styles.textarea)}
       />
     )
   } else {
-    box = (
-      <input
-        type="text"
-        {...(attributes as InputHTMLAttributes<HTMLInputElement>)}
-        className="text-field"
+    const { onInput } = props
+    const inputAttributes: ComponentPropsWithRef<'input'> = {
+      type: 'text',
+      ...attributes,
+      ref: props.inputRef,
+      className: `${type} ${styles.input}`,
+      onInput: e => {
+        setTyped(e.currentTarget.value.length)
+        onInput?.(e)
+      },
+    }
+    const inBox = (input: ReactNode) => (
+      <InputBox
+        className={boxClasses}
+        variant={variant}
+        icon={props.icon}
+        iconPosition={props.iconPosition}
+        button={props.button}
+        clear={
+          length > 0 || props.tags?.values.length ? props.clear : undefined
+        }
+        tags={props.tags}
+        disabled={props.disabled}
+      >
+        {input}
+      </InputBox>
+    )
+    box = props.suggestions ? (
+      <SuggestingInput
+        attributes={inputAttributes}
+        inBox={inBox}
+        suggestions={props.suggestions}
+        showAll={props.showAllSuggestions}
+        onSuggestion={props.onSuggestion}
+        noSuggestions={props.noSuggestions}
+        picksTags={!!props.tags}
       />
+    ) : (
+      inBox(<input {...inputAttributes} />)
     )
   }
 
   return (
-    <div className={`flex flex-col gap-8px${className ? ` ${className}` : ''}`}>
-      <label className="paragraph-small color-teal-grey-300" htmlFor={id}>
-        {label}
-        {optional && (
-          <>
-            {' '}
-            <em>{typeof optional === 'string' ? optional : '(optional)'}</em>
-          </>
-        )}
-      </label>
+    <Field
+      id={id}
+      label={props.label}
+      optional={props.optional}
+      helper={props.helper}
+      error={error}
+      success={success}
+      className={props.className}
+      disabled={props.disabled}
+      count={limit === undefined ? undefined : { length, limit }}
+    >
       {box}
-      {error && (
-        <p id={errorId} className="paragraph-xs color-red-300">
-          {error}
-        </p>
+    </Field>
+  )
+}
+
+/** The pill around an <input>, or around a one-line text area with actions:
+ *  the icon, the box that's typed in, and its buttons. */
+function InputBox({
+  className,
+  variant,
+  icon,
+  iconPosition = 'left',
+  button,
+  clear,
+  tags,
+  actions,
+  disabled,
+  children,
+}: InputBoxProps & {
+  className: string
+  actions?: ReactNode
+  disabled?: boolean
+  children: ReactNode
+}) {
+  // With tags the box can be several rows tall: what's beside them stays level
+  // with the first row.
+  const beside = (el: ReactNode) =>
+    el && tags ? (
+      <span className={`flex items-center ${styles.firstRow}`}>{el}</span>
+    ) : (
+      el
+    )
+  const iconEl = beside(
+    icon && <Icon src={icon} className="color-teal-grey-300" />
+  )
+  return (
+    <div
+      className={join(
+        'flex gap-8px padding-left-16px',
+        tags ? 'flex-wrap items-start' : actions ? 'items-end' : 'items-center',
+        // The × then lines up with where a right icon sits.
+        clear ? 'padding-right-8px' : 'padding-right-16px',
+        className,
+        styles.row,
+        tags && `${styles.autoHeight} ${styles.tagged}`,
+        Boolean(actions) && styles.autoHeight,
+        Boolean(button || actions) && styles.snugEnd
+      )}
+      // A click on the pill's padding or its icon goes to the box that's typed
+      // in, without taking the focus off it first.
+      onMouseDown={e => {
+        if ((e.target as Element).closest('input, textarea, button')) return
+        e.preventDefault()
+        e.currentTarget
+          .querySelector<HTMLElement>('input:not([hidden]), textarea')
+          ?.focus()
+      }}
+    >
+      {iconPosition === 'left' && iconEl}
+      {tags ? (
+        <div
+          className={`flex flex-wrap items-center gap-8px padding-top-4px padding-bottom-4px ${styles.tags}`}
+        >
+          {tags.values.map(value => (
+            <span
+              key={value}
+              className={`flex items-center padding-left-12px paragraph-xs ${variant === 'teal-alt' ? 'bg-teal-750' : 'bg-teal-800'} ${styles.tag}`}
+            >
+              {value}
+              <Button
+                variant="clear"
+                size="xs"
+                icon="/images/icons/x-small.svg"
+                iconSize={12}
+                iconPosition="only"
+                aria-label={`Remove ${value}`}
+                tooltip="Remove"
+                onMouseDown={e => e.preventDefault()}
+                onClick={() => tags.onRemove(value)}
+                disabled={disabled}
+              />
+            </span>
+          ))}
+          {children}
+        </div>
+      ) : (
+        children
+      )}
+      {iconPosition === 'right' && iconEl}
+      {beside(
+        clear && (
+          <Button
+            variant="clear"
+            size="xs"
+            icon="/images/icons/x.svg"
+            iconPosition="only"
+            aria-label={clear.label}
+            // Leaves the cursor where it is.
+            onMouseDown={e => e.preventDefault()}
+            onClick={clear.onClick}
+            disabled={disabled}
+          />
+        )
+      )}
+      {actions && (
+        <div className={`flex items-center gap-4px ${styles.actions}`}>
+          {actions}
+        </div>
+      )}
+      {button && (
+        <Button
+          // The other teal, so it stands out from the box.
+          variant={variant === 'teal-alt' ? 'teal' : 'teal-alt'}
+          size="fill"
+          icon={button.icon ?? '/images/icons/arrow-right-large.svg'}
+          iconPosition="only"
+          aria-label={button.label}
+          type={button.type}
+          onClick={button.onClick}
+          loading={button.loading}
+          disabled={disabled}
+        />
       )}
     </div>
   )
 }
 
-/** A text box with its suggestions in a list under it (a combobox). The
- *  list shows while the box has focus and some suggestions match; the arrow
- *  keys move through it, and Enter or a click picks one. */
+/** A text box with a dropdown of suggestions under it (a combobox). The
+ *  dropdown shows while the box has focus and some suggestions match; the arrow
+ *  keys move through it, Enter or a click picks one, and Escape closes it. */
 function SuggestingInput({
   attributes,
+  inBox,
   suggestions,
+  showAll = false,
   onSuggestion,
   noSuggestions,
+  picksTags,
 }: {
-  attributes: InputHTMLAttributes<HTMLInputElement>
+  attributes: ComponentPropsWithRef<'input'>
+  /** Puts the input in its pill. */
+  inBox: (input: ReactNode) => ReactNode
   suggestions: readonly Suggestion[]
+  showAll?: boolean
   onSuggestion?: (value: string) => void
   noSuggestions?: string
+  /** A pick becomes a tag instead of the box's text. */
+  picksTags: boolean
 }) {
   const listId = useId()
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(-1)
   const typed = String(attributes.value ?? '')
-  const matches = open ? matchSuggestions(suggestions, typed) : []
+  const matches = open ? matchSuggestions(suggestions, typed, showAll) : []
   // Once the box holds exactly the one suggestion left, the list has
-  // nothing more to offer.
+  // nothing more to offer, unless it's still to be picked as a tag.
   const shown =
+    !picksTags &&
     matches.length === 1 &&
     matches[0].value.toLowerCase() === typed.trim().toLowerCase()
       ? []
@@ -209,46 +456,59 @@ function SuggestingInput({
   }
 
   return (
-    <div className={styles.combo}>
-      <input
-        type="text"
-        {...attributes}
-        role="combobox"
-        aria-autocomplete="list"
-        aria-expanded={shown.length > 0}
-        aria-controls={listId}
-        aria-activedescendant={
-          shown[active] ? `${listId}-${active}` : undefined
-        }
-        autoComplete="off"
-        className="text-field"
-        onChange={e => {
-          attributes.onChange?.(e)
-          setOpen(true)
-          setActive(-1)
-        }}
-        onFocus={e => {
-          attributes.onFocus?.(e)
-          setOpen(true)
-        }}
-        onBlur={e => {
-          attributes.onBlur?.(e)
-          setOpen(false)
-        }}
-        onKeyDown={e => {
-          attributes.onKeyDown?.(e)
-          if (shown.length === 0) return
-          if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-            e.preventDefault()
-            const step = e.key === 'ArrowDown' ? 1 : -1
-            setActive(a => (a + step + shown.length) % shown.length)
-          } else if (e.key === 'Enter' && shown[active]) {
-            // Picks the suggestion instead of sending the form.
-            e.preventDefault()
-            pick(shown[active])
+    <>
+      {inBox(
+        <input
+          {...attributes}
+          role="combobox"
+          aria-autocomplete="list"
+          aria-expanded={shown.length > 0}
+          aria-controls={listId}
+          aria-activedescendant={
+            shown[active] ? `${listId}-${active}` : undefined
           }
-        }}
-      />
+          autoComplete="off"
+          onChange={e => {
+            attributes.onChange?.(e)
+            setOpen(true)
+            setActive(-1)
+          }}
+          onFocus={e => {
+            attributes.onFocus?.(e)
+            setOpen(true)
+          }}
+          onBlur={e => {
+            attributes.onBlur?.(e)
+            setOpen(false)
+          }}
+          onKeyDown={e => {
+            attributes.onKeyDown?.(e)
+            const arrow = e.key === 'ArrowDown' || e.key === 'ArrowUp'
+            if (e.key === 'Escape') setOpen(false)
+            if (arrow && !open) {
+              e.preventDefault()
+              setOpen(true)
+              setActive(-1)
+            }
+            if (shown.length === 0) return
+            if (arrow) {
+              e.preventDefault()
+              const step = e.key === 'ArrowDown' ? 1 : -1
+              // From none, up goes to the last one.
+              const from = active < 0 && step < 0 ? 0 : active
+              const next = (from + step + shown.length) % shown.length
+              setActive(next)
+              document
+                .getElementById(`${listId}-${next}`)
+                ?.scrollIntoView({ block: 'nearest' })
+            } else if (e.key === 'Enter' && shown[active]) {
+              // Picks the suggestion instead of sending the form.
+              e.preventDefault()
+              pick(shown[active])
+            }
+          }}
+        />
+      )}
       {shown.length > 0 && (
         <div
           id={listId}
@@ -261,7 +521,7 @@ function SuggestingInput({
               id={`${listId}-${i}`}
               role="option"
               aria-selected={i === active}
-              className={`flex items-center gap-12px cursor-pointer ${styles.suggestion}${
+              className={`flex items-center ${s.icon ? 'gap-8px' : 'gap-12px'} cursor-pointer ${styles.suggestion}${
                 i === active ? ` ${styles.suggestionActive}` : ''
               }`}
               // Keeps the focus in the box, so it doesn't close the list
@@ -271,6 +531,7 @@ function SuggestingInput({
               onMouseEnter={() => setActive(i)}
               onClick={() => pick(s)}
             >
+              {s.icon && <Icon src={s.icon} className="color-teal-grey-300" />}
               {s.logo !== undefined && (
                 <ListingLogo title={s.value} logo={s.logo} />
               )}
@@ -295,6 +556,6 @@ function SuggestingInput({
           </p>
         </div>
       )}
-    </div>
+    </>
   )
 }

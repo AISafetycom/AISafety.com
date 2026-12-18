@@ -8,8 +8,9 @@ import styles from './Button.module.css'
    mirror the Figma properties so design and code use the same words:
 
      Style          → variant        white | teal | teal-alt | clear | clear-border
-     Small          → size           default | small | xs
-                                     (icon only: small or xs; xs: icon only)
+     Small          → size           default | small | xs | fill
+                                     (icon only: small, xs or fill; xs and
+                                     fill: icon only)
      Icon position  → iconPosition   preceding | trailing | only
      State          → nothing to pass: hover, focus and disabled come from the
                       browser (:hover, :focus-visible, the `disabled` attribute)
@@ -43,10 +44,12 @@ type Look =
       tooltipPosition?: never
     }
   /** Just an icon, in a circle: small (40px, the default here) with a 24px
-      icon, or xs (32px) with a 16px icon (or 12px with iconSize). There is
-      no 48px icon-only button. Needs an aria-label so screen readers can name
-      it, and shows that label as a <Tooltip> on hover and keyboard focus
-      (not while disabled). */
+      icon, or xs (32px) with a 16px icon (or 12px with iconSize). fill is
+      4px shorter than the box it sits in (2px above and below), with a 24px
+      icon: only for a button inside another component, such as a <TextField>
+      or a toggle. There is no 48px icon-only button. Needs an aria-label so
+      screen readers can name it, and shows that label as a <Tooltip> on hover
+      and keyboard focus (not while disabled). */
   | ({
       children?: never
       icon: string
@@ -60,7 +63,7 @@ type Look =
       variant?: Variant
       iconColor?: never
     } & (
-      | { size?: 'small'; iconSize?: never }
+      | { size?: 'small' | 'fill'; iconSize?: never }
       | {
           size: 'xs'
           /** 12 swaps in the 12px icon (the x-small × on a filter pill). */
@@ -129,10 +132,10 @@ export default function Button<C extends ElementType = 'button'>(
     .filter(Boolean)
     .join(' ')
 
-  // Icon-only buttons: a 24px icon at small (40px), 16px at xs (32px),
+  // Icon-only buttons: a 24px icon at small (40px) and fill, 16px at xs (32px),
   // unless an xs one's iconSize asks for 12px. Buttons with a label always use 16px.
   // The spinner keeps the base size, since its files come only at 16 and 24.
-  const baseIconSize = iconOnly && size === 'small' ? 24 : 16
+  const baseIconSize = iconOnly && size !== 'xs' ? 24 : 16
   const iconSize = iconSizeProp ?? baseIconSize
   if (iconColor && variant !== 'white') {
     throw new Error(

@@ -1,0 +1,13 @@
+/* <Select> — its arrow. The box around it is the text field's (Field.tsx). */
+
+/* A select menu's own arrow sits flush against the edge and ignores
+   padding, so draw our own (the filter pills' chevron). The 16px image has 4px
+   of its own margin, so 12px puts the chevron 16px from the edge, as the text
+   is on the left. */
+.select {
+  appearance: none;
+  padding: 0 40px 0 16px;
+  background-image: url('/images/chevron-down.svg');
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+}

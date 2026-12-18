@@ -90,7 +90,9 @@ export default function FilterDropdown({
           onChange={setQuery}
           placeholder="Search"
           aria-label={`Search ${title.toLowerCase()} options`}
-          wrapperClassName="margin-bottom-16px"
+          // The popover is teal itself.
+          variant="teal-alt"
+          className="margin-bottom-16px"
           // <Popover> focuses it once the list is in place, mouse only.
           data-autofocus
         />
