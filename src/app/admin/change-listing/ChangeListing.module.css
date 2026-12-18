@@ -3,16 +3,10 @@
    like the correction form (FeedbackPopover); only what those cannot say
    lives here. */
 
-/* The switch: a small pill fixed at the bottom middle, one row above the
-   preview pill (PreviewBanner.module.css) so the two never overlap, and
-   clear of the scroll-to-top arrow (bottom left) and the chatbot (bottom
-   right). Under the form (Popover's 101), over the page. */
+/* The switch: a small pill at the bottom middle, left of the preview pill,
+   in the row of floating pills (PreviewBanner.module.css), which places
+   both. */
 .pill {
-  position: fixed;
-  bottom: 60px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 90;
   display: inline-flex;
   align-items: center;
   gap: 8px;

@@ -218,6 +218,11 @@ import { parseFlag } from '@/lib/admin/queue-flag'
 import { publicChoiceOf } from '@/lib/admin/queue-rule-instant'
 import { ownChatRule, withOwnRules } from '@/lib/admin/queue-rule-edits'
 import {
+  HELD_RULE_REFUSAL,
+  seesRule,
+  withoutHeldRules,
+} from '@/lib/admin/queue-rule-held'
+import {
   isQueueOwner,
   ownerOnly,
   queueOwners,
@@ -293,7 +298,10 @@ export async function GET(req: NextRequest) {
     if (several !== null) {
       return json({
         items: withOwnRules(
-          seenBy(await getQueueItems(several.split(',')), owner),
+          withoutHeldRules(
+            seenBy(await getQueueItems(several.split(',')), owner),
+            me?.email
+          ),
           me?.email
         ),
       })
@@ -301,7 +309,7 @@ export async function GET(req: NextRequest) {
     const one = req.nextUrl.searchParams.get('id')
     if (one) {
       const item = await getQueueItem(one)
-      if (!item || (!owner && ownerOnly(item))) {
+      if (!item || (!owner && ownerOnly(item)) || !seesRule(item, me?.email)) {
         return json({ error: 'That item no longer exists.' }, 404)
       }
       return json({ item: withOwnRules([item], me?.email)[0] })
@@ -350,8 +358,13 @@ export async function GET(req: NextRequest) {
       if (closed.size) items = items.filter(i => !closed.has(i.id))
     }
     // A rule this person's own Fable chat drafted is theirs to apply, so
-    // its mark says so (queue-rule-edits.ts, ownChatRule).
-    items = withOwnRules(seenBy(items, owner), me?.email)
+    // its mark says so (queue-rule-edits.ts, ownChatRule). One that waits
+    // for the decision on its item is theirs alone to see until then
+    // (queue-rule-held.ts).
+    items = withOwnRules(
+      withoutHeldRules(seenBy(items, owner), me?.email),
+      me?.email
+    )
     // Which Fable chat this person's page mounts. Only an owner's page is
     // handed the Mac agent: anyone else's would call their own computer.
     const email = me?.email ?? ''
@@ -457,8 +470,21 @@ async function decide(
     const item = await getQueueItem(id)
     // Another person's page never lists the owner's Discord items, so to
     // them it is not there (queue-owner-only.ts).
-    if (!item || (!isQueueOwner(me?.email) && ownerOnly(item))) {
+    if (
+      !item ||
+      (!isQueueOwner(me?.email) && ownerOnly(item)) ||
+      !seesRule(item, me?.email)
+    ) {
       return json({ error: 'That item no longer exists.' }, 404)
+    }
+    // A rule waiting for the decision on its item is applied by nobody
+    // until the Mac has checked it against that decision and let it out
+    // (queue-rule-held.ts). Turning it down stays open to its proposer.
+    if (
+      item.ruleHeld &&
+      (action === 'accept' || (action === 'suggest' && body.did === 'accept'))
+    ) {
+      return json({ error: HELD_RULE_REFUSAL }, 409)
     }
     // The name the row's history keeps for this action.
     const by = me?.name || me?.email || null

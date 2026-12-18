@@ -54,7 +54,7 @@ export default function ExitPreviewButton({
   return (
     <button
       type="button"
-      className={styles.exit}
+      className={`paragraph-xs ${styles.exit}`}
       onClick={exitPreview}
       disabled={busy || refreshing}
       title="This browser sees live Airtable data — click to switch back to the public view"

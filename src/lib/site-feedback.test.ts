@@ -150,6 +150,8 @@ describe('what a submission becomes', () => {
     expect(mail.text).toContain('Email: ada@example.org')
     expect(mail.text).toContain(url)
     expect(mail.html).toContain(url)
+    // from the team's forms@ address, never the owner's personal Gmail
+    expect(mail.fromName).toBe('AISafety.com Forms')
   })
 
   it('names the page in the subject, not its slug', () => {
