@@ -5,17 +5,25 @@ import CommunitiesMap from './CommunitiesMap'
 import CardsViewTracker from '@/components/CardsViewTracker'
 import styles from './page.module.css'
 import { getCommunities } from '@/lib/data/communities'
+import { withMockChapters } from '@/lib/data/mock-chapters'
 import { inactiveLast } from '@/lib/community-order'
 import { pageMetadata } from '@/lib/page-metadata'
 import { SITE_PAGES } from '@/lib/site-pages'
 
 export const metadata = pageMetadata(SITE_PAGES.communities)
 
-export default async function CommunitiesPage() {
-  const [communities, lastUpdated] = await Promise.all([
+export default async function CommunitiesPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ mock?: string }>
+}) {
+  const [real, lastUpdated, params] = await Promise.all([
     getCommunities(),
     fetchLastUpdated('communities'),
+    searchParams,
   ])
+  // MOCK-UP ONLY: ?mock=chapters adds the movements' local groups.
+  const communities = params.mock === 'chapters' ? withMockChapters(real) : real
 
   return (
     <div>
