@@ -1,13 +1,33 @@
-/* The floating switch pills, fixed bottom middle so they overlay the page
-   without shifting any layout (fidelity with the public pages is the whole
-   point of preview mode), clear of the scroll-to-top arrow (bottom-left) and
-   the chatbot (bottom-right). Both states are one compact button. */
-.pill {
+/* The row the floating pills sit in (SwitchPills.tsx): "Change a listing"
+   (ChangeListing.module.css), then the preview pill, side by side. Fixed
+   bottom middle so they overlay the page without shifting any layout
+   (fidelity with the public pages is the whole point of preview mode). Its
+   ends stay clear of the scroll-to-top arrow (bottom-left) and the chatbot
+   (bottom-right); when the pills don't fit between them, they stack, the
+   preview pill underneath. Only the pills take clicks, never the row. */
+.row {
   position: fixed;
+  right: 88px;
   bottom: 16px;
-  left: 50%;
-  transform: translateX(-50%);
+  left: 88px;
   z-index: 2147483000;
+  pointer-events: none;
+}
+
+.row > * {
+  flex: none;
+  pointer-events: auto;
+}
+
+@media (max-width: 991px) {
+  .row {
+    right: 72px;
+    left: 72px;
+  }
+}
+
+/* Both states of the preview pill are one compact button. */
+.pill {
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -15,8 +35,6 @@
   padding: 8px 14px;
   border-radius: 999px;
   background: rgba(8, 27, 38, 0.85);
-  font-size: 13px;
-  line-height: 1.4;
   cursor: pointer;
 }
 
