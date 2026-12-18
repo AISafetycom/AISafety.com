@@ -50,7 +50,7 @@ export default function EnterPreviewButton() {
   return (
     <button
       type="button"
-      className={styles.enter}
+      className={`paragraph-xs ${styles.enter}`}
       onClick={enterPreview}
       disabled={busy || refreshing}
       title="See this page with live Airtable data (only affects your browser)"
