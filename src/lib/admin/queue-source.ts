@@ -75,7 +75,8 @@ export function workMailbox(email: string | null | undefined): string | null {
  *  Airtable, through the team's forms@aisafety.com group (since 9 December
  *  2026 the Airtable forms email it once for everyone, and it passes
  *  Airtable's email on under its own address), or the site's own form's
- *  email (Bryce, 9 December 2026: the team gets those too), with the
+ *  email (Bryce, 9 December 2026: the team gets those too; from forms@ since
+ *  17 December 2026, from the owner's Gmail before), with the
  *  submitter's address (or the listing's name) in it. The site's subjects
  *  start "AISafety.com feedback", "AISafety.com correction" or (since 11
  *  December 2026) "AISafety.com message"; ones sent before 9 December 2026

@@ -43,10 +43,11 @@ const limiter = redis
     })
   : null
 
-// The team's email goes through the admin mail script, whose Gmail quota
-// (about 100 recipients a day) the admin's other mail shares. Each of these
-// emails uses three (two work addresses and the Bcc to the owner's Gmail).
-// Past this many in a UTC day the rows are still saved, just not emailed.
+// The team's email goes through the admin mail script, whose daily Gmail
+// sending limit the admin's other mail shares. Each of these emails goes to
+// three addresses (two work addresses and the Bcc to the owner's Gmail). The
+// cap keeps a flood of submissions from flooding the team's inboxes too: past
+// this many in a UTC day the rows are still saved, just not emailed.
 const DAILY_MAIL_CAP = 25
 
 /** Rows saved from a dev server would reach the real tables (and the Queue).
