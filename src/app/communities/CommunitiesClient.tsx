@@ -32,6 +32,9 @@ import { withUtm } from '@/lib/utm'
 import { gridListings, placementsById } from '@/lib/placements'
 import { communityCardProps, communityMeta } from './card'
 import { coveredCountries, locationCountries } from './location'
+// MOCK-UP ONLY: the Network filter.
+import { NETWORKS, hasMockChapters, networkOf } from '@/lib/data/mock-chapters'
+import { toggleNetwork, useNetworkFilters } from './network-filter'
 
 interface CommunitiesClientProps {
   communities: Community[]
@@ -52,6 +55,9 @@ const platformOptions = [
 ]
 const activityOptions = ['Active', 'Semi-active', 'Inactive']
 const focusOptions = ['Main focus is AI safety', 'Partial focus on AI safety']
+
+// MOCK-UP ONLY: the Network filter's value under the Online tab.
+const NO_NETWORKS: string[] = []
 
 // No search box on this page, so every community passes the base filter.
 const allPass = () => true
@@ -98,6 +104,14 @@ export default function CommunitiesClient({
   const [activityFilters, setActivityFilters] = useState<string[]>([])
   const [focusFilters, setFocusFilters] = useState<string[]>([])
   const [countryFilters, setCountryFilters] = useState<string[]>([])
+  // MOCK-UP ONLY: shared with the map. Every movement group is local, so it
+  // counts under the Local tab alone.
+  const showNetworks = useMemo(
+    () => hasMockChapters(communities),
+    [communities]
+  )
+  const allNetworkFilters = useNetworkFilters()
+  const networkFilters = tab === 'local' ? allNetworkFilters : NO_NETWORKS
 
   // Every country a community names itself, alphabetical so a visitor can
   // find their own in a long list.
@@ -213,12 +227,18 @@ export default function CommunitiesClient({
         matches: (community: Community, value: string) =>
           coveredById.get(community.id)!.includes(value),
       },
+      network: {
+        selected: networkFilters,
+        matches: (community: Community, value: string) =>
+          networkOf(community) === value,
+      },
     }),
     [
       platformFilters,
       activityFilters,
       focusFilters,
       countryFilters,
+      networkFilters,
       coveredById,
     ]
   )
@@ -249,6 +269,11 @@ export default function CommunitiesClient({
         filterItems(tabCommunities, allPass, groups, 'country'),
         countryOptions,
         groups.country.matches
+      ),
+      network: optionCounts(
+        filterItems(tabCommunities, allPass, groups, 'network'),
+        NETWORKS,
+        groups.network.matches
       ),
     }),
     [tabCommunities, groups, countryOptions]
@@ -283,7 +308,8 @@ export default function CommunitiesClient({
     platformFilters.length > 0 ||
     activityFilters.length > 0 ||
     focusFilters.length > 0 ||
-    countryFilters.length > 0
+    countryFilters.length > 0 ||
+    networkFilters.length > 0
   const gridCommunities = gridListings(
     filteredCommunities,
     placements,
@@ -374,6 +400,17 @@ export default function CommunitiesClient({
             selected={platformFilters}
             counts={filterCounts.platform}
             onToggle={v => toggleFilter(v, setPlatformFilters)}
+          />
+        )}
+        {tab === 'local' && showNetworks && (
+          <FilterDropdown
+            trackingPage="Communities"
+            title="Network"
+            icon="/images/icons/team.svg"
+            options={NETWORKS}
+            selected={networkFilters}
+            counts={filterCounts.network}
+            onToggle={toggleNetwork}
           />
         )}
         <FilterDropdown
