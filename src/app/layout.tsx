@@ -4,16 +4,15 @@ import Script from 'next/script'
 import { Suspense } from 'react'
 import './globals.css'
 import CardClicks from '@/components/CardClicks'
-import ChangeListingLoader from '@/components/ChangeListingLoader'
 import LayoutShell from '@/components/LayoutShell'
 import { callBannerScript } from '@/lib/call-banner'
 import MatomoRouteTracker from '@/components/MatomoRouteTracker'
-import PreviewBanner from '@/components/PreviewBanner'
 import ScrollToHash from '@/components/ScrollToHash'
 import SelectionMenu from '@/components/SelectionMenu'
 import FeedbackPopover from '@/components/FeedbackPopover'
 import SessionRecorder from '@/components/SessionRecorder'
 import IosZoomLimit from '@/components/IosZoomLimit'
+import SwitchPills from '@/components/SwitchPills'
 import { fetchAllCounts } from '@/lib/data/counts'
 import { LIVE_SITE_HOSTS } from '@/lib/live-site'
 import { isPreviewRequest } from '@/lib/preview'
@@ -120,10 +119,9 @@ export default async function RootLayout({
           <CardClicks />
           <SelectionMenu />
           <FeedbackPopover />
-          <ChangeListingLoader />
           {children}
         </LayoutShell>
-        <PreviewBanner />
+        <SwitchPills />
       </body>
     </html>
   )

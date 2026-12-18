@@ -28,10 +28,18 @@
   second on a slower computer (Rob, 30 November 2026). So what belongs to
   one item (the moves and their Undo, the note, the opening view, its
   suggestion) starts again whenever `record` changes.
+
+  A change to a listing already on the map shows the same strip (`change`),
+  when it affects where the logo belongs or how big it is, or when asked for
+  under "Edit another field" (Rob, 17 Dec 2026). It opens where the logo is,
+  and nothing is suggested until someone presses the button for it, which
+  shows when the listing's area changes or it has no place: the spot then
+  becomes an edit like a dragged one.
 */
 
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useMemo,
@@ -41,7 +49,6 @@ import {
 import MapEditorCanvas, {
   type CanvasControls,
 } from '@/app/admin/map/MapEditorCanvas'
-import { MAP_AREA_BY_CATEGORY, placingCategory } from '@/lib/data/map-areas'
 import type { EditorRecord } from '@/lib/admin/map-editor-core'
 import {
   AREA_LABELS,
@@ -56,7 +63,7 @@ import {
   type Spot,
   type SpotPin,
 } from '@/lib/admin/map-spot'
-import { tidySpot } from '@/lib/admin/queue-spot'
+import { areaOf, tidySpot } from '@/lib/admin/queue-spot'
 import { listed } from '@/lib/admin/queue-fable'
 import styles from './queue.module.css'
 import own from './MapSpot.module.css'
@@ -201,6 +208,15 @@ type MoveNote =
 
 const fmt = (n: number) => n.toFixed(1)
 
+/** The spot found when a change's was asked for (null = no room), and what
+ *  it was found by. */
+interface Sought {
+  spot: Spot | null
+  area: string
+  near: string[]
+  error: string | null
+}
+
 // ─── What the picture shows under a spot ───────────────────────────────────
 
 /** The background image, drawn small and read back, so a suggestion can
@@ -312,9 +328,46 @@ const OTHERS_HINT = ' · other listings save as you drop them'
 /** How close the strip opens on the spot. */
 const OPEN_ZOOM = 3
 
-function areaOf(category: string, status: string | null): string | null {
-  const placing = placingCategory(category, status)
-  return (placing && MAP_AREA_BY_CATEGORY[placing]) || null
+/** On a change's strip: its own logo waits for Apply, unlike the others. */
+const CHANGE_HINT = ' · drag its logo to move it when the change is applied'
+
+/** What a change's strip needs beyond an addition's. */
+export interface ChangeSpot {
+  /** The area the listing is in now; the strip works out the one after. */
+  fromArea: string | null
+  /** The place shown is the change's own proposal. */
+  proposed: boolean
+  /** The map logo the change puts in, when it does. */
+  newLogo: string | null
+  /** Puts the strip away: only where it was asked for. */
+  onHide: (() => void) | null
+}
+
+/** "Suggested spot in Funding Forest, near A and B, the listings most like
+ *  it", with why when Claude could not be asked. */
+function SuggestedWords({
+  area,
+  near,
+  error,
+}: {
+  area: string | null
+  near: string[]
+  error: string | null
+}) {
+  return (
+    <>
+      Suggested spot{area ? ` in ${area}` : ''}
+      {near.length > 0 &&
+        `, near ${listed(near)}, the listing${near.length > 1 ? 's' : ''} most like it`}
+      {error !== null && (
+        <span className={own.error}>
+          {' '}
+          (placed without looking for similar listings, as Claude could not be
+          asked, {error.replace(/\.$/, '')})
+        </span>
+      )}
+    </>
+  )
 }
 
 export default function MapSpot({
@@ -330,12 +383,13 @@ export default function MapSpot({
   edited,
   claimed,
   canEdit,
+  change = null,
   focusTick,
   onSuggest,
   onMove,
   onReset,
 }: {
-  /** The Map record being added. */
+  /** The Map record being added, or changed. */
   record: string
   /** Its Long name, and what /map prints under the logo (Short name). */
   title: string
@@ -355,12 +409,16 @@ export default function MapSpot({
   /** Places other open additions hold in their own edits, by record. */
   claimed: Record<string, Spot>
   canEdit: boolean
-  /** Bumped when Publish is pressed with no place: the strip shows itself. */
+  /** Set on a change to a listing already on the map; null = an addition. */
+  change?: ChangeSpot | null
+  /** Bumped when Publish is pressed with no place, or when a change's strip
+   *  is asked for: the strip shows itself. */
   focusTick: number
-  /** The suggested spot, whenever it changes (null = none). */
-  onSuggest: (spot: Spot | null) => void
+  /** An addition's suggested spot, whenever it changes (null = none). */
+  onSuggest?: (spot: Spot | null) => void
   onMove: (spot: Spot) => void
-  /** Drop the edited place, back to the suggested one. */
+  /** Drop the edited place, back to the suggested one (a change's: to
+   *  where it is now, or where the change proposes). */
   onReset: () => void
 }) {
   const [map, setMap] = useState<EditorRecord[] | null>(null)
@@ -380,6 +438,9 @@ export default function MapSpot({
   const [moved, setMoved] = useState<Record<string, Spot | null>>({})
   const [history, setHistory] = useState<Moved[]>([])
   const [note, setNote] = useState<MoveNote | null>(null)
+  /** A change's suggestion, once asked for: on its way, then what came. */
+  const [seeking, setSeeking] = useState(false)
+  const [sought, setSought] = useState<Sought | null>(null)
 
   // Another item now: its own moves, note and Undo, and a map that could
   // not be read is tried again (as a strip opened afresh would).
@@ -389,6 +450,8 @@ export default function MapSpot({
     setMoved({})
     setHistory([])
     setNote(null)
+    setSeeking(false)
+    setSought(null)
     if (error) {
       setError(null)
       setAttempt(n => n + 1)
@@ -420,6 +483,7 @@ export default function MapSpot({
     }
   }, [attempt])
 
+  const isChange = change !== null
   const area = areaOf(category, status)
   const [alike, setAlike] = useState<{ key: string; answer: Alike } | null>(
     null
@@ -439,10 +503,10 @@ export default function MapSpot({
   }, [map, record, claimed])
 
   // The question for Claude: which of its area's listings this one is
-  // most like. Asked only while the listing has no place of its own, and
-  // not at all when its area is empty (then there is no one to sit by).
-  const alikeAsk = useMemo(() => {
-    if (spot || !others || !area) return null
+  // most like. There is none when its area is empty (then there is no one
+  // to sit by).
+  const question = useMemo(() => {
+    if (!others || !area) return null
     const among = others
       .filter(r => r.area === area)
       .map(r => ({
@@ -455,7 +519,9 @@ export default function MapSpot({
     const listing = { name: title, description, category }
     const key = JSON.stringify([area, listing, among.map(a => a.id).sort()])
     return { key, body: { area, listing, among } }
-  }, [spot, others, area, title, description, category])
+  }, [others, area, title, description, category])
+  // Asked unprompted only for an addition with no place of its own.
+  const alikeAsk = spot || isChange ? null : question
 
   useEffect(() => {
     if (!alikeAsk) return
@@ -477,58 +543,81 @@ export default function MapSpot({
       : undefined
   const likeIds = alikeNow && 'ids' in alikeNow ? alikeNow.ids : undefined
 
-  // The suggestion, worked out only while the listing has no place of its
-  // own, and only once the picture has been read (or has failed to) and
+  /** A free spot in the listing's area, beside the ones given. */
+  const findSpot = useCallback(
+    (like: string[] | undefined): Spot | null =>
+      suggestSpot(
+        (others ?? []).map(
+          (r): SpotPin => ({
+            id: r.id,
+            x: r.x as number,
+            y: r.y as number,
+            scale: r.scale,
+            label: r.labelName,
+            area: r.area,
+          })
+        ),
+        { scale, label, area, like },
+        ground ?? undefined
+      ),
+    [others, ground, scale, label, area]
+  )
+  const namesOf = useCallback(
+    (ids: string[] | undefined): string[] =>
+      (ids ?? []).flatMap(id => {
+        const r = others?.find(o => o.id === id)
+        return r ? [r.labelName || r.title] : []
+      }),
+    [others]
+  )
+
+  // An addition's suggestion, worked out only while the listing has no place
+  // of its own, and only once the picture has been read (or has failed to) and
   // Claude has named the listings it is most like (or could not), so the
   // pin does not jump when they arrive.
   const suggested = useMemo(() => {
-    if (spot || !others || ground === undefined || alikeNow === undefined) {
+    if (
+      spot ||
+      isChange ||
+      !others ||
+      ground === undefined ||
+      alikeNow === undefined
+    ) {
       return null
     }
-    const pins: SpotPin[] = others.map(r => ({
-      id: r.id,
-      x: r.x as number,
-      y: r.y as number,
-      scale: r.scale,
-      label: r.labelName,
-      area: r.area,
-    }))
-    return suggestSpot(
-      pins,
-      { scale, label, area, like: likeIds },
-      ground ?? undefined
-    )
-  }, [spot, others, ground, alikeNow, likeIds, scale, label, area])
+    return findSpot(likeIds)
+  }, [spot, isChange, others, ground, alikeNow, likeIds, findSpot])
 
   /** What the hint names as the listings it sits beside. */
-  const likeNames = useMemo(() => {
-    if (!likeIds || !others) return []
-    return likeIds.flatMap(id => {
-      const r = others.find(o => o.id === id)
-      return r ? [r.labelName || r.title] : []
-    })
-  }, [likeIds, others])
+  const likeNames = useMemo(() => namesOf(likeIds), [namesOf, likeIds])
 
   const onSuggestRef = useRef(onSuggest)
   useEffect(() => {
     onSuggestRef.current = onSuggest
   })
   useEffect(() => {
-    onSuggestRef.current(suggested)
+    onSuggestRef.current?.(suggested)
   }, [suggested])
   // Leaving the item takes its suggestion with it: the callback held is
   // the one for the item it was made for.
   useEffect(() => {
     const leave = onSuggestRef.current
-    return () => leave(null)
+    return () => leave?.(null)
   }, [record])
 
   const ready =
     Boolean(others) && ground !== undefined && alikeNow !== undefined
-  const at = spot ?? suggested
+  // A change's listing may have been dragged on another strip since its
+  // record was read: where that left it is where it is now.
+  const here =
+    change && !edited && !change.proposed
+      ? (justPlaced.get(record) ?? spot)
+      : spot
+  const at = here ?? suggested
 
-  // The new listing as a pin, drawn from the card as it reads now, so an
+  // The listing as a pin, drawn from the card as it reads now, so an
   // edit to its Short name, Scale or Category shows here too.
+  const newLogo = change?.newLogo ?? null
   const records = useMemo(() => {
     if (!others) return []
     const base = map?.find(r => r.id === record)
@@ -543,10 +632,10 @@ export default function MapSpot({
       area,
       status: base?.status ?? 'Active',
       scale,
-      mapLogo: base?.mapLogo ?? logo,
+      mapLogo: newLogo ?? base?.mapLogo ?? logo,
       x: at?.x ?? null,
       y: at?.y ?? null,
-      published: false,
+      published: isChange ? (base?.published ?? true) : false,
       isMagic: false,
       createdTime: base?.createdTime ?? null,
       // On top of everything, wherever /map would stack it.
@@ -570,6 +659,8 @@ export default function MapSpot({
     area,
     scale,
     logo,
+    newLogo,
+    isChange,
     at?.x,
     at?.y,
   ])
@@ -584,7 +675,8 @@ export default function MapSpot({
     if (centre) controlsRef.current.focusOn(centre.x, centre.y, OPEN_ZOOM, true)
   }, [ready, at, area, record])
 
-  // Publish pressed with no place: bring the strip into view.
+  // Publish pressed with no place, or a change's strip asked for: bring the
+  // strip into view.
   useEffect(() => {
     if (focusTick > 0) {
       sectionRef.current?.scrollIntoView({
@@ -595,6 +687,43 @@ export default function MapSpot({
   }, [focusTick])
 
   const move = (x: number, y: number) => onMove(tidySpot(x, y))
+
+  // Finds a change's listing a free spot in its area, as an addition gets,
+  // and moves it there as an edit. Claude's answer can take some seconds:
+  // it counts only if the same item is still open, in the same area.
+  const now = useRef({ alive: true, area, canEdit, onMove, findSpot, namesOf })
+  useEffect(() => {
+    now.current = { alive: true, area, canEdit, onMove, findSpot, namesOf }
+  })
+  useEffect(
+    () => () => {
+      now.current = { ...now.current, alive: false }
+    },
+    []
+  )
+  const seek = async () => {
+    if (!area || seeking) return
+    const startedOn = record
+    setSought(null)
+    setSeeking(true)
+    const answer = question
+      ? await askAlike(question.key, question.body)
+      : { ids: [] }
+    if (!now.current.alive || recordRef.current !== startedOn) return
+    setSeeking(false)
+    if (now.current.area !== area || !now.current.canEdit) return
+    const ids = 'ids' in answer ? answer.ids : undefined
+    const found = now.current.findSpot(ids)
+    setSought({
+      spot: found,
+      area,
+      near: now.current.namesOf(ids),
+      error: 'error' in answer ? answer.error : null,
+    })
+    if (!found) return
+    now.current.onMove(found)
+    controlsRef.current.focusOn(found.x, found.y, OPEN_ZOOM)
+  }
 
   // Which pins drag: the new listing, and with the map grant every other
   // one except those another open addition holds in its edits.
@@ -700,6 +829,22 @@ export default function MapSpot({
         ? 'Finding the listings it is most like…'
         : 'Reading the map…'}
     </span>
+  ) : change ? (
+    <span className={here ? own.muted : own.unplaced}>
+      {!here ? (
+        'Not on the map'
+      ) : edited && sought?.spot?.x === here.x && sought.spot.y === here.y ? (
+        <SuggestedWords {...sought} />
+      ) : edited ? (
+        'New spot'
+      ) : change.proposed ? (
+        'The spot this change proposes'
+      ) : (
+        'Where it is now'
+      )}
+      {canEdit && (here ? CHANGE_HINT : ' · click the map to place it')}
+      {moveOthers && OTHERS_HINT}
+    </span>
   ) : spot ? (
     <span className={own.muted}>
       {edited ? 'Your spot' : 'The spot on the record'}
@@ -708,16 +853,11 @@ export default function MapSpot({
     </span>
   ) : suggested ? (
     <span className={own.muted}>
-      Suggested spot{area ? ` in ${area}` : ''}
-      {likeNames.length > 0 &&
-        `, near ${listed(likeNames)}, the listing${likeNames.length > 1 ? 's' : ''} most like it`}
-      {alikeNow && 'error' in alikeNow && (
-        <span className={own.error}>
-          {' '}
-          (placed without looking for similar listings, as Claude could not be
-          asked, {alikeNow.error.replace(/\.$/, '')})
-        </span>
-      )}
+      <SuggestedWords
+        area={area}
+        near={likeNames}
+        error={alikeNow && 'error' in alikeNow ? alikeNow.error : null}
+      />
       {canEdit && ' · drag the pin to move it'}
       {moveOthers && OTHERS_HINT}
     </span>
@@ -729,6 +869,17 @@ export default function MapSpot({
       {canEdit && ' · click the map to place it'}
     </span>
   )
+
+  // A change that puts the listing in another area, or finds it with no
+  // place: say so, and offer a spot, until it is put somewhere.
+  const areaMoves = change !== null && change.fromArea !== area
+  const offers =
+    change !== null &&
+    ready &&
+    !error &&
+    !edited &&
+    !change.proposed &&
+    (areaMoves || !here)
 
   return (
     <section className={own.spot} ref={sectionRef}>
@@ -758,10 +909,49 @@ export default function MapSpot({
         )}
         {canEdit && edited && (
           <button type="button" className={own.link} onClick={onReset}>
-            Back to the suggested spot
+            {!change
+              ? 'Back to the suggested spot'
+              : change.proposed
+                ? 'Back to the proposed spot'
+                : 'Put it back'}
+          </button>
+        )}
+        {change?.onHide && (
+          <button type="button" className={own.link} onClick={change.onHide}>
+            Hide the map
           </button>
         )}
       </div>
+      {offers && (
+        <div className={own.line} role="status">
+          {areaMoves && (
+            <span className={own.unplaced}>
+              {area
+                ? `This change puts it in ${area}${change.fromArea ? `, not ${change.fromArea}` : ''}`
+                : 'This change leaves it without a category, so in no area'}
+            </span>
+          )}
+          {sought && !sought.spot && sought.area === area ? (
+            <span className={own.muted}>
+              No free spot found in {sought.area}
+            </span>
+          ) : (
+            area &&
+            canEdit && (
+              <button
+                type="button"
+                className={own.link}
+                disabled={seeking}
+                onClick={() => void seek()}
+              >
+                {seeking
+                  ? 'Finding the listings it is most like…'
+                  : `Suggest a spot in ${area}`}
+              </button>
+            )
+          )}
+        </div>
+      )}
       {note && (
         <div className={own.line} role="status">
           <span className={note.kind === 'error' ? own.error : own.muted}>

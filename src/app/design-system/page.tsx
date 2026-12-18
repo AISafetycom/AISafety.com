@@ -2,6 +2,7 @@ import Link from 'next/link'
 import FieldDemos from './FieldDemos'
 import Button from '@/components/Button'
 import CallBanner from '@/components/CallBanner'
+import Checkbox from '@/components/Checkbox'
 import FeedbackFormLink from '@/components/FeedbackFormLink'
 import Select from '@/components/Select'
 import TextField from '@/components/TextField'
@@ -389,6 +390,20 @@ export default function DesignSystemPage() {
         right that removes the tag.
       </p>
       <TagDemo />
+
+      <h2 className="padding-top-40px padding-bottom-12px">Checkbox</h2>
+      <p className="paragraph-small color-teal-grey-300 padding-bottom-24px">
+        Unchecked and checked, then one with a label. Hover to see the hover
+        state, or click to check one.
+      </p>
+      <div className="flex items-center gap-24px">
+        <Checkbox aria-label="Starts unchecked" />
+        <Checkbox aria-label="Starts checked" defaultChecked />
+        <label className="flex items-center gap-8px cursor-pointer">
+          <Checkbox />
+          <span className="paragraph-small color-white">Label</span>
+        </label>
+      </div>
 
       <h2 className="padding-top-40px padding-bottom-12px">Listing logo</h2>
       <p className="paragraph-small color-teal-grey-300 padding-bottom-24px">

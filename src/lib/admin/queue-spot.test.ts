@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { MAP_TABLE_ID } from './map-editor-core'
-import { spotOf, tidySpot, wantsSpot, withSpot } from './queue-spot'
+import {
+  canMoveSpot,
+  movedTo,
+  spotChange,
+  spotOf,
+  tidySpot,
+  wantsSpot,
+  withSpot,
+} from './queue-spot'
 
 describe('wantsSpot', () => {
   it('is for additions to the Field map only', () => {
@@ -57,5 +65,87 @@ describe('tidySpot', () => {
   it('rounds to one decimal and stays on the map', () => {
     expect(tidySpot(12.34, 5.67)).toEqual({ x: 12.3, y: 5.7 })
     expect(tidySpot(-4, 99)).toEqual({ x: 0, y: 32.7 })
+  })
+})
+
+describe('canMoveSpot', () => {
+  const change = {
+    type: 'Change',
+    targetTable: MAP_TABLE_ID,
+    targetRecord: 'recA',
+  }
+
+  it('is for changes to a listing on the Field map only', () => {
+    expect(canMoveSpot(change)).toBe(true)
+    expect(canMoveSpot({ ...change, type: 'Add' })).toBe(false)
+    expect(canMoveSpot({ ...change, targetTable: 'tblOther' })).toBe(false)
+    expect(canMoveSpot({ ...change, targetRecord: null })).toBe(false)
+  })
+})
+
+describe('spotChange', () => {
+  const was = {
+    'Long name': 'Forum',
+    Category: ['Governance', 'Advocacy'],
+    Status: 'Active',
+    Scale: 'Small',
+    x: 10,
+    y: 12.5,
+  }
+  const shows = (to: Record<string, unknown>) =>
+    spotChange(was, { ...was, ...to }).shows
+
+  it('shows for a new place, size or area', () => {
+    expect(shows({ x: 11 })).toBe(true)
+    expect(shows({ y: '13' })).toBe(true)
+    expect(shows({ x: null, y: null })).toBe(true)
+    expect(shows({ Scale: 'Large' })).toBe(true)
+    expect(shows({ Category: ['Advocacy', 'Governance'] })).toBe(true)
+    expect(shows({ Category: 'Advocacy' })).toBe(true)
+    expect(shows({ Status: 'Inactive' })).toBe(true)
+  })
+
+  it('does not show for anything else', () => {
+    expect(shows({})).toBe(false)
+    expect(shows({ 'Long name': 'The Forum', Link: 'https://a.org' })).toBe(
+      false
+    )
+    // The same values as the page's edits hold them: text.
+    expect(
+      shows({ x: '10', y: '12.5', Category: 'Governance, Advocacy' })
+    ).toBe(false)
+    // A later category, or a blank Status, leaves it where it is.
+    expect(shows({ Category: ['Governance', 'Strategy'] })).toBe(false)
+    expect(shows({ Status: '' })).toBe(false)
+  })
+
+  it('names the area before and after', () => {
+    expect(spotChange(was, { ...was, Category: 'Advocacy' })).toMatchObject({
+      from: 'Governance Grove',
+      to: 'Advocacy Anchorage',
+    })
+    expect(spotChange(was, { ...was, Status: 'Inactive' }).to).toBe(
+      'Gone Graveyard'
+    )
+    expect(spotChange(was, { ...was, Category: '' }).to).toBeNull()
+  })
+})
+
+describe('movedTo', () => {
+  const base = { x: 10, y: 12.5 }
+
+  it('edits x and y together, and keeps the other edits', () => {
+    expect(movedTo({ Scale: 'Large' }, base, { x: 10, y: 13 })).toEqual({
+      Scale: 'Large',
+      x: '10',
+      y: '13',
+    })
+    expect(movedTo({}, null, base)).toEqual({ x: '10', y: '12.5' })
+  })
+
+  it('is no edit back where the listing goes without it', () => {
+    const edits = { Scale: 'Large', x: '1', y: '2' }
+    expect(movedTo(edits, base, base)).toEqual({ Scale: 'Large' })
+    expect(movedTo(edits, base, null)).toEqual({ Scale: 'Large' })
   })
 })
