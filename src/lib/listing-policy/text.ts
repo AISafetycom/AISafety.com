@@ -61,6 +61,7 @@ Each page adds its own bar, and seriousness is a separate gate: on topic isn't t
 - The bar is higher here than for any of our other pages.
 - For a young organization, a substantive first piece of work and ties to the field (collaborators, funders, or uptake of its work) may be enough.
 - A one-person effort can be listed as a resource if the work is substantial.
+- We mostly don't list tools and infrastructure for doing research, such as a platform that gives researchers access to models. A tool the field already relies on can still be listed.
 - Too narrow a focus fails: a campaign for one plan, a project built around one named system, or an organization whose whole mission is one country's public or policymakers. A research organization with one focused agenda is fine though. There are 200 countries, so exceptions are possible only for the ones that matter most for frontier AI, such as the USA, China, and the UK. National groups belong on /communities.
 - New podcasts, blogs, and newsletters go on /media-channels; only the key ones go on the map.
 
@@ -161,5 +162,5 @@ An existing listing isn't a guarantee, and we review and remove listings often.
 - **Tell us if we misread you.** If we missed x-risk work on your site or picked the wrong page, show us where. Reply to our email or use the "Send us a message" button.
 - **Suggest a correction.** If you think another listing shouldn't be there, use "Suggest correction" on that page and say why.
 
-Last updated: 14 December 2026
+Last updated: 18 December 2026
 `

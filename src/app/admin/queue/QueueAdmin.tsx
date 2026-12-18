@@ -25,6 +25,7 @@ import type {
   Verdict,
 } from '@/lib/admin/queue'
 import { fillFirst, neededLeft } from '@/lib/admin/queue-needed'
+import { HELD_RULE_NOTE } from '@/lib/admin/queue-rule-held'
 import { replyWho } from '@/lib/admin/queue-also'
 import { backSince, laterSince, laterUntil } from '@/lib/admin/queue-later'
 import { reviewedTitle } from '@/lib/admin/queue-reviewed'
@@ -243,7 +244,14 @@ import type { FableChange } from '@/lib/admin/queue-fable'
 import Position, { forgetOrder, usePageOrder } from './Position'
 import LogoViewer, { OpensLarge } from './LogoViewer'
 import MapSpot, { forgetMap, MoveOthersContext, notePlaced } from './MapSpot'
-import { spotOf, wantsSpot, withSpot } from '@/lib/admin/queue-spot'
+import {
+  canMoveSpot,
+  movedTo,
+  spotChange,
+  spotOf,
+  wantsSpot,
+  withSpot,
+} from '@/lib/admin/queue-spot'
 import type { Spot } from '@/lib/admin/map-spot'
 import Fireworks from './Fireworks'
 import {
@@ -1585,7 +1593,7 @@ function unfilledAdd(
   )
 }
 
-/** A /map addition as its pin on the map strip, read from the record with
+/** A /map listing as its pin on the map strip, read from the record with
  *  the edits over it: an edit to its Short name, Scale or Category shows on
  *  the strip at once. */
 function pinOf(
@@ -1616,6 +1624,13 @@ function pinOf(
           : null,
   }
 }
+
+/** What "Edit another field" calls a /map listing's x and y: picking it
+ *  opens the map strip. */
+const SPOT_ENTRY = 'Spot on the map'
+
+const spotText = (at: Spot | null): string =>
+  at ? `${at.x.toFixed(1)}, ${at.y.toFixed(1)}` : '—'
 
 function sameEdits(
   a: Record<string, string>,
@@ -4481,15 +4496,15 @@ function QueueInbox({
   // A fresh draft starts from the edits saved on the row, so what was
   // applied (by hand or from the chat) is still there after a reload.
   const draft = (id: string): Draft => drafts[id] ?? draftOfRow(items, id)
-  // The places other open /map additions hold in their edits (dragged on
-  // their map strips, not yet published), by record: a suggested spot keeps
-  // clear of them. Rebuilt only when one of them changes, since each new
-  // list makes the open strip work its suggestion out again.
+  // The places other open /map items hold in their edits (dragged on their
+  // map strips, not yet published or applied), by record: a suggested spot
+  // keeps clear of them. Rebuilt only when one of them changes, since each
+  // new list makes the open strip work its suggestion out again.
   const claimedKey = JSON.stringify(
     (items ?? [])
       .filter(
         i =>
-          wantsSpot(i) &&
+          (wantsSpot(i) || canMoveSpot(i)) &&
           i.targetRecord &&
           (isOpen(i) || Boolean(setAsideUntil(i)))
       )
@@ -6194,9 +6209,11 @@ function QueueInbox({
         shownReply: reply ?? item.replyDraft,
         rejectReply: extra.rejectReply,
       })
-      // A /map addition on its way out: the next one's suggested spot keeps
-      // clear of where this one is going, before the write has landed.
-      if (action === 'accept' && wantsSpot(item) && item.targetRecord) {
+      // A /map addition on its way out, or a listing moved by a change: the
+      // next one's suggested spot keeps clear of where this one is going,
+      // before the write has landed.
+      const onMap = wantsSpot(item) || canMoveSpot(item)
+      if (action === 'accept' && onMap && item.targetRecord) {
         const going = spotOf({}, (extra.edits ?? {}) as Record<string, unknown>)
         if (going) notePlaced(item.targetRecord, going)
       }
@@ -6348,9 +6365,9 @@ function QueueInbox({
         // order the Position picker read.
         forgetCard(updated)
         if (updated.type === 'Add') forgetOrder(updated.targetTable)
-        // And the map, when a /map addition went out or came back; one
-        // that went out keeps its place on the strips already open.
-        if (wantsSpot(updated)) {
+        // And the map, when a /map item went out or came back; one that
+        // went out keeps its place on the strips already open.
+        if (wantsSpot(updated) || canMoveSpot(updated)) {
           forgetMap(action === 'accept' ? null : updated.targetRecord)
         }
         // So is the record as the page read it: read again when the item
@@ -6533,7 +6550,7 @@ function QueueInbox({
           forgetLive(item.id)
         }
         // It did not go out: its place is free again.
-        if (wantsSpot(item)) forgetMap(item.targetRecord)
+        if (onMap) forgetMap(item.targetRecord)
         setDraft(item.id, { busy: false, error: closed ? null : message })
         // Or the item changed since someone suggested a decision on it
         // (queue-suggest.ts). The page reads it again and makes its draft
@@ -6906,8 +6923,10 @@ function QueueInbox({
             !d.busy
           ) {
             e.preventDefault()
-            // A passed item can't go out: its note flashes instead.
-            if (item.passed) {
+            // A passed item can't go out, nor a rule that waits for the
+            // decision on its item (queue-rule-held.ts): its note flashes
+            // instead.
+            if (item.passed || item.ruleHeld) {
               setBlockedFlash(n => n + 1)
               break
             }
@@ -11003,6 +11022,39 @@ function Detail({
     setSeenPlaceFocus(placeFocus)
     if (placeableChange && !placeShown) setPlacing({ id: item.id, open: true })
   }
+  // A change to a /map listing shows the map strip when it affects where
+  // the logo belongs or how big it is, or when asked for under "Edit
+  // another field" (Rob, 17 Dec 2026). What it changes is worked out from
+  // the record before anything on this card (Fable's own changes included)
+  // and after all of it.
+  const spottable = canMoveSpot(item) && draftable && live !== null
+  const spotFields = (leaving: string[]) => ({
+    ...live?.fields,
+    ...Object.fromEntries(
+      item.changes
+        .filter(
+          c =>
+            !leaving.includes(c.field) &&
+            !gone.includes(c.field) &&
+            !fableFields.has(c.field)
+        )
+        .map(c => [c.field, c.to])
+    ),
+  })
+  const spotAfter = { ...spotFields(d.leftOut), ...activeEdits(d) }
+  const spotBefore = {
+    ...live?.fields,
+    ...Object.fromEntries(fableChanges.map(c => [c.field, c.from])),
+  }
+  const spotMoves = spottable ? spotChange(spotBefore, spotAfter) : null
+  const [spotAsked, setSpotAsked] = useState('')
+  const spotShown =
+    spotMoves !== null && (spotMoves.shows || spotAsked === item.id)
+  const proposes = (field: string) =>
+    proposedFields.has(field) &&
+    !fableFields.has(field) &&
+    !d.leftOut.includes(field) &&
+    !gone.includes(field)
   const extraFields =
     item.type !== 'Change'
       ? []
@@ -11014,7 +11066,8 @@ function Detail({
             !proposedFields.has(k) &&
             !fableFields.has(k) &&
             !UNPICKABLE_TYPES.has(types.get(k)?.type ?? '') &&
-            !(placeableChange && k === SORT_FIELD)
+            !(placeableChange && k === SORT_FIELD) &&
+            !(spotShown && (k === 'x' || k === 'y'))
         )
   const extraWas = (k: string): unknown =>
     draftable || !item.before || !(k in item.before)
@@ -11091,12 +11144,23 @@ function Detail({
               !extraFields.includes(f.name) &&
               !(placeShown && f.name === SORT_FIELD)
           )
+          // x and y are one entry, which opens the map strip.
+          .filter(
+            f =>
+              !spottable || (f.name !== 'y' && (f.name !== 'x' || !spotShown))
+          )
           .map(f =>
             placeableChange && f.name === SORT_FIELD
               ? { name: f.name, label: 'Position', value: placeNow() }
-              : { name: f.name, value: friendly(show(live.fields[f.name])) }
+              : spottable && f.name === 'x'
+                ? { name: SPOT_ENTRY, value: spotText(spotOf(live.fields, {})) }
+                : { name: f.name, value: friendly(show(live.fields[f.name])) }
           )
   const pickField = (name: string) => {
+    if (name === SPOT_ENTRY) {
+      setSpotAsked(item.id)
+      return
+    }
     if (placeableChange && name === SORT_FIELD) {
       setPlacing({ id: item.id, open: true })
       return
@@ -12198,7 +12262,8 @@ function Detail({
           (nothingToApply &&
           fableChanges.length === 0 &&
           extraFields.length === 0 &&
-          !placeShown ? (
+          !placeShown &&
+          !spotShown ? (
             <p className={styles.note}>
               {item.source === 'Broom'
                 ? 'No field change proposed. Accept says the flag was right and you have dealt with it, and clears it in Airtable; Reject clears it as wrong; edit a field yourself; or ask Fable for a change.'
@@ -12459,6 +12524,36 @@ function Detail({
               } else edits[SORT_FIELD] = String(sort)
               setD({ edits })
             }}
+          />
+        )}
+
+        {spotShown && item.targetRecord && (
+          <MapSpot
+            // One strip from one change to the next, as on additions.
+            key="map-spot-change"
+            record={item.targetRecord}
+            {...pinOf(spotAfter, {}, splitTitle(item).name ?? item.title)}
+            spot={spotOf(spotAfter, {})}
+            edited={'x' in activeEdits(d) || 'y' in activeEdits(d)}
+            claimed={claimed}
+            canEdit={canChange}
+            change={{
+              fromArea: spotMoves.from,
+              proposed: proposes('x') || proposes('y'),
+              newLogo: proposes('Logo (for map)')
+                ? pinOf(spotAfter, {}, '').logo
+                : null,
+              onHide: spotMoves.shows ? null : () => setSpotAsked(''),
+            }}
+            focusTick={spotAsked === item.id ? 1 : 0}
+            // Putting it somewhere takes a proposed x or y back in.
+            onMove={to =>
+              setD({
+                edits: movedTo(d.edits, spotOf(spotFields([]), {}), to),
+                leftOut: d.leftOut.filter(k => k !== 'x' && k !== 'y'),
+              })
+            }
+            onReset={() => setD({ edits: movedTo(d.edits, null, null) })}
           />
         )}
 
@@ -13042,17 +13137,20 @@ function Detail({
               disabled={
                 d.busy ||
                 Boolean(item.passed) ||
+                Boolean(item.ruleHeld) ||
                 unplaced ||
                 unfilled.length > 0
               }
               title={
                 item.passed
                   ? passedBlock(item.passed)
-                  : unplaced
-                    ? NO_PLACE
-                    : unfilled.length > 0
-                      ? fillFirst(unfilled)
-                      : undefined
+                  : item.ruleHeld
+                    ? HELD_RULE_NOTE
+                    : unplaced
+                      ? NO_PLACE
+                      : unfilled.length > 0
+                        ? fillFirst(unfilled)
+                        : undefined
               }
               // Bryce checks first: it asks why first (the panel above).
               onClick={() =>
@@ -13151,6 +13249,7 @@ function Detail({
             {item.passed &&
               !d.busy &&
               blockedNote('passed', passedBlock(item.passed))}
+            {item.ruleHeld && !d.busy && blockedNote('held', HELD_RULE_NOTE)}
             {!item.passed &&
               unplaced &&
               !d.busy &&
@@ -14770,7 +14869,9 @@ function RuleCard({
     return (
       <section className={styles.block}>
         <RuleOriginBlock origin={item.ruleOrigin} />
-        <p className={styles.note}>{ruleMarkLine(item.ruleMark)}</p>
+        <p className={styles.note}>
+          {ruleMarkLine(item.ruleMark, item.ruleHeld)}
+        </p>
         {!policy &&
           (test ? (
             <RuleTestStat test={test} />
@@ -14927,11 +15028,15 @@ function originHref(row: string): string {
   return `/admin/queue#${row}`
 }
 
-/** Where a marked rule came from, in a line over its edits. */
-function ruleMarkLine(mark: RuleMark): string {
+/** Where a marked rule came from, in a line over its edits. One that
+ *  waits for the decision on its item is nobody's to apply yet: the note
+ *  under its buttons says so (queue-rule-held.ts). */
+function ruleMarkLine(mark: RuleMark, held = false): string {
   const whose = mark.name ? `${firstName(mark.name)}’s` : 'a teammate’s'
   if (mark.own) {
-    return 'Proposed in your Fable chat, so it’s yours to apply.'
+    return held
+      ? 'Proposed in your Fable chat.'
+      : 'Proposed in your Fable chat, so it’s yours to apply.'
   }
   return mark.chat
     ? `Proposed in ${whose} Fable chat.`
@@ -15376,8 +15481,8 @@ function RulePopUp({
           // off its edits, never the words written about them.
           <>
             <p className={styles.note}>
-              {ruleMarkLine(item.ruleMark)} This is what Apply writes, read from
-              the rule’s own edits.
+              {ruleMarkLine(item.ruleMark, item.ruleHeld)} This is what Apply
+              writes, read from the rule’s own edits.
             </p>
             <RuleEdits
               edits={item.ruleEdits}

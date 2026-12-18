@@ -282,11 +282,17 @@ function escapeHtml(text: string): string {
 }
 
 /** The email to the owner about a new submission: what was sent, from where,
- *  and the Airtable row. */
+ *  and the Airtable row. It comes from "AISafety.com Forms" <forms@aisafety.com>,
+ *  so the quote in a reply to the visitor shows the team's address. */
 export function ownerMail(
   s: Submission,
   recordUrl: string
-): { subject: string; text: string; html: string } {
+): {
+  subject: string
+  text: string
+  html: string
+  fromName: 'AISafety.com Forms'
+} {
   const correction = s.kind === 'correction'
   const about = correction
     ? s.listingName || s.resource || pageName(s)
@@ -333,5 +339,5 @@ export function ownerMail(
     `<p><b>${escapeHtml(label)}</b>:<br>${escapeHtml(s.text).replace(/\n/g, '<br>')}</p>`,
     `<p><a href="${escapeHtml(recordUrl)}">Open it in Airtable</a></p>`,
   ].join('\n')
-  return { subject, text, html }
+  return { subject, text, html, fromName: 'AISafety.com Forms' }
 }

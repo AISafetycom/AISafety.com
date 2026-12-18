@@ -35,7 +35,7 @@ The reviewer changes no code. After the report, the author fixes each finding, a
 - **A4.** A brand-new component or `.module.css` file is a judgment call: list it, with why no existing component fits. A new shared component also gets a section on the `/design-system` page (`src/app/design-system/page.tsx`); without one it is a finding.
 - **A6.** A button's `variant` and `size` come from the set in the guide, and icon-only buttons are `small` or `xs`, or `fill` inside another component such as a `<TextField>` or a toggle. Nothing else is dressed up as a button: no `<div>`, `<span>`, or link given a button's border, fill, and padding. A chip, a tab, or a row that `<Button>` doesn't cover is fine.
 - **A7.** Icons go through `<Icon>`, at 12, 16, 24, or 32px, from `/images/icons/`. An inline `<svg>` or an `<img>` used as an icon is a finding.
-- **A8.** Text boxes and text areas are `<TextField>` (`<SearchBar>` for a search), including a text box that opens a dropdown of matches. A select menu, with nothing to type, is `<Select>`. Checkboxes use `.checkbox`. Field styles live in `TextField.module.css`, so a class elsewhere that restyles a field's border, colors, or type is a finding. A text area starts at 192px, or 104px on mobile; another height is a judgment call: list it.
+- **A8.** Text boxes and text areas are `<TextField>` (`<SearchBar>` for a search), including a text box that opens a dropdown of matches. A select menu, with nothing to type, is `<Select>`. Checkboxes use `<Checkbox>`. Field styles live in `TextField.module.css`, so a class elsewhere that restyles a field's border, colors, or type is a finding. A text area starts at 192px, or 104px on mobile; another height is a judgment call: list it.
 
 ### B. Utility classes before new CSS
 
