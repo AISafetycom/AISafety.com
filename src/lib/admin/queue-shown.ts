@@ -38,6 +38,27 @@
 //       hides nothing.
 //       R, T = the row's Target record and Target table fields (the text
 //       of each, or null when empty)
+//     and, only when the list below is not empty, "prepared": P (18 Dec
+//     2026):
+//       P = for each change in C, in order, whose picture the page shows as
+//       a file of the row's Prepared logo field (withPreparedPictures in
+//       queue-prepared.ts): [its field, that file's attachment id (null
+//       when it has none)]. Such a change: an object whose `field` is a
+//       string matching logo|image (any case); whose `to`, or the first
+//       item of `to` when a list, is an object with a `url` string starting
+//       http:// or https:// (any case); whose `copy_from` is not an object
+//       naming a `table` other than the Queue's (tblonlKwIFJ7Aa8QN); and for
+//       which the row holds a file of its kind. The row's files are read in
+//       order, skipping any that is not an object with a non-empty `url`
+//       string and a `filename` string that is not blank; a file's kind is
+//       "map" when its trimmed name, less its last ".ext", ends in "-map"; a
+//       field's kind is "map" when its name holds "map" (any case); the
+//       file of a kind is the first one of that kind (preparedFor). Without
+//       it, a file put on the row (a teammate's chat swapping the picture an
+//       item proposes, ~/Queue's item picture shape) could become the
+//       picture the page shows and Apply attaches while the fingerprint
+//       stayed the same, so a decision pressed on a page loaded before it
+//       went through.
 //   value, for a Rule row:
 //     {"edits": E, "public": P}
 //       E = the Proposal's `edits` when it is a list, else []
@@ -64,7 +85,12 @@
 // turned into an int.
 import { createHash } from 'node:crypto'
 import { pageShowsField } from './queue-fields'
-import { copiedPicture } from './queue-prepared'
+import {
+  copiedPicture,
+  PICTURE_FIELD_RE,
+  preparedFilesOf,
+  preparedFor,
+} from './queue-prepared'
 
 /** Unicode code point order, which is how Python sorts strings; the
  *  default sort here goes by UTF-16 units and differs past U+FFFF. */
@@ -116,6 +142,36 @@ export interface ShownRow {
   proposal: unknown
   targetTable?: unknown
   targetRecord?: unknown
+  /** The row's Prepared logo field, raw (a change's picture the page shows
+   *  as one of its files). */
+  preparedLogo?: unknown
+}
+
+const QUEUE_TABLE = 'tblonlKwIFJ7Aa8QN'
+const WEB_LINK_RE = /^https?:\/\//i
+
+/** [[field, attachment id], …]: the changes whose picture the page shows as
+ *  a file of the row's Prepared logo field, and which file (the top of this
+ *  file, "prepared"). */
+export function shownPrepared(
+  changes: unknown[],
+  preparedLogo: unknown
+): [string, string | null][] {
+  const files = preparedFilesOf(preparedLogo)
+  const out: [string, string | null][] = []
+  if (!files.length) return out
+  for (const c of changes) {
+    if (!isRecord(c) || typeof c.field !== 'string') continue
+    if (!PICTURE_FIELD_RE.test(c.field)) continue
+    const first: unknown = Array.isArray(c.to) ? c.to[0] : c.to
+    if (!isRecord(first) || typeof first.url !== 'string') continue
+    if (!WEB_LINK_RE.test(first.url)) continue
+    // another listing's own file: the page leaves it alone
+    if (isRecord(c.copy_from) && c.copy_from.table !== QUEUE_TABLE) continue
+    const file = preparedFor(c.field, files)
+    if (file) out.push([c.field, file.id])
+  }
+  return out
 }
 
 /** The value a row's fingerprint is taken over; null for a row that has
@@ -123,7 +179,7 @@ export interface ShownRow {
 export function shownValue(row: ShownRow): Record<string, unknown> | null {
   const p = isRecord(row.proposal) ? row.proposal : {}
   if (row.type === 'Change') {
-    return {
+    const value: Record<string, unknown> = {
       changes: list(p.changes).map(c =>
         // A copied picture: its link is renewed while the item waits.
         copiedPicture(c) ? { ...(c as object), to: null } : c
@@ -131,6 +187,9 @@ export function shownValue(row: ShownRow): Record<string, unknown> | null {
       record: text(row.targetRecord),
       table: text(row.targetTable),
     }
+    const prepared = shownPrepared(list(p.changes), row.preparedLogo)
+    if (prepared.length) value.prepared = prepared
+    return value
   }
   if (row.type === 'Rule') {
     return {
