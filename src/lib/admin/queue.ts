@@ -67,6 +67,8 @@ import {
   type RuleMark,
 } from './queue-rule-edits'
 import { shownOf, shownOfRecord } from './queue-shown'
+import { heldRuleOf } from './queue-rule-held'
+import { queueOwners } from './queue-owner-only'
 import { parseRejectDrafts } from './queue-decline'
 import {
   listingState,
@@ -380,6 +382,10 @@ export interface QueueItem {
   /** A rule from a teammate's chat: their address, for the server alone
    *  (a symbol key, so never in the JSON a page gets): ownChatRule. */
   [RULE_CHAT_BY]?: string | null
+  /** Rule: proposed in a teammate's chat while on an item, and waiting for
+   *  the decision on that item (queue-rule-held.ts). Only that teammate's
+   *  page gets it, and nobody applies it until the Mac lets it out. */
+  ruleHeld?: boolean
   /** Rule: the edits the worker writes on Apply, to the rulebook (any
    *  rule: the card's boxes for typing its wording start from them) and,
    *  on a marked rule, to the public listing policy. Null when they cannot
@@ -1141,6 +1147,14 @@ function rowToItem(
           ruleEdits: isRecord(proposal) ? ruleEditsOf(proposal.edits) : null,
           ruleHand: isRecord(proposal) ? handEditOf(proposal[HAND_EDIT]) : null,
         }
+      : {}),
+    ...(kind === 'Rule' &&
+    heldRuleOf(
+      { id: row.id, type: kind, status: str(f[F.status]) },
+      proposal,
+      queueOwners()
+    )
+      ? { ruleHeld: true }
       : {}),
     ...(ruleMark
       ? {

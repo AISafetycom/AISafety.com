@@ -25,6 +25,7 @@ import type {
   Verdict,
 } from '@/lib/admin/queue'
 import { fillFirst, neededLeft } from '@/lib/admin/queue-needed'
+import { HELD_RULE_NOTE } from '@/lib/admin/queue-rule-held'
 import { replyWho } from '@/lib/admin/queue-also'
 import { backSince, laterSince, laterUntil } from '@/lib/admin/queue-later'
 import { reviewedTitle } from '@/lib/admin/queue-reviewed'
@@ -6922,8 +6923,10 @@ function QueueInbox({
             !d.busy
           ) {
             e.preventDefault()
-            // A passed item can't go out: its note flashes instead.
-            if (item.passed) {
+            // A passed item can't go out, nor a rule that waits for the
+            // decision on its item (queue-rule-held.ts): its note flashes
+            // instead.
+            if (item.passed || item.ruleHeld) {
               setBlockedFlash(n => n + 1)
               break
             }
@@ -13134,17 +13137,20 @@ function Detail({
               disabled={
                 d.busy ||
                 Boolean(item.passed) ||
+                Boolean(item.ruleHeld) ||
                 unplaced ||
                 unfilled.length > 0
               }
               title={
                 item.passed
                   ? passedBlock(item.passed)
-                  : unplaced
-                    ? NO_PLACE
-                    : unfilled.length > 0
-                      ? fillFirst(unfilled)
-                      : undefined
+                  : item.ruleHeld
+                    ? HELD_RULE_NOTE
+                    : unplaced
+                      ? NO_PLACE
+                      : unfilled.length > 0
+                        ? fillFirst(unfilled)
+                        : undefined
               }
               // Bryce checks first: it asks why first (the panel above).
               onClick={() =>
@@ -13243,6 +13249,7 @@ function Detail({
             {item.passed &&
               !d.busy &&
               blockedNote('passed', passedBlock(item.passed))}
+            {item.ruleHeld && !d.busy && blockedNote('held', HELD_RULE_NOTE)}
             {!item.passed &&
               unplaced &&
               !d.busy &&
@@ -14862,7 +14869,9 @@ function RuleCard({
     return (
       <section className={styles.block}>
         <RuleOriginBlock origin={item.ruleOrigin} />
-        <p className={styles.note}>{ruleMarkLine(item.ruleMark)}</p>
+        <p className={styles.note}>
+          {ruleMarkLine(item.ruleMark, item.ruleHeld)}
+        </p>
         {!policy &&
           (test ? (
             <RuleTestStat test={test} />
@@ -15019,11 +15028,15 @@ function originHref(row: string): string {
   return `/admin/queue#${row}`
 }
 
-/** Where a marked rule came from, in a line over its edits. */
-function ruleMarkLine(mark: RuleMark): string {
+/** Where a marked rule came from, in a line over its edits. One that
+ *  waits for the decision on its item is nobody's to apply yet: the note
+ *  under its buttons says so (queue-rule-held.ts). */
+function ruleMarkLine(mark: RuleMark, held = false): string {
   const whose = mark.name ? `${firstName(mark.name)}’s` : 'a teammate’s'
   if (mark.own) {
-    return 'Proposed in your Fable chat, so it’s yours to apply.'
+    return held
+      ? 'Proposed in your Fable chat.'
+      : 'Proposed in your Fable chat, so it’s yours to apply.'
   }
   return mark.chat
     ? `Proposed in ${whose} Fable chat.`
@@ -15468,8 +15481,8 @@ function RulePopUp({
           // off its edits, never the words written about them.
           <>
             <p className={styles.note}>
-              {ruleMarkLine(item.ruleMark)} This is what Apply writes, read from
-              the rule’s own edits.
+              {ruleMarkLine(item.ruleMark, item.ruleHeld)} This is what Apply
+              writes, read from the rule’s own edits.
             </p>
             <RuleEdits
               edits={item.ruleEdits}
