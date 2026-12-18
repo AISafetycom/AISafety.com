@@ -115,6 +115,132 @@ describe('the shared vectors', () => {
   })
 })
 
+// The sixth vector (18 Dec 2026): the file of the row's Prepared logo field
+// that the page shows in place of a change's picture. Shared with the Mac
+// (test_shown.py, PREPARED_*).
+const PREPARED_PROPOSAL = String.raw`{"kind": "change", "changes": [{"field": "Logo", "from": null, "to": [{"url": "https://example.org/raw.png", "filename": "raw.png"}]}, {"field": "Logo (for map)", "from": null, "to": [{"url": "HTTPS://example.org/raw.png"}]}, {"field": "Image", "from": null, "to": [{"url": "https://v5.airtableusercontent.com/x", "filename": "acme-1a2b3c4d.webp"}], "copy_from": {"table": "tblonlKwIFJ7Aa8QN", "record": "recROWROWROWROW01", "filename": "acme-1a2b3c4d.webp", "field": "Image", "att": "attFFFFFFFFFFFFFF"}}, {"field": "Banner image", "from": null, "to": [{"url": "https://example.org/b.png"}], "copy_from": {"table": "tblXbN9swwldwq8f7", "record": "recBBBBBBBBBBBBBB", "field": "Banner image"}}, {"field": "Logo (small)", "from": [{"url": "https://example.org/old.png"}], "to": null}, {"field": "Description", "from": "a", "to": "https://example.org/logo.png"}]}`
+const PREPARED_FILES = [
+  {
+    id: 'attAAAAAAAAAAAAAA',
+    url: 'https://v5.airtableusercontent.com/a',
+    filename: ' acme.webp ',
+    size: 100,
+  },
+  { id: 'attBBBBBBBBBBBBBB', url: '', filename: 'skip.webp' },
+  { url: 'https://v5.airtableusercontent.com/n', filename: 'acme-map.png' },
+  {
+    id: 'attCCCCCCCCCCCCCC',
+    url: 'https://v5.airtableusercontent.com/c',
+    filename: 'acme-2-map.png',
+  },
+]
+const preparedRow = (files: unknown = PREPARED_FILES) => ({
+  type: 'Change',
+  proposal: JSON.parse(PREPARED_PROPOSAL),
+  targetTable: 'tblvzbGL9q9dOO9Nc',
+  targetRecord: RECORD,
+  preparedLogo: files,
+})
+
+describe('the Prepared logo file the page shows', () => {
+  it('is part of the fingerprint, as the Mac takes it', () => {
+    expect(shownValue(preparedRow())?.prepared).toEqual([
+      ['Logo', 'attAAAAAAAAAAAAAA'],
+      ['Logo (for map)', null],
+      ['Image', 'attAAAAAAAAAAAAAA'],
+    ])
+    expect(shownOf(preparedRow())).toBe(
+      '33e120add3933348d755d534e061590f6403465d01195eac8d3946bfa1952d87'
+    )
+    // with no file on the field, the row's fingerprint is the recipe before
+    expect(shownValue(preparedRow([]))).not.toHaveProperty('prepared')
+    expect(shownOf(preparedRow([]))).toBe(
+      '8aa368be2db48eef99d4b45d0ce7aa412856137bc352253036af9b2c68a5d8f6'
+    )
+    expect(shownOf({ ...preparedRow(), preparedLogo: undefined })).toBe(
+      shownOf(preparedRow([]))
+    )
+  })
+
+  it('moves when a lone file becomes the one the page shows', () => {
+    // a raw link with no prepared file of its kind: a file put on the row
+    // is shown at once, so the fingerprint has to move with it
+    const raw = {
+      type: 'Change',
+      proposal: {
+        changes: [
+          {
+            field: 'Logo',
+            from: null,
+            to: [{ url: 'https://acme.org/l.png' }],
+          },
+        ],
+      },
+      targetTable: 'tblvzbGL9q9dOO9Nc',
+      targetRecord: RECORD,
+    }
+    const file = (id: string, name: string) => ({
+      id,
+      url: `https://v5.airtableusercontent.com/${id}`,
+      filename: name,
+    })
+    const before = shownOf({ ...raw, preparedLogo: [] })
+    const one = shownOf({
+      ...raw,
+      preparedLogo: [file('attAAAAAAAAAAAAAA', 'acme.webp')],
+    })
+    expect(one).not.toBe(before)
+    // another file of the same kind behind it changes nothing the page shows
+    expect(
+      shownOf({
+        ...raw,
+        preparedLogo: [
+          file('attAAAAAAAAAAAAAA', 'acme.webp'),
+          file('attBBBBBBBBBBBBBB', 'other.webp'),
+        ],
+      })
+    ).toBe(one)
+    // a map file does not count for a card field
+    expect(
+      shownOf({
+        ...raw,
+        preparedLogo: [file('attCCCCCCCCCCCCCC', 'acme-map.webp')],
+      })
+    ).toBe(before)
+    // a picture copied from another listing is that listing's file
+    expect(
+      shownOf({
+        ...raw,
+        proposal: {
+          changes: [
+            {
+              field: 'Logo',
+              from: null,
+              to: [{ url: 'https://acme.org/l.png' }],
+              copy_from: { table: TABLE, record: 'recBBBBBBBBBBBBBB' },
+            },
+          ],
+        },
+        preparedLogo: [file('attAAAAAAAAAAAAAA', 'acme.webp')],
+      })
+    ).toBe(
+      shownOf({
+        ...raw,
+        proposal: {
+          changes: [
+            {
+              field: 'Logo',
+              from: null,
+              to: [{ url: 'https://acme.org/l.png' }],
+              copy_from: { table: TABLE, record: 'recBBBBBBBBBBBBBB' },
+            },
+          ],
+        },
+      })
+    )
+  })
+})
+
 describe('what the fingerprint follows', () => {
   const change = () =>
     JSON.parse(CHANGE) as { changes: Record<string, unknown>[] }

@@ -931,6 +931,7 @@ function rowToItem(
     proposal,
     targetTable: f[F.targetTable],
     targetRecord: f[F.targetRecord],
+    preparedLogo: f[F.preparedLogo],
   })
   const ruleMark =
     kind === 'Rule' && isRecord(proposal)
