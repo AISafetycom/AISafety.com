@@ -87,31 +87,9 @@
   mask: url('/images/bookmarks/bookmark-small.svg') no-repeat center / contain;
 }
 
-/* Tagline pill: teal-tinted outline, no fill. Padding + typography come from
-   global utility classes in the JSX. */
-.pill {
-  /* Hug contents instead of stretching to full width in the flex-column card. */
-  align-self: flex-start;
-  /* Top of the card, though it comes after the title in the page source. */
+/* Top of the card, though it comes after the title in the page source. */
+.tagline {
   order: -1;
-  height: 24px;
-  border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--teal-300) 30%, transparent);
-}
-
-.dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 999px;
-}
-
-.pillAccent {
-  border-color: color-mix(in srgb, currentColor 30%, transparent);
-  background-color: color-mix(in srgb, currentColor 12%, transparent);
-}
-
-.dotAccent {
-  background-color: currentColor;
 }
 
 @media (max-width: 991px) {

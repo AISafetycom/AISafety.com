@@ -171,7 +171,7 @@ Never style a button. Use the `<Button>` component (`src/components/Button.tsx`)
 - `variant`: `white` (the default), `teal`, `teal-alt`, `clear`, `clear-border`
 - `size`: `default` (48px) or `small` (40px) for buttons with a label
 - `icon` with `iconPosition`: `preceding`, `trailing` (the default) or `only`. Label buttons use a 16px icon.
-- Icon-only buttons come in `small` (40px, the default, with a 24px icon) or `xs` (32px, with a 16px icon), never 48px. On an `xs` one, `iconSize={12}` swaps in the 12px icon (the × on a filter pill). The one exception is `fill`, for a button inside another component, such as a `<TextField>` or a toggle: it's 4px shorter than the box it sits in, which leaves a 2px gap above and below (44px in a 48px box, 36px in a 40px one), with a 24px icon. Every icon-only button needs an `aria-label` (its name, which screen readers read out because there's no visible text), which also shows as a tooltip on hover and focus (not while disabled).
+- Icon-only buttons come in `small` (40px, the default, with a 24px icon) or `xs` (32px, with a 16px icon), never 48px. On an `xs` one, `iconSize={12}` swaps in the 12px icon (the × on a filter pill). The exceptions are `fill` and `xxs`. `fill` is for a button inside another component, such as a `<TextField>` or a toggle: it's 4px shorter than the box it sits in, which leaves a 2px gap above and below (44px in a 48px box, 36px in a 40px one), with a 24px icon. `xxs` (16px, with a 12px icon) is only for the × on a `<Tag>`: always `clear`, in the tag's own color. Every icon-only button needs an `aria-label` (its name, which screen readers read out because there's no visible text), which also shows as a tooltip on hover and focus (not while disabled).
 
 Hover, focus and disabled styles come for free. The text uses the global `.paragraph-small-bold` / `.paragraph-xs-bold` classes, so never set fonts on a button.
 
@@ -201,7 +201,7 @@ Its options use the same names as the Figma "Text inputs / Pill" and "Text area"
 - `label`, or an `aria-label` when no label shows, or `aria-labelledby` when the label is elsewhere on the page. `optional` adds "(optional)" after the label.
 - `icon` with `iconPosition`, text boxes only: `left` (the default) or `right`
 - `button`, text boxes only: the round button inside the right end of the box
-- `tags`, text boxes only: values already picked, each in a pill with a × (the cities in "Find events near you")
+- `tags`, text boxes only: values already picked, each in a `<Tag>` with a × (the cities in "Find events near you")
 - `suggestions`, text boxes only: a dropdown under the box with what matches as someone types ("Which listing?" in the correction form). `onSuggestion` says which one was picked, and `noSuggestions` is the line shown when nothing matches. Add `showAllSuggestions` when the list is short enough to look through, and it opens in full before anything is typed (the city filter on `/events`).
 - `actions`, text areas only: buttons at the right end. The text area then starts one line tall and grows (the chatbot's message box).
 - `clear`, text boxes only: a × that shows once something is typed

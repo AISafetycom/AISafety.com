@@ -15,6 +15,7 @@ import {
   useState,
 } from 'react'
 import Button from '@/components/Button'
+import Tag from '@/components/Tag'
 import Field, {
   boxAria,
   boxClass,
@@ -84,7 +85,7 @@ interface FieldClear {
   onClick: () => void
 }
 
-/** Values already picked, each in a pill with a × (the cities in "Find events
+/** Values already picked, each in a <Tag> with a × (the cities in "Find events
  *  near you"). The box grows as they fill more rows. */
 interface FieldTags {
   values: readonly string[]
@@ -309,6 +310,11 @@ function InputBox({
   disabled?: boolean
   children: ReactNode
 }) {
+  if (tags && disabled) {
+    throw new Error(
+      "<TextField> with tags can't be disabled: a <Tag> has no disabled state yet."
+    )
+  }
   // With tags the box can be several rows tall: what's beside them stays level
   // with the first row.
   const beside = (el: ReactNode) =>
@@ -345,28 +351,16 @@ function InputBox({
     >
       {iconPosition === 'left' && iconEl}
       {tags ? (
-        <div
-          className={`flex flex-wrap items-center gap-8px padding-top-4px padding-bottom-4px ${styles.tags}`}
-        >
+        <div className={`flex flex-wrap items-center gap-8px ${styles.tags}`}>
           {tags.values.map(value => (
-            <span
+            <Tag
               key={value}
-              className={`flex items-center padding-left-12px paragraph-xs ${variant === 'teal-alt' ? 'bg-teal-750' : 'bg-teal-800'} ${styles.tag}`}
+              color="opaque"
+              iconPosition="right"
+              onRemove={() => tags.onRemove(value)}
             >
               {value}
-              <Button
-                variant="clear"
-                size="xs"
-                icon="/images/icons/x-small.svg"
-                iconSize={12}
-                iconPosition="only"
-                aria-label={`Remove ${value}`}
-                tooltip="Remove"
-                onMouseDown={e => e.preventDefault()}
-                onClick={() => tags.onRemove(value)}
-                disabled={disabled}
-              />
-            </span>
+            </Tag>
           ))}
           {children}
         </div>

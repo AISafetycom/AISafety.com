@@ -64,23 +64,6 @@
   -webkit-appearance: none;
 }
 
-.filter-chip {
-  flex: none;
-  background-color: var(--teal-300);
-  border: none;
-  border-radius: 999px;
-  cursor: pointer;
-  transition: background-color var(--hover-transition);
-}
-
-.filter-chip:hover {
-  background-color: color-mix(in srgb, var(--teal-300) 80%, var(--white));
-}
-
-.filter-chip svg {
-  opacity: 0.7;
-}
-
 .results {
   flex: 1;
   overflow-y: auto;

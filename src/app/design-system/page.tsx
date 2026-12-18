@@ -12,6 +12,7 @@ import BannerDemo from './BannerDemo'
 import PopoverDemo from './PopoverDemo'
 import SemanticColors from './SemanticColors'
 import SuggestionsDemo from './SuggestionsDemo'
+import TagDemo from './TagDemo'
 
 /* The design system, in public: every shared component in every variant,
    matching the Figma components. Add a section here for each new shared
@@ -381,6 +382,14 @@ export default function DesignSystemPage() {
           </section>
         ))}
       </div>
+
+      <h2 className="padding-top-40px padding-bottom-12px">Tags</h2>
+      <p className="paragraph-small color-teal-grey-300 padding-bottom-24px">
+        A small colored label, such as a listing&apos;s type. Columns: no icon,
+        an icon on the left (a dot unless another is named), and a × on the
+        right that removes the tag.
+      </p>
+      <TagDemo />
 
       <h2 className="padding-top-40px padding-bottom-12px">Checkbox</h2>
       <p className="paragraph-small color-teal-grey-300 padding-bottom-24px">

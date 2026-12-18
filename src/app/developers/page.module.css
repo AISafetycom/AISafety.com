@@ -108,14 +108,6 @@ a.endpointCard {
   padding-top: 4px;
 }
 
-.tag {
-  padding: 3px 9px;
-  border-radius: 999px;
-  border: 1px solid var(--teal-800);
-  color: var(--teal-grey-300);
-  font-size: 12px;
-}
-
 .filterList {
   display: grid;
   gap: 14px;

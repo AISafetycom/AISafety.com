@@ -387,7 +387,7 @@ export default function TrainingClient({
               name={program.name}
               description={program.description}
               logo={program.logo}
-              accentClass={
+              accent={
                 program.type[0] ? trainingTypeColor(program.type[0]) : undefined
               }
               titleMeta={titleMetaFor(

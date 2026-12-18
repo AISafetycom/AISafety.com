@@ -142,9 +142,9 @@ export function eventCardProps(event: EventListing): CardProps {
     name: event.name,
     description: event.description,
     logo: event.logo,
-    pills: event.type.map(t => ({
+    tags: event.type.map(t => ({
       label: t,
-      colorClass: eventTypeColor(t),
+      color: eventTypeColor(t),
     })),
     titleMeta: titleMetaFor(event),
     meta: bottomMetaFor(event),

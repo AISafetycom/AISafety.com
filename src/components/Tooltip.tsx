@@ -29,14 +29,18 @@ export default function Tooltip({
   text,
   size = 'default',
   position = 'below',
+  inTag = false,
 }: {
   text: string
   size?: 'default' | 'small'
   position?: TooltipPosition
+  /** For the × on a <Tag>: measured from the tag's edge, 4px outside the ×,
+      so it clears the tag's focus ring. */
+  inTag?: boolean
 }) {
   return (
     <span
-      className={`${styles.tooltip} ${styles[size]} ${POSITION_CLASS[position]} drop-shadow-dark ${
+      className={`${styles.tooltip} ${styles[size]} ${POSITION_CLASS[position]} ${inTag ? styles.inTag : ''} drop-shadow-dark ${
         size === 'small' ? 'paragraph-xs' : 'paragraph-small'
       }`}
       aria-hidden="true"
