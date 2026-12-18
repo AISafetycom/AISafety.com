@@ -1,5 +1,6 @@
 'use client'
 
+import Checkbox from './Checkbox'
 import FilterPopover from './FilterPopover'
 import SearchBar from './SearchBar'
 import { useState } from 'react'
@@ -104,13 +105,11 @@ export default function FilterDropdown({
         {visibleOptions.map(option => (
           <label
             key={option}
-            className={`flex items-center cursor-pointer ${styles.option}`}
+            className={`flex items-center gap-8px cursor-pointer ${styles.option}`}
           >
-            <input
-              type="checkbox"
+            <Checkbox
               checked={selected.includes(option)}
               onChange={() => toggle(option)}
-              className="checkbox"
             />
             <span className="paragraph-small color-white">
               {option}

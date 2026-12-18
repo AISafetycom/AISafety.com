@@ -18,6 +18,7 @@ import {
 } from '@/lib/newsletter-signup'
 import styles from './NewsletterChooser.module.css'
 import Button from '@/components/Button'
+import Checkbox from '@/components/Checkbox'
 
 /** The newsletters on /newsletter, for a visitor to tick and sign up to, or
  *  (from the "Manage subscriptions" link in an issue) for a reader to see
@@ -239,18 +240,19 @@ function NewsletterRows({
       {newsletters.map(n => (
         <li
           key={n.key}
-          className={`${styles.row} flex items-start gap-8px padding-top-24px padding-bottom-24px`}
+          className={`${styles.row} flex items-start gap-16px padding-top-24px padding-bottom-24px`}
         >
-          <input
+          <Checkbox
             id={`${id}-${n.key}`}
-            type="checkbox"
-            className="checkbox"
             checked={ticks[n.key]}
             disabled={disabled}
             onChange={e => onToggle(n.key, e.target.checked)}
           />
           <div>
-            <label htmlFor={`${id}-${n.key}`} className="cursor-pointer">
+            <label
+              htmlFor={`${id}-${n.key}`}
+              className={disabled ? undefined : 'cursor-pointer'}
+            >
               <span className="color-white">{n.name}</span>{' '}
               <span className="color-teal-grey-300">{n.about}</span>
             </label>

@@ -191,14 +191,17 @@ It renders a `<button>`. For a link that looks like a button, pass the link with
 
 ### 10. Forms
 
-Use the `<TextField>` component (`src/components/TextField.tsx`) for a labeled text box, text area or dropdown: it puts the label above the global `.text-field` box, adds "(optional)" when asked, grows a text area as it's typed in, and shows an error message under the box in red. Use `.checkbox` for checkboxes. Don't create custom input styles.
+Use the `<TextField>` component (`src/components/TextField.tsx`) for a labeled text box, text area or dropdown: it puts the label above the global `.text-field` box, adds "(optional)" when asked, grows a text area as it's typed in, and shows an error message under the box in red. Use the `<Checkbox>` component (`src/components/Checkbox.tsx`) for checkboxes: it is the box only, so put its text in a `<label>` around it, or tie a `<label>` to it with `htmlFor`. Don't create custom input styles.
 
 ```tsx
 // Good
 <TextField label="Email" type="email" required />
 <TextField as="textarea" label="What's wrong?" />
 <TextField as="select" label="Which page?" options={pages} />
-<input type="checkbox" className="checkbox" />
+<label className="flex items-center gap-8px cursor-pointer">
+  <Checkbox checked={on} onChange={e => setOn(e.target.checked)} />
+  <span className="paragraph-small color-white">Label</span>
+</label>
 
 // Bad
 .new-class-with-text-field-styling {

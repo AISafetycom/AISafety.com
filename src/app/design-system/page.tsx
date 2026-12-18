@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import Button from '@/components/Button'
 import CallBanner from '@/components/CallBanner'
+import Checkbox from '@/components/Checkbox'
 import FeedbackFormLink from '@/components/FeedbackFormLink'
 import TextField from '@/components/TextField'
 import { CORRECTIONS_FORM, FEEDBACK_FORM } from '@/lib/selection-feedback'
@@ -202,6 +203,20 @@ export default function DesignSystemPage() {
           options={['First choice', 'Second choice']}
         />
         <SuggestionsDemo />
+      </div>
+
+      <h2 className="padding-top-40px padding-bottom-12px">Checkbox</h2>
+      <p className="paragraph-small color-teal-grey-300 padding-bottom-24px">
+        Unchecked and checked, then one with a label. Hover to see the hover
+        state, or click to check one.
+      </p>
+      <div className="flex items-center gap-24px">
+        <Checkbox aria-label="Starts unchecked" />
+        <Checkbox aria-label="Starts checked" defaultChecked />
+        <label className="flex items-center gap-8px cursor-pointer">
+          <Checkbox />
+          <span className="paragraph-small color-white">Label</span>
+        </label>
       </div>
 
       <h2 className="padding-top-40px padding-bottom-12px">Listing logo</h2>
