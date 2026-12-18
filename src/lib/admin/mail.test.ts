@@ -88,6 +88,34 @@ describe('sendAdminMail', () => {
       to: 'x@example.com',
       subject: mail.subject,
     })
+    // no name given: the script sends as "AISafety.com Admin"
+    expect(body.name).toBeUndefined()
+  })
+
+  it('passes the sender name on to the script', async () => {
+    process.env.ADMIN_MAIL_SCRIPT_URL = 'https://script.example/exec'
+    process.env.ADMIN_MAIL_SECRET = 'shared-secret'
+    let sent: Record<string, unknown> | undefined
+    const fakeFetch = (async (
+      _url: string | URL | Request,
+      init?: RequestInit
+    ) => {
+      sent = JSON.parse(String(init?.body)) as Record<string, unknown>
+      return new Response('{"ok":true,"emailed":true}', { status: 200 })
+    }) as typeof fetch
+    const ok = await sendAdminMail(
+      'team',
+      '',
+      {
+        subject: 's',
+        text: 't',
+        html: '<p>t</p>',
+        fromName: 'AISafety.com Forms',
+      },
+      fakeFetch
+    )
+    expect(ok).toBe(true)
+    expect(sent).toMatchObject({ kind: 'team', name: 'AISafety.com Forms' })
   })
 
   it('reports false when the script refuses or fails to send', async () => {

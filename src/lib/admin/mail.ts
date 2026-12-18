@@ -9,11 +9,13 @@
 // passing their daily alert line (kind "team"; the newsletter mail since
 // 10 December 2026).
 //
-// Sent the same way the hackathon forms send their confirmations: a small
-// Google Apps Script web app in the owner's Google account (source mirrored
-// in docs/admin-mail-script.md) that accepts one JSON POST and sends the mail
-// from the owner's Gmail with MailApp. No mail provider, no DNS; Google allows
-// that script about a hundred emails a day, which is far more than this needs.
+// Sent through a small Google Apps Script web app in the aisafety.com Google
+// account (source mirrored in docs/admin-mail-script.md) that accepts one JSON
+// POST and sends the mail from forms@aisafety.com, the team's forms group, as
+// "AISafety.com Admin" or "AISafety.com Forms" (`fromName`). Until 17 December
+// 2026 the script lived in the owner's personal Google account and sent from
+// his personal Gmail, which put that address in front of every visitor he
+// replied to. No mail provider, no DNS changes.
 //
 //   ADMIN_MAIL_SCRIPT_URL   the script's /exec URL
 //   ADMIN_MAIL_SECRET       shared with the script; it refuses anything else
@@ -32,10 +34,15 @@ import type { OwnerProblem } from '@/lib/assistant/key-check'
 
 export type MailKind = 'request' | 'approved' | 'digest' | 'team'
 
+/** The names the script sends under; it ignores any other. */
+export type MailFromName = 'AISafety.com Admin' | 'AISafety.com Forms'
+
 export interface Mail {
   subject: string
   text: string
   html: string
+  /** "AISafety.com Admin" when left out. */
+  fromName?: MailFromName
 }
 
 export function mailConfigured(): boolean {
@@ -70,6 +77,7 @@ export async function sendAdminMail(
         subject: mail.subject,
         text: mail.text,
         html: mail.html,
+        name: mail.fromName,
       }),
       signal: AbortSignal.timeout(20_000),
       cache: 'no-store',
