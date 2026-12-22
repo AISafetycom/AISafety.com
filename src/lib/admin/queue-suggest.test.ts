@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  backLabel,
   decidedChanges,
   decidedNote,
   editsApart,
@@ -430,6 +431,35 @@ describe('a suggestion sent back', () => {
       const bare: Record<string, unknown> = { ...note }
       delete bare.suggested
       expect(handedNote(forBryceOf(bare))).toBe(true)
+    })
+
+    it('one from Fable keeps what its button asks the chat', () => {
+      const ask = 'The rule “Keep the square” is in now. Please carry on.'
+      const fb = forBryceOf({ ...note, sentBy: 'Fable', ask: ` ${ask} ` })
+      expect(fb).toMatchObject({ kind: 'back', sentBy: 'Fable', ask })
+      expect(handedNote(fb)).toBe(true)
+      expect(rowNote(fb!, 'Change')).toBe('Note from Fable')
+      // Asked about since: the note stays with the question, whole.
+      const q = forBryceOf({
+        kind: 'ask',
+        by: 'Rob Grayson',
+        at: AT,
+        question: 'Which one?',
+        ...exchangeBefore(fb, 'Rob Grayson'),
+      })
+      expect(standingBack(q)).toEqual(fb)
+      for (const bad of [undefined, null, '', ' ', 7, {}]) {
+        expect(forBryceOf({ ...note, ask: bad })).not.toHaveProperty('ask')
+      }
+    })
+
+    it('names the section after whoever sent what is in it', () => {
+      const bryces = forBryceOf(note)
+      const fables = forBryceOf({ ...note, sentBy: 'Fable' })
+      expect(backLabel([bryces])).toBe('From Bryce')
+      expect(backLabel([fables])).toBe('From Fable')
+      expect(backLabel([fables, bryces])).toBe('From Bryce and Fable')
+      expect(backLabel([])).toBe('From Bryce')
     })
 
     it('a send-back is not one', () => {

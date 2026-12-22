@@ -512,6 +512,7 @@ export default function Chat({
   onFlag,
   onFableChanges,
   focusTick,
+  say = null,
   dictate = false,
   team = null,
   teammates = false,
@@ -560,6 +561,9 @@ export default function Chat({
   onFableChanges?: (changes: FableChange[]) => void
   /** Bumped by the F key: focus the box. */
   focusTick: number
+  /** A message a button on the page sends here, as if typed: a new `tick`
+   *  is a new press (the note card's "Ask Fable to carry on"). */
+  say?: { text: string; tick: number } | null
   /** The Mac can turn speech into text: Cmd+D and the mic dictate. */
   dictate?: boolean
   /** With no `agent`: the team's chat, whether its server is online, and
@@ -1510,6 +1514,16 @@ export default function Chat({
     setQueued(rest)
     void deliverRef.current(next.text, next.files)
   }, [busy, pending, queued])
+
+  // A button on the page sends a message: it goes through the same line, so
+  // what is typed in the box stays. As with the F key, a mount that sees an
+  // old press sends nothing.
+  const saySeen = useRef(say?.tick ?? 0)
+  useEffect(() => {
+    if (!say || say.tick === saySeen.current) return
+    saySeen.current = say.tick
+    setQueued(q => [...q, { text: say.text, files: [] }])
+  }, [say])
 
   // The page is told whether a reply is under way here, so it can hold the
   // item's decisions until it ends and read the item again then

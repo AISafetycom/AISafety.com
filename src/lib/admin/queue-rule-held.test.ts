@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { RULE_CHAT_BY } from './queue-rule-edits'
-import { heldRuleOf, seesRule, withoutHeldRules } from './queue-rule-held'
+import {
+  heldRuleOf,
+  neededRuleOf,
+  seesRule,
+  withoutHeldRules,
+} from './queue-rule-held'
 
 const RULE = 'recRULE0000000001'
 const ITEM = 'recITEM000000000A'
@@ -58,6 +63,41 @@ describe('heldRuleOf', () => {
       bryce_applies: { why: 'chat', rows: ['nope', 7], chat: ROB },
     })
     expect(heldRuleOf(row(), junk)).toBe(false)
+  })
+})
+
+describe('a rule its item waits on', () => {
+  const needed = (over: Record<string, unknown> = {}) =>
+    fromChat({
+      instant: {
+        from: ITEM,
+        listing: 'ChinaTalk',
+        ready: null,
+        held: { how: 'needed', why: 'Its logo can’t be made right yet.' },
+        ...over,
+      },
+    })
+
+  it('is not held, and says what waits on it', () => {
+    expect(heldRuleOf(row(), needed())).toBe(false)
+    expect(neededRuleOf(needed())).toEqual({
+      why: 'Its logo can’t be made right yet.',
+      listing: 'ChinaTalk',
+    })
+    expect(neededRuleOf(needed({ listing: ' ', held: { how: 'needed' } }))) //
+      .toEqual({ why: null, listing: null })
+  })
+
+  it('no other rule reads as one', () => {
+    expect(neededRuleOf(fromChat())).toBeNull()
+    expect(neededRuleOf(needed({ held: { how: 'quiet' } }))).toBeNull()
+    expect(neededRuleOf(needed({ held: 'needed' }))).toBeNull()
+    expect(neededRuleOf(null)).toBeNull()
+  })
+
+  it('a question its proposer asks on a held rule lets it out', () => {
+    expect(heldRuleOf(row(), fromChat(), new Set(), false)).toBe(true)
+    expect(heldRuleOf(row(), fromChat(), new Set(), true)).toBe(false)
   })
 })
 
