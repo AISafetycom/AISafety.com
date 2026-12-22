@@ -495,8 +495,9 @@ export interface QueueItem {
   /** Brought back with no word from them since: the decline they already
    *  have, so Reject saves no second one. */
   declinedBefore: DeclinedBefore | null
-  /** Its date went by while someone waits for a reply (the Mac's daily
-   *  check, queue-passed.ts): Publish is off, Reject drafts the reply. */
+  /** Its date went by while someone waits for a reply, or for Bryce (the
+   *  Mac's daily check, queue-passed.ts): an addition's Publish is off; a
+   *  change still applies. */
   passed: Passed | null
   /** A /map policy org held for a week's notice before it goes live
    *  (queue-notice.ts): where that stands. Null for every other item, and
@@ -3182,9 +3183,10 @@ export async function acceptItem(
       : null
   const draftFields: Record<string, unknown> =
     draft !== null && draft !== item.replyDraft ? { [F.replyDraft]: draft } : {}
-  // Before the try: a passed item (its date went by while someone waits
-  // for a reply) stays open for the Reject that drafts it, not Failed.
-  if (item.passed) throw new QueueError(passedBlock(item.passed), 422)
+  // Before the try: a passed addition stays open for its Reject, not
+  // Failed. A passed change goes through (queue-passed.ts).
+  const tooLate = passedBlock(item)
+  if (tooLate) throw new QueueError(tooLate, 422)
   // Before the try: an addition with no place or an empty needed field
   // stays open, not Failed.
   if (
@@ -4395,7 +4397,8 @@ export async function suggestItem(
   // The same checks as the decision.
   if (input.did === 'accept') {
     requirePublicSeen(item, input.publicWording)
-    if (item.passed) throw new QueueError(passedBlock(item.passed), 422)
+    const tooLate = passedBlock(item)
+    if (tooLate) throw new QueueError(tooLate, 422)
     if (
       item.type === 'Add' &&
       item.targetTable &&
