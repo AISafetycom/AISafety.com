@@ -118,12 +118,12 @@ Reply with ONLY this JSON, no other text:
 
   const response = await client.messages.create({
     model: MODEL,
-    // Opus 5.5 thinks before answering out of this same budget, and the JSON
+    // Opus 5.6 thinks before answering out of this same budget, and the JSON
     // for 800 questions is a few thousand tokens on its own — 4000 risked a
     // truncated reply that would fail the JSON parse.
     max_tokens: 16000,
     // Nobody is waiting on this weekly call, so it gets high effort for the
-    // best grouping (Opus 5.5 would otherwise default to medium).
+    // best grouping (Opus 5.6 would otherwise default to medium).
     output_config: outputConfig(MODEL, 'high'),
     messages: [{ role: 'user', content: prompt }],
   })
