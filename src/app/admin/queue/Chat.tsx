@@ -3026,7 +3026,9 @@ function FlagCard({
         <span className={styles.label}>Reasons</span>
         <ul className={styles.reasons}>
           {flag.reasons.map((r, i) => (
-            <li key={i}>{r}</li>
+            <li key={i}>
+              <Reason text={r} />
+            </li>
           ))}
         </ul>
       </div>
@@ -3133,7 +3135,9 @@ export function AnsweredReviewCard({
           <span className={styles.label}>Reasons</span>
           <ul className={styles.reasons}>
             {review.reasons.map((r, i) => (
-              <li key={i}>{r}</li>
+              <li key={i}>
+                <Reason text={r} />
+              </li>
             ))}
           </ul>
         </div>
@@ -3318,6 +3322,14 @@ function drawBlocks(blocks: Block[]): React.ReactNode[] {
       }
     }
   })
+}
+
+/** One of Fable's reasons, with the links it puts on what it names (Bryce,
+ *  22 Dec 2026: "It would be good if the fable review added inline links to
+ *  things"). */
+export function Reason({ text }: { text: string }) {
+  const kids = useMemo(() => parseInline(text), [text])
+  return <>{drawInline(kids)}</>
 }
 
 export function drawInline(kids: Inline[]): React.ReactNode[] {

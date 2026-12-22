@@ -74,6 +74,7 @@ import {
   type PreviewListing,
   type QueueItem,
 } from './queue'
+import { plainReason } from './queue-markdown'
 import { goneNote } from './queue-retired'
 
 /** A line of the card the site would draw: the email's field name, its icon
@@ -231,7 +232,7 @@ function broomFix(item: QueueItem): BroomFix {
       from: display(c.from),
       to: display(c.to),
     })),
-    reason: item.reasons[0] ?? null,
+    reason: item.reasons[0] ? plainReason(item.reasons[0]) : null,
     shown: item.shown ?? null,
     queueOnly: queueOnlyOf(item),
   }

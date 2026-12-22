@@ -1,5 +1,6 @@
 import type { QueueItem } from './queue'
 import { CHAT_SOURCE } from './queue-chat-source'
+import { plainReason } from './queue-markdown'
 
 // Search for the /admin Queue (Bryce, 23 Sept 2026: "please add a search
 // feature"). Everything the page has loaded is searched in the browser: the
@@ -199,7 +200,8 @@ export function itemParts(
             : 'Source',
     row.source === undefined ? item.sourceExcerpt : row.source
   )
-  add('Fable', item.reasons)
+  // The words as the panel shows them, not the addresses behind its links.
+  add('Fable', item.reasons.map(plainReason))
   for (const c of item.checked ?? []) add('Fable checked', c.found)
   add('Note', item.note)
   add('Reply', item.replyDraft)
