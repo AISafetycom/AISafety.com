@@ -67,6 +67,13 @@
   A decision on it before they act clears it, with no record for them:
   there was no suggestion of theirs to tell them about.
 
+  Fable hands one back the same way (`sentBy` "Fable", 22 Dec 2026), once
+  the rule an item waited on is in or was turned down (the Mac's
+  rule_followup.py; Bryce, on Rob having to notice it himself: "This seems
+  not ideal"). A logo the item proposes is redone before the note arrives.
+  Where only the chat can do the rest, the note carries the message that
+  asks for it (`ask`), which a button on the card sends.
+
   A question asked on a sent-back item is a reply to the note, and one
   asked on an answered question is a follow-up (Rob, 11 Dec 2026: "I
   cannot respond to his message … can we make it so we can continue the
@@ -91,6 +98,9 @@ import { withPictures } from './queue-note-pictures'
 import { copiedPicture } from './queue-prepared'
 
 export { CHECKER_NAME }
+
+/** Who a note from the Mac's bots is from (rule_followup.py, FROM). */
+export const FABLE = 'Fable'
 
 /** What a suggestion would do once confirmed: the decision it stands for. */
 export type SuggestDid = 'accept' | 'reject' | 'delete' | 'later'
@@ -255,6 +265,9 @@ export interface SentBack {
   reason: string | null
   /** Screenshots that came with the note (queue-note-pictures.ts). */
   pictures?: string[]
+  /** On a note from Fable (the rule the item waited on is in): what the
+   *  card's "Ask Fable to carry on" button sends to the chat. */
+  ask?: string
 }
 
 /** A note handed to a teammate on an item they had not suggested on
@@ -444,6 +457,7 @@ function backOf(
     suggested,
     reason: text(r.reason),
     ...withPictures('pictures', r.pictures),
+    ...(text(r.ask) ? { ask: text(r.ask) as string } : {}),
   }
 }
 
@@ -757,6 +771,18 @@ export function fromLabel(by: (string | null)[], lead = 'From'): string {
 /** The section of what was sent back, by whom it is with: "With Rob". */
 export function withLabel(by: (string | null)[]): string {
   return fromLabel(by, 'With')
+}
+
+/** The section of what came back to a teammate, by who sent it: Bryce, or
+ *  Fable with a note of its own ("From Bryce and Fable"). */
+export function backLabel(fbs: (ForBryce | null | undefined)[]): string {
+  const fable = (fb: ForBryce | null | undefined) =>
+    fb?.kind === 'back' && fb.sentBy === FABLE
+  const from = [
+    ...(fbs.every(fable) && fbs.length ? [] : [CHECKER_NAME]),
+    ...(fbs.some(fable) ? [FABLE] : []),
+  ]
+  return fromLabel(from)
 }
 
 /** Where an item sits inside its page in From Rob, lowest first: a

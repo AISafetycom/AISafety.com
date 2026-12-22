@@ -67,7 +67,7 @@ import {
   type RuleMark,
 } from './queue-rule-edits'
 import { shownOf, shownOfRecord } from './queue-shown'
-import { heldRuleOf } from './queue-rule-held'
+import { heldRuleOf, neededRuleOf, type NeededRule } from './queue-rule-held'
 import { queueOwners } from './queue-owner-only'
 import { parseRejectDrafts } from './queue-decline'
 import {
@@ -386,6 +386,9 @@ export interface QueueItem {
    *  the decision on that item (queue-rule-held.ts). Only that teammate's
    *  page gets it, and nobody applies it until the Mac lets it out. */
   ruleHeld?: boolean
+  /** Rule: the item it came from can't be decided until it is in, so it is
+   *  shown ahead of that decision (queue-rule-held.ts). Open rules only. */
+  ruleNeeded?: NeededRule
   /** Rule: the edits the worker writes on Apply, to the rulebook (any
    *  rule: the card's boxes for typing its wording start from them) and,
    *  on a marked rule, to the public listing policy. Null when they cannot
@@ -1104,6 +1107,11 @@ function rowToItem(
         ? { text: chosenReject, state: 'writing', error: null }
         : { ...rejectReply, text: rejectReply.text ?? chosenReject }
   }
+  const status = str(f[F.status])
+  const ruleNeeded =
+    kind === 'Rule' && (status === 'Pending' || status === 'Revising')
+      ? neededRuleOf(proposal)
+      : null
   return {
     id: row.id,
     createdAt: row.createdTime,
@@ -1154,10 +1162,12 @@ function rowToItem(
     heldRuleOf(
       { id: row.id, type: kind, status: str(f[F.status]) },
       proposal,
-      queueOwners()
+      queueOwners(),
+      forBryceOf(f[F.forBryce])?.kind === 'ask'
     )
       ? { ruleHeld: true }
       : {}),
+    ...(ruleNeeded ? { ruleNeeded } : {}),
     ...(ruleMark
       ? {
           [RULE_CHAT_BY]: isRecord(proposal)

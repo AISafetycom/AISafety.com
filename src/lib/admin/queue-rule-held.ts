@@ -16,6 +16,17 @@
 // (`chat`) and the item (`rows`, a row other than the rule itself: a rule
 // the chat only rewrote is marked with its own row), and that has no
 // `instant` block yet.
+//
+// Not held (22 December 2026): a rule its item waits on. Bryce: "some of
+// Rob's suggested rules need to be shown first because they block him from
+// accepting or declining a flag in the first place" (a logo that can't be
+// made right until a Logo Prep fix is in, while the fix waited for the
+// decision on the logo). The Mac lets such a rule out ahead of the decision
+// with `instant.held` {how: "needed", why}, when the chat that proposed it
+// said so; the page puts it at the top of From Rob (neededRuleOf). And a
+// question its proposer asks on a held rule lets it out from that moment
+// (the Mac then writes the same mark), or it would wait where Bryce can't
+// see it.
 
 import { ownChatRule, ruleChatByOf, RULE_CHAT_BY } from './queue-rule-edits'
 
@@ -23,7 +34,7 @@ const RECORD_ID_RE = /^rec[A-Za-z0-9]{14}$/
 
 /** What the card's bar says while Apply waits. */
 export const HELD_RULE_NOTE =
-  'Waits for the decision on its item, then is checked against it.'
+  'Waits for the decision on its item. If you can’t decide without it, ask Bryce.'
 
 /** What the site answers an Apply on a held rule. */
 export const HELD_RULE_REFUSAL =
@@ -35,13 +46,15 @@ function isRecord(v: unknown): v is Record<string, unknown> {
 
 /** Whether a Queue row is a held rule: read from its Proposal, its own id,
  *  Type and Status. `owners`: an owner's own chat marks no rule, and the
- *  Mac never holds one that names an owner. */
+ *  Mac never holds one that names an owner. `asked`: its proposer asked
+ *  Bryce about it, answered or not. */
 export function heldRuleOf(
   row: { id: string; type: string | null; status: string | null },
   proposal: unknown,
-  owners: ReadonlySet<string> = new Set()
+  owners: ReadonlySet<string> = new Set(),
+  asked = false
 ): boolean {
-  if (row.type !== 'Rule') return false
+  if (row.type !== 'Rule' || asked) return false
   if (row.status !== 'Pending' && row.status !== 'Revising') return false
   if (!isRecord(proposal) || isRecord(proposal.instant)) return false
   const mark = proposal.bryce_applies
@@ -51,6 +64,27 @@ export function heldRuleOf(
   return rows.some(
     r => typeof r === 'string' && RECORD_ID_RE.test(r) && r !== row.id
   )
+}
+
+/** A rule let out ahead of the decision on its item, which waits on it. */
+export interface NeededRule {
+  /** What waits on it, in the chat's or its proposer's words. */
+  why: string | null
+  /** The item's listing. */
+  listing: string | null
+}
+
+function text(v: unknown): string | null {
+  return typeof v === 'string' && v.trim() ? v.trim() : null
+}
+
+/** The Proposal's `instant` block as a rule needed first, or null when it
+ *  is any other rule. */
+export function neededRuleOf(proposal: unknown): NeededRule | null {
+  if (!isRecord(proposal) || !isRecord(proposal.instant)) return null
+  const { held, listing } = proposal.instant
+  if (!isRecord(held) || held.how !== 'needed') return null
+  return { why: text(held.why), listing: text(listing) }
 }
 
 type Readable = {

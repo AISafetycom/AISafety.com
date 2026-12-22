@@ -142,6 +142,7 @@ import {
   fromLabel,
   fromAsked,
   fromRank,
+  backLabel,
   handedNote,
   isWaiting,
   openSuggestion,
@@ -3800,7 +3801,11 @@ function QueueInbox({
       // in the sender's while it is open.
       const fb = search ? null : (item.forBryce ?? null)
       const placed: Section | null = !fb
-        ? null
+        ? // A rule its item waits on: Rob is stuck until it is in
+          // (queue-rule-held.ts).
+          mode === 'edit' && !search && item.ruleNeeded
+          ? 'fromTeam'
+          : null
         : isWaiting(fb)
           ? mode === 'edit'
             ? 'fromTeam'
@@ -3963,15 +3968,19 @@ function QueueInbox({
     // 2026: "order secondarily by whether it's suggest publish, ask, or
     // reject"), then as the other check-first sections. The questions
     // keep that same order among themselves. No sub-heads: its rows name
-    // their page.
+    // their page. A rule his item waits on goes up with the questions: he
+    // is stuck on both (Bryce, 22 Dec 2026: "some of Rob's suggested rules
+    // need to be shown first because they block him").
+    const stuckOn = (i: QueueItem) =>
+      fromAsked(i.forBryce) || Boolean(i.ruleNeeded)
     const fromSorted = groups.fromTeam.sort(
       (a, b) => fromRank(a.forBryce) - fromRank(b.forBryce) || fromOrder(a, b)
     )
     const inPageOrder = (list: QueueItem[]) =>
       splitByPage(list).flatMap(g => g.items)
     const askedFirst = (list: QueueItem[]) => [
-      ...inPageOrder(list.filter(i => fromAsked(i.forBryce))),
-      ...inPageOrder(list.filter(i => !fromAsked(i.forBryce))),
+      ...inPageOrder(list.filter(stuckOn)),
+      ...inPageOrder(list.filter(i => !stuckOn(i))),
     ]
     groups.fromTeam = [
       ...askedFirst(fromSorted.filter(fromUser)),
@@ -7428,10 +7437,16 @@ function QueueInbox({
   // whoever has what was sent back.
   const sectionLabel = (section: Section): string =>
     section === 'fromTeam'
-      ? fromLabel(ordered.groups.fromTeam.map(i => i.forBryce?.by ?? null))
+      ? fromLabel(
+          ordered.groups.fromTeam.map(
+            i => i.forBryce?.by ?? i.ruleMark?.name ?? null
+          )
+        )
       : section === 'withTeam'
         ? withLabel(ordered.groups.withTeam.map(i => i.forBryce?.by ?? null))
-        : SECTION_LABEL[section]
+        : section === 'answered'
+          ? backLabel(ordered.groups.answered.map(i => i.forBryce))
+          : SECTION_LABEL[section]
 
   /** "3 done today": Done today in place of the item, or back to it. */
   const toggleDone = () => {
@@ -8733,6 +8748,13 @@ function ForBryceTag({ fb, item }: { fb: ForBryce; item: QueueItem }) {
   )
 }
 
+/** "Rob needs this first": a rule his item waits on (queue-rule-held.ts). */
+function neededLabel(item: QueueItem): string {
+  if (item.ruleMark?.own) return 'You need this first'
+  const who = item.ruleMark?.name
+  return `${who ? firstName(who) : 'A teammate'} needs this first`
+}
+
 /** A folded heading (or another kind's tab) holds a row with a teal bar. */
 function FableDot({ mark }: { mark: FableMark | null }) {
   if (!mark) return null
@@ -9030,6 +9052,14 @@ function Row({
           )}
           <AskedTag item={item} />
           {item.forBryce && <ForBryceTag fb={item.forBryce} item={item} />}
+          {!item.forBryce && item.ruleNeeded && (
+            <span
+              className={`${styles.withIcon} ${styles.forBryceTag} ${styles.forBryceCall} ${styles.toneAsk}`}
+            >
+              <Icon src={ICON.person} size={12} />
+              {neededLabel(item)}
+            </span>
+          )}
           <BackTag item={item} />
           <PassedTag item={item} />
           {showKind && <span>{KIND_WORD[item.type]}</span>}
@@ -9682,6 +9712,7 @@ function ForBryceCard({
   onNote,
   noteTick = 0,
   onSendBack,
+  onAskFable,
 }: {
   item: QueueItem
   /** The Ask box is open. */
@@ -9703,6 +9734,8 @@ function ForBryceCard({
   /** Send the suggestion back with the note (Cmd+Enter in the note box);
    *  absent where it can't be sent back. */
   onSendBack?: () => void
+  /** Send Fable a message in the item's chat; absent with no chat. */
+  onAskFable?: (text: string) => void
 }) {
   const mode = useContext(ModeContext)
   const me = useContext(MeContext)
@@ -9714,6 +9747,8 @@ function ForBryceCard({
   const [to, setTo] = useState<string | null>(null)
   // Keep here was pressed: the note stays on the item (keptNote).
   const [keeping, setKeeping] = useState(false)
+  // Ask Fable to carry on was pressed: the chat has it from here.
+  const [askedFable, setAskedFable] = useState(false)
   // Screenshots pasted into the box, sent with what is written.
   const pasted = usePastedPictures()
   const pickRef = useRef<HTMLInputElement>(null)
@@ -9991,8 +10026,23 @@ function ForBryceCard({
   ) : null
   if (!fb) {
     const open = askBox ?? noteBox
-    return keptBox || open ? (
+    // A rule their item waits on, shown ahead of the decision on that item
+    // (queue-rule-held.ts): what waits on it.
+    const needed = item.ruleNeeded
+    const neededBox = needed ? (
+      <section className={`${styles.panel} ${styles.forBryce}`}>
+        <h3 className={`${styles.forBryceHead} ${styles.withIcon}`}>
+          <Icon src={ICON.person} size={12} />
+          {neededLabel(item)}
+        </h3>
+        <p className={styles.note}>
+          {needed.listing ?? 'The item it came from'} waits on it. {needed.why}
+        </p>
+      </section>
+    ) : null
+    return keptBox || neededBox || open ? (
       <>
+        {neededBox}
         {keptBox}
         {open}
       </>
@@ -10276,6 +10326,10 @@ function ForBryceCard({
     (fb.kind === 'back' || (fb.kind === 'ask' && !isWaiting(fb)))
       ? `Reply to ${CHECKER_NAME}`
       : null
+  // A note from Fable that only the chat can act on (queue-suggest.ts,
+  // `ask`): one press sends it. On a decided item too: what waited on the
+  // rule may still be wanted.
+  const carryOn = fb.kind === 'back' && mine && !askedFable ? fb.ask : undefined
   const tone =
     fb.kind === 'suggest' || fb.kind === 'decided'
       ? TONE_CLASS[suggestTone(fb.did)]
@@ -10284,8 +10338,21 @@ function ForBryceCard({
     <>
       <section className={`${styles.panel} ${styles.forBryce} ${tone}`}>
         {body}
-        {(button || reply) && (
+        {(button || reply || (carryOn && onAskFable)) && (
           <div className={styles.buttons}>
+            {carryOn && onAskFable && (
+              <button
+                className={`${styles.ghost} ${styles.withIcon}`}
+                disabled={busy}
+                onClick={() => {
+                  setAskedFable(true)
+                  onAskFable(carryOn)
+                }}
+              >
+                <Icon src={ICON.chat} size={12} />
+                Ask Fable to carry on
+              </button>
+            )}
             {reply && (
               <button
                 className={`${styles.ghost} ${styles.withIcon}`}
@@ -11634,6 +11701,8 @@ function Detail({
   // A chat panel on this item: the Mac's, or else the team's.
   const teamChat = chatAgent === null ? chatTeam : null
   const chatShown = chatAgent !== null || teamChat !== null
+  // What the note card's button asks Fable (ForBryceCard, onAskFable).
+  const [say, setSay] = useState<{ text: string; tick: number } | null>(null)
   // With no chat panel on this item (the Mac went away, say), no panel can
   // say its reply ended: nothing is being written here, as far as this
   // page can tell.
@@ -12107,6 +12176,11 @@ function Detail({
           onNote={readOnly ? undefined : note => setDraft({ note })}
           noteTick={noteTick}
           onSendBack={onSendBack ?? undefined}
+          onAskFable={
+            chatShown
+              ? text => setSay(s => ({ text, tick: (s?.tick ?? 0) + 1 }))
+              : undefined
+          }
         />
         {askedBlock}
         {waitedBlock}
@@ -12862,6 +12936,7 @@ function Detail({
                 onFable?.(list.map(c => c.field))
               }}
               focusTick={chatFocus}
+              say={say}
               dictate={chatAgent !== null && chatDictate}
             />
           )}
@@ -15779,14 +15854,18 @@ function Checked({ claims }: { claims: CheckedClaim[] }) {
  *  for an Apply, which every rule from a chat does (Bryce, 11 Dec 2026, on
  *  "It is never applied by itself": "That's kind of redundant"). */
 function ruleReasonsShown(reasons: string[]): string[] {
-  return reasons
-    .filter(r => !/^Accept puts it on /i.test(r))
-    .map(r =>
-      r.replace(
-        /\s*It (?:is never applied by itself|goes in only when someone presses Apply)\./,
-        ''
+  return (
+    reasons
+      .filter(r => !/^Accept puts it on /i.test(r))
+      // What waits on it: the note at the top of the card says it.
+      .filter(r => !/^Needed before the decision on its item:/.test(r))
+      .map(r =>
+        r.replace(
+          /\s*It (?:is never applied by itself|goes in only when someone presses Apply)\./,
+          ''
+        )
       )
-    )
+  )
 }
 
 function RuleReasons({ reasons }: { reasons: string[] }) {
