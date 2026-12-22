@@ -1202,7 +1202,7 @@ describe('a note for Rob (Z)', () => {
     })
     // The entry is all there is of it: too long is refused, never cut.
     await expect(
-      keepNote(await current(), 'x'.repeat(1001), BRYCE)
+      keepNote(await current(), 'x'.repeat(5001), BRYCE)
     ).rejects.toMatchObject({ status: 400 })
     expect(writes).toEqual([])
     await suggestItem(await current(), suggestion(), ROB)
@@ -1266,6 +1266,41 @@ describe('a note for Rob (Z)', () => {
   it('set aside for a week: it goes too', async () => {
     await laterItem(await noted(), BRYCE)
     expect((await current()).forBryce).toBeNull()
+  })
+})
+
+// Bryce, 22 Dec 2026, on a note for Rob: "Will we be able to see this Note
+// forever? We should".
+describe('what somebody wrote stays in History once the item is decided', () => {
+  const written = async () =>
+    ((await current()).history ?? []).flatMap(e =>
+      e.note ? [[e.did, e.note]] : []
+    )
+
+  it('a note for Rob, whole however long, with his reply and the answer', async () => {
+    const note = `plex: borderline. ${'x'.repeat(3000)}`
+    await noteForItem(await current(), note, ROB, [ROB], BRYCE)
+    await askItem(await current(), 'Lean no, then?', ROB)
+    await answerItem(await current(), 'Yes, lean no.', BRYCE)
+    await rejectItem(await current(), 'Not in scope', null, BRYCE)
+    expect((await current()).status).toBe('Rejected')
+    expect(await written()).toEqual([
+      ['note', note],
+      ['ask', 'Lean no, then?'],
+      ['answer', 'Yes, lean no.'],
+    ])
+  })
+
+  it('why Rob suggested it', async () => {
+    await suggestItem(await current(), suggestion(), ROB)
+    expect(last()).toMatchObject({
+      did: 'suggest',
+      note: 'In scope and every field checks out',
+    })
+    await laterItem(await current(), BRYCE)
+    expect(await written()).toEqual([
+      ['suggest', 'In scope and every field checks out'],
+    ])
   })
 })
 

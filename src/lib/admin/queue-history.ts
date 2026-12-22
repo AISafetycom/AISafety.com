@@ -46,6 +46,13 @@
   keeps the links of the screenshots pasted with it as `pictures`
   (queue-note-pictures.ts).
 
+  What a person wrote stays here for good, whole (Bryce, 22 Dec 2026, on a
+  note for Rob: "Will we be able to see this Note forever? We should"). The
+  card's own copy, on For Bryce, goes once the item is decided or read, so
+  `note` also holds a question's words on `ask`, the answer's on `answer`
+  (each with its `pictures`), and why on `suggest`. Entries from before
+  that day have none of the three.
+
   The team's chat server writes two kinds itself, for the writes it
   carries out (its Airtable gateway, ~/Queue airtable_wall.py): `wait` and
   `fable`, each with `email` beside `by`. In a `fable` entry's `fields` two
@@ -73,6 +80,7 @@
 import { notePicturesOf } from './queue-note-pictures'
 import {
   firstName,
+  MAX_TEXT as MAX_WRITTEN,
   suggestWord,
   SUGGEST_DIDS,
   type SuggestDid,
@@ -161,24 +169,33 @@ export interface HistoryEntry {
   suggested?: Suggested
   /** A decision on someone's suggestion or question: the decider's note to
    *  them (queue-suggest.ts, Decided). On `back`, what to change. On
-   *  `note`, the note. */
+   *  `note`, the note. On `ask`, the question; on `answer`, the answer; on
+   *  `suggest`, why. */
   note?: string
   /** On `note`: who the note was for. None on a note kept on the item. */
   to?: string
-  /** On `note`: the screenshots that came with it. */
+  /** On `note`, `ask` and `answer`: the screenshots that came with it. */
   pictures?: string[]
   /** A decision on a change or a rule: the fingerprint of what the person
    *  decided on (queue-shown.ts). Kept for the Mac; never shown. */
   shown?: string
 }
 
-// Airtable holds 100,000 characters in a long text field; this keeps the
-// list far below that however often an item is decided and undone.
+// Airtable holds 100,000 characters in a long text field, and refuses a
+// longer one, the decision in the same write with it. MAX_ENTRIES keeps the
+// list far below that however often an item is decided and undone; MAX_CHARS
+// is for one with many long notes, with room left for the Mac's own lines.
 const MAX_ENTRIES = 100
+const MAX_CHARS = 90_000
 const MAX_FIELDS = 30
 const MAX_TEXT = 100
-/** The longest note an entry keeps. */
-export const MAX_NOTE = 1000
+/** The longest note an entry keeps: as long as one can be on the card, so
+ *  none is cut here. */
+export const MAX_NOTE = MAX_WRITTEN
+/** The kinds that carry something a person wrote without a `suggested`. */
+const WRITTEN: readonly HistoryDid[] = ['note', 'ask']
+/** The kinds that keep the screenshots pasted with it. */
+const PICTURED: readonly HistoryDid[] = ['note', 'ask', 'answer']
 
 function clean(text: unknown): string | null {
   if (typeof text !== 'string') return null
@@ -228,10 +245,15 @@ function asEntry(x: unknown): HistoryEntry | null {
   if (did === 'note') {
     const to = clean(o.to)
     if (to) entry.to = to
+  }
+  if (PICTURED.includes(entry.did)) {
     const pictures = notePicturesOf(o.pictures)
     if (pictures.length) entry.pictures = pictures
   }
-  if ((entry.suggested || did === 'note') && typeof o.note === 'string') {
+  if (
+    (entry.suggested || WRITTEN.includes(entry.did)) &&
+    typeof o.note === 'string'
+  ) {
     const note = o.note.trim().slice(0, MAX_NOTE)
     if (note) entry.note = note
   }
@@ -271,6 +293,32 @@ export function historyOf(raw: unknown): HistoryEntry[] {
   return out
 }
 
+/** An entry's length in the field. A screenshot kept as a data: link (the
+ *  local demo only, which has no such limit) is left out. */
+function sizeOf(entry: unknown): number {
+  return (
+    JSON.stringify(entry, (_, v: unknown) =>
+      typeof v === 'string' && v.startsWith('data:') ? '' : v
+    ) ?? ''
+  ).length
+}
+
+/** The list inside its limits. What goes first is the oldest entry with
+ *  nothing written on it; a note goes only when there is none left. The
+ *  newest entry always stays. */
+function withinLimits(entries: unknown[]): unknown[] {
+  const kept = [...entries]
+  let size = kept.reduce<number>((n, e) => n + sizeOf(e) + 1, 0)
+  while (kept.length > 1 && (kept.length > MAX_ENTRIES || size > MAX_CHARS)) {
+    const bare = kept
+      .slice(0, -1)
+      .findIndex(e => !(e as { note?: unknown } | null)?.note)
+    const [gone] = kept.splice(Math.max(bare, 0), 1)
+    size -= sizeOf(gone) + 1
+  }
+  return kept
+}
+
 /** The History field's new value: what the row holds plus one entry.
  *  `history` is the list historyOf read from the row: the entries go back
  *  as the row held them (see the top of this file). `email` is the address
@@ -294,12 +342,12 @@ export function withEntry(
 ): string {
   const held: unknown[] = AS_HELD.get(history) ?? history
   const next = asEntry(entry)
-  if (!next) return JSON.stringify(held.slice(-MAX_ENTRIES))
+  if (!next) return JSON.stringify(withinLimits(held))
   const email = cleanEmail(entry.email)
   // The address sits beside the name, as the Mac writes its own.
   const { at, by, ...rest } = next
   const stored = { at, by, ...(email ? { email } : {}), ...rest }
-  return JSON.stringify([...held, stored].slice(-MAX_ENTRIES))
+  return JSON.stringify(withinLimits([...held, stored]))
 }
 
 // ─── Reading it back, for the page ──────────────────────────────────────────
@@ -452,6 +500,15 @@ export function keptNote(history: HistoryEntry[]): HistoryEntry | null {
     return e.to || !e.note ? null : e
   }
   return null
+}
+
+/** What goes before the words a person wrote on a line. Nothing before a
+ *  question or an answer: the line above says which it is. */
+export function noteLabel(line: HistoryEntry): string {
+  if (line.did === 'ask' || line.did === 'answer') return ''
+  if (line.did === 'suggest') return 'Why: '
+  const to = line.suggested?.by ?? line.to
+  return line.suggested || to ? `Note to ${firstName(to)}: ` : 'Note: '
 }
 
 /** What a suggestion asked for, in a line's words. */
