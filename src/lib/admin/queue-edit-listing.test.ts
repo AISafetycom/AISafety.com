@@ -4,9 +4,33 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 // a small stand-in for Airtable: what is written, what is refused, and who
 // is on its history.
 
-const mocks = vi.hoisted(() => ({
-  airtableRequest: vi.fn(),
-  listAll: vi.fn(),
+const mocks = vi.hoisted(() => {
+  // The history lines go to Upstash, as on the live site, whatever this
+  // machine has set: a build on Vercel has the real address.
+  process.env.KV_REST_API_URL = 'https://redis.example.invalid'
+  process.env.KV_REST_API_TOKEN = 'test-token'
+  return {
+    airtableRequest: vi.fn(),
+    listAll: vi.fn(),
+    /** Upstash's lists, each entry as it stores it: text. */
+    lists: new Map<string, string[]>(),
+  }
+})
+vi.mock('@upstash/redis', () => ({
+  Redis: class {
+    async rpush(key: string, entry: unknown) {
+      const list = [...(mocks.lists.get(key) ?? []), JSON.stringify(entry)]
+      mocks.lists.set(key, list)
+      return list.length
+    }
+    async ltrim(key: string, from: number) {
+      mocks.lists.set(key, (mocks.lists.get(key) ?? []).slice(from))
+      return 'OK'
+    }
+    async lrange(key: string) {
+      return (mocks.lists.get(key) ?? []).map(e => JSON.parse(e) as unknown)
+    }
+  },
 }))
 vi.mock('next/cache', () => ({
   revalidateTag: vi.fn(),
@@ -19,7 +43,7 @@ vi.mock('./airtable', async importOriginal => ({
   listAll: mocks.listAll,
 }))
 
-import { listingEdits } from './listing-edits'
+import { listingEdits, noteListingEdit } from './listing-edits'
 import { afterListingPicture, editListing, getPreviewListing } from './queue'
 
 const QUEUE = 'tblonlKwIFJ7Aa8QN'
@@ -63,6 +87,7 @@ let refuse: Response[]
 beforeEach(() => {
   process.env.AIRTABLE_TOKEN = 'test-token'
   process.env.AIRTABLE_BASE_ID = 'appTest'
+  mocks.lists.clear()
   patches = []
   rows = []
   refuse = []
@@ -314,6 +339,35 @@ describe('editListing', () => {
       editListing(record, { Sort: 5 }, {}, 'Bryce')
     ).rejects.toMatchObject({ status: 502 })
     expect(await listingEdits(record)).toEqual([])
+  })
+})
+
+describe('the edits kept for a listing', () => {
+  it('are its own, and the latest hundred', async () => {
+    for (let i = 0; i < 103; i++) {
+      await noteListingEdit(rid('busy'), 'Bryce', [`Field ${i}`])
+    }
+    const kept = await listingEdits(rid('busy'))
+    expect(kept).toHaveLength(100)
+    expect(kept[0].fields).toEqual(['Field 3'])
+    expect(await listingEdits(rid('quiet'))).toEqual([])
+  })
+
+  it('never fail a save that has gone through', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const set = vi.spyOn(mocks.lists, 'set').mockImplementation(() => {
+      throw new Error('store down')
+    })
+    const { listing } = await editListing(
+      rid('prize'),
+      { Location: 'Online' },
+      {},
+      'Bryce'
+    )
+    expect(listing.fields.Location).toBe('Online')
+    expect(warn).toHaveBeenCalled()
+    set.mockRestore()
+    warn.mockRestore()
   })
 })
 
