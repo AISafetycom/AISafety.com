@@ -2060,7 +2060,7 @@ describe('an addition is published as its record stood on the page', () => {
       const it0 = addition()
       await expect(requireRecordShown(it0, shown)).rejects.toMatchObject({
         status: 412,
-        message: expect.stringContaining('not what your page showed'),
+        message: expect.stringContaining('updated just before you pressed'),
       })
       expect(it0.shown ?? null).toBeNull()
       stored = was
@@ -2098,7 +2098,7 @@ describe('an addition is published as its record stood on the page', () => {
     for (const sent of [undefined, null, 42, { shown: 'x' }]) {
       await expect(requireRecordShown(addition(), sent)).rejects.toMatchObject({
         status: 412,
-        message: expect.stringContaining('had not read this listing’s record'),
+        message: expect.stringContaining('still loading the listing'),
       })
     }
     // A change's or a rule's fingerprint is no record's.

@@ -19,7 +19,6 @@ import {
   openSuggestion,
   parsePrint,
   overrode,
-  partWords,
   plainConfirm,
   printDiff,
   publicSeed,
@@ -33,7 +32,6 @@ import {
   suggestTone,
   suggestWord,
   textChange,
-  unseenParts,
   withAfter,
   withLabel,
   type Decided,
@@ -215,10 +213,6 @@ describe('the fingerprint', () => {
     })
     expect(printDiff(print, print)).toEqual([])
     expect(printDiff(print, moved)).toEqual(['verdict', 'edits'])
-    expect(partWords(['verdict', 'edits'])).toBe('its verdict and the edits')
-    expect(partWords(['changes', 'target', 'reply'])).toBe(
-      'the proposed changes, the listing it is about, and the reply draft'
-    )
   })
 
   // 11 Dec 2026, The Midas Project: Rob suggested Apply on a logo fix, the
@@ -638,31 +632,7 @@ describe('the questions that head From Rob', () => {
   })
 })
 
-describe('a decision after the item changed', () => {
-  const made = print
-  const now = { ...print, reply: replyPrint('Listed this week') }
-
-  it('may go when nothing changed since the suggestion', () => {
-    expect(unseenParts(made, made, null)).toEqual([])
-  })
-
-  it('is stopped once by a change, then goes when the page has read it', () => {
-    expect(unseenParts(made, now, null)).toEqual(['reply'])
-    expect(unseenParts(made, now, now)).toEqual([])
-  })
-
-  it('is stopped again by a change after the page read it', () => {
-    const later = { ...now, verdict: hashOf('Reject') }
-    expect(unseenParts(made, later, now)).toEqual(['verdict'])
-  })
-
-  it('takes a part as seen when it is as the suggestion left it', () => {
-    // The page read the new reply draft; the edits are as suggested,
-    // whatever the page last read of them.
-    const seen = { ...now, edits: editsPrint({ Name: 'B' }) }
-    expect(unseenParts(made, now, seen)).toEqual([])
-  })
-
+describe('a fingerprint as stored', () => {
   it('reads back only a whole fingerprint', () => {
     expect(parsePrint(print)).toEqual(print)
     expect(parsePrint({ ...print, reply: 3 })).toBeNull()

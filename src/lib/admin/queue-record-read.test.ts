@@ -14,6 +14,10 @@ describe('when the page reads a record', () => {
   it('reads again one it wrote to, or a chat reply may have changed', () => {
     expect(readDue({ ...fresh, stale: true }, undefined, 1)).toBe(true)
   })
+  it('reads again, quietly, one that may have moved somewhere else', () => {
+    expect(readDue({ ...fresh, old: true }, undefined, 0)).toBe(true)
+    expect(readDue({ ...fresh, old: true }, 0, 0)).toBe(false)
+  })
   it('reads again one whose picture links have run out', () => {
     expect(readDue({ ...fresh, expired: true }, undefined, 0)).toBe(true)
   })

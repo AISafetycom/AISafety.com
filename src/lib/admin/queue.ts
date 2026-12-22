@@ -199,12 +199,10 @@ import {
   MAX_SENT_EDITS,
   MAX_TEXT as FOR_BRYCE_MAX_TEXT,
   openSuggestion,
-  partWords,
   replyPrint,
   standingBack,
   suggestWord,
   textChange,
-  unseenParts,
   withAfter,
   type Decided,
   type DecidedChange,
@@ -556,18 +554,10 @@ type RawFields = Record<string, unknown>
 export class QueueError extends Error {
   status: number
   detail: string
-  /** More for the page to act on, answered beside `error` (the check on a
-   *  suggestion: what the item is now, requireSuggestionSeen). */
-  extra: Record<string, unknown> | null
-  constructor(
-    message: string,
-    status = 400,
-    extra: Record<string, unknown> | null = null
-  ) {
+  constructor(message: string, status = 400) {
     super(message)
     this.status = status
     this.detail = message
-    this.extra = extra
   }
 }
 
@@ -2646,18 +2636,18 @@ function historyWith(
   return withEntry(item.history ?? [], { ...entry, email: actorEmail() })
 }
 
-/** A decision on a change or a rule is made on what the page showed: the
- *  page sends the fingerprint of the item it had on screen (`shown`,
- *  queue-shown.ts), and a row whose changes or edits read differently by
- *  now is refused, 412, so the page reads it again. One that sent none (a
- *  tab from before this check) is refused the same way. */
+/** Applying (or deleting) a change or a rule is made on what the page
+ *  showed: the page sends the fingerprint of the item it had on screen
+ *  (`shown`, queue-shown.ts), and a row whose changes or edits read
+ *  differently by now is refused, 412, so the page reads it again. One that
+ *  sent none (a tab from before this check) is refused the same way. */
 export function requireShown(item: QueueItem, sent: unknown): void {
   if (item.type !== 'Change' && item.type !== 'Rule') return
   if (typeof sent === 'string' && sent === item.shown) return
   const what = item.type === 'Rule' ? 'This rule’s edits' : 'The changes'
   throw new QueueError(
     typeof sent === 'string'
-      ? `${what} are not what your page showed: they changed after it read them. Here is the item as it is now. Look again, then decide.`
+      ? `${what} were updated just before you pressed. Have another look.`
       : 'Your page has not said what it showed for this item. Reload the page, then decide.',
     412
   )
@@ -2700,8 +2690,8 @@ export async function requireRecordShown(
   }
   throw new QueueError(
     typeof sent === 'string'
-      ? 'This listing’s record is not what your page showed: it changed after your page read it. Here it is as it is now. Look again, then decide.'
-      : 'Your page had not read this listing’s record yet. It is reading it now: look at it, then decide.',
+      ? 'The listing was updated just before you pressed. Have another look.'
+      : 'Your page was still loading the listing. Have another look.',
     412
   )
 }
@@ -3918,10 +3908,8 @@ export async function saveEdits(
     fields[F.replyDraft] = replyDraft.trim().slice(0, 5000)
   }
   // Someone with full edit changing a suggested item before deciding it:
-  // the suggestion follows their own edits, so their Confirm still goes.
-  // Each part only while it is as the suggestion left it: a change from
-  // anywhere else since still stops the next press once
-  // (requireSuggestionSeen), and their page sends what it has read.
+  // the suggestion's fingerprint follows their own edits (queue-suggest.ts).
+  // Each part only while it is as the suggestion left it.
   if (open && who && !who.checkFirst && item.print) {
     const print: Print = { ...open.print }
     if (open.print.edits === item.print.edits) {
@@ -4310,52 +4298,23 @@ export async function undoItem(
 
 // ─── Bryce checks first (queue-suggest.ts) ──────────────────────────────────
 
-/** A decision by someone with full edit on an item that carries a
- *  suggestion goes only on what their page has shown: this suggestion
- *  (`seen`, its time), on the row's verdict, proposed changes, target,
- *  Edits and Reply draft as they were when it was made. A part that has
- *  changed since passes once their page has read it as it is now
- *  (`seenPrint`, the fingerprint an earlier refusal gave the page, which
- *  then read the item again). Otherwise 412, with `recheck` = { at, print }
- *  so the page can say it has seen the item as it is now on the next
- *  press; a Mac duty rewriting the reply draft or a picture link so stops
- *  one press, never the item for good. */
+/** A Publish, Apply or Delete by someone with full edit on an item that
+ *  carries a suggestion goes only when their page has shown that suggestion
+ *  (`seen`, its time): it came with edits of its author's, which the press
+ *  would write over unread. Otherwise 412, and the page reads the item
+ *  again. What has changed on the item since the suggestion is no matter
+ *  here (queue-suggest.ts): the page shows the item as it is now, and
+ *  requireShown and requireRecordShown hold what goes live to it. */
 export function requireSuggestionSeen(
   item: QueueItem,
-  seen: string | null,
-  seenPrint: Print | null = null
+  seen: string | null
 ): void {
   const s = openSuggestion(item.forBryce)
-  if (!s) return
-  const who = firstName(s.by)
-  const what = suggestWord(s.did, item.type)
-  if (seen !== s.at) {
-    // No fingerprint here: the next press is checked against the
-    // suggestion's own, so a change since it was made is still said.
-    throw new QueueError(
-      `${who} suggested ${what} on this after your page loaded it. Here it is now. Look again, then decide.`,
-      412,
-      { recheck: { at: s.at } }
-    )
-  }
-  if (!item.print) {
-    throw new QueueError(
-      'The item could not be checked against the suggestion. Reload the page.',
-      412
-    )
-  }
-  const moved = unseenParts(s.print, item.print, seenPrint)
-  if (moved.length > 0) {
-    const words = partWords(moved)
-    const Words = `${words[0].toUpperCase()}${words.slice(1)}`
-    throw new QueueError(
-      seenPrint
-        ? `${Words} changed again since your page read it. Here is the item as it is now. Look again, then decide.`
-        : `${Words} changed after ${who} suggested ${what}. Here is the item as it is now. Look again, then decide.`,
-      412,
-      { recheck: { at: s.at, print: item.print, moved } }
-    )
-  }
+  if (!s || seen === s.at) return
+  throw new QueueError(
+    `${firstName(s.by)} suggested ${suggestWord(s.did, item.type)} just before you pressed. Have another look.`,
+    412
+  )
 }
 
 /** What a "Suggest …" press sends: the decision it stands for, with what

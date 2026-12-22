@@ -36,7 +36,6 @@ import {
   listQueue,
   keepNote,
   noteForItem,
-  QueueError,
   rejectItem,
   requireSuggestionSeen,
   saveEdits,
@@ -53,7 +52,6 @@ import {
   plainConfirm,
   standingBack,
   type Decided,
-  type Print,
 } from './queue-suggest'
 
 const QUEUE = 'tblonlKwIFJ7Aa8QN'
@@ -611,8 +609,8 @@ describe('what goes back to Rob', () => {
 })
 
 describe('the check before a confirm (412)', () => {
-  const suggested = async () => {
-    await suggestItem(await current(), suggestion(), ROB)
+  const suggested = async (over: Partial<SuggestInput> = {}) => {
+    await suggestItem(await current(), suggestion(over), ROB)
     const s = (await current()).forBryce
     if (s?.kind !== 'suggest') throw new Error('no suggestion')
     return s.at
@@ -642,210 +640,69 @@ describe('the check before a confirm (412)', () => {
     })
   })
 
-  it('refuses once the verdict, the edits or the reply draft changed', async () => {
-    const at = await suggested()
+  // 22 Dec 2026, EA Student Blogging Hackathon: "Reject failed · The reply
+  // draft changed after Rob suggested Reject", nine hours after the Mac
+  // had filled the draft in and the page had shown it.
+  it('passes whatever was updated on the item since', async () => {
+    row[F.replyDraft] = undefined
+    const at = await suggested({ did: 'reject', replyDraft: null })
+    row[F.replyDraft] = 'Added, thanks – it’s on aisafety.com/events.'
+    expect(await refusal(at)).toBeNull()
     row[F.verdict] = 'Unsure'
-    expect(await refusal(at)).toMatchObject({
-      status: 412,
-      message: expect.stringContaining('Its verdict changed'),
-    })
-    row[F.verdict] = 'Publish'
     row[F.edits] = JSON.stringify({ Name: 'Something else' })
-    expect(await refusal(at)).toMatchObject({
-      status: 412,
-      message: expect.stringContaining('The edits changed'),
-    })
-    row[F.edits] = JSON.stringify({ Name: 'AI Safety Forum 2027' })
-    row[F.replyDraft] = 'A different reply'
-    expect((await refusal(at))?.message).toContain('The reply draft changed')
-    row[F.replyDraft] = 'Thanks, it is on /events now.'
     row[F.targetRecord] = 'recSOMETHINGELSE1'
-    expect((await refusal(at))?.message).toContain(
-      'The listing it is about changed'
-    )
+    expect(await refusal(at)).toBeNull()
   })
 
-  it('ignores what the bots rewrite on the Proposal all day', async () => {
+  it('confirms or decides differently after that, clearing For Bryce', async () => {
     const at = await suggested()
-    const proposal = JSON.parse(String(row[F.proposal]))
-    row[F.proposal] = JSON.stringify({
-      ...proposal,
-      placed: { at: '2026-11-30T04:00:00.000Z' },
-      field_flags: { flags: [] },
+    row[F.verdict] = 'Reject'
+    const item = await current()
+    requireSuggestionSeen(item, at)
+    await rejectItem(item, 'Not about AI safety', null, BRYCE)
+    expect((await current()).status).toBe('Rejected')
+    expect((await current()).forBryce).toMatchObject({
+      kind: 'decided',
+      did: 'reject',
     })
-    expect(await refusal(at)).toBeNull()
-    // Edits stored in another key order are the same edits.
-    expect(await refusal(at)).toBeNull()
-  })
-
-  it('ignores the Mac renewing a copied logo’s link on a Change', async () => {
-    // A logo fix, as Broom files one (The Midas Project, 11 Dec 2026).
-    const logoFix = (url: string) => ({
-      kind: 'change',
-      table: EVENTS,
-      record: RECORD,
-      changes: [
-        {
-          table: EVENTS,
-          record: RECORD,
-          field: 'Logo',
-          from: 'old.svg',
-          to: [{ url, filename: 'forum.webp' }],
-          copy_from: {
-            table: QUEUE,
-            record: ID,
-            filename: 'forum.webp',
-            field: 'Logo',
-          },
-        },
-      ],
+    expect(last()).toMatchObject({
+      did: 'reject',
+      by: BRYCE,
+      suggested: { by: ROB, did: 'accept' },
     })
-    row[F.type] = 'Change'
-    row[F.source] = 'Broom'
-    row[F.verdict] = 'Fix'
-    row[F.proposal] = JSON.stringify(
-      logoFix(
-        'https://v5.airtableusercontent.com/v3/u/60/60/1/first/forum.webp'
+  })
+
+  describe('the fingerprint, when the decider edits the item first', () => {
+    const save = async () =>
+      saveEdits(
+        await current(),
+        { Name: 'AI Safety Forum, 2027' },
+        'Thanks! It is on the site now.',
+        ['Name'],
+        { by: BRYCE, checkFirst: false }
       )
-    )
-    const at = await suggested()
-    // Two hours on, the pictures duty writes the same picture's new link.
-    row[F.proposal] = JSON.stringify(
-      logoFix(
-        'https://v5.airtableusercontent.com/v3/u/60/60/2/second/forum.webp'
-      )
-    )
-    expect(await refusal(at)).toBeNull()
-    // A different picture is still a change.
-    const other = logoFix('https://v5.airtableusercontent.com/x/other.webp')
-    other.changes[0].copy_from.filename = 'other.webp'
-    row[F.proposal] = JSON.stringify(other)
-    expect((await refusal(at))?.message).toContain(
-      'The proposed changes changed after Rob suggested Apply'
-    )
-  })
-
-  it('follows the decider’s own edits, so their confirm still goes', async () => {
-    const at = await suggested()
-    await saveEdits(
-      await current(),
-      { Name: 'AI Safety Forum, 2027' },
-      'Thanks! It is on the site now.',
-      ['Name'],
-      { by: BRYCE, checkFirst: false }
-    )
-    expect(await refusal(at)).toBeNull()
-    expect((await current()).edits).toEqual({ Name: 'AI Safety Forum, 2027' })
-  })
-
-  it('but not over a change from elsewhere first', async () => {
-    const at = await suggested()
-    row[F.edits] = JSON.stringify({ Name: 'Changed by the chat' })
-    await saveEdits(
-      await current(),
-      { Name: 'AI Safety Forum, 2027' },
-      undefined,
-      ['Name'],
-      { by: BRYCE, checkFirst: false }
-    )
-    expect((await refusal(at))?.status).toBe(412)
-  })
-
-  it('follows each part by itself: a reply the Mac rewrote leaves the edits free', async () => {
-    const at = await suggested()
-    // The week duty rewrites the reply draft on Monday.
-    row[F.replyDraft] = 'Thanks, it goes out in the newsletter this week.'
-    await saveEdits(
-      await current(),
-      { Name: 'AI Safety Forum, 2027' },
-      undefined,
-      ['Name'],
-      { by: BRYCE, checkFirst: false }
-    )
-    const r = await refusal(at)
-    expect(r?.status).toBe(412)
-    expect(r?.message).toMatch(/^The reply draft changed after Rob/)
-  })
-
-  // Reviews of 27 Nov 2026: a part that changed after the suggestion used to
-  // stop every press for good, with no way out but Take back.
-  describe('once the page has read the item again', () => {
-    const recheckOf = (e: unknown) =>
-      (e as QueueError).extra?.recheck as { at: string; print?: Print }
-    const refused = async (seen: string | null, seenPrint: Print | null) => {
-      try {
-        requireSuggestionSeen(await current(), seen, seenPrint)
-        return null
-      } catch (e) {
-        return e as QueueError
-      }
+    const prints = async () => {
+      const item = await current()
+      const s = item.forBryce
+      if (s?.kind !== 'suggest' || !item.print) throw new Error('no print')
+      return { made: s.print, now: item.print }
     }
 
-    it('lets the next press through, and stops it again on a newer change', async () => {
-      const at = await suggested()
-      row[F.replyDraft] = 'Thanks, it goes out in the newsletter this week.'
-      const first = await refusal(at)
-      const recheck = recheckOf(first)
-      expect(recheck).toEqual({
-        at,
-        print: (await current()).print,
-        moved: ['reply'],
-      })
-      // The page sends back what it read: it goes, every time.
-      expect(await refused(at, recheck.print ?? null)).toBeNull()
-      expect(await refused(at, recheck.print ?? null)).toBeNull()
-      // Something else changes after that read: stopped once more.
-      row[F.verdict] = 'Unsure'
-      const again = await refused(at, recheck.print ?? null)
-      expect(again?.status).toBe(412)
-      expect(again?.message).toContain(
-        'Its verdict changed again since your page read it'
-      )
-      const next = recheckOf(again)
-      expect(await refused(at, next.print ?? null)).toBeNull()
+    it('follows their edits and reply draft', async () => {
+      await suggested()
+      await save()
+      const { made, now } = await prints()
+      expect(made).toEqual(now)
+      expect((await current()).edits).toEqual({ Name: 'AI Safety Forum, 2027' })
     })
 
-    it('a page that loaded before the suggestion is then told what changed', async () => {
-      const at = await suggested()
-      row[F.verdict] = 'Unsure'
-      const first = await refused(null, null)
-      // No fingerprint yet: the next press is checked against the
-      // suggestion's own, so the change since it is said.
-      expect(recheckOf(first)).toEqual({ at })
-      const second = await refused(at, null)
-      expect(second?.message).toContain(
-        'Its verdict changed after Rob suggested Publish'
-      )
-      expect(await refused(at, recheckOf(second).print ?? null)).toBeNull()
-    })
-
-    it('confirms or decides differently, clearing For Bryce', async () => {
-      const at = await suggested()
-      row[F.verdict] = 'Reject'
-      const seen = recheckOf(await refusal(at)).print ?? null
-      const item = await current()
-      requireSuggestionSeen(item, at, seen)
-      await rejectItem(item, 'Not about AI safety', null, BRYCE)
-      expect((await current()).status).toBe('Rejected')
-      expect((await current()).forBryce).toMatchObject({
-        kind: 'decided',
-        did: 'reject',
-      })
-      expect(last()).toMatchObject({
-        did: 'reject',
-        by: BRYCE,
-        suggested: { by: ROB, did: 'accept' },
-      })
-    })
-
-    it('a fingerprint sent back for another suggestion does not count', async () => {
-      const at = await suggested()
-      row[F.verdict] = 'Unsure'
-      const seen = recheckOf(await refusal(at)).print ?? null
-      expect(await refused('2026-12-01T00:00:00.000Z', seen)).toMatchObject({
-        status: 412,
-        message: expect.stringContaining('after your page loaded it'),
-      })
+    it('but not over a change from elsewhere, each part by itself', async () => {
+      await suggested()
+      row[F.edits] = JSON.stringify({ Name: 'Changed somewhere else' })
+      await save()
+      const { made, now } = await prints()
+      expect(made.edits).not.toBe(now.edits)
+      expect(made.reply).toBe(now.reply)
     })
   })
 })

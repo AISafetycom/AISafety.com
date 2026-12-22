@@ -16,19 +16,23 @@
   clears the field in the same write, and the History line keeps both names
   (queue-history.ts, `suggested`).
 
-  A suggestion keeps a fingerprint of what it was made on (`print`): the
-  verdict, the proposed changes, the target, the row's Edits and its Reply
-  draft. A decision is refused (412) once any of those differ, so the person
-  deciding sees the item as it is now first. The refusal says what changed
-  and carries the row's fingerprint now; the page reads the item again and
-  sends that fingerprint back with the next press, which then goes unless
-  the item changed once more (unseenParts). So a Mac duty rewriting the
-  reply draft stops one press, never the item for good. A copied
-  picture's link, which the Mac renews every two hours or so, is no part
-  of it at all (11 Dec 2026: every logo fix Rob suggested was refused
-  once with "The proposed changes changed after Rob suggested Apply").
-  The Proposal's other keys are left out on purpose: the Mac's duties
-  rewrite them all day.
+  A change to the item after the suggestion stops nobody deciding it. Until
+  22 Dec 2026 a decision was refused once when the verdict, the proposed
+  changes, the edits or the reply draft were not as the suggester had left
+  them, even when the page already showed them as they were now (Bryce, on
+  "Reject failed · The reply draft changed after Rob suggested Reject":
+  "Surely the listing should be just updated, meaning that when I get to
+  it, it's up to date, and so no failure ever happens"). The page now reads
+  an item again as it is opened and while it is open (queue-fresh.ts), and
+  only what would go live unseen is held back: a Publish or Apply on a
+  listing, changes or edits the page had not shown (queue-shown.ts), or on
+  an item whose suggestion the page had not shown yet, whose edits the
+  press would write over (requireSuggestionSeen).
+
+  A suggestion keeps a fingerprint of what it was made on (`print`), which
+  tells whether the row's edits and reply draft are still the suggester's
+  own (theirEdits and theirReply in queue.ts). A copied picture's link,
+  which the Mac renews every two hours or so, is no part of it.
 
   When someone with full edit decides an item that carries a teammate's
   suggestion or question, the field is not simply cleared: it takes a
@@ -685,35 +689,6 @@ export function makePrint(parts: {
 /** The parts that differ between two fingerprints, in a fixed order. */
 export function printDiff(a: Print, b: Print): (keyof Print)[] {
   return PRINT_KEYS.filter(k => a[k] !== b[k])
-}
-
-/** The parts of the row as it is now (`now`) that the person deciding has
- *  not seen: changed since the suggestion was made (`made`), and not as
- *  their page last read them either (`seen`, the fingerprint an earlier
- *  refusal gave it, or null). Empty means the decision may go. */
-export function unseenParts(
-  made: Print,
-  now: Print,
-  seen: Print | null
-): (keyof Print)[] {
-  return PRINT_KEYS.filter(
-    k => now[k] !== made[k] && (seen === null || now[k] !== seen[k])
-  )
-}
-
-const PART_WORD: Record<keyof Print, string> = {
-  verdict: 'its verdict',
-  changes: 'the proposed changes',
-  target: 'the listing it is about',
-  edits: 'the edits',
-  reply: 'the reply draft',
-}
-
-/** "the edits", "its verdict and the reply draft", … */
-export function partWords(parts: (keyof Print)[]): string {
-  const words = parts.map(p => PART_WORD[p])
-  if (words.length <= 1) return words[0] ?? 'the item'
-  return `${words.slice(0, -1).join(', ')}${words.length > 2 ? ',' : ''} and ${words[words.length - 1]}`
 }
 
 // ─── Words for the page ─────────────────────────────────────────────────────
