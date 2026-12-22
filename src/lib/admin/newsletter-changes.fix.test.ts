@@ -298,7 +298,7 @@ describe('fixListing on a Broom item that names a deleted column', () => {
         fixListing('draft1', FUND, ID, undefined, 'Bryce', broom.shown)
       ).rejects.toMatchObject({
         status: 412,
-        message: expect.stringContaining('not what your page showed'),
+        message: expect.stringContaining('updated just before you pressed'),
       })
       // Nothing written: not the listing, not the row.
       expect(writes).toEqual([])

@@ -96,16 +96,14 @@ with the "Mac" dot at the top right.
    and Enter confirms. Answer the question on its card. Each item's History
    keeps both names ("Published · suggested by Rob").
 
-6. To see the 412: as Rob, suggest something; then change that row in
-   `.admin-dev/queue-demo.json` by hand (its `fld835yJytaSRAuvB`, the verdict,
-   from "Publish" to "Unsure"); then as Bryce press A. The toast says the
-   verdict changed after Rob's suggestion and the page reads the item again.
-   Press A once more: it goes, because the page has now read the item as it
-   is. Change the verdict again before that second press and it is stopped
-   once more ("changed again since your page read it"). An open item's
-   suggestion is settled only by deciding the item: its card has no
-   Dismiss. Dismiss shows only on an item that was closed some other way
-   while the suggestion waited, to clear it from the From Rob list.
+6. To see an item keep itself up to date: as Rob, suggest something; then
+   change that row in `.admin-dev/queue-demo.json` by hand (its
+   `fld835yJytaSRAuvB`, the verdict, from "Publish" to "Unsure"); then as
+   Bryce open the item. It shows the new verdict without a reload, and A or
+   R goes. An open item's suggestion is settled only by deciding the item:
+   its card has no Dismiss. Dismiss shows only on an item that was closed
+   some other way while the suggestion waited, to clear it from the From
+   Rob list.
 
    To send a suggestion back instead: as Bryce, open Rob's suggestion and
    press **Send back to Rob** (or B) with the note box empty. Nothing is
@@ -201,19 +199,23 @@ with the "Mac" dot at the top right.
 11. What is applied is what you saw. Open the change from step 9, then
     change its proposed value by hand in `.admin-dev/queue-demo.json` (in
     the row `recDEMOQUEUE00006`, the `"to"` inside its
-    `fldgl9Ny2jnu8T0Da`), and press the decision. It is refused: "The
-    changes are not what your page showed", and the page reads the item
-    again with the new value on it. The next press goes. The same holds for
-    a rule's edits.
+    `fldgl9Ny2jnu8T0Da`). Leave the tab and come back, or wait a minute:
+    the page shows the new value by itself. Change it again and press Apply
+    at once, before the page has read it: nothing is applied, the toast
+    says "Not applied · The changes were updated just before you pressed.
+    Have another look.", and the item shows the new value. The next press
+    goes. Reject and Review again in a week always go, since they apply
+    nothing. The same holds for a rule's edits.
 
 12. An addition is published as you saw it. As Bryce, open "Demo: Harbor
     City AI Safety Unconference" on the Additions tab, then change its
     unpublished record by hand in `.admin-dev/queue-demo.json` (under
     `records`, the table `tblXbN9swwldwq8f7`, the record
-    `recDEMOEVENT00001`: its `Description`, say), and press Publish. It is
-    refused: "This listing's record is not what your page showed", and
-    nothing is published. Open the item again (the toast's Open): it shows
-    the record as it is now, and the next Publish goes.
+    `recDEMOEVENT00001`: its `Description`, say), and press Publish at
+    once. Nothing is published: "Not published · The listing was updated
+    just before you pressed. Have another look." Open the item again (the
+    toast's Open): it shows the record as it is now, and the next Publish
+    goes.
 
 13. Decisions wait for the chat. As Rob, open an addition, say `slow` in
     the chat, and press **Suggest publish** (or A) while the reply is being

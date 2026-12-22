@@ -27,6 +27,9 @@ export interface HeldRead {
   /** The page has written to the record since, or a chat may have: it is
    *  to be read again. */
   stale?: boolean
+  /** To be read again in case it moved somewhere else (queue-fresh.ts). It
+   *  still counts as read meanwhile: nothing waits for the new read. */
+  old?: boolean
   /** One of its picture links has run out (the page was left open for
    *  hours). */
   expired: boolean
@@ -40,7 +43,7 @@ export function readDue(
   reading: number | undefined,
   generation: number
 ): boolean {
-  if (held && !held.stale && !held.expired) return false
+  if (held && !held.stale && !held.old && !held.expired) return false
   return reading !== generation
 }
 

@@ -160,7 +160,6 @@ import {
   type DecidedChange,
   type ForBryce,
   type Question,
-  type Print,
   type SuggestDid,
   type Suggestion,
   withLabel,
@@ -184,6 +183,7 @@ import {
   type Replying,
   type Seen,
 } from '@/lib/admin/queue-chat-replying'
+import { dueAgain, movedEdits, OPENED_MS } from '@/lib/admin/queue-fresh'
 import {
   RECORD_NOT_READ,
   publishWaits,
@@ -2222,6 +2222,9 @@ interface Draft {
   seed: string | null
   busy: boolean
   error: string | null
+  /** The error only says the item was updated in the moments before the
+   *  press, so nothing went out: said as "updated", not "failed". */
+  held: boolean
 }
 
 const FRESH: Draft = {
@@ -2247,6 +2250,7 @@ const FRESH: Draft = {
   seed: null,
   busy: false,
   error: null,
+  held: false,
 }
 
 /** What the page sends about a teammate's suggestion or question
@@ -2553,6 +2557,10 @@ type LiveRecord = {
   schema: FieldInfo[]
   shown?: string | null
   stale?: boolean
+  /** When it was read, and that it is to be read again quietly
+   *  (queue-fresh.ts). */
+  at?: number
+  old?: boolean
 }
 
 /** Publishing an addition (or suggesting it) goes on its record as this
@@ -2583,9 +2591,8 @@ function shownFor(
 }
 
 /** How the page reads the list: `sync` closes rows handled in Airtable
- *  itself first; `remake` makes these items' drafts again from the rows
- *  read (after a refused decision on a suggested item, queue-suggest.ts). */
-type LoadOpts = { sync?: boolean; remake?: string[] }
+ *  itself first. */
+type LoadOpts = { sync?: boolean }
 
 type Decision = 'accept' | 'reject' | 'later' | 'delete'
 type Action = Decision | 'undo' | 'reopen'
@@ -2688,10 +2695,9 @@ function QueueInbox({
   const [loadError, setLoadError] = useState<string | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [drafts, setDrafts] = useState<Record<string, Draft>>({})
-  // "Bryce checks first" (queue-suggest.ts). The fingerprint a refused
-  // decision gave the page, by item: the item as the page then read it
-  // again, sent back with the next press on it (requireSuggestionSeen).
-  const seenPrints = useRef<Record<string, { at: string; print: Print }>>({})
+  // The items edited on this page: their drafts are never made again from
+  // the row because its edits moved (queue-fresh.ts, movedEdits).
+  const ownEdits = useRef(new Set<string>())
   // Reply drafts typed on this page whose save has not landed yet.
   const replyUnsaved = useRef(new Set<string>())
   // Makes the page's drafts again from a list just read: the ones made on
@@ -2904,6 +2910,16 @@ function QueueInbox({
   // The same, for a decision pressed now to say what it was made on.
   const liveRef = useRef(live)
   liveRef.current = live
+  /** Read this item's record again quietly, unless that was just done
+   *  (queue-fresh.ts): the effect that reads records sees the mark. */
+  const againLive = useCallback((id: string) => {
+    setLive(prev => {
+      const cur = prev[id]
+      return cur && !cur.stale && dueAgain(cur.at, Date.now())
+        ? { ...prev, [id]: { ...cur, old: true } }
+        : prev
+    })
+  }, [])
   // Items whose next read asks for the table's field list anew: a Publish
   // was refused because the record is not what this page showed.
   const freshTargets = useRef<Set<string>>(new Set())
@@ -3176,86 +3192,104 @@ function QueueInbox({
   // read's – or that began before a decision landed – is dropped, so the
   // page never steps back to an older list.
   const loadSeq = useRef(0)
+  // When the list, and each row by itself, was last read (the start of the
+  // read): the newer of the two is what the page shows (queue-fresh.ts).
+  const listReadAt = useRef(0)
+  const rowReadAt = useRef<Record<string, number>>({})
   const lastRefreshRef = useRef(0)
   /** Read the list. `sync` has the API first close the rows whose record
    *  was deleted, published or hidden in Airtable itself (a moment slower,
    *  so the first read skips it). Once a list is on screen, a read that
    *  fails leaves it be. */
-  const load = useCallback(async (opts: LoadOpts = {}) => {
-    const seq = ++loadSeq.current
-    if (opts.sync) lastRefreshRef.current = Date.now()
-    setLoadError(null)
-    try {
-      const res = await fetch(opts.sync ? `${API}?sync=1` : API, {
-        cache: 'no-store',
-      })
-      const data = (await res.json()) as {
-        items?: QueueItem[]
-        agent?: AgentInfo | null
-        chat?: ChatKind | null
-        teamChat?: { online?: boolean }
-        mailbox?: string | null
-        error?: string
-      }
-      if (!res.ok || !data.items) {
-        throw new Error(data.error ?? `HTTP ${res.status}`)
-      }
-      if (seq !== loadSeq.current) return
-      const before = itemsRef.current
-      const known = new Map((before ?? []).map(i => [i.id, i]))
-      const fresh: QueueItem[] = []
-      const next = data.items.map(i => {
-        const was = known.get(i.id)
-        if (!was) {
-          fresh.push(i)
-          return i
+  const load = useCallback(
+    async (opts: LoadOpts = {}) => {
+      const seq = ++loadSeq.current
+      const began = Date.now()
+      if (opts.sync) lastRefreshRef.current = Date.now()
+      setLoadError(null)
+      try {
+        const res = await fetch(opts.sync ? `${API}?sync=1` : API, {
+          cache: 'no-store',
+        })
+        const data = (await res.json()) as {
+          items?: QueueItem[]
+          agent?: AgentInfo | null
+          chat?: ChatKind | null
+          teamChat?: { online?: boolean }
+          mailbox?: string | null
+          error?: string
         }
-        // A decision still on its way: the page's own version stands.
-        if (pendingRef.current[i.id]) return was
-        // The list comes without most pictures, and a Change without its
-        // listing's link; the ones on the page stay.
-        return {
-          ...i,
-          logo: i.logo ?? was.logo,
-          url: i.url ?? was.url,
+        if (!res.ok || !data.items) {
+          throw new Error(data.error ?? `HTTP ${res.status}`)
         }
-      })
-      // An older decision opened on this page is not in the list the API
-      // reads (open rows and the last day's): it stays as the page has it.
-      const listed = new Set(next.map(i => i.id))
-      for (const i of before ?? []) {
-        if (keptRef.current.has(i.id) && !listed.has(i.id)) next.push(i)
-      }
-      setItems(next)
-      // A draft made before a suggestion arrived (or on another one) holds
-      // the edits the page had then: made again from the row, so a confirm
-      // sends what the card shows (queue-suggest.ts).
-      remakeRef.current(next, opts.remake)
-      setAgent(data.agent ?? null)
-      setChatKind(data.chat ?? null)
-      setMailbox(data.mailbox ?? null)
-      setTeamOnline(data.teamChat?.online === true)
-      setTeamTick(n => n + 1)
-      // The list is on screen now; the pictures, the links and the cards
-      // follow in the background, each filled in as it arrives. A refresh
-      // asks only for what is new to it.
-      void loadTargets(next).then(found => {
-        if (Object.keys(found.dates).length) {
-          setListingDates(prev => ({ ...prev, ...found.dates }))
+        if (seq !== loadSeq.current) return
+        const before = itemsRef.current
+        const known = new Map((before ?? []).map(i => [i.id, i]))
+        const fresh: QueueItem[] = []
+        const next = data.items.map(i => {
+          const was = known.get(i.id)
+          if (!was) {
+            fresh.push(i)
+            return i
+          }
+          // A decision still on its way: the page's own version stands.
+          if (pendingRef.current[i.id]) return was
+          // So does a row read by itself after this read of the list began.
+          if ((rowReadAt.current[i.id] ?? 0) > began) return was
+          // The list comes without most pictures, and a Change without its
+          // listing's link; the ones on the page stay.
+          return {
+            ...i,
+            logo: i.logo ?? was.logo,
+            url: i.url ?? was.url,
+          }
+        })
+        // An older decision opened on this page is not in the list the API
+        // reads (open rows and the last day's): it stays as the page has it.
+        const listed = new Set(next.map(i => i.id))
+        for (const i of before ?? []) {
+          if (keptRef.current.has(i.id) && !listed.has(i.id)) next.push(i)
         }
-        if (
-          !Object.keys(found.logos).length &&
-          !Object.keys(found.links).length
+        listReadAt.current = began
+        setItems(next)
+        // A draft made before a suggestion arrived (or on another one), or
+        // before the row's edits were changed somewhere else, holds the edits
+        // the page had then: made again from the row, so a confirm sends what
+        // the card shows (queue-suggest.ts, queue-fresh.ts).
+        remakeRef.current(
+          next,
+          movedEdits(before ?? [], next, ownEdits.current)
         )
-          return
-        setItems(prev => (prev ? prev.map(i => withTarget(i, found)) : prev))
-      })
-      void preloadCards(before ? fresh : next)
-    } catch (e) {
-      if (itemsRef.current) return
-      setLoadError(e instanceof Error ? e.message : String(e))
-    }
-  }, [])
+        // And the record behind the item in focus, which the list says
+        // nothing about.
+        if (selectedIdRef.current) againLive(selectedIdRef.current)
+        setAgent(data.agent ?? null)
+        setChatKind(data.chat ?? null)
+        setMailbox(data.mailbox ?? null)
+        setTeamOnline(data.teamChat?.online === true)
+        setTeamTick(n => n + 1)
+        // The list is on screen now; the pictures, the links and the cards
+        // follow in the background, each filled in as it arrives. A refresh
+        // asks only for what is new to it.
+        void loadTargets(next).then(found => {
+          if (Object.keys(found.dates).length) {
+            setListingDates(prev => ({ ...prev, ...found.dates }))
+          }
+          if (
+            !Object.keys(found.logos).length &&
+            !Object.keys(found.links).length
+          )
+            return
+          setItems(prev => (prev ? prev.map(i => withTarget(i, found)) : prev))
+        })
+        void preloadCards(before ? fresh : next)
+      } catch (e) {
+        if (itemsRef.current) return
+        setLoadError(e instanceof Error ? e.message : String(e))
+      }
+    },
+    [againLive]
+  )
 
   // The first read is the quick one, so the list is on screen at once;
   // the synced one follows right behind it and corrects the count.
@@ -4378,7 +4412,11 @@ function QueueInbox({
     if (
       !readDue(
         had
-          ? { stale: had.stale, expired: hasExpiredPicture(had.fields) }
+          ? {
+              stale: had.stale,
+              old: had.old,
+              expired: hasExpiredPicture(had.fields),
+            }
           : null,
         liveReads.current.get(id),
         gen
@@ -4412,7 +4450,30 @@ function QueueInbox({
           freshTargets.current.delete(id)
           if (shown) liveFailed.current.delete(id)
           else liveFailed.current.add(id)
-          setLive(prev => ({ ...prev, [id]: { fields, schema, shown } }))
+          // It moved while nobody on this page touched it: the card built
+          // from the last read is out of date too.
+          const last = liveRef.current[id]
+          if (last?.shown && !last.stale && last.shown !== shown) {
+            forgetCard(selected)
+          }
+          const at = Date.now()
+          setLive(prev => {
+            const cur = prev[id]
+            // As it was: what is on screen stays, picture links and all (a
+            // new link would load the same picture again).
+            const same =
+              cur &&
+              shown !== null &&
+              cur.shown === shown &&
+              !cur.stale &&
+              !hasExpiredPicture(cur.fields)
+            return {
+              ...prev,
+              [id]: same
+                ? { ...cur, schema, at, old: false }
+                : { fields, schema, shown, at },
+            }
+          })
         } else {
           liveFailed.current.add(id)
         }
@@ -4434,6 +4495,48 @@ function QueueInbox({
       }
     })()
   }, [selected, live, fableIds])
+
+  /** Read this item's row again by itself, unless the list or the row was
+   *  just read (queue-fresh.ts). Dropped when the page's own copy moved
+   *  meanwhile (a decision, a newer read of the list). */
+  const againRow = useCallback(async (id: string) => {
+    const held = () => itemsRef.current?.find(i => i.id === id)
+    const was = held()
+    const began = Date.now()
+    if (!was || !isOpen(was) || pendingRef.current[id]) return
+    const readAt = Math.max(listReadAt.current, rowReadAt.current[id] ?? 0)
+    if (!dueAgain(readAt, began)) return
+    try {
+      const res = await fetch(`${API}?id=${encodeURIComponent(id)}`, {
+        cache: 'no-store',
+      })
+      const data = (await res.json()) as { item?: QueueItem }
+      if (!res.ok || !data.item) return
+      if (held() !== was || pendingRef.current[id]) return
+      const fresh = {
+        ...data.item,
+        logo: data.item.logo ?? was.logo,
+        url: data.item.url ?? was.url,
+      }
+      rowReadAt.current[id] = began
+      setItems(prev => (prev ? prev.map(i => (i === was ? fresh : i)) : prev))
+      remakeRef.current([fresh], movedEdits([was], [fresh], ownEdits.current))
+    } catch (e) {
+      // The next read of the list has it.
+      console.warn('Queue: could not read an item again as it was opened', e)
+    }
+  }, [])
+
+  // An item is up to date by the time he looks at it: its row and its
+  // record are read again as it opens (queue-fresh.ts).
+  useEffect(() => {
+    if (!selectedId) return
+    const t = setTimeout(() => {
+      againLive(selectedId)
+      void againRow(selectedId)
+    }, OPENED_MS)
+    return () => clearTimeout(t)
+  }, [selectedId, againLive, againRow])
 
   /** Something may have moved this item's record: a read of it that is on
    *  its way no longer counts (queue-record-read.ts). */
@@ -4515,6 +4618,14 @@ function QueueInbox({
   // A fresh draft starts from the edits saved on the row, so what was
   // applied (by hand or from the chat) is still there after a reload.
   const draft = (id: string): Draft => drafts[id] ?? draftOfRow(items, id)
+  /** What the item's row in the list says of its last press, if that did
+   *  not land. */
+  const failedOf = (id: string) =>
+    pending[id] || !draft(id).error
+      ? null
+      : draft(id).held
+        ? 'updated'
+        : 'failed'
   // The places other open /map items hold in their edits (dragged on their
   // map strips, not yet published or applied), by record: a suggested spot
   // keeps clear of them. Rebuilt only when one of them changes, since each
@@ -4552,6 +4663,10 @@ function QueueInbox({
       patch: Partial<Draft>,
       why: 'edit' | 'undo' | 'redo' = 'edit'
     ) => {
+      // An error that does not say it is an update's is a failure.
+      if (patch.error !== undefined && patch.held === undefined) {
+        patch = { ...patch, held: false }
+      }
       const was = draftsRef.current[id] ?? draftOfRow(itemsRef.current, id)
       // Undo and redo put back a draft exactly as it was.
       const next = (base: Draft): Draft =>
@@ -4588,6 +4703,7 @@ function QueueInbox({
         [id]: next(prev[id] ?? draftOfRow(itemsRef.current, id)),
       }))
       if (!patch.edits && patch.reply === undefined && !leftOutMoved) return
+      ownEdits.current.add(id)
       const row = itemsRef.current?.find(i => i.id === id)
       if (patch.edits) {
         const touched = (touchedKeys.current[id] ??= new Set())
@@ -4639,28 +4755,7 @@ function QueueInbox({
         })
           .then(async res => {
             if (res.ok) {
-              const replied = 'replyDraft' in body
-              if (replied) replyUnsaved.current.delete(id)
-              // This page's own edits are seen ones: a fingerprint a refusal
-              // gave it follows them, so the next press still goes
-              // (queue-suggest.ts).
-              const ack = seenPrints.current[id]
-              if (ack) {
-                const data = (await res.json().catch(() => ({}))) as {
-                  item?: QueueItem
-                }
-                const now = data.item?.print
-                if (now) {
-                  seenPrints.current[id] = {
-                    ...ack,
-                    print: {
-                      ...ack.print,
-                      edits: now.edits,
-                      ...(replied ? { reply: now.reply } : {}),
-                    },
-                  }
-                }
-              }
+              if ('replyDraft' in body) replyUnsaved.current.delete(id)
               setDrafts(prev =>
                 prev[id]?.error?.startsWith('The edits were not saved')
                   ? { ...prev, [id]: { ...prev[id], error: null } }
@@ -5191,7 +5286,13 @@ function QueueInbox({
         // Refused for a reason a retry can't change (it is decided, or
         // changed since): the list is read again.
         const stale = status === 403 || status === 409 || status === 412
-        setDraft(item.id, { busy: false, error: message })
+        // 412: updated in the moments before the press, as in act.
+        const moved = status === 412
+        setDraft(item.id, {
+          busy: false,
+          error: moved ? `Not suggested: ${message}` : message,
+          held: moved,
+        })
         // 412: the record too, with the table's field list read anew.
         if (status === 412) {
           freshTargets.current.add(item.id)
@@ -5203,7 +5304,9 @@ function QueueInbox({
           no: false,
           suggested: true,
           state: 'failed',
-          text: `${suggestLabel('suggest', word)} failed · ${message}`,
+          text: moved
+            ? `Not suggested · ${message}`
+            : `${suggestLabel('suggest', word)} failed · ${message}`,
           sub: 'Nothing was suggested',
           retry: stale ? undefined : { action: did, extra },
         })
@@ -6328,8 +6431,7 @@ function QueueInbox({
       }
       // Deciding an item someone suggested a decision on confirms or
       // overrides it: the site checks the suggestion is the one this page
-      // shows, on the item as it was then or as this page last read it
-      // after a refusal (queue-suggest.ts).
+      // shows (queue-suggest.ts).
       const suggestion = decision ? openSuggestion(item.forBryce) : null
       // A word for whoever suggested it, typed on their card: it goes back
       // to them with the decision (queue-suggest.ts, Decided).
@@ -6337,12 +6439,7 @@ function QueueInbox({
         decision && isWaiting(item.forBryce)
           ? (opts.draft ?? draftsRef.current[item.id])?.note.trim() || null
           : null
-      const seenPrint =
-        suggestion && seenPrints.current[item.id]?.at === suggestion.at
-          ? seenPrints.current[item.id].print
-          : null
       let status = 0
-      let recheck: { at?: string; print?: Print } | null = null
       try {
         const res = await fetch(API, {
           method: 'POST',
@@ -6354,7 +6451,6 @@ function QueueInbox({
             ...publicWording,
             ...extra,
             ...(suggestion ? { suggested: suggestion.at } : {}),
-            ...(seenPrint ? { suggestedPrint: seenPrint } : {}),
             ...(toThem ? { note: toThem } : {}),
             // A change or a rule: the changes or edits this page showed
             // (queue-shown.ts). The site refuses the decision when the
@@ -6367,10 +6463,8 @@ function QueueInbox({
           item?: QueueItem
           error?: string
           notPutBack?: string[]
-          recheck?: { at?: string; print?: Print }
         }
         if (!res.ok || !data.item) {
-          recheck = data.recheck ?? null
           throw new Error(data.error ?? `HTTP ${res.status}`)
         }
         // A read of the list that began before this landed would show the
@@ -6400,7 +6494,6 @@ function QueueInbox({
           delete next[item.id]
           return next
         })
-        delete seenPrints.current[item.id]
         replyUnsaved.current.delete(item.id)
         // A form item with nobody to reply to: its email in Gmail is read
         // once he has dealt with the item in any way, and unread again
@@ -6557,37 +6650,33 @@ function QueueInbox({
         // read again first and the item moves to Done, with its own note
         // on why.
         const closed = decision && status === 409
-        // 412: a rule's wording for the public listing policy is not what
-        // this page showed him (or it showed none). The rule is still open;
-        // the list is read again so the wording he must see is on the card,
-        // and there is no Retry, which would apply it unread.
+        // 412: what would go live was updated in the moments before he
+        // pressed (queue-shown.ts, a rule's public wording), or someone
+        // suggested a decision with edits of their own. The page shows it
+        // as it is now, says nothing went out, and offers no Retry, which
+        // would send it unread.
         const reread = decision && status === 412
-        // And so is the record: an addition's may be what changed under
-        // the page. Its next read asks for the table's field list anew.
+        const [, not] = decision
+          ? afterReplyWords(item, action, modeFor(item, mode), drafts[item.id])
+          : [null, null]
+        // The record is read again too: an addition's may be what changed.
+        // Its next read asks for the table's field list anew.
         if (reread) {
           freshTargets.current.add(item.id)
           forgetLive(item.id)
         }
         // It did not go out: its place is free again.
         if (onMap) forgetMap(item.targetRecord)
-        setDraft(item.id, { busy: false, error: closed ? null : message })
-        // Or the item changed since someone suggested a decision on it
-        // (queue-suggest.ts). The page reads it again and makes its draft
-        // again from the row, so what it shows is what the next press
-        // sends, and that press says it has seen the item as it is now.
-        if (reread && recheck?.at && recheck.print) {
-          seenPrints.current[item.id] = {
-            at: recheck.at,
-            print: recheck.print,
-          }
-        }
+        setDraft(item.id, {
+          busy: false,
+          error: closed ? null : reread ? `${not}: ${message}` : message,
+          held: reread,
+        })
         // Not on its way any more, before the list is read again: a read
         // keeps the page's own version of an item whose decision is on its
         // way, so the fresh row would not show.
         if (decision) forget()
-        if (closed || reread) {
-          await load(recheck ? { remake: [item.id] } : {})
-        }
+        if (closed || reread) await load()
         if (decision) {
           undoAfterRef.current.delete(item.id)
           setCheer(c => (c?.id === item.id ? null : c))
@@ -6598,7 +6687,9 @@ function QueueInbox({
             item,
             no: action === 'reject',
             state: 'failed',
-            text: `${action === 'reject' ? 'Reject' : action === 'delete' ? 'Delete' : action === 'later' ? 'Review again in a week' : acceptLabel(item)} failed · ${closed ? message.replace(/\s*Reload the page\.$/, '') : message}`,
+            text: reread
+              ? `${not} · ${message}`
+              : `${action === 'reject' ? 'Reject' : action === 'delete' ? 'Delete' : action === 'later' ? 'Review again in a week' : acceptLabel(item)} failed · ${closed ? message.replace(/\s*Reload the page\.$/, '') : message}`,
             sub: closed ? 'Moved to Done today' : 'Still in the list',
             retry:
               closed || reread
@@ -7909,9 +8000,7 @@ function QueueInbox({
                           }
                           working={pending[item.id] ?? null}
                           waits={item.id in replyWaits}
-                          failed={
-                            !pending[item.id] && Boolean(draft(item.id).error)
-                          }
+                          failed={failedOf(item.id)}
                           fable={fableMarks[item.id]}
                           showKind
                           search={search}
@@ -7969,10 +8058,7 @@ function QueueInbox({
                                   active={item.id === selectedId && !showDone}
                                   working={pending[item.id] ?? null}
                                   waits={item.id in replyWaits}
-                                  failed={
-                                    !pending[item.id] &&
-                                    Boolean(draft(item.id).error)
-                                  }
+                                  failed={failedOf(item.id)}
                                   fable={fableMarks[item.id]}
                                   onClick={() => pick(item)}
                                   onLogoError={() => logoDied(item)}
@@ -8023,10 +8109,7 @@ function QueueInbox({
                                         }
                                         working={pending[item.id] ?? null}
                                         waits={item.id in replyWaits}
-                                        failed={
-                                          !pending[item.id] &&
-                                          Boolean(draft(item.id).error)
-                                        }
+                                        failed={failedOf(item.id)}
                                         fable={fableMarks[item.id]}
                                         // Grouped by page (or rulebook): no page
                                         // on the row.
@@ -8054,10 +8137,7 @@ function QueueInbox({
                               }
                               working={pending[item.id] ?? null}
                               waits={item.id in replyWaits}
-                              failed={
-                                !pending[item.id] &&
-                                Boolean(draft(item.id).error)
-                              }
+                              failed={failedOf(item.id)}
                               fable={fableMarks[item.id]}
                               urgency={
                                 section === 'fable' ||
@@ -8978,8 +9058,9 @@ function Row({
   working: Decision | null
   /** That decision waits for Fable's reply on the item first. */
   waits?: boolean
-  /** The last decision on it did not land; the error is on the detail. */
-  failed: boolean
+  /** The last decision on it did not land (or was held, as the item had
+   *  just been updated); the error is on the detail. */
+  failed: 'failed' | 'updated' | null
   /** Fable is answering in its chat, or answered since it was last open. */
   fable?: FableMark | null
   /** Off under a page sub-head, which already names the page. */
@@ -9110,9 +9191,14 @@ function Row({
             </span>
           )}
           {failed && !working && (
-            <span className={`${styles.withIcon} ${styles.no}`}>
-              <Icon src={ICON.x} size={12} />
-              failed
+            <span
+              className={`${styles.withIcon} ${failed === 'failed' ? styles.no : styles.maybe}`}
+            >
+              <Icon
+                src={failed === 'failed' ? ICON.x : ICON.reopen}
+                size={12}
+              />
+              {failed}
             </span>
           )}
         </span>
@@ -12686,7 +12772,13 @@ function Detail({
         {(hasCard || !excerptBlock) && replyBlock}
 
         {(item.error || d.error || fixNow?.error) && (
-          <p className={styles.error}>
+          <p
+            className={
+              d.held && !fixNow?.error
+                ? `${styles.note} ${styles.maybe}`
+                : styles.error
+            }
+          >
             {fixNow?.error ?? d.error ?? item.error}
           </p>
         )}

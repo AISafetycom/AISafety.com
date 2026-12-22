@@ -84,13 +84,11 @@
                 edit: dismisses anyone's, e.g. on a row a bot closed)
        ask      body { question } – on any item, decided ones included
   and every other action works as with 'edit', except that edit is refused
-  while a suggestion on the item waits (theirs or anyone's). With full edit, accept,
-  reject, delete and later on an item carrying a suggestion also take
-  { suggested: <its at, as the page showed it>, suggestedPrint? } and are
-  refused with 412 when the item changed since (requireSuggestionSeen). The
-  refusal carries recheck { at, print? }: the page reads the item again
-  and sends that print back as suggestedPrint, so the next press goes
-  unless the item changed once more. The decision puts a `decided` record
+  while a suggestion on the item waits (theirs or anyone's). With full edit, accept
+  and delete on an item carrying a suggestion also take
+  { suggested: <its at, as the page showed it> } and are refused with 412
+  when the page had not shown it yet (requireSuggestionSeen): the page
+  reads the item again. The decision puts a `decided` record
   for the suggester (or asker) on For Bryce in place of what waited: what
   was decided, what the decider changed from theirs, and { note } when the
   decision sent one, a word for them; it waits at the top of their list
@@ -132,10 +130,11 @@
 
   What is applied is what the person saw (queue-shown.ts). Every Change and
   Rule item carries `shown`, a fingerprint of its proposed changes or its
-  edits as the row held them when it was read. accept, reject, delete,
-  later and suggest on such an item take { shown: <the item's, as the page
-  showed it> } and are refused with 412 when the row's fingerprint is no
-  longer that one (or none was sent): the page reads the item again. The
+  edits as the row held them when it was read. accept, delete and a
+  suggestion of either on such an item take { shown: <the item's, as the
+  page showed it> } and are refused with 412 when the row's fingerprint is
+  no longer that one (or none was sent): the page reads the item again.
+  reject and later put nothing live and go through either way. The
   fingerprint that passed is kept on the decision's History entry, where
   the Mac checks it before it writes an applied rule. Every History entry
   also carries the signed-in admin's address (`email`), which the page is
@@ -165,7 +164,6 @@ import {
 import { queueTeammates } from '@/lib/admin/users'
 import {
   CHECKER_NAME,
-  parsePrint,
   SUGGEST_DIDS,
   type SuggestDid,
 } from '@/lib/admin/queue-suggest'
@@ -259,7 +257,7 @@ async function ensureAuth(write: boolean): Promise<Response | null> {
  *  logged and answered with a plain summary, never the raw error. */
 function failure(e: unknown): Response {
   if (e instanceof QueueError) {
-    return json({ ...(e.extra ?? {}), error: e.detail }, e.status)
+    return json({ error: e.detail }, e.status)
   }
   const msg = e instanceof Error ? e.message : String(e)
   console.error('[admin-queue]', msg)
@@ -521,26 +519,28 @@ async function decide(
         400
       )
     }
-    if (DECISIONS.has(action)) {
-      requireSuggestionSeen(
-        item,
-        typeof body.suggested === 'string' ? body.suggested : null,
-        parsePrint(body.suggestedPrint)
-      )
-    }
-    // A decision on a change or a rule, or a suggestion of one, is made on
-    // the changes or edits the page showed (queue-shown.ts).
-    if (DECISIONS.has(action) || action === 'suggest') {
+    // What the page showed matters to what goes live (accept) and to what
+    // can't be undone (delete). A Reject or a week's wait puts nothing on
+    // the site and has its Undo, so it goes through whatever was updated a
+    // moment before (Bryce, 22 Dec 2026).
+    const does = action === 'suggest' ? body.did : action
+    if (does === 'accept' || does === 'delete') {
+      if (action !== 'suggest') {
+        requireSuggestionSeen(
+          item,
+          typeof body.suggested === 'string' ? body.suggested : null
+        )
+      }
+      // A change or a rule: on the changes or edits it showed
+      // (queue-shown.ts).
       requireShown(item, body.shown)
+    } else if (item.shown && body.shown !== item.shown) {
+      // Not what they saw, so not kept on the History line as if it were.
+      item.shown = null
     }
     // Publishing an addition, or suggesting it, is made on the record the
     // page showed: what goes on the site is the record as it stands.
-    if (
-      action === 'accept' ||
-      (action === 'suggest' && body.did === 'accept')
-    ) {
-      await requireRecordShown(item, body.shown)
-    }
+    if (does === 'accept') await requireRecordShown(item, body.shown)
     // With full edit, a decision on a teammate's suggestion or question may
     // carry a word for them (queue-suggest.ts, Decided).
     const note = typeof body.note === 'string' ? body.note : null

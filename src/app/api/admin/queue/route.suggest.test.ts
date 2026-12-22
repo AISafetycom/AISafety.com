@@ -80,7 +80,7 @@ vi.mock('@/lib/admin/queue', async importOriginal => {
       h.recordChecks.push(sent)
       if (h.recordMoved) {
         throw new real.QueueError(
-          'This listing’s record is not what your page showed: it changed after your page read it.',
+          'The listing was updated just before you pressed. Have another look.',
           412
         )
       }
@@ -141,10 +141,7 @@ async function post(
   )
   return {
     status: res.status,
-    body: (await res.json()) as {
-      error?: string
-      recheck?: { at: string; print?: unknown; moved?: string[] }
-    },
+    body: (await res.json()) as { error?: string },
   }
 }
 const called = () => h.calls.map(c => c.fn)
@@ -427,34 +424,20 @@ describe('with full edit', () => {
     expect(called()).toEqual([])
     expect((await post({ action: 'reject', suggested: AT })).status).toBe(200)
     expect(called()).toEqual(['rejectItem'])
-    // The item changed since: refused, nothing written, with the item's
-    // fingerprint now for the page to send back once it has read it again.
+    // A Delete can't be undone, so it waits too; a Reject or a week's wait
+    // goes, on a page that had not shown the suggestion yet as well.
     h.calls = []
-    const now = { ...PRINT, verdict: 'deadbeef' }
-    h.item = { ...h.item, print: now }
-    const changed = await post({ action: 'accept', suggested: AT })
-    expect(changed.status).toBe(412)
-    expect(changed.body.recheck).toEqual({
-      at: AT,
-      print: now,
-      moved: ['verdict'],
-    })
-    expect(called()).toEqual([])
-    // Sent back: the decision goes. A malformed one counts as none.
-    expect(
-      (await post({ action: 'accept', suggested: AT, suggestedPrint: now }))
-        .status
-    ).toBe(200)
-    expect(called()).toEqual(['acceptItem'])
-    expect(
-      (
-        await post({
-          action: 'accept',
-          suggested: AT,
-          suggestedPrint: { verdict: 'deadbeef' },
-        })
-      ).status
-    ).toBe(412)
+    expect((await post({ action: 'delete' })).status).toBe(412)
+    expect((await post({ action: 'reject' })).status).toBe(200)
+    expect((await post({ action: 'later' })).status).toBe(200)
+    expect(called()).toEqual(['rejectItem', 'laterItem'])
+    // The item was updated since: the page shows it as it is, so it goes.
+    h.calls = []
+    h.item = { ...h.item, print: { ...PRINT, verdict: 'deadbeef' } }
+    for (const action of ['accept', 'reject', 'later', 'delete']) {
+      expect((await post({ action, suggested: AT })).status).toBe(200)
+    }
+    expect(called()).toHaveLength(4)
   })
 })
 
@@ -575,13 +558,29 @@ describe('a decision on a change or a rule is made on what the page showed', () 
     ])
   })
 
-  it('is refused, with nothing written, when the row changed after the page read it', async () => {
-    for (const action of ['accept', 'reject', 'later', 'delete']) {
+  it('is refused, with nothing written, when the row changed just before an Apply or a Delete', async () => {
+    for (const action of ['accept', 'delete']) {
       const r = await post({ action, shown: 'cd'.repeat(32) })
       expect(r.status).toBe(412)
-      expect(r.body.error).toContain('not what your page showed')
+      expect(r.body.error).toBe(
+        'The changes were updated just before you pressed. Have another look.'
+      )
     }
     expect(called()).toEqual([])
+  })
+
+  it('lets a Reject or a week’s wait through, which put nothing live', async () => {
+    for (const action of ['reject', 'later']) {
+      h.item = changeItem()
+      const r = await post({ action, shown: 'cd'.repeat(32) })
+      expect(r.status).toBe(200)
+      // What they never saw is not noted as what they decided on.
+      expect(h.item).toMatchObject({ shown: null })
+    }
+    expect(called()).toEqual(['rejectItem', 'laterItem'])
+    h.item = changeItem()
+    await post({ action: 'reject', shown: SHOWN })
+    expect(h.item).toMatchObject({ shown: SHOWN })
   })
 
   it('is refused when the page says nothing of what it showed', async () => {
@@ -641,7 +640,7 @@ describe('an addition is published on the record the page showed', () => {
     h.recordMoved = true
     const r = await post({ action: 'accept', shown: SHOWN })
     expect(r.status).toBe(412)
-    expect(r.body.error).toContain('not what your page showed')
+    expect(r.body.error).toContain('updated just before you pressed')
     expect(called()).toEqual([])
   })
 
