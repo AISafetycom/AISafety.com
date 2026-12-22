@@ -10175,14 +10175,9 @@ function ForBryceCard({
           </span>
         </h3>
         {fb.reason && <p className={styles.quote}>{fb.reason}</p>}
-        {fb.did === 'reject' && fb.rejectReply && (
-          <>
-            <p className={styles.note}>With this decline text</p>
-            <p className={`${styles.quote} ${styles.forBryceText}`}>
-              {fb.rejectReply}
-            </p>
-          </>
-        )}
+        {/* A Reject's decline text is not repeated here: it is under "Reply
+            if you reject" below, where it can be edited (Bryce, 22 Dec
+            2026: "No need to put the decline text in this box"). */}
         {fb.edited.length > 0 && (
           <p className={styles.note}>
             {who} edited {nameList(fb.edited)}
