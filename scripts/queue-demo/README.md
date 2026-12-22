@@ -144,6 +144,14 @@ with the "Mac" dot at the top right.
    row as data: links; the live site stores them on Blob under
    `queue/notes/`.
 
+   Words kept: type half an answer, open another item and come back, or
+   reload. It is still in the box, until it is sent.
+
+   Dictation, with `--mac-chat` only: every big text box has a mic in its
+   corner (⌘D with the cursor in the box). The stand-in for the Mac hears
+   nothing: any sound gives the words of a made-up sentence, more of them
+   the longer it goes on.
+
 7. Start again from the seed at any time by deleting
    `.admin-dev/queue-demo.json` (the next request writes a fresh one), or by
    running `start.sh` with `--reset`. The server's log names every write

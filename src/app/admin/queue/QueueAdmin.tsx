@@ -241,6 +241,10 @@ import Chat, {
 } from './Chat'
 import { parseInline } from '@/lib/admin/queue-markdown'
 import RejectReason, { type RejectReasonControl } from './RejectReason'
+import DictatedBox from './DictatedBox'
+import { DictateProvider } from './useBoxDictation'
+import { keepWords, keptWords, useKeptWords } from './keptWords'
+import { boxKey, decisionNoteKey } from '@/lib/admin/queue-kept-words'
 import FieldPicker from './FieldPicker'
 import { usePhone, usePhonePane } from './phone'
 import FieldFlags, { type PictureHeld } from './FieldFlags'
@@ -768,15 +772,6 @@ function verdictRank(v: QueueItem['verdict']): number {
   }
 }
 
-/** Enter finishes a text box the way clicking away does: the words are kept
- *  and the box closes. Shift+Enter starts a new line, as in the chat box
- *  (Bryce, 27 Oct 2026: "make ENTER save the field, no CMD necessary";
- *  Cmd+Enter, the 17 Sept 2026 key, still works). Enter that confirms an
- *  accented letter or a word being composed is left to the keyboard. */
-function isDoneKey(e: React.KeyboardEvent): boolean {
-  return e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing
-}
-
 /** A text box also loses focus when the whole page does: a switch to
  *  another browser tab or app. That is not clicking away, so the box stays
  *  open with what was typed (Bryce, 10 Dec 2026: "When I am editing a field
@@ -786,15 +781,6 @@ function isDoneKey(e: React.KeyboardEvent): boolean {
  *  elsewhere, or the box's own blur() after Enter, it no longer is. */
 function leftThePage(e: React.FocusEvent): boolean {
   return document.activeElement === e.currentTarget
-}
-
-/** Sizes a text box to what is typed in it, on open and on every keystroke,
- *  so a long description is never hidden behind a scrollbar. */
-function fitToText(el: HTMLTextAreaElement | null) {
-  if (!el) return
-  el.style.height = 'auto'
-  // scrollHeight leaves out the border; offset - client is exactly that.
-  el.style.height = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`
 }
 
 /** A Change row's title is written as "Record name: what was found"; the
@@ -1498,7 +1484,16 @@ function draftOfRow(items: QueueItem[] | null | undefined, id: string): Draft {
   // wording.
   const reject = rejectSeed(item.forBryce, item.rejectChips)
   const internal = publicSeed(item.forBryce)
-  if (!item.edits && !item.leftOut && !reject && internal === null && !at) {
+  // A note typed before a reload and not sent yet (keptWords.ts).
+  const note = keptWords(decisionNoteKey(id))
+  if (
+    !item.edits &&
+    !item.leftOut &&
+    !reject &&
+    internal === null &&
+    !at &&
+    !note
+  ) {
     return FRESH
   }
   return {
@@ -1507,6 +1502,7 @@ function draftOfRow(items: QueueItem[] | null | undefined, id: string): Draft {
     leftOut: item.leftOut ?? [],
     ...(reject ?? {}),
     ...(internal !== null ? { keepInternal: internal } : {}),
+    note,
     seed: at,
   }
 }
@@ -4688,6 +4684,7 @@ function QueueInbox({
       // Fable's edits off the row (17 Nov 2026: they stayed on the page and
       // a reload lost them).
       draftsRef.current = { ...draftsRef.current, [id]: merged }
+      if (patch.note !== undefined) keepWords(decisionNoteKey(id), merged.note)
       const leftOutMoved = !sameList(merged.leftOut, was.leftOut)
       const changed =
         (patch.edits !== undefined && !sameEdits(patch.edits, was.edits)) ||
@@ -5268,6 +5265,8 @@ function QueueInbox({
         setItems(prev =>
           prev ? prev.map(x => (x.id === updated.id ? updated : x)) : prev
         )
+        // The note went with it.
+        keepWords(decisionNoteKey(item.id), '')
         setDrafts(prev => {
           const rest = { ...prev }
           delete rest[item.id]
@@ -5415,6 +5414,23 @@ function QueueInbox({
     [forBryceAct, setDraft, ordered.walk, fableFirst, reveal]
   )
 
+  /** An answer or a note that did not go, once its item is no longer on
+   *  show: the card's own error line is not there to say so. What was
+   *  written waits in the box (keptWords.ts), behind the toast's Open. */
+  const sayNotSent = useCallback(
+    (item: QueueItem, what: string, error: string) => {
+      if (selectedIdRef.current === item.id) return
+      setToast({
+        item,
+        no: false,
+        state: 'failed',
+        text: `${what} · ${error}`,
+        sub: 'What you wrote is still in its box',
+      })
+    },
+    []
+  )
+
   /** Hand an item nobody has suggested on to a teammate with a note, from
    *  the card's note box (Note for Rob, Z; queue-suggest.ts, handedNote;
    *  Bryce, 14 Dec 2026). Once it lands the page moves on, as after a send
@@ -5428,7 +5444,16 @@ function QueueInbox({
     ): Promise<string | null> => {
       const to = typeof extra.to === 'string' ? extra.to : ''
       const error = await forBryceAct(item, 'note', extra)
-      if (error) return error
+      if (error) {
+        sayNotSent(
+          item,
+          extra.keep === true
+            ? 'Note not saved'
+            : `Note for ${firstName(to)} not sent`,
+          error
+        )
+        return error
+      }
       // Kept here: the item stays, with the note on it.
       if (extra.keep === true) return null
       setToast({
@@ -5453,7 +5478,7 @@ function QueueInbox({
       if (next) reveal(next)
       return null
     },
-    [forBryceAct, ordered.walk, fableFirst, reveal]
+    [forBryceAct, sayNotSent, ordered.walk, fableFirst, reveal]
   )
 
   /** Answer a teammate's question from its card. Once the answer lands the
@@ -5469,7 +5494,10 @@ function QueueInbox({
     ): Promise<string | null> => {
       const who = firstName(item.forBryce?.by)
       const error = await forBryceAct(item, 'answer', extra)
-      if (error) return error
+      if (error) {
+        sayNotSent(item, `Answer to ${who} not sent`, error)
+        return error
+      }
       setToast({
         item,
         no: false,
@@ -5491,7 +5519,7 @@ function QueueInbox({
       if (next) reveal(next)
       return null
     },
-    [forBryceAct, ordered.walk, fableFirst, reveal]
+    [forBryceAct, sayNotSent, ordered.walk, fableFirst, reveal]
   )
 
   // The rule's public wording as he retyped it, on its way to the row: Apply
@@ -6495,6 +6523,7 @@ function QueueInbox({
         setItems(prev =>
           prev ? prev.map(i => (i.id === updated.id ? updated : i)) : prev
         )
+        if (decision) keepWords(decisionNoteKey(item.id), '')
         setDrafts(prev => {
           const next = { ...prev }
           delete next[item.id]
@@ -8298,7 +8327,14 @@ function QueueInbox({
                 onSendBack={
                   canEdit &&
                   sendBackTarget(selected, modeFor(selected, mode), me)
-                    ? () => void sendBack(selected, draft(selected.id).note)
+                    ? () =>
+                        // The note as it is now: dictated words may have
+                        // just gone in.
+                        void sendBack(
+                          selected,
+                          (draftsRef.current[selected.id] ?? draft(selected.id))
+                            .note
+                        )
                     : null
                 }
                 noteTick={noteTick}
@@ -8518,40 +8554,45 @@ function QueueInbox({
       )}
 
       {popUp && (
-        <RulePopUp
+        <DictateProvider
           // not the bare row id: the toast beside it is keyed by that
           key={`pop-${popUp.id}`}
-          item={popUp}
-          draft={draft(popUp.id)}
-          rejecting={popRejecting === popUp.id}
-          lift={toastHeight ? toastHeight + 12 : 0}
-          onRejecting={on => setPopRejecting(on ? popUp.id : null)}
-          onInternal={keepInternal => setDraft(popUp.id, { keepInternal })}
-          publicEdit={
-            canEdit
-              ? publicEditOf(
-                  draft(popUp.id),
-                  patch => setDraft(popUp.id, patch),
-                  text => savePublic(popUp, text)
-                )
-              : null
-          }
-          wordingEdit={
-            canEdit
-              ? wordingEditOf(
-                  draft(popUp.id),
-                  patch => setDraft(popUp.id, patch),
-                  (index, text) => saveRule(popUp, index, text)
-                )
-              : null
-          }
-          onApply={() => void act(popUp, 'accept', {}, { inPlace: true })}
-          onReject={reason =>
-            void act(popUp, 'reject', { reason }, { inPlace: true })
-          }
-          onOpen={() => openPop(popUp)}
-          onClose={() => closePop(popUp.id)}
-        />
+          agent={canEdit && agentChat && agentDictate ? agent : null}
+          itemId={popUp.id}
+        >
+          <RulePopUp
+            item={popUp}
+            draft={draft(popUp.id)}
+            rejecting={popRejecting === popUp.id}
+            lift={toastHeight ? toastHeight + 12 : 0}
+            onRejecting={on => setPopRejecting(on ? popUp.id : null)}
+            onInternal={keepInternal => setDraft(popUp.id, { keepInternal })}
+            publicEdit={
+              canEdit
+                ? publicEditOf(
+                    draft(popUp.id),
+                    patch => setDraft(popUp.id, patch),
+                    text => savePublic(popUp, text)
+                  )
+                : null
+            }
+            wordingEdit={
+              canEdit
+                ? wordingEditOf(
+                    draft(popUp.id),
+                    patch => setDraft(popUp.id, patch),
+                    (index, text) => saveRule(popUp, index, text)
+                  )
+                : null
+            }
+            onApply={() => void act(popUp, 'accept', {}, { inPlace: true })}
+            onReject={reason =>
+              void act(popUp, 'reject', { reason }, { inPlace: true })
+            }
+            onOpen={() => openPop(popUp)}
+            onClose={() => closePop(popUp.id)}
+          />
+        </DictateProvider>
       )}
 
       {helpShown && (
@@ -9710,30 +9751,34 @@ interface PastedPicture {
   url: string
 }
 let nextPastedId = 1
+// The ones in each box, while the page stays open: a browser keeps no
+// pictures past a reload as it does words (keptWords.ts), but a look at
+// another item loses none.
+const keptPictures = new Map<string, PastedPicture[]>()
 
 /** The screenshots waiting in a note box (Bryce, 15 Dec 2026: "I'd also
  *  like to be able to paste screenshots. And Rob should be able to as
  *  well"): each shrunk as Change a listing's are (picture-shrink.ts), at
- *  most NOTE_PICTURE_LIMITS.count, sent as base64 with the words. */
-function usePastedPictures() {
-  const [pictures, setPictures] = useState<PastedPicture[]>([])
+ *  most NOTE_PICTURE_LIMITS.count, sent as base64 with the words. They
+ *  wait under `key` when the box closes. */
+function usePastedPictures(key: string) {
+  const [pictures, setPictures] = useState(() => keptPictures.get(key) ?? [])
   const [error, setError] = useState<string | null>(null)
-  const held = useRef<PastedPicture[]>([])
-  useEffect(() => {
-    held.current = pictures
-  }, [pictures])
-  // The thumbnails' links go with the box.
-  useEffect(
-    () => () => {
-      for (const p of held.current) URL.revokeObjectURL(p.url)
-    },
-    []
-  )
+  const held = () => keptPictures.get(key) ?? []
+  const hold = (next: PastedPicture[]) => {
+    // The thumbnails' links go with the pictures.
+    for (const p of held()) {
+      if (!next.includes(p)) URL.revokeObjectURL(p.url)
+    }
+    if (next.length) keptPictures.set(key, next)
+    else keptPictures.delete(key)
+    setPictures(next)
+  }
   const add = async (files: File[]) => {
     const images = files.filter(f => f.type.startsWith('image/'))
     if (!images.length) return
     setError(null)
-    const room = NOTE_PICTURE_LIMITS.count - held.current.length
+    const room = NOTE_PICTURE_LIMITS.count - held().length
     if (images.length > room) {
       setError(
         `At most ${NOTE_PICTURE_LIMITS.count} screenshots go with one note.`
@@ -9758,31 +9803,26 @@ function usePastedPictures() {
       }
     }
     if (!added.length) return
-    setPictures(prev => {
-      const next = [...prev, ...added]
-      for (const p of next.slice(NOTE_PICTURE_LIMITS.count)) {
-        URL.revokeObjectURL(p.url)
-      }
-      return next.slice(0, NOTE_PICTURE_LIMITS.count)
-    })
+    const next = [...held(), ...added]
+    for (const p of next.slice(NOTE_PICTURE_LIMITS.count)) {
+      URL.revokeObjectURL(p.url)
+    }
+    hold(next.slice(0, NOTE_PICTURE_LIMITS.count))
   }
   const remove = (id: number) => {
     setError(null)
-    const gone = held.current.find(p => p.id === id)
-    if (gone) URL.revokeObjectURL(gone.url)
-    setPictures(prev => prev.filter(p => p.id !== id))
+    hold(held().filter(p => p.id !== id))
   }
   const clear = () => {
-    for (const p of held.current) URL.revokeObjectURL(p.url)
-    setPictures([])
+    hold([])
     setError(null)
   }
   /** What goes with the action: nothing when there are none. */
   const payload = async (): Promise<Record<string, unknown>> =>
-    held.current.length
+    held().length
       ? {
           pictures: await Promise.all(
-            held.current.map(async p => ({ data: await base64Of(p.blob) }))
+            held().map(async p => ({ data: await base64Of(p.blob) }))
           ),
         }
       : {}
@@ -9832,7 +9872,10 @@ function ForBryceCard({
   const mode = useContext(ModeContext)
   const me = useContext(MeContext)
   const teammates = useContext(TeamContext)
-  const [text, setText] = useState('')
+  // What is written in the box and not sent yet: still there after a look at
+  // another item, or a reload (Bryce, 22 Dec 2026).
+  const wordsKey = boxKey(item.id)
+  const [text, setText] = useKeptWords(wordsKey)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   // Note for Rob: who it goes to, when there is more than one to pick from.
@@ -9842,7 +9885,7 @@ function ForBryceCard({
   // Ask Fable to carry on was pressed: the chat has it from here.
   const [askedFable, setAskedFable] = useState(false)
   // Screenshots pasted into the box, sent with what is written.
-  const pasted = usePastedPictures()
+  const pasted = usePastedPictures(wordsKey)
   const pickRef = useRef<HTMLInputElement>(null)
   const answerRef = useRef<HTMLTextAreaElement>(null)
   const seenTick = useRef(focusTick)
@@ -9865,7 +9908,9 @@ function ForBryceCard({
   const fb = item.forBryce ?? null
   const send = async (
     action: ForBryceAction,
-    extra: Record<string, unknown> = {}
+    extra: Record<string, unknown> = {},
+    /** The words in it. */
+    words?: string
   ) => {
     setBusy(true)
     setError(null)
@@ -9886,84 +9931,82 @@ function ForBryceCard({
       setError(failed)
       return
     }
-    setText('')
-    pasted.clear()
+    // Sent, so nothing waits in the box any more, unless something else was
+    // written meanwhile. Taking a suggestion back sends none of it.
+    if (words !== undefined && keptWords(wordsKey) === words) {
+      setText('')
+      pasted.clear()
+    }
     onAsking(false)
   }
   const noteTo = noteTarget(item, mode, teammates)
   const noteFor = noteTo ? (to && teammates.includes(to) ? to : noteTo) : null
   // What each box sends: the question, the answer, or the note and who it
   // is for.
-  const payload = (action: 'ask' | 'answer' | 'note') =>
-    action === 'ask'
-      ? { question: text }
-      : action === 'answer'
-        ? { answer: text }
-        : { note: text, to: noteFor }
+  const sendWords = (action: 'ask' | 'answer' | 'note', words: string) => {
+    if (busy || !words.trim()) return
+    void send(
+      action,
+      action === 'ask'
+        ? { question: words }
+        : action === 'answer'
+          ? { answer: words }
+          : { note: words, to: noteFor },
+      words
+    )
+  }
   const box = (
     label: string,
     button: string,
     action: 'ask' | 'answer' | 'note'
   ) => (
     <>
-      <div className={styles.noteBox}>
-        <textarea
-          // Grows with what is typed, as the reply boxes do (Bryce, 11 Dec
-          // 2026: "make boxes like this expand automatically while typing").
-          ref={el => {
-            if (action === 'answer') answerRef.current = el
-            fitToText(el)
-          }}
-          className={styles.input}
-          rows={3}
-          value={text}
-          disabled={busy}
-          aria-label={label}
-          placeholder={label}
-          autoFocus={action !== 'answer'}
-          onChange={e => setText(e.target.value)}
-          // A screenshot on the clipboard, or a picture dropped on the box,
-          // goes with the words (usePastedPictures).
-          onPaste={e => {
-            const files = Array.from(e.clipboardData?.files ?? [])
-            if (!files.some(f => f.type.startsWith('image/'))) return
-            e.preventDefault()
-            void pasted.add(files)
-          }}
-          onDragOver={e => {
-            if (e.dataTransfer.types.includes('Files')) e.preventDefault()
-          }}
-          onDrop={e => {
-            const files = Array.from(e.dataTransfer.files)
-            if (!files.length) return
-            e.preventDefault()
-            void pasted.add(files)
-          }}
-          onKeyDown={e => {
-            // Cmd+Enter sends, as in the chat box's long replies.
-            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && text.trim()) {
-              e.preventDefault()
-              void send(action, payload(action))
+      <DictatedBox
+        boxRef={action === 'answer' ? answerRef : undefined}
+        rows={3}
+        value={text}
+        disabled={busy}
+        aria-label={label}
+        placeholder={label}
+        autoFocus={action !== 'answer'}
+        onText={setText}
+        onSubmit={words => sendWords(action, words)}
+        does={action === 'answer' ? 'answers' : 'sends'}
+        // A screenshot on the clipboard, or a picture dropped on the box,
+        // goes with the words (usePastedPictures).
+        onPaste={e => {
+          const files = Array.from(e.clipboardData?.files ?? [])
+          if (!files.some(f => f.type.startsWith('image/'))) return
+          e.preventDefault()
+          void pasted.add(files)
+        }}
+        onDragOver={e => {
+          if (e.dataTransfer.types.includes('Files')) e.preventDefault()
+        }}
+        onDrop={e => {
+          const files = Array.from(e.dataTransfer.files)
+          if (!files.length) return
+          e.preventDefault()
+          void pasted.add(files)
+        }}
+        onCancel={action === 'answer' ? undefined : () => onAsking(false)}
+        // In the box's corner, as in the chat box: the buttons below stay
+        // on one line.
+        corner={
+          <button
+            type="button"
+            className={styles.chatAttach}
+            disabled={
+              busy || pasted.pictures.length >= NOTE_PICTURE_LIMITS.count
             }
-            if (e.key === 'Escape' && action !== 'answer') {
-              e.stopPropagation()
-              onAsking(false)
-            }
-          }}
-        />
-        {/* In the box's corner, as in the chat box: the buttons below stay
-            on one line. */}
-        <button
-          type="button"
-          className={styles.chatAttach}
-          disabled={busy || pasted.pictures.length >= NOTE_PICTURE_LIMITS.count}
-          aria-label="Add a screenshot"
-          title="Add a screenshot – or paste or drop one in the box"
-          onClick={() => pickRef.current?.click()}
-        >
-          <Icon src="/images/icons/paperclip.svg" size={16} />
-        </button>
-      </div>
+            aria-label="Add a screenshot"
+            title="Add a screenshot – or paste or drop one in the box"
+            onClick={() => pickRef.current?.click()}
+          >
+            <Icon src="/images/icons/paperclip.svg" size={16} />
+          </button>
+        }
+      />
       {pasted.pictures.length > 0 && (
         <div className={styles.chatFiles}>
           {pasted.pictures.map((p, i) => (
@@ -10002,7 +10045,7 @@ function ForBryceCard({
         <button
           className={`${styles.button} ${styles.primary}`}
           disabled={busy || !text.trim()}
-          onClick={() => void send(action, payload(action))}
+          onClick={() => sendWords(action, text)}
         >
           {busy && !keeping ? 'Sending…' : button}
         </button>
@@ -10017,7 +10060,7 @@ function ForBryceCard({
             title="Saves the note on the item and leaves it where it is"
             onClick={() => {
               setKeeping(true)
-              void send('note', { note: text, keep: true }).finally(() =>
+              void send('note', { note: text, keep: true }, text).finally(() =>
                 setKeeping(false)
               )
             }}
@@ -10231,14 +10274,10 @@ function ForBryceCard({
           // (Bryce, 9 Dec 2026: "I should be able to write a note to him,
           // because he needs to learn from my decisions").
           <>
-            <textarea
-              // Grows with the note, on every render, so a note kept from
-              // before shows whole too (Bryce, 11 Dec 2026).
-              ref={el => {
-                noteRef.current = el
-                fitToText(el)
-              }}
-              className={`${styles.input} ${styles.noteForThem}`}
+            <DictatedBox
+              boxRef={noteRef}
+              wrapClass={styles.noteForThemBox}
+              className={styles.noteForThem}
               rows={2}
               value={note}
               aria-label={`A note for ${who}`}
@@ -10247,30 +10286,21 @@ function ForBryceCard({
                   ? `What should ${who} change?`
                   : `A note for ${who} (optional)`
               }
-              onChange={e => {
-                onNote(e.target.value)
-                if (e.target.value.trim()) setQuietTick(noteTick)
+              onText={words => {
+                onNote(words)
+                if (words.trim()) setQuietTick(noteTick)
               }}
-              onKeyDown={e => {
-                // Esc leaves the box with the note kept, so the decision
-                // keys work again.
-                if (e.key === 'Escape') {
-                  e.stopPropagation()
-                  e.currentTarget.blur()
-                }
-                // Cmd+Enter sends it back with the note, as in the
-                // question boxes.
-                if (
-                  e.key === 'Enter' &&
-                  (e.metaKey || e.ctrlKey) &&
-                  onSendBack &&
-                  note.trim()
-                ) {
-                  e.preventDefault()
-                  e.currentTarget.blur()
-                  onSendBack()
-                }
+              // Esc leaves the box with the note kept, so the decision keys
+              // work again.
+              onCancel={() => noteRef.current?.blur()}
+              // Cmd+Enter sends it back with the note, as in the question
+              // boxes.
+              onSubmit={words => {
+                if (!onSendBack || !words.trim()) return
+                noteRef.current?.blur()
+                onSendBack()
               }}
+              does="sends it back"
             />
             {needNote && !note.trim() && (
               <p className={`${styles.note} ${styles.no}`}>
@@ -10726,7 +10756,20 @@ function DecidedChanges({
   )
 }
 
-function Detail({
+/** The item on show, its text boxes with a mic while the Mac can turn speech
+ *  into text (DictatedBox.tsx). */
+function Detail(props: React.ComponentProps<typeof ItemDetail>) {
+  return (
+    <DictateProvider
+      agent={props.chatDictate ? props.chatAgent : null}
+      itemId={props.item.id}
+    >
+      <ItemDetail {...props} />
+    </DictateProvider>
+  )
+}
+
+function ItemDetail({
   item,
   live,
   onImage,
@@ -11589,25 +11632,14 @@ function Detail({
         // different buttons?").
         <CopyBox text={declineText} />
       ) : d.editingDecline ? (
-        <textarea
-          ref={fitToText}
-          onInput={e => fitToText(e.currentTarget)}
-          className={`${styles.input} ${styles.replyInput}`}
+        <DictatedBox
+          key={item.id}
+          className={styles.replyInput}
           rows={Math.min(14, Math.max(4, declineText.split('\n').length + 1))}
           autoFocus
           defaultValue={declineText}
-          onKeyDown={e => {
-            if (e.key === 'Escape') {
-              e.preventDefault()
-              setD({ editingDecline: false })
-            } else if (isDoneKey(e)) {
-              e.preventDefault()
-              e.currentTarget.blur()
-            }
-          }}
-          onBlur={e => {
-            if (leftThePage(e)) return
-            const text = e.target.value
+          onCancel={() => setD({ editingDecline: false })}
+          onLeave={text =>
             setD({
               editingDecline: false,
               decline:
@@ -11615,7 +11647,7 @@ function Detail({
                   ? null
                   : text,
             })
-          }}
+          }
         />
       ) : (
         <ReplyDraft
@@ -11666,30 +11698,17 @@ function Detail({
           // chat can rewrite it, though.
           <CopyBox text={d.reply ?? item.replyDraft} />
         ) : d.editingReply ? (
-          <textarea
-            ref={fitToText}
-            onInput={e => fitToText(e.currentTarget)}
-            className={`${styles.input} ${styles.replyInput}`}
+          <DictatedBox
+            key={item.id}
+            className={styles.replyInput}
             rows={Math.min(
               14,
               Math.max(4, item.replyDraft.split('\n').length + 1)
             )}
             autoFocus
             defaultValue={d.reply ?? item.replyDraft}
-            onKeyDown={e => {
-              if (e.key === 'Escape') {
-                e.preventDefault()
-                setD({ editingReply: false })
-              } else if (isDoneKey(e)) {
-                e.preventDefault()
-                e.currentTarget.blur()
-              }
-            }}
-            onBlur={e => {
-              if (!leftThePage(e)) {
-                setD({ editingReply: false, reply: e.target.value })
-              }
-            }}
+            onCancel={() => setD({ editingReply: false })}
+            onLeave={text => setD({ editingReply: false, reply: text })}
           />
         ) : (
           <ReplyDraft
@@ -13321,8 +13340,6 @@ function Detail({
                 onChange={other => setD({ other, chip: null })}
                 chips={item.rejectChips}
                 busy={d.busy}
-                agent={chatDictate ? chatAgent : null}
-                itemId={item.id}
                 onPick={chip => {
                   setD({ chip })
                   rejectWith(chip)
@@ -14756,26 +14773,13 @@ function FieldEditor({
   }
   return (
     <>
-      <textarea
-        ref={fitToText}
-        onInput={e => {
-          fitToText(e.currentTarget)
-          setTyped(e.currentTarget.value)
-        }}
-        className={styles.input}
+      <DictatedBox
         rows={value.length > 120 ? 5 : 2}
         autoFocus
         defaultValue={value}
-        onKeyDown={e => {
-          esc(e)
-          if (isDoneKey(e)) {
-            e.preventDefault()
-            save(e.currentTarget.value)
-          }
-        }}
-        onBlur={e => {
-          if (!leftThePage(e)) save(e.target.value)
-        }}
+        onText={setTyped}
+        onCancel={cancel}
+        onLeave={save}
       />
       {cap !== undefined && <Counted text={typed} cap={cap} />}
     </>
@@ -15452,9 +15456,6 @@ function Wording({
   edit: WordingEdit | null
   disabled: boolean
 }) {
-  // Esc puts the saved words back: the blur that follows must not save
-  // what was typed.
-  const cancelled = useRef(false)
   const box = ruleEdit ? editBoxText(ruleEdit) : null
   const mine = edit?.text?.index === index ? edit.text.text : null
   const saving = mine !== null && edit?.editing !== index
@@ -15465,35 +15466,14 @@ function Wording({
   return (
     <>
       {edit && edit.editing === index && canType ? (
-        <textarea
-          ref={fitToText}
-          onInput={e => fitToText(e.currentTarget)}
-          className={`${styles.input} ${styles.publicInput}`}
+        <DictatedBox
+          className={styles.publicInput}
           aria-label="The rule’s exact wording"
           rows={(mine ?? box ?? '').split('\n').length}
           autoFocus
           defaultValue={mine ?? box ?? ''}
-          onKeyDown={e => {
-            if (e.key === 'Escape') {
-              // Not the page's Esc, which would blur the box (a save) or
-              // close the pop-up.
-              e.preventDefault()
-              e.stopPropagation()
-              cancelled.current = true
-              edit.onCancel()
-            } else if (isDoneKey(e)) {
-              e.preventDefault()
-              e.currentTarget.blur()
-            }
-          }}
-          onFocus={() => {
-            cancelled.current = false
-          }}
-          onBlur={e => {
-            if (!cancelled.current && !leftThePage(e)) {
-              edit.onSave(index, e.target.value)
-            }
-          }}
+          onCancel={edit.onCancel}
+          onLeave={text => edit.onSave(index, text)}
         />
       ) : canType &&
         !disabled &&
@@ -15857,9 +15837,6 @@ function PublicWording({
   disabled: boolean
   edit: PublicEdit | null
 }) {
-  // Esc puts the saved words back: the blur that follows must not save
-  // what was typed.
-  const cancelled = useRef(false)
   const saving = Boolean(edit && edit.text !== null && !edit.editing)
   const shown = saving && edit?.text != null ? edit.text : wording.wording
   // A rule that changes the page in several places, or only takes words
@@ -15874,35 +15851,14 @@ function PublicWording({
         {saving && <em className={styles.edited}>saving</em>}
       </h3>
       {edit?.editing && canType ? (
-        <textarea
-          ref={fitToText}
-          onInput={e => fitToText(e.currentTarget)}
-          className={`${styles.input} ${styles.publicInput}`}
+        <DictatedBox
+          className={styles.publicInput}
           aria-label="Wording for the public listing policy"
           rows={(edit.text ?? wording.text ?? '').split('\n').length}
           autoFocus
           defaultValue={edit.text ?? wording.text ?? ''}
-          onKeyDown={e => {
-            if (e.key === 'Escape') {
-              // Not the page's Esc, which would blur the box (a save) or
-              // close the pop-up.
-              e.preventDefault()
-              e.stopPropagation()
-              cancelled.current = true
-              edit.onCancel()
-            } else if (isDoneKey(e)) {
-              e.preventDefault()
-              e.currentTarget.blur()
-            }
-          }}
-          onFocus={() => {
-            cancelled.current = false
-          }}
-          onBlur={e => {
-            if (!cancelled.current && !leftThePage(e)) {
-              edit.onSave(e.target.value)
-            }
-          }}
+          onCancel={edit.onCancel}
+          onLeave={edit.onSave}
         />
       ) : canType && !disabled && !saving ? (
         <blockquote
