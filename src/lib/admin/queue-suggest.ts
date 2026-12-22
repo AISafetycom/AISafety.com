@@ -88,6 +88,12 @@
   Bryce" with no Got it, taking the question back puts the send-back in
   its place again, and the suggestion that ends it keeps the note.
 
+  Got it on an answer clears the field, and so does taking back a
+  suggestion, so the next suggestion or question starts with none of this
+  on it. The card then reads what was said from the item's History
+  (exchangeIn, queue-history.ts; Bryce, 22 Dec 2026, on an answer of his
+  that Rob had read before suggesting: "the note should be still visible").
+
   Screenshots pasted into a note, a question or an answer (15 Dec 2026)
   ride on the same records as links, `pictures` beside the words and
   `answerPictures` beside an answer (queue-note-pictures.ts). Each is left
@@ -498,7 +504,7 @@ function earlierOf(v: unknown): QuestionTurn[] {
 }
 
 /** The newest turns that fit the limits. */
-function trimEarlier(turns: QuestionTurn[]): QuestionTurn[] {
+export function trimEarlier(turns: QuestionTurn[]): QuestionTurn[] {
   let kept = turns.slice(-MAX_EARLIER)
   const size = (t: QuestionTurn[]) =>
     t.reduce((n, x) => n + x.question.length + x.answer.length, 0)
@@ -545,6 +551,17 @@ export function standingBack(fb: ForBryce | null | undefined): SentBack | null {
   if (fb?.kind === 'back') return fb
   if (fb?.kind === 'ask') return fb.back ?? null
   return null
+}
+
+/** A send-back as the suggestion that answers it keeps it. */
+export function sentBackNote(back: SentBack | null): SentBackNote | null {
+  if (!back) return null
+  return {
+    note: back.note,
+    by: back.sentBy,
+    ...(back.suggested === null ? { handed: true as const } : {}),
+    ...withPictures('pictures', back.pictures),
+  }
 }
 
 /** A suggestion's `sentBack` as stored; null when it is not one. */

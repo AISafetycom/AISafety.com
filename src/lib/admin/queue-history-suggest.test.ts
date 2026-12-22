@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import {
+  exchangeIn,
   historyOf,
   keptNote,
+  lastSaid,
   lineText,
   namesItself,
   noteLabel,
@@ -291,6 +293,144 @@ describe('the note kept on the item (Keep here)', () => {
     expect(keptNote([handed('For Rob'), kept('Mine', LATER)])?.note).toBe(
       'Mine'
     )
+  })
+})
+
+describe('what was said before what is on the item now', () => {
+  const ROB = 'Rob Grayson'
+  const BRYCE = 'Bryce'
+  const at = (n: number) => `2026-12-22T0${n}:00:00.000Z`
+  const ask = (n: number, note: string): HistoryEntry => ({
+    at: at(n),
+    by: ROB,
+    did: 'ask',
+    note,
+  })
+  const answer = (n: number, note: string): HistoryEntry => ({
+    at: at(n),
+    by: BRYCE,
+    did: 'answer',
+    suggested: { by: ROB, did: 'ask' },
+    note,
+  })
+  const suggest = (n: number): HistoryEntry => ({
+    at: at(n),
+    by: ROB,
+    did: 'suggest',
+    suggested: { by: ROB, did: 'accept' },
+  })
+  const back = (n: number, note: string): HistoryEntry => ({
+    at: at(n),
+    by: BRYCE,
+    did: 'back',
+    suggested: { by: ROB, did: 'accept' },
+    note,
+  })
+  const by = (n: number, did: HistoryEntry['did']): HistoryEntry => ({
+    at: at(n),
+    by: BRYCE,
+    did,
+  })
+
+  it('finds the answer Rob had read before he suggested', () => {
+    const h = [
+      ask(1, 'Do we list chapters?'),
+      answer(2, 'Yes, add them all'),
+      { at: at(3), by: ROB, did: 'fable', fields: ['Logo'] } as HistoryEntry,
+      suggest(4),
+    ]
+    expect(exchangeIn(h, ROB, at(4))).toEqual({
+      back: null,
+      turns: [
+        {
+          question: 'Do we list chapters?',
+          answer: 'Yes, add them all',
+          by: BRYCE,
+        },
+      ],
+    })
+    // Nobody else's.
+    expect(exchangeIn(h, 'Sam Lee', at(4))).toEqual({ back: null, turns: [] })
+    expect(exchangeIn(h, null)).toEqual({ back: null, turns: [] })
+  })
+
+  it('finds the send-back, or the note for him, of a suggestion taken back', () => {
+    const h = [suggest(1), back(2, 'Fix the logo'), suggest(3)]
+    expect(exchangeIn(h, ROB, at(4)).back).toMatchObject({
+      note: 'Fix the logo',
+      sentBy: BRYCE,
+      suggested: 'accept',
+    })
+    const handed: HistoryEntry = {
+      at: at(1),
+      by: BRYCE,
+      did: 'note',
+      to: ROB,
+      note: 'Ask them first',
+    }
+    expect(exchangeIn([handed], ROB).back).toMatchObject({
+      note: 'Ask them first',
+      suggested: null,
+    })
+  })
+
+  it('leaves out what is on the item now, and a question taken back', () => {
+    const h = [
+      ask(1, 'First?'),
+      { ...by(2, 'withdraw'), by: ROB, suggested: { by: ROB, did: 'ask' } },
+      ask(3, 'Second?'),
+      answer(4, 'Yes'),
+    ] as HistoryEntry[]
+    expect(exchangeIn(h, ROB, at(3)).turns).toEqual([])
+    expect(exchangeIn(h, ROB).turns.map(t => t.question)).toEqual(['Second?'])
+  })
+
+  it('starts again at a decision, unless it was undone or only put off', () => {
+    const said = [ask(1, 'In scope?'), answer(2, 'Yes')]
+    const turns = (h: HistoryEntry[]) => exchangeIn(h, ROB).turns.length
+    expect(turns([...said, by(3, 'reject'), by(4, 'reopen')])).toBe(0)
+    expect(turns([...said, by(3, 'accept'), by(4, 'undo')])).toBe(1)
+    expect(turns([...said, by(3, 'later')])).toBe(1)
+    // The undone one does not hide the one before it.
+    expect(
+      turns([
+        ...said,
+        by(3, 'reject'),
+        by(4, 'reopen'),
+        by(5, 'accept'),
+        by(6, 'undo'),
+      ])
+    ).toBe(0)
+  })
+
+  it('lastSaid is the latest of them, whoever it was to', () => {
+    expect(lastSaid([])).toBeNull()
+    expect(lastSaid([suggest(1)])).toBeNull()
+    const h = [suggest(1), back(2, 'Fix the logo')]
+    expect(lastSaid(h)).toMatchObject({
+      to: ROB,
+      at: at(2),
+      back: { note: 'Fix the logo' },
+      turn: null,
+    })
+    const then = [...h, ask(3, 'Which one?'), answer(4, 'The bubble')]
+    expect(lastSaid(then)).toMatchObject({
+      to: ROB,
+      at: at(4),
+      back: null,
+      turn: { question: 'Which one?', answer: 'The bubble' },
+    })
+    // An answer whose question was not kept (before 22 Dec 2026) is passed
+    // over, not shown empty or with another question.
+    const bare = { ...ask(1, ''), note: undefined }
+    expect(lastSaid([bare, answer(2, 'Yes')])).toBeNull()
+    expect(
+      lastSaid([...h, { ...bare, at: at(3) }, answer(4, 'Yes')])
+    ).toMatchObject({ at: at(2), back: { note: 'Fix the logo' } })
+    // A note kept on the item went to nobody: that is keptNote's.
+    expect(
+      lastSaid([{ at: at(1), by: BRYCE, did: 'note', note: 'Mine' }])
+    ).toBeNull()
   })
 })
 

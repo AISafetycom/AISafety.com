@@ -126,6 +126,12 @@ with the "Mac" dot at the top right.
    the question and the answer, still with no Got it, and Reply to Bryce
    asks a follow-up that keeps the first question too.
 
+   What was said stays in sight after **Got it**: as Rob, ask a question,
+   have Bryce answer it, and press Got it. Both still see the answer above
+   the item's fields, and when Rob then suggests or asks again, Bryce's
+   card has the question and answer on it. The same goes for a note whose
+   suggestion Rob takes back.
+
    To leave a note without handing the item on: in the same box press
    **Keep here** instead. The item stays where it is, with "Your note"
    above its fields (Rob's card shows it as "Note from Bryce"), and its
