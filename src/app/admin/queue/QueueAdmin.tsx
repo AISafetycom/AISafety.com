@@ -174,6 +174,7 @@ import {
 } from '@/lib/admin/queue-section'
 import {
   REPLY_HOLDS,
+  REPLY_HOLDS_SHORT,
   afterReply,
   heldIds,
   repliesEnded,
@@ -11379,6 +11380,16 @@ function Detail({
       {text}
     </span>
   )
+  // It comes and goes with every reply, so it only ever takes the room left
+  // beside the buttons: as a line of its own it made the bar taller each
+  // time (Bryce, 22 Dec 2026). No room, no note; the chat shows the reply
+  // under way, and the toast says what a decision waits for.
+  const replyingNote =
+    replyHolds && !recordWaits && !d.busy ? (
+      <span className={styles.replyingNote} title={REPLY_HOLDS}>
+        <span className={styles.note}>{REPLY_HOLDS_SHORT}</span>
+      </span>
+    ) : null
 
   const hasCard =
     item.type === 'Change' && Boolean(item.targetTable && item.targetRecord)
@@ -13165,7 +13176,7 @@ function Detail({
               >
                 Cancel <kbd>Esc</kbd>
               </button>
-              {replyHolds && !d.busy && blockedNote('reply', REPLY_HOLDS)}
+              {replyingNote}
             </div>
           </div>
         ) : d.mode === 'why' ? (
@@ -13223,7 +13234,7 @@ function Detail({
               >
                 Cancel <kbd>Esc</kbd>
               </button>
-              {replyHolds && !d.busy && blockedNote('reply', REPLY_HOLDS)}
+              {replyingNote}
             </div>
           </div>
         ) : d.mode === 'reject' ? (
@@ -13297,7 +13308,7 @@ function Detail({
               >
                 Cancel <kbd>Esc</kbd>
               </button>
-              {replyHolds && !d.busy && blockedNote('reply', REPLY_HOLDS)}
+              {replyingNote}
             </div>
           </div>
         ) : (
@@ -13423,10 +13434,6 @@ function Detail({
             </button>
             {askButton && <span className={styles.inMore}>{askButton}</span>}
             {noteButton}
-            {replyHolds &&
-              !recordWaits &&
-              !d.busy &&
-              blockedNote('reply', REPLY_HOLDS)}
             {recordWaits && !d.busy && blockedNote('record', RECORD_NOT_READ)}
             {tooLate && !d.busy && blockedNote('passed', tooLate)}
             {item.ruleHeld && !d.busy && blockedNote('held', HELD_RULE_NOTE)}
@@ -13448,6 +13455,7 @@ function Detail({
                 {leftCount === 1 ? '1 field' : `${leftCount} fields`} left out
               </span>
             )}
+            {replyingNote}
           </div>
         )}
       </div>

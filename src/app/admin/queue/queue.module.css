@@ -2304,6 +2304,31 @@ button.historyLine:hover .historyWhat {
   flex-wrap: wrap;
 }
 
+/* "Fable is still replying": in whatever room the buttons leave on their
+   row, never a row of its own. It asks for no width (the margin takes back
+   the row's gap), and words that don't fit whole wrap out of its one line
+   and are cut off. */
+.replyingNote {
+  display: flex;
+  flex: 1 1 0;
+  flex-wrap: wrap;
+  min-width: 0;
+  height: 20px;
+  margin-left: -10px;
+  line-height: 20px;
+  overflow: hidden;
+}
+
+.replyingNote::before {
+  content: '';
+  width: 14px;
+}
+
+.replyingNote > .note {
+  flex: none;
+  white-space: nowrap;
+}
+
 .button,
 .ghost {
   display: inline-flex;
@@ -4419,6 +4444,11 @@ button.chatFileChip:hover {
   .decide > .note {
     flex: 1 1 100%;
     order: -1;
+  }
+
+  /* The buttons fill the row here. */
+  .replyingNote {
+    display: none;
   }
 
   /* Long reasons scroll in their own box, or the first would sit off the
