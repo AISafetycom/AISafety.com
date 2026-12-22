@@ -41,7 +41,7 @@ import {
 } from '@/lib/admin/queue-asked'
 import {
   passedBlock,
-  passedDay,
+  passedNote,
   takenOutOf,
   unseenTakenOut,
   type TakenOut,
@@ -3906,7 +3906,7 @@ function QueueInbox({
       // question): it heads Requests, whatever its dates.
       const heard = item.pushback ? 2 : question === 'answered' ? 1 : 0
       if (heard) heardBack.set(item.id, heard)
-      // A passed one is past its dates: only the reply is left.
+      // A passed one is past its dates: nothing about it is urgent.
       const urgency =
         heard || item.passed
           ? null
@@ -6933,10 +6933,10 @@ function QueueInbox({
             !d.busy
           ) {
             e.preventDefault()
-            // A passed item can't go out, nor a rule that waits for the
-            // decision on its item (queue-rule-held.ts): its note flashes
-            // instead.
-            if (item.passed || item.ruleHeld) {
+            // A passed addition can't go out, nor a rule that waits for
+            // the decision on its item (queue-rule-held.ts): its note
+            // flashes instead.
+            if (passedBlock(item) || item.ruleHeld) {
               setBlockedFlash(n => n + 1)
               break
             }
@@ -8810,11 +8810,12 @@ function AskedTag({ item }: { item: QueueItem }) {
   )
 }
 
-/** On an open row whose date went by while someone waits for a reply. */
+/** On an open row whose date went by (queue-passed.ts). */
 function PassedTag({ item }: { item: QueueItem }) {
-  if (!item.passed || !isOpen(item)) return null
+  const note = passedBlock(item) ?? passedNote(item)
+  if (!note || !isOpen(item)) return null
   return (
-    <span className={styles.withIcon} title={passedBlock(item.passed)}>
+    <span className={styles.withIcon} title={note}>
       <Icon src={ICON.clock} size={12} />
       Passed
     </span>
@@ -11183,6 +11184,8 @@ function Detail({
   // picker, which stands in for its Sort field.
   const placeable = item.type === 'Add' && keepsOrder(live?.schema ?? [])
   const sortWas = shownFields[SORT_FIELD]
+  // Why a passed addition can't be published; null on a change, which can.
+  const tooLate = passedBlock(item)
   const unplaced = unplacedAdd(item, live, activeEdits(d))
   // An open /map addition gets the map strip, which stands in for its x
   // and y fields. It goes out at the strip's suggested spot unless the
@@ -12096,9 +12099,7 @@ function Detail({
             className={`${styles.note} ${styles.withIcon} ${styles.returnNote}`}
           >
             <Icon src={ICON.clock} size={12} />
-            Passed · it {item.passed.how} on {passedDay(item.passed.on)}, before
-            you decided it · only the reply is left, so Reject it with a reason
-            to draft their decline
+            {passedNote(item)}
           </p>
         )}
 
@@ -13139,14 +13140,14 @@ function Detail({
               className={`${styles.button} ${styles.primary}`}
               disabled={
                 d.busy ||
-                Boolean(item.passed) ||
+                Boolean(tooLate) ||
                 Boolean(item.ruleHeld) ||
                 unplaced ||
                 unfilled.length > 0
               }
               title={
-                item.passed
-                  ? passedBlock(item.passed)
+                tooLate
+                  ? tooLate
                   : item.ruleHeld
                     ? HELD_RULE_NOTE
                     : unplaced
@@ -13249,11 +13250,9 @@ function Detail({
               !d.busy &&
               blockedNote('reply', REPLY_HOLDS)}
             {recordWaits && !d.busy && blockedNote('record', RECORD_NOT_READ)}
-            {item.passed &&
-              !d.busy &&
-              blockedNote('passed', passedBlock(item.passed))}
+            {tooLate && !d.busy && blockedNote('passed', tooLate)}
             {item.ruleHeld && !d.busy && blockedNote('held', HELD_RULE_NOTE)}
-            {!item.passed &&
+            {!tooLate &&
               unplaced &&
               !d.busy &&
               blockedNote(
@@ -13262,7 +13261,7 @@ function Detail({
                   Pick its position on the page first <kbd>P</kbd>
                 </>
               )}
-            {!item.passed &&
+            {!tooLate &&
               unfilled.length > 0 &&
               !d.busy &&
               blockedNote('fill', fillFirst(unfilled))}
