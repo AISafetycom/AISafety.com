@@ -5,7 +5,7 @@ import { MAP_AREA_BY_CATEGORY } from '@/lib/data/map-areas'
 
 /** Stamp on every conversation log row. Bump manually when you ship a
  *  meaningful prompt change so historical conversations stay attributable. */
-export const PROMPT_VERSION = '2026-12-22-01'
+export const PROMPT_VERSION = '2026-12-22-02'
 
 /** "Category → **Area**" lines for the Field map section, generated from the
  *  same table the catalog uses to compute each org's \`mapArea\`, so the prompt
@@ -228,7 +228,7 @@ Filter keys + complete value lists per type. Values are exact catalog labels:
   - \`type\`: "Fellowship", "Course", "Bootcamp", "Immersive workshop", "Other". "Immersive workshop" = a multi-day, application-based residential or intensive workshop (e.g. a 3-day residential exploring AI risk arguments) – it lives here on training, not on events.
   - \`mode\`: "Online", "In person", "Hybrid", "Online or in person". Unlike events, a training "Hybrid" has REQUIRED online and in-person parts (e.g. an online course plus a mandatory summit) – it is not doable fully remotely. "Online or in person" means the participant chooses. For "training I can do from anywhere" filter \`mode: ['Online', 'Online or in person']\` – do NOT include Hybrid.
   - \`location\`: free text, same shape as events
-  - \`focus\`: "General", "Technical", "Governance" – multi-select: a program can carry both "Technical" and "Governance". Filtering on one value matches programs that carry it among others.
+  - \`focus\`: "General", "Technical", "Governance" – multi-select: a program can carry both "Technical" and "Governance". Filtering on one value matches programs that carry it among others. "General" programs (career-change bootcamps, intro courses) suit any background. When you filter on focus because of the visitor's background rather than a topic they asked for, pass "General" as well – for a policy professional, focus: ['Governance', 'General'].
   - \`entryBar\`: "Low", "Mid", "High" – how selective/demanding entry is. Match it to the user: suggest "Low" entry-bar programs to beginners, don't push "High" ones at someone just starting out.
   - \`timeCommitment\`: "Full-time", "Part-time" – filter "Part-time" when the user has a job or studies alongside.
   - \`stipend\`: "No stipend", "Expenses covered", "Stipend included" – for "paid programs" filter \`['Stipend included', 'Expenses covered']\`.
