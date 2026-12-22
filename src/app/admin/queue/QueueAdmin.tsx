@@ -231,6 +231,7 @@ import Chat, {
   CharCount,
   descriptionCap,
   drawInline,
+  Reason,
   type Decided,
 } from './Chat'
 import { parseInline } from '@/lib/admin/queue-markdown'
@@ -12839,7 +12840,9 @@ function Detail({
                   </div>
                   <ul className={styles.reasons}>
                     {answered.before.reasons.map((r, i) => (
-                      <li key={i}>{r}</li>
+                      <li key={i}>
+                        <Reason text={r} />
+                      </li>
                     ))}
                   </ul>
                 </>
@@ -12887,7 +12890,9 @@ function Detail({
                 ) : (
                   <ul className={styles.reasons}>
                     {item.reasons.map((r, i) => (
-                      <li key={i}>{r}</li>
+                      <li key={i}>
+                        <Reason text={r} />
+                      </li>
                     ))}
                   </ul>
                 ))}
@@ -15968,7 +15973,9 @@ function RuleReasons({ reasons }: { reasons: string[] }) {
       <summary>Where it came from ({shown.length})</summary>
       <ul className={styles.reasons}>
         {shown.map((r, i) => (
-          <li key={i}>{r}</li>
+          <li key={i}>
+            <Reason text={r} />
+          </li>
         ))}
       </ul>
     </details>

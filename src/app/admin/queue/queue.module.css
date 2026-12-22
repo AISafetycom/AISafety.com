@@ -2180,6 +2180,20 @@ a.pageNav:hover {
   gap: 6px;
 }
 
+/* The links Fable puts on what it names: the words keep the reason's own
+   color, since a line can hold several and the panel is already colored by
+   the verdict. */
+.reasons a {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 45%, transparent);
+  text-underline-offset: 2px;
+}
+
+.reasons a:hover {
+  text-decoration-color: currentColor;
+}
+
 .note {
   margin: 0;
   font-size: 13px;

@@ -170,7 +170,9 @@ export function seed(now = Date.now()) {
       [F.targetTable]: COMMUNITIES,
       [F.targetRecord]: 'recDEMOCOMMUNITY1',
       [F.verdict]: "Don't publish",
-      [F.reasons]: '- Mostly about crypto trading, not AI safety',
+      // Fable links what a reason names (queue-markdown.ts).
+      [F.reasons]:
+        '- Mostly about crypto trading, not AI safety: its [last ten meetups](https://example.org/meetups) name AI once',
       [F.rejectChips]: ['Not about AI safety', 'Inactive'].join('\n'),
       [F.sourceExcerpt]: 'Source: a made-up community directory',
       [F.proposal]: JSON.stringify({
