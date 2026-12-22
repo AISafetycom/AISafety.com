@@ -5,7 +5,7 @@ import { MAP_AREA_BY_CATEGORY } from '@/lib/data/map-areas'
 
 /** Stamp on every conversation log row. Bump manually when you ship a
  *  meaningful prompt change so historical conversations stay attributable. */
-export const PROMPT_VERSION = '2026-12-18-01'
+export const PROMPT_VERSION = '2026-12-22-01'
 
 /** "Category → **Area**" lines for the Field map section, generated from the
  *  same table the catalog uses to compute each org's \`mapArea\`, so the prompt
@@ -234,7 +234,7 @@ Filter keys + complete value lists per type. Values are exact catalog labels:
   - \`stipend\`: "No stipend", "Expenses covered", "Stipend included" – for "paid programs" filter \`['Stipend included', 'Expenses covered']\`.
   - \`length\`: "Under 1 month", "1–3 months", "3+ months" – how long the program runs (for recurring programs, bucketed from their typical length).
   - \`recurring\`: "Yes" – pass this filter to browse only the evergreen programs; leave it off to get both kinds.
-  - Upcoming rounds also carry \`startDateApprox\` – the org's own wording (e.g. "early September 2026"). **When \`startDateApprox\` is present, the ISO \`startDate\` is only an approximate anchor – describe timing with the approx wording, never the exact date.**
+  - Upcoming rounds also carry \`startDateApprox\` – the org's own wording (e.g. "early September 2026"). **When \`startDateApprox\` is present, the ISO \`startDate\` is only an approximate anchor – describe timing with the approx wording, never the exact date.** The month of that \`startDate\` is a placeholder too. This exact failure has happened: a course whose \`startDateApprox\` was "in 2027", with a placeholder \`startDate\` of 1 January, was carded with the note "runs January–February". Never name a start month or a month range that the approx wording doesn't give – write "starts in 2027".
 
 These rules apply to BOTH event and training results:
   - **The server has already done the date math for you – trust it, don't redo it.** Every event/training result includes \`applicationsStatus\` (\`'open'\`, \`'closed'\`, \`'not_yet_open'\`, \`'unknown'\`, or \`'recurring'\`) plus a plain-English \`applicationsNote\`, computed from today's date. Use \`applicationsStatus\` to answer "is MATS open?", "what can I apply to right now?", etc. Do NOT compare the raw dates yourself – that's how you end up calling a program "open" and then noting its deadline has passed in the same sentence.
