@@ -3212,6 +3212,10 @@ select.input {
   color: var(--q-danger);
 }
 
+.dictationProblem {
+  display: block;
+}
+
 .chatEdits {
   display: grid;
   gap: 6px;
@@ -3958,8 +3962,11 @@ button.chatFileChip:hover {
 
 /* The note for whoever suggested it, on their card, that goes with the
    decision (Decided, 9 Dec 2026). */
-.noteForThem {
+.noteForThemBox {
   max-width: 560px;
+}
+
+.noteForThem {
   min-height: 56px;
   background: var(--q-bg);
 }
@@ -4118,22 +4125,44 @@ button.chatFileChip:hover {
   max-height: 100px;
 }
 
-/* A note, question or answer box with its paperclip in the corner, left of
-   the resize grip. */
-.noteBox {
-  position: relative;
+/* A big text box (DictatedBox.tsx): the mic in its corner, left of the
+   resize grip, and in a note, question or answer the paperclip too. While
+   it listens the keys show on a line under it. */
+.wordBox {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  width: 100%;
 }
 
-.noteBox .input {
+.wordBoxField {
+  position: relative;
   display: block;
+}
+
+.wordBoxField .input {
+  display: block;
+}
+
+.wordBoxMic .input,
+.wordBoxCorner .input {
   padding-right: 48px;
 }
 
-.noteBox .chatAttach {
+.wordBoxMic.wordBoxCorner .input {
+  padding-right: 76px;
+}
+
+.wordBoxField .chatMic,
+.wordBoxField .chatAttach {
   right: 18px;
 }
 
-.noteBox .chatAttach:disabled {
+.wordBoxCorner .chatMic {
+  right: 46px;
+}
+
+.wordBoxField .chatAttach:disabled {
   opacity: 0.4;
   cursor: default;
 }
