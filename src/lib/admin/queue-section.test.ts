@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { finderLabel, sourceSection, teamFinder } from './queue-section'
+import {
+  finderLabel,
+  fromUser,
+  sourceSection,
+  teamFinder,
+} from './queue-section'
 
 // Source lines as the Queue table holds them (11 Dec 2026).
 const ROB_DROP =
@@ -104,6 +109,35 @@ describe('a change filed with "Change a listing"', () => {
     expect(sourceSection({ ...form('Rob Grayson'), source: 'Email' })).toBe(
       'requests'
     )
+  })
+})
+
+describe('fromUser', () => {
+  it('is what came by the form, email, or Discord', () => {
+    expect(fromUser(add('Form', null))).toBe(true)
+    expect(fromUser(add('Email', 'Please add our group'))).toBe(true)
+    expect(fromUser(add('Discord', DISCORD_ASK))).toBe(true)
+    expect(fromUser({ type: 'Change', source: 'Form' })).toBe(true)
+  })
+  it('is not what the bots or the team found', () => {
+    expect(fromUser(add('Comb', CRAWLED))).toBe(false)
+    expect(fromUser(add('Comb', ROB_DROP))).toBe(false)
+    expect(fromUser({ type: 'Change', source: 'Broom' })).toBe(false)
+    expect(fromUser({ type: 'Change', source: 'Queue chat' })).toBe(false)
+    expect(
+      fromUser({ type: 'Change', source: 'Form', filedBy: 'Rob Grayson' })
+    ).toBe(false)
+    expect(fromUser({ type: 'Rule', source: 'Teach' })).toBe(false)
+  })
+  it("is not Comb's follow-on from a user's form", () => {
+    expect(
+      fromUser(
+        add(
+          'Comb',
+          "a new dated round sent through the site's /training form, submitted 16 December 2026"
+        )
+      )
+    ).toBe(false)
   })
 })
 

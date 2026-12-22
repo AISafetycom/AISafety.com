@@ -84,6 +84,14 @@ export function sourceSection(item: SectionItem): SourceSection {
   return 'requests'
 }
 
+/** Someone outside the team asked for it: the site's form, an email, or a
+ *  Discord message. These head From Rob (Bryce, 22 Dec 2026: "I need to
+ *  prioritise them"). A listing Comb went on to propose after a user's form
+ *  is Comb's own idea: the user's request has a row of its own. */
+export function fromUser(item: SectionItem): boolean {
+  return sourceSection(item) === 'requests'
+}
+
 /** What a team find's row says about who found it: "by Rob", or "by
  *  Claude" when the row names nobody, which is a listing a Claude session
  *  made (Bryce, 11 Dec 2026: "by hand" read like a person's name beside

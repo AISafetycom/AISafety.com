@@ -168,6 +168,7 @@ import { CHAT_SOURCE, chatHeading } from '@/lib/admin/queue-chat-source'
 import { filedHeading } from '@/lib/admin/change-tool'
 import {
   finderLabel,
+  fromUser,
   sourceSection,
   teamFinder,
 } from '@/lib/admin/queue-section'
@@ -3950,7 +3951,10 @@ function QueueInbox({
         ? byUrgency(urgentAt(a), urgentAt(b))
         : 0) ||
       (fbAt(a) < fbAt(b) ? -1 : 1)
-    // From Rob opens with his questions ("Rob asked"), whatever their page
+    // From Rob opens with what users sent in (fromUser; Bryce, 22 Dec 2026:
+    // "let's make the ones that are form go to the top of the list of from
+    // Rob so that I prioritize them"), then the rest, each in the same
+    // order. First his questions ("Rob asked"), whatever their page
     // (fromAsked; Bryce, 15 Dec 2026: "In the From Rob section, let's have
     // Rob asked put to the top"). Below them it is in page order, the
     // site's nav order as in the other sections (rules by rulebook)
@@ -3965,9 +3969,13 @@ function QueueInbox({
     )
     const inPageOrder = (list: QueueItem[]) =>
       splitByPage(list).flatMap(g => g.items)
+    const askedFirst = (list: QueueItem[]) => [
+      ...inPageOrder(list.filter(i => fromAsked(i.forBryce))),
+      ...inPageOrder(list.filter(i => !fromAsked(i.forBryce))),
+    ]
     groups.fromTeam = [
-      ...inPageOrder(fromSorted.filter(i => fromAsked(i.forBryce))),
-      ...inPageOrder(fromSorted.filter(i => !fromAsked(i.forBryce))),
+      ...askedFirst(fromSorted.filter(fromUser)),
+      ...askedFirst(fromSorted.filter(i => !fromUser(i))),
     ]
     groups.withBryce.sort(fromOrder)
     groups.withTeam.sort(fromOrder)
