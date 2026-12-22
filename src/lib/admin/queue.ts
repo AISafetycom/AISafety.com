@@ -200,6 +200,7 @@ import {
   MAX_TEXT as FOR_BRYCE_MAX_TEXT,
   openSuggestion,
   replyPrint,
+  sentBackNote,
   standingBack,
   suggestWord,
   textChange,
@@ -4442,14 +4443,7 @@ export async function suggestItem(
     sentReply: sentReply ?? null,
     // The send-back it answers, so whoever decides it sees what they had
     // asked for. A question about the send-back came between, maybe.
-    sentBack: stood
-      ? {
-          note: stood.note,
-          by: stood.sentBy,
-          ...(stood.suggested === null ? { handed: true as const } : {}),
-          ...withPictures('pictures', stood.pictures),
-        }
-      : null,
+    sentBack: sentBackNote(stood),
   }
   await patchQueueRow(item.id, {
     ...fields,

@@ -127,13 +127,16 @@ import { base64Of, shrink } from '@/lib/admin/picture-shrink'
 import { NOTE_PICTURE_LIMITS } from '@/lib/admin/queue-note-pictures'
 import {
   decidedBy,
+  exchangeIn,
   keptNote,
+  lastSaid,
   lineText,
   listingLines,
   nameList,
   namesItself,
   noteLabel,
   type HistoryRow,
+  type LastSaid,
 } from '@/lib/admin/queue-history'
 import {
   CHECKER_NAME,
@@ -146,6 +149,7 @@ import {
   handedNote,
   isWaiting,
   openSuggestion,
+  sentBackNote,
   standingBack,
   overrode,
   plainConfirm,
@@ -10112,6 +10116,13 @@ function ForBryceCard({
       <NotePictures pictures={kept.pictures} />
     </section>
   ) : null
+  // What was last said to a teammate, once it is off the item (Got it on
+  // an answer, or a suggestion taken back): it stays in sight the same way.
+  const said =
+    !fb && (isOpen(item) || setAsideUntil(item))
+      ? lastSaid(item.history ?? [])
+      : null
+  const saidBox = said ? <SaidBefore said={said} /> : null
   if (!fb) {
     const open = askBox ?? noteBox
     // A rule their item waits on, shown ahead of the decision on that item
@@ -10128,9 +10139,10 @@ function ForBryceCard({
         </p>
       </section>
     ) : null
-    return keptBox || neededBox || open ? (
+    return keptBox || saidBox || neededBox || open ? (
       <>
         {neededBox}
+        {saidBox}
         {keptBox}
         {open}
       </>
@@ -10142,6 +10154,11 @@ function ForBryceCard({
   let body: React.ReactNode
   if (fb.kind === 'suggest') {
     const what = suggestWord(fb.did, item.type)
+    // What was said before it: kept on the suggestion, or, when that was
+    // off the item by then, in its History.
+    const before = exchangeIn(item.history ?? [], fb.by, fb.at)
+    const asked = fb.asked ?? before.turns.at(-1)
+    const sentBack = fb.sentBack ?? sentBackNote(before.back)
     body = (
       <>
         {/* Who and when small, the call itself big in its colour, as
@@ -10181,32 +10198,32 @@ function ForBryceCard({
               : `${who} chose to put the wording on the public listing policy`}
           </p>
         )}
-        {fb.asked && (
+        {asked && (
           <p className={styles.note}>
-            {who} asked first &ldquo;{fb.asked.question}&rdquo;
-            {fb.asked.answer
-              ? ` · ${firstName(fb.asked.by)} answered \u201c${fb.asked.answer}\u201d`
+            {who} asked first &ldquo;{asked.question}&rdquo;
+            {asked.answer
+              ? ` · ${asked.by !== null && asked.by === me ? 'You' : firstName(asked.by)} answered \u201c${asked.answer}\u201d`
               : ''}
           </p>
         )}
-        {fb.asked && (
+        {asked && (
           <NotePictures
             pictures={[
-              ...(fb.asked.pictures ?? []),
-              ...(fb.asked.answerPictures ?? []),
+              ...(asked.pictures ?? []),
+              ...(asked.answerPictures ?? []),
             ]}
           />
         )}
-        {fb.sentBack && (
+        {sentBack && (
           <p className={styles.note}>
-            {fb.sentBack.by !== null && fb.sentBack.by === me
+            {sentBack.by !== null && sentBack.by === me
               ? 'You'
-              : firstName(fb.sentBack.by)}{' '}
-            {fb.sentBack.handed ? 'sent a note first' : 'sent it back first'}{' '}
-            &ldquo;{fb.sentBack.note}&rdquo;
+              : firstName(sentBack.by)}{' '}
+            {sentBack.handed ? 'sent a note first' : 'sent it back first'}{' '}
+            &ldquo;{sentBack.note}&rdquo;
           </p>
         )}
-        {fb.sentBack && <NotePictures pictures={fb.sentBack.pictures} />}
+        {sentBack && <NotePictures pictures={sentBack.pictures} />}
         {closed ? (
           <p className={styles.note}>
             It was {item.status.toLowerCase()} after the suggestion
@@ -10472,6 +10489,45 @@ function ForBryceCard({
   )
 }
 
+/** What was last said to a teammate on an item nothing is on now (lastSaid,
+ *  queue-history.ts), above its fields as a kept note is. */
+function SaidBefore({ said }: { said: LastSaid }) {
+  const me = useContext(MeContext)
+  const { to, at, back, turn } = said
+  const by = turn ? turn.by : (back?.sentBy ?? null)
+  const name = by !== null && by === me ? 'You' : firstName(by)
+  const them = to === me ? 'you' : firstName(to)
+  return (
+    <section className={`${styles.panel} ${styles.forBryce}`}>
+      <h3 className={`${styles.forBryceHead} ${styles.withIcon}`}>
+        <Icon
+          src={
+            turn ? ICON.question : back?.suggested ? ICON.sendBack : ICON.note
+          }
+          size={12}
+        />
+        {name}{' '}
+        {turn
+          ? `answered ${them}`
+          : back?.suggested
+            ? `sent it back to ${them}`
+            : `sent ${them} a note`}
+        <span className={styles.when}>{ago(at)}</span>
+      </h3>
+      {turn && (
+        <>
+          <p className={styles.note}>
+            {to === me ? 'You' : them} asked &ldquo;{turn.question}&rdquo;
+          </p>
+          <NotePictures pictures={turn.pictures} />
+        </>
+      )}
+      <p className={styles.quote}>{turn ? turn.answer : back?.note}</p>
+      <NotePictures pictures={turn ? turn.answerPictures : back?.pictures} />
+    </section>
+  )
+}
+
 /** What came before a question in its exchange (queue-suggest.ts): the
  *  note that sent the suggestion back, then the earlier questions with
  *  their answers, oldest first. Nothing on a first question. */
@@ -10479,8 +10535,11 @@ function ExchangeBefore({ fb, item }: { fb: Question; item: QueueItem }) {
   const me = useContext(MeContext)
   const name = (by: string | null) =>
     by !== null && by === me ? 'You' : firstName(by)
-  const back = fb.back ?? null
-  const earlier = fb.earlier ?? []
+  // Kept on the question, or, when it was off the item by then, in its
+  // History.
+  const before = exchangeIn(item.history ?? [], fb.by, fb.at)
+  const back = fb.back ?? before.back
+  const earlier = fb.earlier?.length ? fb.earlier : before.turns
   if (!back && earlier.length === 0) return null
   return (
     <>

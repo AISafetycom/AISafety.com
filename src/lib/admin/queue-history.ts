@@ -77,12 +77,15 @@
   Dependency-free, so the page and the server share it.
 */
 
-import { notePicturesOf } from './queue-note-pictures'
+import { notePicturesOf, withPictures } from './queue-note-pictures'
 import {
   firstName,
   MAX_TEXT as MAX_WRITTEN,
   suggestWord,
   SUGGEST_DIDS,
+  trimEarlier,
+  type QuestionTurn,
+  type SentBack,
   type SuggestDid,
 } from './queue-suggest'
 
@@ -501,6 +504,119 @@ export function keptNote(history: HistoryEntry[]): HistoryEntry | null {
   }
   return null
 }
+
+/** What was said to a teammate about an item before what is on it now. */
+export interface Exchange {
+  /** The latest note that went to them: a suggestion sent back, or an item
+   *  handed to them. */
+  back: SentBack | null
+  /** Their questions with the answers, oldest first. */
+  turns: QuestionTurn[]
+}
+
+/** The entries since the last decision that still stands: one undone since
+ *  does not count, nor does Review again in a week, after which the item
+ *  comes back as it was. */
+function thisRound(history: HistoryEntry[]): HistoryEntry[] {
+  let undone = 0
+  for (let i = history.length - 1; i >= 0; i--) {
+    const { did } = history[i]
+    if (did === 'undo') undone++
+    else if (DECIDES.includes(did)) {
+      if (undone > 0) undone--
+      else if (did !== 'later') return history.slice(i + 1)
+    }
+  }
+  return history
+}
+
+/** What was said to `who` on the item, from its History: the card's own
+ *  copy goes when they press Got it or take a suggestion back
+ *  (queue-suggest.ts). `before` is the time of the suggestion or question
+ *  now on the item, which is no part of what came before it. */
+export function exchangeIn(
+  history: HistoryEntry[],
+  who: string | null,
+  before: string | null = null
+): Exchange {
+  let back: SentBack | null = null
+  let asked: HistoryEntry | null = null
+  const turns: QuestionTurn[] = []
+  if (who === null) return { back, turns }
+  const end = before === null ? Infinity : Date.parse(before)
+  for (const e of thisRound(history)) {
+    if (Date.parse(e.at) >= end) break
+    const s = e.suggested
+    if (e.did === 'ask') {
+      if (e.by === who) asked = e
+    } else if (e.did === 'note') {
+      if (e.to === who && e.note) back = backFrom(e, who, null)
+    } else if (s?.by !== who) {
+      continue
+    } else if (e.did === 'withdraw') {
+      if (s.did === 'ask') asked = null
+    } else if (e.did === 'answer') {
+      if (asked?.note && e.note) {
+        turns.push({
+          question: asked.note,
+          answer: e.note,
+          by: e.by,
+          ...withPictures('pictures', asked.pictures),
+          ...withPictures('answerPictures', e.pictures),
+        })
+      }
+      asked = null
+    } else if (e.did === 'back') {
+      if (e.note) back = backFrom(e, who, s.did === 'ask' ? null : s.did)
+    }
+  }
+  return { back, turns: trimEarlier(turns) }
+}
+
+function backFrom(
+  e: HistoryEntry,
+  who: string,
+  suggested: SuggestDid | null
+): SentBack {
+  return {
+    kind: 'back',
+    by: who,
+    at: e.at,
+    sentBy: e.by,
+    note: e.note ?? '',
+    suggested,
+    reason: null,
+    ...withPictures('pictures', e.pictures),
+  }
+}
+
+/** See lastSaid: one of `back` and `turn` is set. */
+export interface LastSaid {
+  to: string
+  at: string
+  back: SentBack | null
+  turn: QuestionTurn | null
+}
+
+/** The latest thing said to a teammate on an item nothing is on now, and
+ *  to whom: an answer they have read, or a note whose suggestion they took
+ *  back. Null when there is none. */
+export function lastSaid(history: HistoryEntry[]): LastSaid | null {
+  const round = thisRound(history)
+  for (let i = round.length - 1; i >= 0; i--) {
+    const e = round[i]
+    if (!e.note) continue
+    const to = e.did === 'note' ? e.to : e.suggested?.by
+    if (!to || !SAID.includes(e.did)) continue
+    const { back, turns } = exchangeIn(round.slice(0, i + 1), to)
+    if (e.did !== 'answer') return { to, at: e.at, back, turn: null }
+    // An answer whose question was never kept has no turn: nothing to show.
+    const turn = turns.at(-1)
+    if (turn?.answer === e.note) return { to, at: e.at, back: null, turn }
+  }
+  return null
+}
+const SAID: readonly HistoryDid[] = ['answer', 'back', 'note']
 
 /** What goes before the words a person wrote on a line. Nothing before a
  *  question or an answer: the line above says which it is. */
