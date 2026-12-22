@@ -11592,6 +11592,22 @@ function Detail({
     noReplyBlock
   )
 
+  // A request and its reply side by side, so the two read as one exchange
+  // (Bryce, 14 Sept 2026).
+  const exchangeBlock =
+    excerptBlock && replyBlock ? (
+      <div className={styles.exchange}>
+        {excerptBlock}
+        {replyBlock}
+      </div>
+    ) : (
+      excerptBlock
+    )
+  // An addition shows its card and fields once there are any to show.
+  const addsCard =
+    item.type === 'Add' &&
+    Boolean(item.targetTable && item.targetRecord && (live || item.fields))
+
   // A declined addition the Mac deleted a day later: only its saved copy
   // is left until Reopen rebuilds it.
   const recordGone =
@@ -12135,132 +12151,122 @@ function Detail({
           </div>
         )}
 
-        {/* A request and its reply side by side, so the two read as one
-            exchange (Bryce, 14 Sept 2026). */}
-        {!hasCard &&
-          (excerptBlock && replyBlock ? (
-            <div className={styles.exchange}>
-              {excerptBlock}
-              {replyBlock}
-            </div>
-          ) : (
-            excerptBlock
-          ))}
+        {!hasCard && !addsCard && exchangeBlock}
 
         {/* Edits typed on the page, in the field's own shape. Name, link,
             description and logo sit beside the card, in the room it leaves
-            (Bryce, 24 Sept 2026); the other fields follow under both. */}
-        {item.type === 'Add' &&
-          item.targetTable &&
-          item.targetRecord &&
-          (live || item.fields) && (
-            <>
-              <div className={styles.cardRow}>
-                {recordGone ? (
-                  // No card to build: the record is gone.
-                  <section className={styles.block}>
-                    <p className={styles.note}>
-                      The listing was deleted a day after the decline; these are
-                      its fields as saved then. Reopen rebuilds it.
-                    </p>
-                  </section>
-                ) : (
-                  <SitePreview
-                    table={item.targetTable ?? ''}
-                    record={item.targetRecord ?? ''}
-                    edits={editsToSave()}
-                  />
-                )}
-                <Fields
-                  part="main"
-                  item={item}
-                  fields={shownFields}
-                  schema={live?.schema ?? []}
-                  fable={fableFields}
-                  flagged={flagged}
-                  onImage={onImage}
-                  d={d}
-                  setD={setD}
-                  readOnly={readOnly}
-                  onFix={fix}
-                />
-              </div>
-              {placeable && (
-                <Position
-                  key={item.id}
-                  table={item.targetTable}
-                  record={item.targetRecord}
-                  name={splitTitle(item).name ?? item.title}
-                  value={SORT_FIELD in d.edits ? d.edits[SORT_FIELD] : sortWas}
-                  edited={SORT_FIELD in d.edits}
-                  canEdit={(!revising && draftable) || canFix}
-                  unseen={!placeSeen && !fix && !(SORT_FIELD in d.edits)}
-                  onOpen={fix ? undefined : onPlaceSeen}
-                  focusTick={placeFocus}
-                  onChange={sort => {
-                    if (fix) {
-                      if (sort !== sortValue(sortWas)) {
-                        fix(SORT_FIELD, String(sort))
-                      }
-                      return
-                    }
-                    // Back where the record has it is not an edit.
-                    const edits = { ...d.edits }
-                    if (sort === sortValue(sortWas)) delete edits[SORT_FIELD]
-                    else edits[SORT_FIELD] = String(sort)
-                    setD({ edits })
-                  }}
+            (Bryce, 24 Sept 2026). What they wrote and the reply come under
+            the card, never above it, where they pushed it off the screen
+            (Bryce, 22 Dec 2026); the other fields follow. */}
+        {addsCard && item.targetTable && item.targetRecord && (
+          <>
+            <div className={styles.cardRow}>
+              {recordGone ? (
+                // No card to build: the record is gone.
+                <section className={styles.block}>
+                  <p className={styles.note}>
+                    The listing was deleted a day after the decline; these are
+                    its fields as saved then. Reopen rebuilds it.
+                  </p>
+                </section>
+              ) : (
+                <SitePreview
+                  table={item.targetTable ?? ''}
+                  record={item.targetRecord ?? ''}
+                  edits={editsToSave()}
                 />
               )}
               <Fields
-                part="rest"
+                part="main"
                 item={item}
                 fields={shownFields}
                 schema={live?.schema ?? []}
                 fable={fableFields}
                 flagged={flagged}
-                omit={[
-                  ...(placeable ? [SORT_FIELD] : []),
-                  ...(spotted && !recordGone ? ['x', 'y'] : []),
-                ]}
                 onImage={onImage}
                 d={d}
                 setD={setD}
                 readOnly={readOnly}
                 onFix={fix}
               />
-              {spotted && !recordGone && item.targetRecord && (
-                <MapSpot
-                  // One strip for every /map addition, so the map is not
-                  // drawn again on each (MapSpot.tsx).
-                  key="map-spot"
-                  record={item.targetRecord}
-                  {...pinOf(
-                    shownFields,
-                    d.edits,
-                    splitTitle(item).name ?? item.title
-                  )}
-                  spot={spotOf(shownFields, activeEdits(d))}
-                  edited={'x' in d.edits || 'y' in d.edits}
-                  claimed={claimed}
-                  canEdit={!revising}
-                  focusTick={spotFocus}
-                  onSuggest={onSpot}
-                  onMove={to =>
-                    setD({
-                      edits: { ...d.edits, x: String(to.x), y: String(to.y) },
-                    })
+            </div>
+            {exchangeBlock}
+            {placeable && (
+              <Position
+                key={item.id}
+                table={item.targetTable}
+                record={item.targetRecord}
+                name={splitTitle(item).name ?? item.title}
+                value={SORT_FIELD in d.edits ? d.edits[SORT_FIELD] : sortWas}
+                edited={SORT_FIELD in d.edits}
+                canEdit={(!revising && draftable) || canFix}
+                unseen={!placeSeen && !fix && !(SORT_FIELD in d.edits)}
+                onOpen={fix ? undefined : onPlaceSeen}
+                focusTick={placeFocus}
+                onChange={sort => {
+                  if (fix) {
+                    if (sort !== sortValue(sortWas)) {
+                      fix(SORT_FIELD, String(sort))
+                    }
+                    return
                   }
-                  onReset={() => {
-                    const edits = { ...d.edits }
-                    delete edits.x
-                    delete edits.y
-                    setD({ edits })
-                  }}
-                />
-              )}
-            </>
-          )}
+                  // Back where the record has it is not an edit.
+                  const edits = { ...d.edits }
+                  if (sort === sortValue(sortWas)) delete edits[SORT_FIELD]
+                  else edits[SORT_FIELD] = String(sort)
+                  setD({ edits })
+                }}
+              />
+            )}
+            <Fields
+              part="rest"
+              item={item}
+              fields={shownFields}
+              schema={live?.schema ?? []}
+              fable={fableFields}
+              flagged={flagged}
+              omit={[
+                ...(placeable ? [SORT_FIELD] : []),
+                ...(spotted && !recordGone ? ['x', 'y'] : []),
+              ]}
+              onImage={onImage}
+              d={d}
+              setD={setD}
+              readOnly={readOnly}
+              onFix={fix}
+            />
+            {spotted && !recordGone && item.targetRecord && (
+              <MapSpot
+                // One strip for every /map addition, so the map is not
+                // drawn again on each (MapSpot.tsx).
+                key="map-spot"
+                record={item.targetRecord}
+                {...pinOf(
+                  shownFields,
+                  d.edits,
+                  splitTitle(item).name ?? item.title
+                )}
+                spot={spotOf(shownFields, activeEdits(d))}
+                edited={'x' in d.edits || 'y' in d.edits}
+                claimed={claimed}
+                canEdit={!revising}
+                focusTick={spotFocus}
+                onSuggest={onSpot}
+                onMove={to =>
+                  setD({
+                    edits: { ...d.edits, x: String(to.x), y: String(to.y) },
+                  })
+                }
+                onReset={() => {
+                  const edits = { ...d.edits }
+                  delete edits.x
+                  delete edits.y
+                  setD({ edits })
+                }}
+              />
+            )}
+          </>
+        )}
 
         {item.type === 'Change' &&
           (nothingToApply &&
