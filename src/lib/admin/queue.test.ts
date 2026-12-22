@@ -555,7 +555,10 @@ describe('an addition needs its place and its needed fields', () => {
   // reply; it can't go on the site any more.
   it('refuses a passed one, says why, and leaves the row open', async () => {
     stored = { Name: 'An event', 'Host name': 'XLab', Logo: LOGO }
-    const passed = item({ passed: { how: 'ended', on: '2026-11-15' } })
+    const passed = item({
+      passed: { how: 'ended', on: '2026-11-15' },
+      replyTo: 'Ada <ada@example.org>',
+    })
     await expect(acceptItem(passed, {})).rejects.toMatchObject({
       message:
         "It ended on 15 November, so it can't go on the site. Reject it to draft their reply.",
@@ -591,6 +594,23 @@ describe('an addition needs its place and its needed fields', () => {
       item({
         type: 'Change',
         source: 'Broom',
+        changes: [{ field: 'Name', from: 'An event', to: 'The event' }],
+      }),
+      {}
+    )
+    expect(event()).toEqual({ Name: 'The event' })
+  })
+
+  // Bryce, 22 Dec 2026, on a Broom logo fix Rob had suggested applying:
+  // "I need to be able to apply the change. This is a change, not an
+  // addition."
+  it('applies a change whose date went by', async () => {
+    stored = { Name: 'An event' }
+    await acceptItem(
+      item({
+        type: 'Change',
+        source: 'Broom',
+        passed: { how: 'ended', on: '2026-12-21' },
         changes: [{ field: 'Name', from: 'An event', to: 'The event' }],
       }),
       {}

@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest'
 import {
   passedBlock,
   passedDay,
+  passedNote,
   passedOf,
   takenOutOf,
   TAKEN_OUT_FORMULA,
   unseenTakenOut,
+  type PassedInput,
 } from './queue-passed'
 
 describe('passedOf', () => {
@@ -26,16 +28,63 @@ describe('passedOf', () => {
   })
 })
 
-describe('passedDay and passedBlock', () => {
+describe('passedDay', () => {
   it('says the day in words, as a UTC date', () => {
     expect(passedDay('2026-11-15')).toBe('15 November')
     expect(passedDay('2026-12-01')).toBe('1 December')
   })
+})
 
-  it('says why Publish is off and what is left', () => {
-    expect(passedBlock({ how: 'started', on: '2026-11-01' })).toBe(
-      "It started on 1 November, so it can't go on the site. Reject it to draft their reply."
+describe('passedBlock and passedNote', () => {
+  const passedItem = (over: Partial<PassedInput> = {}): PassedInput => ({
+    type: 'Add',
+    passed: { how: 'started', on: '2026-12-21' },
+    replyTo: null,
+    alreadyReplied: null,
+    declinedBefore: null,
+    ...over,
+  })
+
+  it('stops an addition someone waits on, and points at the reply', () => {
+    const item = passedItem({ replyTo: 'Ada <ada@example.org>' })
+    expect(passedBlock(item)).toBe(
+      "It started on 21 December, so it can't go on the site. Reject it to draft their reply."
     )
+    expect(passedNote(item)).toBe(
+      'Passed · it started on 21 December, before you decided it · only the reply is left, so Reject it with a reason to draft their decline'
+    )
+  })
+
+  it('stops an addition nobody waits on without speaking of a reply', () => {
+    for (const item of [
+      passedItem(),
+      passedItem({ replyTo: 'ada@example.org', alreadyReplied: { at: 'x' } }),
+      passedItem({ replyTo: 'ada@example.org', declinedBefore: { at: 'x' } }),
+    ]) {
+      expect(passedBlock(item)).toBe(
+        "It started on 21 December, so it can't go on the site. Reject or Delete it."
+      )
+      expect(passedNote(item)).toBe(
+        'Passed · it started on 21 December, before you decided it'
+      )
+    }
+  })
+
+  // Bryce, 22 Dec 2026, on Pretext's logo fix: "I need to be able to apply
+  // the change. This is a change, not an addition."
+  it('never stops a change, whoever waits', () => {
+    for (const replyTo of [null, 'Ada <ada@example.org>']) {
+      const item = passedItem({ type: 'Change', replyTo })
+      expect(passedBlock(item)).toBeNull()
+      expect(passedNote(item)).toBe(
+        'Passed · it started on 21 December, so the site no longer shows it'
+      )
+    }
+  })
+
+  it('says nothing about an item that has not passed', () => {
+    expect(passedBlock(passedItem({ passed: null }))).toBeNull()
+    expect(passedNote(passedItem({ passed: null }))).toBeNull()
   })
 })
 
