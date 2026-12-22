@@ -4,6 +4,7 @@ import {
   keptNote,
   lineText,
   namesItself,
+  noteLabel,
   rowLines,
   withEntry,
   type HistoryEntry,
@@ -233,6 +234,28 @@ describe('screenshots on a note’s line', () => {
     expect(historyOf(edited)[0].pictures).toEqual([PIC])
   })
 
+  it('are kept with a question and an answer too', () => {
+    const asked = withEntry([], {
+      at: AT,
+      by: 'Rob Grayson',
+      did: 'ask',
+      note: 'This logo?',
+      pictures: [PIC],
+    })
+    const both = withEntry(historyOf(asked), {
+      at: LATER,
+      by: 'Bryce',
+      did: 'answer',
+      suggested: { by: 'Rob Grayson', did: 'ask' },
+      note: 'Yes',
+      pictures: [PIC],
+    })
+    expect(historyOf(both).map(e => [e.note, e.pictures])).toEqual([
+      ['This logo?', [PIC]],
+      ['Yes', [PIC]],
+    ])
+  })
+
   it('are not kept on a line of another kind', () => {
     const raw = JSON.stringify([
       { at: LATER, by: 'Bryce', did: 'accept', pictures: [PIC] },
@@ -293,5 +316,74 @@ describe('the decider’s note to whoever suggested it', () => {
       note: 'To nobody',
     })
     expect(historyOf(raw)[0].note).toBeUndefined()
+  })
+})
+
+describe('what goes before the words on a line', () => {
+  const rob = 'Rob Grayson'
+  const line = (e: Partial<HistoryEntry>): HistoryEntry => ({
+    at: AT,
+    by: 'Bryce',
+    did: 'note',
+    note: 'x',
+    ...e,
+  })
+
+  it('says who a note was for, and "Why" on a suggestion', () => {
+    expect(noteLabel(line({ to: rob }))).toBe('Note to Rob: ')
+    expect(noteLabel(line({}))).toBe('Note: ')
+    expect(
+      noteLabel(line({ did: 'accept', suggested: { by: rob, did: 'accept' } }))
+    ).toBe('Note to Rob: ')
+    expect(
+      noteLabel(
+        line({ by: rob, did: 'suggest', suggested: { by: rob, did: 'accept' } })
+      )
+    ).toBe('Why: ')
+    expect(noteLabel(line({ by: rob, did: 'ask' }))).toBe('')
+    expect(
+      noteLabel(line({ did: 'answer', suggested: { by: rob, did: 'ask' } }))
+    ).toBe('')
+  })
+})
+
+describe('a history at its limits', () => {
+  const at = (i: number) => new Date(Date.parse(AT) + i * 1000).toISOString()
+
+  it('lets lines with nothing written go before any note', () => {
+    let raw = withEntry([], {
+      at: at(0),
+      by: 'Bryce',
+      did: 'note',
+      to: 'Rob Grayson',
+      note: 'Keep me',
+    })
+    for (let i = 1; i <= 150; i++) {
+      raw = withEntry(historyOf(raw), {
+        at: at(i),
+        by: 'Bryce',
+        did: i % 2 ? 'accept' : 'undo',
+      })
+    }
+    const kept = historyOf(raw)
+    expect(kept).toHaveLength(100)
+    expect(kept[0].note).toBe('Keep me')
+    expect(kept[99].at).toBe(at(150))
+  })
+
+  it('stays inside what Airtable takes, the newest always kept', () => {
+    let raw = ''
+    for (let i = 0; i < 40; i++) {
+      raw = withEntry(historyOf(raw), {
+        at: at(i),
+        by: 'Bryce',
+        did: 'note',
+        note: `${i} ${'x'.repeat(4900)}`,
+      })
+      expect(raw.length).toBeLessThan(95_000)
+    }
+    const kept = historyOf(raw)
+    expect(kept.length).toBeGreaterThan(15)
+    expect(kept[kept.length - 1].note).toMatch(/^39 /)
   })
 })

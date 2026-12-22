@@ -4487,6 +4487,7 @@ export async function suggestItem(
       by,
       did: 'suggest',
       suggested: { by, did: input.did },
+      note: suggestion.reason,
     }),
   })
 }
@@ -4744,7 +4745,13 @@ export async function askItem(
   }
   await patchQueueRow(item.id, {
     [F.forBryce]: JSON.stringify(asked),
-    [F.history]: historyWith(item, { at, by, did: 'ask' }),
+    [F.history]: historyWith(item, {
+      at,
+      by,
+      did: 'ask',
+      note: q,
+      pictures: links,
+    }),
   })
 }
 
@@ -4781,6 +4788,8 @@ export async function answerItem(
       by,
       did: 'answer',
       suggested: { by: fb.by, did: 'ask' },
+      note: a,
+      pictures: links,
     }),
   })
 }

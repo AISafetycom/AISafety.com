@@ -132,6 +132,7 @@ import {
   listingLines,
   nameList,
   namesItself,
+  noteLabel,
   type HistoryRow,
 } from '@/lib/admin/queue-history'
 import {
@@ -9444,20 +9445,11 @@ function History({
               >
                 {dayMonthYear(l.at)}
               </span>
-              {/* The decider's note to whoever suggested it. */}
+              {/* What they wrote: a note, a question, an answer, or why. */}
               {l.note && (
                 <span className={styles.historyNote}>
-                  {l.suggested || l.to
-                    ? `Note to ${firstName(l.suggested?.by ?? l.to)}: `
-                    : 'Note: '}
+                  {noteLabel(l)}
                   {l.note}
-                </span>
-              )}
-              {l.pictures && l.pictures.length > 0 && (
-                <span className={styles.historyNote}>
-                  {l.pictures.length === 1
-                    ? '1 screenshot'
-                    : `${l.pictures.length} screenshots`}
                 </span>
               )}
             </>
@@ -9475,6 +9467,8 @@ function History({
               ) : (
                 <span className={styles.historyLine}>{body}</span>
               )}
+              {/* Beside the line, not in it: the line may be a button. */}
+              <NotePictures pictures={l.pictures} />
             </li>
           )
         })}
