@@ -399,6 +399,13 @@ export function plainText(kids: Inline[]): string {
     .join('')
 }
 
+/** Pure: one of Fable's reasons as plain words, for the places that show or
+ *  search it as text: "[ten AI Principles](https://…)" reads "ten AI
+ *  Principles". */
+export function plainReason(text: string): string {
+  return plainText(parseInline(text))
+}
+
 // ------------------------------------------------------------------ blocks
 
 const FENCE_RE = /^ {0,3}(`{3,}|~{3,})([^`]*)$/
