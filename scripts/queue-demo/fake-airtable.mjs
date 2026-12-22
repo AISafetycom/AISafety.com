@@ -105,13 +105,27 @@ function answer(url, method, body) {
   const state = load()
   const isQueue = table === QUEUE
   const store = isQueue ? state.queue : (state.records[table] ??= {})
+  // The site asks for a listing's fields by their ids to tell which table
+  // it sits in (findListing).
+  const ids =
+    !isQueue && url.searchParams.get('returnFieldsByFieldId') === 'true'
+      ? new Map(
+          SCHEMA.find(t => t.id === table)?.fields.map(f => [f.name, f.id])
+        )
+      : null
+  const keyed = fields =>
+    ids
+      ? Object.fromEntries(
+          Object.entries(fields).map(([k, v]) => [ids.get(k) ?? k, v])
+        )
+      : fields
   const read = id => {
     if (isQueue) return state.queue[id] && { id, ...state.queue[id] }
     return (
       store[id] && {
         id,
         createdTime: '2026-11-01T00:00:00.000Z',
-        fields: store[id],
+        fields: keyed(store[id]),
       }
     )
   }
@@ -126,12 +140,12 @@ function answer(url, method, body) {
             .filter(
               r =>
                 !formula.includes('Publish?') ||
-                (r.fields['Publish?'] && !r.fields['Hide?'])
+                (store[r.id]['Publish?'] && !store[r.id]['Hide?'])
             )
       // One sort field, ascending, empty first, as the Position list asks.
       const by = url.searchParams.get('sort[0][field]')
       if (by && !isQueue) {
-        const at = r => r.fields[by] ?? -Infinity
+        const at = r => store[r.id][by] ?? -Infinity
         records.sort((a, b) => (at(a) < at(b) ? -1 : at(a) > at(b) ? 1 : 0))
       }
       return json({ records })

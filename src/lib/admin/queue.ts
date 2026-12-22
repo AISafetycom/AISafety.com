@@ -91,6 +91,8 @@ import {
   type SearchQuery,
 } from './queue-search'
 import { isExpiredAttachment } from './attachment-url'
+import { noteListingEdit } from './listing-edits'
+import { HOUSEKEEPING } from './queue-fields'
 import { isSpent, keepPictures } from './queue-before-picture'
 import {
   keepsOrder,
@@ -1571,6 +1573,15 @@ export interface TargetRead {
   attachments: Record<string, AttachmentInfo[]>
 }
 
+/** A read that waits the second Airtable asks for, once, when it is over
+ *  its five requests a second: one search reads every table. */
+async function airtableRead(path: string): Promise<Response> {
+  const res = await airtableRequest(path)
+  if (res.status !== 429) return res
+  await new Promise(r => setTimeout(r, 1000))
+  return airtableRequest(path)
+}
+
 /** One record's fields as Airtable holds them, keyed by field name; null
  *  when the table has no such record. */
 async function readRecord(
@@ -1820,17 +1831,27 @@ export interface PreviewListing {
 /** The record as the site would show it: read with fields keyed by id (the
  *  shape the page mappers take), the admin's edits laid over it by field
  *  name, then mapped by that table's own record-to-listing function. Null
- *  when the mapper skips the record. */
+ *  when the mapper skips the record, or it is gone. A read that failed
+ *  throws: taken for a skipped record, it told the page that a published
+ *  listing had no name (22 Dec 2026, ISPA Inspection Prize). */
 export async function getPreviewListing(
   table: string,
   record: string,
   edits: Record<string, unknown>
 ): Promise<PreviewListing | null> {
   if (!TABLE_ID_RE.test(table) || !isRecordId(record)) return null
-  const res = await airtableRequest(
+  const res = await airtableRead(
     `${table}/${record}?returnFieldsByFieldId=true`
   )
-  if (!res.ok) return null
+  if (res.status === 404 || res.status === 403) return null
+  if (!res.ok) {
+    throw new QueueError(
+      res.status === 429
+        ? 'Airtable is rate-limiting right now. Try again in a few seconds.'
+        : `Airtable read failed: ${res.status}`,
+      502
+    )
+  }
   const raw = (await res.json()) as AirtableRow<Record<string, unknown>>
   const schema = Object.keys(edits).length ? await getTableSchema(table) : []
   return mapPreview(table, raw, edits, schema)
@@ -2767,7 +2788,7 @@ export async function findListing(
   if (!isRecordId(record)) return null
   const pages = new Map(LISTING_TABLES)
   for (const [asked] of LISTING_TABLES) {
-    const res = await airtableRequest(
+    const res = await airtableRead(
       `${asked}/${record}?returnFieldsByFieldId=true`
     )
     if (res.status === 404 || res.status === 403) {
@@ -2898,12 +2919,7 @@ async function searchListingTable(
     params.append('fields[]', name)
   }
   const path = `${table}?${params.toString()}`
-  let res = await airtableRequest(path)
-  // Over Airtable's five a second: wait the second it asks for, once.
-  if (res.status === 429) {
-    await new Promise(r => setTimeout(r, 1000))
-    res = await airtableRequest(path)
-  }
+  const res = await airtableRead(path)
   if (!res.ok) {
     throw new QueueError(
       `Airtable search of ${page} failed: ${res.status} ${await res.text()}`,
@@ -4103,6 +4119,133 @@ export async function forgetRowEdit(
   await patchQueueRow(item.id, {
     [F.edits]: Object.keys(rest).length ? JSON.stringify(rest) : null,
   })
+}
+
+/** A value as a listing read hands it over, for telling whether a field
+ *  still holds what the page showed: every way of being empty is one. */
+function heldValue(v: unknown): string {
+  const empty =
+    v === undefined ||
+    v === null ||
+    v === '' ||
+    v === false ||
+    (Array.isArray(v) && v.length === 0)
+  return empty ? '' : JSON.stringify(v)
+}
+
+/** What a field holds, as a sentence can say it. */
+function heldText(v: unknown): string {
+  if (heldValue(v) === '') return ''
+  if (v === true) return 'Yes'
+  const text = Array.isArray(v) ? v.join(', ') : String(v)
+  return text.length > 200 ? `${text.slice(0, 200).trimEnd()}…` : text
+}
+
+/** The addition that published a listing, when the Queue has it: an edit
+ *  to the listing goes on that row, as one made from Done today does. The
+ *  latest one, if it was published more than once. */
+async function publishedBy(
+  record: string,
+  sees: (item: QueueItem) => boolean
+): Promise<QueueItem | null> {
+  const rows = (await listForListing(record)).filter(
+    r => r.type === 'Add' && isFixable(r) && sees(r)
+  )
+  rows.sort((a, b) => ((a.decidedAt ?? '') < (b.decidedAt ?? '') ? 1 : -1))
+  return rows[0] ?? null
+}
+
+/** Fields edited on a listing the search found (Bryce, 22 Dec 2026: "make
+ *  it so that we can edit records in queue so that we don't have to go into
+ *  Airtable"), whatever its table and state, written straight onto it.
+ *  Publish? and Hide? are never written, nor is a column Airtable fills
+ *  itself, a picture (the upload route's) or a link to other records.
+ *
+ *  `seen` holds what the page showed in each of those fields: one that
+ *  reads differently by now is refused, 409, so nobody's change is written
+ *  over unseen.
+ *
+ *  A published listing whose addition is in the Queue is edited through
+ *  that row (fixItem), which keeps the line of history and tells whoever
+ *  suggested it. Any other has its line kept by listing-edits.ts. Answers
+ *  with the listing as it is now, and that row. */
+export async function editListing(
+  record: string,
+  edits: Record<string, unknown>,
+  seen: Record<string, unknown>,
+  by: string | null,
+  /** Which Queue rows this person may see (queue-owner-only.ts). */
+  sees: (item: QueueItem) => boolean = () => true
+): Promise<{ listing: FoundListing; row: string | null }> {
+  const keys = Object.keys(edits)
+  if (keys.length === 0) throw new QueueError('Nothing to save.', 400)
+  const listing = await findListing(record)
+  if (!listing) {
+    throw new QueueError('That listing is no longer in Airtable.', 404)
+  }
+  for (const k of keys) {
+    const type = listing.schema.find(f => f.name === k)?.type
+    if (!type || UNWRITABLE_TYPES.has(type) || HOUSEKEEPING.test(k)) {
+      throw new QueueError(`"${k}" can't be edited here.`, 400)
+    }
+    if (heldValue(listing.fields[k]) !== heldValue(seen[k])) {
+      const now = heldText(listing.fields[k])
+      throw new QueueError(
+        `${k} was changed since you opened this${now ? `. It now says “${now}”` : ' and is now empty.'}`,
+        409
+      )
+    }
+  }
+  const live = listing.state === 'published'
+  const row = live ? await publishedBy(record, sees) : null
+  if (row) {
+    await fixItem(row, edits, by)
+  } else {
+    // A new place on the page moves the listings after it down one.
+    const sort = edits[SORT_FIELD]
+    if (live && typeof sort === 'number') {
+      await makeRoom(listing.table, record, sort)
+    }
+    await patchRecord(listing.table, record, edits)
+    refreshCache()
+    await keepEditLine(record, by, keys)
+  }
+  listingSearchCache.clear()
+  const after = await findListing(record)
+  if (!after) {
+    throw new QueueError('Saved, but the listing could not be read back.', 502)
+  }
+  return { listing: after, row: row?.id ?? null }
+}
+
+/** A picture dropped on a listing the search found (the upload route wrote
+ *  it): its line of history, and the row that published it no longer shows
+ *  the picture its decision wrote (forgetRowEdit). */
+export async function afterListingPicture(
+  record: string,
+  field: string,
+  by: string | null
+): Promise<void> {
+  const row = await publishedBy(record, () => true)
+  if (row) await forgetRowEdit(row, field)
+  refreshCache()
+  await keepEditLine(record, by, [field])
+}
+
+/** The edit is already on the listing, so a line that could not be kept is
+ *  logged, never reported as a failed save. */
+async function keepEditLine(
+  record: string,
+  by: string | null,
+  fields: string[]
+): Promise<void> {
+  try {
+    await noteListingEdit(record, by, fields)
+  } catch (e) {
+    console.warn(
+      `[admin-queue] ${record}: edit of ${fields.join(', ')} not on its history – ${e instanceof Error ? e.message : e}`
+    )
+  }
 }
 
 /** Reopen a declined addition, however old (queue-reopen.ts): the row gets

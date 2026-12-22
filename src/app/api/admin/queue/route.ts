@@ -32,9 +32,11 @@
        listing in a resource table whose text holds the words, published,
        hidden or never published, for the search's Listings group
        (queue-listing-search.ts)
-  GET  /api/admin/queue?history=<rec>          → { items } – every Queue row
-       about the listing with that record id, for its history on the page:
-       who published it and who changed what since – queue-history.ts
+  GET  /api/admin/queue?history=<rec>          → { items, edits } – every Queue
+       row about the listing with that record id, for its history on the
+       page: who published it and who changed what since – queue-history.ts;
+       `edits` are the ones made where the search found it, with no row to
+       keep them (listing-edits.ts)
   GET  /api/admin/queue?order=<tbl>            → { order } – the page's published
        listings by Sort, for placing an addition (null for a table with no Sort)
   GET  /api/admin/queue?map=1                  → { records } – every Field map
@@ -167,6 +169,7 @@ import {
   SUGGEST_DIDS,
   type SuggestDid,
 } from '@/lib/admin/queue-suggest'
+import { listingEdits } from '@/lib/admin/listing-edits'
 import { mapForStrip } from '@/lib/admin/queue-map'
 import {
   acceptItem,
@@ -324,7 +327,15 @@ export async function GET(req: NextRequest) {
     if (find !== null) return json(await searchListings(find))
     const history = req.nextUrl.searchParams.get('history')
     if (history) {
-      return json({ items: seenBy(await listForListing(history), owner) })
+      const [rows, edits] = await Promise.all([
+        listForListing(history),
+        // The rest of the history still shows without them.
+        listingEdits(history).catch(e => {
+          console.warn('[admin-queue] listing edits not read:', e)
+          return []
+        }),
+      ])
+      return json({ items: seenBy(rows, owner), edits })
     }
     const orderOf = req.nextUrl.searchParams.get('order')
     if (orderOf) return json({ order: await getPageOrder(orderOf) })
