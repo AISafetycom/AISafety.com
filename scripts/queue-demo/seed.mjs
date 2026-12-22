@@ -91,6 +91,22 @@ export const SCHEMA = [
       box('Hide?', 'fldDemoFuHide0001'),
     ],
   },
+  // The other tables a search of the listings reads: empty here.
+  ...[
+    'tbli1YSCpIuNY2DvL',
+    'tblEEIbj6dW5oS4cX',
+    'tblvzbGL9q9dOO9Nc',
+    'tblRNYJ0m1cmJXKKk',
+    'tblCTOMzyH3vILL5I',
+    'tblf3KKYnmgcjVGhD',
+    'tbl59Ye8oxvPjoVJv',
+    'tblHT29QNgMYKB8iW',
+  ].map((id, i) => ({
+    id,
+    name: `Empty ${i + 1}`,
+    primaryFieldId: `fldDemoEmpty${i}0001`,
+    fields: [text('Name', `fldDemoEmpty${i}0001`)],
+  })),
 ]
 
 const CHIPS = [

@@ -1912,6 +1912,12 @@ a.pageNav:hover {
   align-items: start;
 }
 
+/* Words in the card's place take no more room than a card would, so the
+   fields beside them keep their column (22 Dec 2026). */
+.cardRow .noCard {
+  max-width: 320px;
+}
+
 .cardRowText {
   min-width: 0;
   display: grid;
@@ -2280,6 +2286,11 @@ button.historyLine:hover .historyWhat {
   color: var(--q-danger);
   background: var(--q-danger-soft);
   border-radius: 6px;
+}
+
+/* The two buttons after an error stay together. */
+.oneLine {
+  white-space: nowrap;
 }
 
 /* ─── Actions ────────────────────────────────────────────────────────── */

@@ -137,6 +137,7 @@ import {
   noteLabel,
   type HistoryRow,
   type LastSaid,
+  type HistoryEntry,
 } from '@/lib/admin/queue-history'
 import {
   CHECKER_NAME,
@@ -989,6 +990,12 @@ const MeContext = createContext<string | null>(null)
  *  who doesn't decide. */
 const TeamContext = createContext<readonly string[]>([])
 
+/** Fields typed on a listing the search found that did not reach it. */
+interface UnsavedListing {
+  edits: Record<string, string>
+  error: string
+}
+
 /** What a history line reads of an item. */
 function historyRow(item: QueueItem): HistoryRow {
   return {
@@ -1013,6 +1020,23 @@ function historyRow(item: QueueItem): HistoryRow {
             )
         : [],
     proposed: item.type === 'Change' ? item.changes.map(c => c.field) : [],
+  }
+}
+
+/** The same for the edits made to a listing where the search found it
+ *  (listing-edits.ts): no Queue item, and no decision to show. */
+function editsRow(record: string, history: HistoryEntry[]): HistoryRow {
+  return {
+    id: `edits:${record}`,
+    type: 'Change',
+    source: '',
+    status: 'Applied',
+    decidedAt: null,
+    declined: false,
+    reviewAgainOn: null,
+    history,
+    written: [],
+    proposed: [],
   }
 }
 
@@ -1336,9 +1360,10 @@ function stashImage(key: string, stash: ImageStash): void {
   }
 }
 
-/** One write to an attachment field of an item's record, through the
- *  upload route – a dropped file, an Undo or Redo, or (`prepared`) the logo
- *  Fable's field check proposes. What the write took off the record is
+/** One write to an attachment field of an item's record (or, with `to` as
+ *  'listing', of a listing the search found), through the upload route – a
+ *  dropped file, an Undo or Redo, or (`prepared`) the logo Fable's field
+ *  check proposes. What the write took off the record is
  *  stashed for the next Undo, by item and field, so the slot's Undo and a
  *  logo flag's Undo are the same move. Resolves to the field's new links;
  *  rejects with the reason it failed. */
@@ -1346,12 +1371,13 @@ async function writePicture(
   itemId: string,
   field: string,
   body: Record<string, unknown>,
-  what: 'upload' | 'undo' | 'redo'
+  what: 'upload' | 'undo' | 'redo',
+  to: 'id' | 'listing' = 'id'
 ): Promise<string[]> {
   const res = await fetch(UPLOAD_API, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ id: itemId, field, ...body }),
+    body: JSON.stringify({ [to]: itemId, field, ...body }),
   })
   const data = (await res.json()) as {
     urls?: string[]
@@ -2973,6 +2999,18 @@ function QueueInbox({
     Record<string, FoundListing | null | 'failed'>
   >({})
   const listingAskedRef = useRef<Set<string>>(new Set())
+  // The field open for typing on the found listing, and what was typed on
+  // each listing that could not be saved, so it is there on coming back.
+  const [listingEditing, setListingEditing] = useState<{
+    record: string
+    field: string | null
+  } | null>(null)
+  const [listingUnsaved, setListingUnsaved] = useState<
+    Record<string, UnsavedListing>
+  >({})
+  // Saves on their way, by listing: each waits for the one before it, and
+  // starts from the listing as that one left it.
+  const listingSaves = useRef<Record<string, Promise<FoundListing>>>({})
   // The found listing whose row was clicked: it takes the pane back from a
   // decision opened out of the same results.
   const [listingOpenFor, setListingOpenFor] = useState<string | null>(null)
@@ -4238,6 +4276,7 @@ function QueueInbox({
             error?: string
           }
           if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`)
+          rememberAttachments(data.listing?.attachments)
           setListings(prev => ({ ...prev, [id]: data.listing ?? null }))
         })
         .catch(e => {
@@ -5712,6 +5751,150 @@ function QueueInbox({
     [canEdit, setLiveField]
   )
 
+  /** A found listing was written to: its card, its page's order and the
+   *  record of any Queue item about it are read again. */
+  const listingWritten = useCallback(
+    ({ table, record }: FoundListing) => {
+      forgetPreviews(table, record)
+      forgetOrder(table)
+      for (const i of itemsRef.current ?? []) {
+        if (i.targetRecord === record) forgetLive(i.id)
+      }
+    },
+    [forgetLive]
+  )
+
+  /** A picture dropped on a found listing, which the upload has written. */
+  const showPicture = useCallback(
+    (listing: FoundListing, field: string, urls: string[]) => {
+      setListings(prev => {
+        const cur = prev[listing.record]
+        if (!cur || cur === 'failed') return prev
+        const fields = { ...cur.fields, [field]: urls }
+        return { ...prev, [listing.record]: { ...cur, fields } }
+      })
+      listingWritten(listing)
+    },
+    [listingWritten]
+  )
+
+  /** A found listing as it is after an edit to it, wherever the page shows
+   *  it: the pane, its row in the search, and the Queue item (`row`) that
+   *  published it. */
+  const showListing = useCallback(
+    (listing: FoundListing, row: QueueItem | null) => {
+      const { record, name, state } = listing
+      setListings(prev =>
+        prev[record] ? { ...prev, [record]: listing } : prev
+      )
+      setListingFinds(prev => {
+        const next: typeof prev = {}
+        for (const [key, found] of Object.entries(prev)) {
+          next[key] =
+            found === 'failed'
+              ? found
+              : {
+                  ...found,
+                  listings: found.listings.map(m =>
+                    m.record === record ? { ...m, name, state } : m
+                  ),
+                }
+        }
+        return next
+      })
+      listingWritten(listing)
+      if (!row) return
+      loadSeq.current++
+      const swap = (prev: QueueItem[] | null) =>
+        prev
+          ? prev.map(i =>
+              i.id === row.id ? { ...row, logo: row.logo ?? i.logo } : i
+            )
+          : prev
+      setItems(swap)
+      setEarlier(swap)
+    },
+    [listingWritten]
+  )
+
+  /** Keeps what was typed on a listing and did not reach it. */
+  const keepUnsaved = useCallback(
+    (record: string, change: (was: UnsavedListing | null) => UnsavedListing) =>
+      setListingUnsaved(prev => {
+        const { [record]: was, ...others } = prev
+        const now = change(was ?? null)
+        return Object.keys(now.edits).length > 0
+          ? { ...others, [record]: now }
+          : others
+      }),
+    []
+  )
+
+  /** Fields edited on a listing the search found: straight onto it
+   *  (editListing in queue.ts). One that could not be saved stays on the
+   *  page as typed, with why. */
+  const saveListing = useCallback(
+    (
+      listing: FoundListing,
+      texts: Record<string, string>,
+      edits: Record<string, unknown>
+    ): Promise<void> => {
+      const { record } = listing
+      const without = (was: UnsavedListing | null): UnsavedListing => ({
+        error: was?.error ?? '',
+        edits: Object.fromEntries(
+          Object.entries(was?.edits ?? {}).filter(([k]) => !(k in texts))
+        ),
+      })
+      keepUnsaved(record, without)
+      const send = async (from: FoundListing): Promise<FoundListing> => {
+        let now = from
+        let error: string
+        try {
+          const res = await fetch(`${API}/listing`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              record,
+              edits,
+              seen: Object.fromEntries(
+                Object.keys(edits).map(k => [k, from.fields[k] ?? null])
+              ),
+            }),
+          })
+          const data = (await res.json()) as {
+            listing?: FoundListing
+            item?: QueueItem | null
+            error?: string
+          }
+          if (data.listing) {
+            now = data.listing
+            rememberAttachments(now.attachments)
+            showListing(now, data.item ?? null)
+          }
+          if (res.ok && data.listing) return now
+          error = data.error ?? `HTTP ${res.status}`
+        } catch {
+          error = 'no answer from the site.'
+        }
+        keepUnsaved(record, was => ({
+          error,
+          edits: { ...was?.edits, ...texts },
+        }))
+        return now
+      }
+      const before = listingSaves.current[record]
+      const run = before ? before.then(send) : send(listing)
+      listingSaves.current[record] = run
+      return run.then(() => {
+        if (listingSaves.current[record] === run) {
+          delete listingSaves.current[record]
+        }
+      })
+    },
+    [keepUnsaved, showListing]
+  )
+
   /** After Reopen marked the row: the Mac's agent brings it back now (the
    *  worker within five minutes when the agent is not there or is an older
    *  one), and the page reads the row until it is open again or the Mac
@@ -7018,6 +7201,19 @@ function QueueInbox({
       }
       const item = selected
       const d = item ? draft(item.id) : FRESH
+      // A listing the search found has the pane: P moves it, and Esc closes
+      // the field open on it before it leaves the search.
+      if (pane === 'listing' && !showHelp) {
+        if (e.key === 'p' && canEdit) {
+          e.preventDefault()
+          setPlaceFocus(n => n + 1)
+          return
+        }
+        if (e.key === 'Escape' && listingEditing?.field) {
+          setListingEditing(null)
+          return
+        }
+      }
       // A key that acts on the item waits until that item is what the pane
       // shows, and one that decides it until no field editor is open.
       if (
@@ -7455,6 +7651,8 @@ function QueueInbox({
     popUp,
     popRejecting,
     itemView,
+    pane,
+    listingEditing,
     mode,
     teammates,
   ])
@@ -8206,6 +8404,29 @@ function QueueInbox({
                 listing={foundListing}
                 byId={!pickedId}
                 earlier={pickedId ? 0 : ordered.earlierCount}
+                canEdit={canEdit}
+                editing={
+                  listingEditing?.record === foundListing.record
+                    ? listingEditing.field
+                    : null
+                }
+                onEditing={field =>
+                  setListingEditing({ record: foundListing.record, field })
+                }
+                unsaved={listingUnsaved[foundListing.record] ?? null}
+                onUnsaved={edits =>
+                  keepUnsaved(foundListing.record, was => ({
+                    error: was?.error ?? '',
+                    edits,
+                  }))
+                }
+                onSave={(texts, edits) =>
+                  saveListing(foundListing, texts, edits)
+                }
+                onPicture={(field, urls) =>
+                  showPicture(foundListing, field, urls)
+                }
+                placeFocus={placeFocus}
                 onOpen={openRow}
               />
             ) : pane === 'done' ? (
@@ -9399,14 +9620,27 @@ function ListingRow({
   )
 }
 
-/** A listing found by its record id, in the pane: the site's own card for
- *  it and every field as Airtable holds it now, to read only. Nothing here
- *  decides or edits anything; the page tag opens its card on the site and
- *  the link its record in Airtable. */
+/** A listing the search found (or a pasted record id), in the pane: the
+ *  site's own card for it and every field as Airtable holds it now, each a
+ *  click from being edited (Bryce, 22 Dec 2026: "make it so that we can
+ *  edit records in queue so that we don't have to go into Airtable"). A
+ *  saved field goes straight onto the listing, live or not, as one fixed
+ *  from Done today does; one that could not be saved keeps the words typed.
+ *  Publish? and Hide? are not among the fields: the Queue's own decisions
+ *  set those. The page tag opens its card on the site and the link its
+ *  record in Airtable. */
 function ListingFound({
   listing,
   byId,
   earlier,
+  canEdit,
+  editing,
+  onEditing,
+  unsaved,
+  onUnsaved,
+  onSave,
+  onPicture,
+  placeFocus,
   onOpen,
 }: {
   listing: FoundListing
@@ -9415,6 +9649,23 @@ function ListingFound({
   byId: boolean
   /** How many earlier decisions the same search lists on the left. */
   earlier: number
+  canEdit: boolean
+  /** The field open for typing; the page holds it, for its Esc. */
+  editing: string | null
+  onEditing: (field: string | null) => void
+  /** What was typed and could not be saved, and why. */
+  unsaved: UnsavedListing | null
+  /** The typed words still to keep; none drops the lot. */
+  onUnsaved: (edits: Record<string, string>) => void
+  /** Writes these fields onto the listing: the words as typed, and in the
+   *  shape Airtable takes. Resolves once it is done, saved or not. */
+  onSave: (
+    texts: Record<string, string>,
+    edits: Record<string, unknown>
+  ) => Promise<void>
+  onPicture: (field: string, urls: string[]) => void
+  /** Bumped by P: open the Position list. */
+  placeFocus: number
   /** Opens a Queue item about this listing, from a line of its history. */
   onOpen: (row: QueueItem) => void
 }) {
@@ -9422,21 +9673,58 @@ function ListingFound({
     Object.values(SITE_PAGES).find(p => p.path === listing.page) ?? null
   const site = listingSiteUrl(listing)
   const recurring = listing.table === RECURRING_TABLE
-  // What the field list reads of an item; Applied, as nothing is waiting.
-  const stand = {
-    id: listing.record,
-    page: listing.page,
-    targetTable: listing.table,
-    status: 'Applied' as const,
+  // Values on their way to Airtable show at once.
+  const [saving, setSaving] = useState<Record<string, unknown>>({})
+  const shownFields = { ...listing.fields, ...saving }
+  const save = (texts: Record<string, string>) => {
+    const edits = coerceEdits(
+      texts,
+      listing.fields,
+      new Map(listing.schema.map(f => [f.name, f]))
+    )
+    setSaving(prev => ({ ...prev, ...edits }))
+    void onSave(texts, edits).then(() =>
+      setSaving(prev => {
+        const next = { ...prev }
+        // A newer value for the same field is still on its way.
+        for (const [k, v] of Object.entries(edits)) {
+          if (next[k] === v) delete next[k]
+        }
+        return next
+      })
+    )
   }
+  // A new Grant min or max takes the card's wording with it, as everywhere.
+  const fix = (field: string, text: string) =>
+    save(withGrantWords({}, { [field]: text }, shownFields))
+  const typed = unsaved?.edits ?? {}
+  const placeable = listing.state === 'published' && keepsOrder(listing.schema)
   const fields = {
-    item: stand,
-    fields: listing.fields,
+    // What the field list reads of an item; Applied, as nothing is waiting.
+    item: {
+      id: listing.record,
+      isListing: true,
+      page: listing.page,
+      targetTable: listing.table,
+      status: 'Applied' as const,
+    },
+    fields: shownFields,
     schema: listing.schema,
-    onImage: () => {},
-    d: FRESH,
-    setD: () => {},
-    readOnly: true,
+    onImage: onPicture,
+    d: { ...FRESH, editing, edits: typed },
+    setD: (patch: Partial<Draft>) => {
+      if (patch.editing !== undefined) onEditing(patch.editing)
+      if (patch.edits) onUnsaved(patch.edits)
+    },
+    readOnly: !canEdit,
+    onFix: canEdit ? fix : null,
+    omit: [
+      ...(placeable ? [SORT_FIELD] : []),
+      // Links to other records have no editor.
+      ...listing.schema
+        .filter(f => f.type === 'multipleRecordLinks')
+        .map(f => f.name),
+    ],
   }
   const page = nav ? (
     <>
@@ -9514,11 +9802,51 @@ function ListingFound({
           />
           <Fields part="main" {...fields} />
         </div>
+        {placeable && (
+          <Position
+            // Read again once a move is saved: it moved others too.
+            key={String(listing.fields[SORT_FIELD])}
+            table={listing.table}
+            record={listing.record}
+            name={listing.name}
+            value={
+              SORT_FIELD in typed ? typed[SORT_FIELD] : shownFields[SORT_FIELD]
+            }
+            edited={SORT_FIELD in typed}
+            canEdit={canEdit}
+            tag="This"
+            verb="Saving"
+            focusTick={placeFocus}
+            onChange={sort => {
+              if (sort !== sortValue(shownFields[SORT_FIELD])) {
+                fix(SORT_FIELD, String(sort))
+              }
+            }}
+          />
+        )}
         <Fields part="rest" {...fields} />
+        {unsaved && (
+          <p className={styles.error} role="alert">
+            Not saved: {unsaved.error}{' '}
+            <span className={styles.oneLine}>
+              <button className={styles.linkButton} onClick={() => save(typed)}>
+                Save again
+              </button>
+              {' · '}
+              <button
+                className={styles.linkButton}
+                onClick={() => onUnsaved({})}
+              >
+                Discard
+              </button>
+            </span>
+          </p>
+        )}
         <History
           key={`history:${listing.record}`}
           item={null}
           record={listing.record}
+          changed={listing}
           onOpen={onOpen}
         />
       </div>
@@ -9542,15 +9870,21 @@ const HISTORY_SHOWN = 6
 function History({
   item,
   record,
+  changed,
   onOpen,
 }: {
   /** The item on show; null on a listing found by its record id. */
   item: QueueItem | null
   /** The listing, when there is one: its other Queue items are read too. */
   record: string | null
+  /** A listing the search found, as it was last read: a new one means it
+   *  was edited, so its history is read again. */
+  changed?: FoundListing
   onOpen: ((row: QueueItem) => void) | null
 }) {
   const [others, setOthers] = useState<QueueItem[]>([])
+  // Edits made where the search found it, which no Queue item holds.
+  const [edits, setEdits] = useState<HistoryEntry[]>([])
   const [all, setAll] = useState(false)
   // Read again once anything has been decided on the item on show.
   const version = item
@@ -9564,10 +9898,15 @@ function History({
     })
       .then(res => {
         if (!res.ok) throw new Error(`history read failed: ${res.status}`)
-        return res.json() as Promise<{ items?: QueueItem[] }>
+        return res.json() as Promise<{
+          items?: QueueItem[]
+          edits?: HistoryEntry[]
+        }>
       })
       .then(data => {
-        if (live) setOthers(data.items ?? [])
+        if (!live) return
+        setOthers(data.items ?? [])
+        setEdits(data.edits ?? [])
       })
       // The item's own lines still show; only the listing's other items
       // are missing, and the next open reads them again.
@@ -9575,7 +9914,7 @@ function History({
     return () => {
       live = false
     }
-  }, [record, version])
+  }, [record, version, changed])
   const rows = useMemo(() => {
     const byId = new Map<string, QueueItem>()
     for (const o of others) {
@@ -9586,8 +9925,12 @@ function History({
     return byId
   }, [others, item, record])
   const lines = useMemo(
-    () => listingLines([...rows.values()].map(historyRow)),
-    [rows]
+    () =>
+      listingLines([
+        ...[...rows.values()].map(historyRow),
+        ...(record && edits.length > 0 ? [editsRow(record, edits)] : []),
+      ]),
+    [rows, record, edits]
   )
   if (lines.length === 0) return null
   const shown = all ? lines : lines.slice(0, HISTORY_SHOWN)
@@ -14090,7 +14433,10 @@ function Fields({
   part: 'main' | 'rest'
   /** The item, or what stands in for one: a listing found by its id. */
   item: Pick<QueueItem, 'id' | 'page' | 'targetTable' | 'status'> &
-    Partial<Pick<QueueItem, 'preparedLogos' | 'originalColors'>>
+    Partial<Pick<QueueItem, 'preparedLogos' | 'originalColors'>> & {
+      /** `id` is the listing's own record, not a Queue item's. */
+      isListing?: boolean
+    }
   fields: Record<string, unknown>
   schema: FieldInfo[]
   /** Fields shown elsewhere on the item (Sort, by the Position picker; x
@@ -14105,8 +14451,9 @@ function Fields({
   d: Draft
   setD: (patch: Partial<Draft>) => void
   readOnly: boolean
-  /** A published addition opened from Done today: a saved field goes
-   *  straight onto the live listing, not into the draft. */
+  /** A published addition opened from Done today, or a listing the search
+   *  found: a saved field goes straight onto the listing, not into the
+   *  draft. */
   onFix?: ((field: string, text: string) => void) | null
 }) {
   const flagMark = (k: string) =>
@@ -14186,7 +14533,7 @@ function Fields({
           onSave={text => {
             // Saving what was already there is not an edit.
             const same = text === (empty ? '' : show(v))
-            if (onFix) {
+            if (onFix && !(same && edited)) {
               setD({ editing: null })
               if (!same) onFix(k, text)
               return
@@ -14209,6 +14556,7 @@ function Fields({
       return (
         <ImageSlot
           itemId={item.id}
+          isListing={item.isListing}
           field={k}
           urls={editedUrls ?? (isImageList(v) ? v : [])}
           edited={editedUrls !== null}
@@ -14345,11 +14693,11 @@ function Fields({
                 className={`${styles.unsetChip} ${missingSet.has(k) ? styles.unsetMissing : ''}`}
                 disabled={revising}
                 title={box ? `Tick ${k}` : `Fill in ${k}`}
-                onClick={() =>
-                  box
-                    ? setD({ edits: { ...d.edits, [k]: 'true' } })
-                    : setD({ editing: k })
-                }
+                onClick={() => {
+                  if (!box) setD({ editing: k })
+                  else if (onFix) onFix(k, 'true')
+                  else setD({ edits: { ...d.edits, [k]: 'true' } })
+                }}
               >
                 <Icon src={ICON.plus} size={12} />
                 {k}
@@ -14369,6 +14717,7 @@ function Fields({
  *  the Undo. */
 function ImageSlot({
   itemId,
+  isListing = false,
   field,
   urls,
   edited = false,
@@ -14378,6 +14727,8 @@ function ImageSlot({
   onDone,
 }: {
   itemId: string
+  /** `itemId` is the listing's own record, not a Queue item's. */
+  isListing?: boolean
   field: string
   urls: string[]
   /** The pictures shown come from an edit on the page, not the record. */
@@ -14411,7 +14762,13 @@ function ImageSlot({
     setError(null)
     setBusy(what)
     try {
-      const urls = await writePicture(itemId, field, body, what)
+      const urls = await writePicture(
+        itemId,
+        field,
+        body,
+        what,
+        isListing ? 'listing' : 'id'
+      )
       setTick(t => t + 1)
       onDone(urls)
     } catch (e) {
