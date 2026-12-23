@@ -2122,6 +2122,11 @@ export async function uploadImage(
   const token = process.env.AIRTABLE_TOKEN
   const base = process.env.AIRTABLE_BASE_ID
   if (!token || !base) throw new QueueError('Airtable is not configured.', 500)
+  // checkImageField has already refused anything but a record id; the shape
+  // is checked again here, right where the id becomes part of the URL.
+  if (!/^rec[A-Za-z0-9]{14}$/.test(record)) {
+    throw new QueueError('This item has no valid target record.', 400)
+  }
   const res = await fetch(
     `https://content.airtable.com/v0/${base}/${record}/${encodeURIComponent(field)}/uploadAttachment`,
     {
