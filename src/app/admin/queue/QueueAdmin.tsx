@@ -6981,9 +6981,15 @@ function QueueInbox({
           Date.now()
         )
       : null
-  // In focus on the Rules tab it is already being read: no card on top.
+  // In focus on the Rules tab it is already being read: no card on top. Nor
+  // over the decision it came from while that is open to be read, as in the
+  // tab the card's own button opens.
   const popUp =
-    popCandidate && popCandidate.id !== selectedId ? popCandidate : null
+    popCandidate &&
+    popCandidate.id !== selectedId &&
+    !(decisionOpen && popCandidate.ruleOrigin?.row === selectedId)
+      ? popCandidate
+      : null
   const popSeenId =
     popCandidate && popCandidate.id === selectedId ? popCandidate.id : null
   // The page dims behind the card while it shows, so the card is all that
@@ -6991,8 +6997,9 @@ function QueueInbox({
   const [shadeShown, shadeClosing] = useClosing(!!popUp)
   // A rule pops up as it is written, its test still running on the Mac:
   // the list is read again until the result is in, so it fills in on the
-  // card.
-  const popTesting = popUp && !popUp.ruleTest ? popUp.id : null
+  // card. The same for how it came about, when the Mac has yet to write it.
+  const popTesting =
+    popUp && (!popUp.ruleTest || !popUp.ruleOrigin?.text) ? popUp.id : null
   useEffect(() => {
     if (!popTesting) return
     const t = setInterval(() => {
@@ -7192,6 +7199,9 @@ function QueueInbox({
             }
           } else if (k.do === 'view') {
             openPop(popUp)
+          } else if (k.do === 'source') {
+            const row = popUp.ruleOrigin?.row
+            if (row) window.open(originHref(row), '_blank', 'noopener')
           } else if (k.do === 'back') {
             if (rejecting) setPopRejecting(null)
             else closePop(popUp.id)
@@ -15892,10 +15902,13 @@ function RuleWording({
   item,
   edit = null,
   disabled = false,
+  head = true,
 }: {
   item: QueueItem
   edit?: WordingEdit | null
   disabled?: boolean
+  /** The "Exact wording" heading; off inside a fold that already says it. */
+  head?: boolean
 }) {
   const typable = (item.ruleEdits ?? []).flatMap((e, i) => {
     const box = editBoxText(e)
@@ -15905,11 +15918,13 @@ function RuleWording({
     <>
       {typable.length > 1 ? (
         <>
-          <WordingHead
-            hand={item.ruleHand}
-            edit={edit}
-            indexes={typable.map(t => t.i)}
-          />
+          {head && (
+            <WordingHead
+              hand={item.ruleHand}
+              edit={edit}
+              indexes={typable.map(t => t.i)}
+            />
+          )}
           {typable.map(t => (
             <Wording
               key={t.i}
@@ -15924,11 +15939,13 @@ function RuleWording({
       ) : (
         item.ruleWording && (
           <>
-            <WordingHead
-              hand={item.ruleHand}
-              edit={edit}
-              indexes={typable.map(t => t.i)}
-            />
+            {head && (
+              <WordingHead
+                hand={item.ruleHand}
+                edit={edit}
+                indexes={typable.map(t => t.i)}
+              />
+            )}
             <Wording
               text={item.ruleWording}
               ruleEdit={typable[0]?.e ?? null}
@@ -15984,11 +16001,12 @@ function RuleNeedsYou({ test }: { test: RuleTest | null }) {
 
 /** A rule drafted minutes after one decision, as it pops up centered over
  *  the dimmed page: the listing it came from, the rule itself (its title),
- *  the first sentence of its summary, its exact wording and any it
- *  replaces, its test with the results that need him, any wording for the
- *  public listing policy (always in view, as Apply publishes it), and the
- *  decision. Enough to decide on the card (Bryce, 19 Nov 2026); the Rules
- *  tab adds the background and the chat. */
+ *  how it came about with a button to that listing, its test with the
+ *  results that need him, any wording for the public listing policy (always
+ *  in view, as Apply publishes it), and the decision. Its exact wording
+ *  waits behind a fold (Bryce, 23 Dec 2026: "it should show this how it came
+ *  about box instead of the exact wording"). Enough to decide on the card
+ *  (Bryce, 19 Nov 2026); the Rules tab adds the background and the chat. */
 function RulePopUp({
   item,
   draft,
@@ -16055,28 +16073,17 @@ function RulePopUp({
           <RuleBookTag item={item} />
           <p className={styles.rulePopLead}>{bareRuleTitle(item)}</p>
         </div>
-        {item.ruleMark ? (
-          // A rule that came by way of a teammate: what Apply writes, read
-          // off its edits, never the words written about them.
-          <>
-            <p className={styles.note}>
-              {ruleMarkLine(item.ruleMark, item.ruleHeld)} This is what Apply
-              writes, read from the rule’s own edits.
-            </p>
-            <RuleEdits
-              edits={item.ruleEdits}
-              hand={item.ruleHand}
-              edit={wordingEdit}
-              disabled={draft.busy}
-            />
-          </>
-        ) : (
-          <>
-            {item.summary && <p className={styles.rulePopWhy}>{lead}</p>}
-            {/* The words that go into the rulebook, on the card itself, so
-                Apply never needs V first (Bryce, 19 Nov 2026). */}
-            <RuleWording item={item} edit={wordingEdit} disabled={draft.busy} />
-          </>
+        {/* Until the Mac has written how it came about, the summary's first
+            sentence. Not for a rule that came by way of a teammate: the
+            words written about it are kept off its card. */}
+        <RuleOriginBlock
+          origin={item.ruleOrigin}
+          fallback={item.ruleMark || !item.summary ? null : lead}
+        />
+        {item.ruleMark && (
+          <p className={styles.note}>
+            {ruleMarkLine(item.ruleMark, item.ruleHeld)}
+          </p>
         )}
         {/* A listing-policy row is only its wording: no test runs on it. */}
         {!item.rulePublicPolicy &&
@@ -16086,6 +16093,40 @@ function RulePopUp({
             <p className={styles.note}>Being tested on your past decisions…</p>
           ))}
         <RuleNeedsYou test={test} />
+        {item.ruleMark && !item.ruleEdits ? (
+          // Its edits can't be read: that is said in the open.
+          <RuleEdits edits={item.ruleEdits} />
+        ) : (
+          (item.ruleEdits || item.ruleWording) && (
+            <details className={styles.findingMore}>
+              <summary>
+                Exact wording
+                <WordingMark
+                  hand={item.ruleHand}
+                  edit={wordingEdit}
+                  indexes={(item.ruleEdits ?? []).map((_, i) => i)}
+                />
+              </summary>
+              <div className={styles.block}>
+                {item.ruleMark ? (
+                  <RuleEdits
+                    edits={item.ruleEdits}
+                    edit={wordingEdit}
+                    disabled={draft.busy}
+                    heads={false}
+                  />
+                ) : (
+                  <RuleWording
+                    item={item}
+                    edit={wordingEdit}
+                    disabled={draft.busy}
+                    head={false}
+                  />
+                )}
+              </div>
+            </details>
+          )
+        )}
         {item.rulePublic && (
           <PublicWording
             wording={item.rulePublic}

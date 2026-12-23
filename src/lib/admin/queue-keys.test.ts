@@ -136,8 +136,9 @@ describe('rulePopKey', () => {
     })
   })
 
-  it('V views, Esc backs out, U and ? go on as usual', () => {
+  it('V views, C opens where it came from, Esc backs out, U and ? go on as usual', () => {
     expect(rulePopKey('v', idle)).toEqual({ do: 'view' })
+    expect(rulePopKey('c', idle)).toEqual({ do: 'source' })
     expect(rulePopKey('Escape', reasons)).toEqual({ do: 'back' })
     expect(rulePopKey('u', idle)).toEqual({ do: 'pass' })
     expect(rulePopKey('?', idle)).toEqual({ do: 'pass' })

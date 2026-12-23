@@ -91,7 +91,8 @@ export function shortcutAllowed(key: string, scene: KeyScene): boolean {
 /** What a key does while a new rule's card is up over the dimmed page. The
  *  card takes the standard keys (Bryce, 19 Nov 2026: "like A for apply and
  *  R for reject"): A applies it, R shows its reasons and a number picks
- *  one, V opens it on the Rules tab, Esc backs out of the reasons or puts
+ *  one, V opens it on the Rules tab, C opens the item it came from in a new
+ *  tab (as on the rule's own page), Esc backs out of the reasons or puts
  *  the card away. U (Undo, on the toast above the shade) and "?" go on as
  *  usual (`pass`); every other key does nothing (`none`), so nothing
  *  changes unseen behind the card. */
@@ -100,6 +101,7 @@ export type RulePopKey =
   | { do: 'reasons' }
   | { do: 'reject'; chip: number }
   | { do: 'view' }
+  | { do: 'source' }
   | { do: 'back' }
   | { do: 'pass' }
   | { do: 'none' }
@@ -116,6 +118,8 @@ export function rulePopKey(
       return idle ? { do: 'reasons' } : { do: 'none' }
     case 'v':
       return { do: 'view' }
+    case 'c':
+      return { do: 'source' }
     case 'Escape':
       return { do: 'back' }
     case 'u':
