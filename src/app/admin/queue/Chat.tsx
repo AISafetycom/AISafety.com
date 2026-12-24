@@ -26,6 +26,7 @@ import { answeredReview, type ShownReview } from '@/lib/admin/queue-asked'
 import Icon from '@/components/Icon'
 import type { AgentInfo, QueueItem } from '@/lib/admin/queue'
 import { panelReplying } from '@/lib/admin/queue-chat-replying'
+import { notesLast } from '@/lib/admin/queue-fields'
 import { reviewNewerThanChat } from '@/lib/admin/queue-reopen'
 import { insertDictated, isDictationKey } from '@/lib/admin/queue-dictation'
 import { notSentNote, withUnsent } from '@/lib/admin/queue-chat-unsent'
@@ -2795,7 +2796,7 @@ function EditsCard({
   const usable = Object.fromEntries(
     Object.entries(proposed).filter(([k]) => canEditField(k))
   )
-  const keys = Object.keys(usable)
+  const keys = notesLast(Object.keys(usable), k => k)
   const went = decided ? wentOut(usable, decided.sent) : []
   const applied = decided
     ? keys.length > 0 && went.length === keys.length
