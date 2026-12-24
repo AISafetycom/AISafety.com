@@ -73,6 +73,7 @@ Each page adds its own bar, and seriousness is a separate gate: on topic isn't t
 - A social counts when it exists so the AI safety community can connect. An event that mainly promotes the host organization (an anniversary or launch party, for example) doesn't, and neither does a session that is mostly the host explaining its own stance, strategy, or theory of change.
 - One-off networking or panel events about AI safety are fine even when business or investor oriented.
 - Side events of an already-listed conference are generally out.
+- A local hub of a hackathon that runs across many sites isn't listed on its own. The main hackathon's listing covers it.
 - An event needs a date. An announced event with no date yet is too early.
 - The event's own page needs to be finished. A placeholder page ("more info coming", a one-line description) isn't ready to list. Suggest it again once the page is done.
 - Protests: a movement's major or coordinated protests are listed, not a local chapter's own small protest.
