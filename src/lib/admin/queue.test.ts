@@ -1815,6 +1815,38 @@ describe('what a decision on a change or a rule is made on', () => {
     [FLD.proposal]: JSON.stringify(proposal),
   })
 
+  it('marks a rule still being tested, and holds back a result against him', async () => {
+    const tested = [
+      { file: '~/Comb/description-rules.md', find: 'a', replace: 'a\nb' },
+    ]
+    const replay = (outcome: string) => ({
+      checked: 50,
+      pool: 'your past decisions on /training additions',
+      results: [{ row: 'rec1', title: 'T', outcome, why: 'w' }],
+    })
+    const rule = (over: object) =>
+      ruleRow({ kind: 'rule', edits: tested, ...over })
+    const against = await read(rule({ replay: replay('breaks') }))
+    expect(against.ruleTesting).toBe('hidden')
+    expect(against.ruleTest).toBeNull()
+    const passed = await read(rule({ replay: replay('fixes') }))
+    expect(passed).not.toHaveProperty('ruleTesting')
+    expect(passed.ruleTest?.counts.fixes).toBe(1)
+    // A teammate's question on it: Bryce sees it, and its test, as it is.
+    const asked = await read({
+      ...rule({ replay: replay('breaks') }),
+      // The For Bryce field
+      fldWFnmC0u06GNC6B: JSON.stringify({
+        kind: 'ask',
+        by: 'Rob Grayson',
+        at: '2026-12-24T06:00:00.000Z',
+        question: 'Is this right?',
+      }),
+    })
+    expect(asked).not.toHaveProperty('ruleTesting')
+    expect(asked.ruleTest?.counts.breaks).toBe(1)
+  })
+
   it('rides on a change as the fingerprint of its changes and its listing', async () => {
     const got = await read(changeRow())
     expect(got.shown).toBe(

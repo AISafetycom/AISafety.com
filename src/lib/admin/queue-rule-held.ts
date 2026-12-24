@@ -29,12 +29,23 @@
 // see it.
 
 import { ownChatRule, ruleChatByOf, RULE_CHAT_BY } from './queue-rule-edits'
+import { RULE_TESTING_WAIT, type RuleTesting } from './queue-rule-tested'
 
 const RECORD_ID_RE = /^rec[A-Za-z0-9]{14}$/
 
 /** What the card's bar says while Apply waits. */
 export const HELD_RULE_NOTE =
   'Waits for the decision on its item. If you can’t decide without it, ask Bryce.'
+
+/** What the card's bar says while a rule can't be applied yet, or null when
+ *  it can: held for the decision on its item, or still being tested. */
+export function ruleWaitNote(item: {
+  ruleHeld?: boolean
+  ruleTesting?: RuleTesting
+}): string | null {
+  if (item.ruleHeld) return HELD_RULE_NOTE
+  return item.ruleTesting === 'hidden' ? RULE_TESTING_WAIT : null
+}
 
 /** What the site answers an Apply on a held rule. */
 export const HELD_RULE_REFUSAL =
@@ -90,20 +101,23 @@ export function neededRuleOf(proposal: unknown): NeededRule | null {
 type Readable = {
   type?: string | null
   ruleHeld?: boolean
+  ruleTesting?: RuleTesting
   [RULE_CHAT_BY]?: string | null
 }
 
-/** Whether this person may see the item: a held rule only by the teammate
- *  whose chat proposed it; everything else as before. */
+/** Whether this person may see the item: a held rule, or one that has yet to
+ *  pass its test (queue-rule-tested.ts), only by the teammate whose chat
+ *  proposed it; everything else as before. */
 export function seesRule(
   item: Readable,
   email: string | null | undefined
 ): boolean {
-  return !item.ruleHeld || ownChatRule(item, email)
+  if (!item.ruleHeld && item.ruleTesting !== 'hidden') return true
+  return ownChatRule(item, email)
 }
 
-/** The items as this person's page gets them: held rules left out, but for
- *  the ones their own chat proposed. */
+/** The items as this person's page gets them: held rules and rules still
+ *  being tested left out, but for the ones their own chat proposed. */
 export function withoutHeldRules<T extends Readable>(
   items: T[],
   email: string | null | undefined

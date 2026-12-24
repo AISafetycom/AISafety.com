@@ -113,6 +113,7 @@ import {
   type Passed,
 } from './queue-passed'
 import { ruleTestOf, type RuleTest } from './queue-rule-test'
+import { ruleTestingOf, type RuleTesting } from './queue-rule-tested'
 import { CHECKED_KEY, checkedOf, type CheckedClaim } from './queue-checked'
 import {
   FIELD_FLAGS_KEY,
@@ -356,8 +357,12 @@ export interface QueueItem {
   ruleWording: string | null
   ruleWas: string | null
   /** Rule: the Mac's test of the rule on the owner's past decisions
-   *  (proposal `replay`, ~/Queue/replay.py); null until it has run. */
+   *  (proposal `replay`, ~/Queue/replay.py); null until it is over. */
   ruleTest: RuleTest | null
+  /** Rule: its test isn't over, or went against him and the Mac is
+   *  rewriting it (queue-rule-tested.ts). `hidden` reaches only the page of
+   *  the teammate whose chat proposed it. */
+  ruleTesting?: RuleTesting
   /** Rule: it only changes the public listing policy page (the Mac's
    *  policy check, proposal `public_policy`), which no bot reads, so it is
    *  never tested on past decisions. */
@@ -1105,6 +1110,13 @@ function rowToItem(
     kind === 'Rule' && (status === 'Pending' || status === 'Revising')
       ? neededRuleOf(proposal)
       : null
+  const forBryce = kind === 'Rule' ? forBryceOf(f[F.forBryce]) : null
+  const ruleTesting = ruleTestingOf(
+    { type: kind, status },
+    proposal,
+    forBryce?.kind === 'suggest' ||
+      (forBryce?.kind === 'ask' && !forBryce.answer)
+  )
   return {
     id: row.id,
     createdAt: row.createdTime,
@@ -1139,7 +1151,8 @@ function rowToItem(
     appliesTo,
     ruleWording,
     ruleWas,
-    ruleTest,
+    // A result that is about to change is not shown as if it stood.
+    ruleTest: ruleTesting ? null : ruleTest,
     rulePublicPolicy,
     ruleInstant,
     rulePublic,
@@ -1156,10 +1169,11 @@ function rowToItem(
       { id: row.id, type: kind, status: str(f[F.status]) },
       proposal,
       queueOwners(),
-      forBryceOf(f[F.forBryce])?.kind === 'ask'
+      forBryce?.kind === 'ask'
     )
       ? { ruleHeld: true }
       : {}),
+    ...(ruleTesting ? { ruleTesting } : {}),
     ...(ruleNeeded ? { ruleNeeded } : {}),
     ...(ruleMark
       ? {

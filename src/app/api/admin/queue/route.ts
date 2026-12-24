@@ -219,6 +219,7 @@ import { storeNotePictures } from '@/lib/admin/queue-note-store'
 import { actingAs } from '@/lib/admin/queue-actor'
 import { parseFlag } from '@/lib/admin/queue-flag'
 import { publicChoiceOf } from '@/lib/admin/queue-rule-instant'
+import { RULE_TESTING_REFUSAL } from '@/lib/admin/queue-rule-tested'
 import { ownChatRule, withOwnRules } from '@/lib/admin/queue-rule-edits'
 import {
   HELD_RULE_REFUSAL,
@@ -496,6 +497,16 @@ async function decide(
       (action === 'accept' || (action === 'suggest' && body.did === 'accept'))
     ) {
       return json({ error: HELD_RULE_REFUSAL }, 409)
+    }
+    // Nor one whose test is still running, or went against Bryce and is
+    // being rewritten (queue-rule-tested.ts). His own page has such a rule
+    // only while his chat is rewording it, and then Apply is his call.
+    if (
+      item.ruleTesting &&
+      !isQueueOwner(me?.email) &&
+      (action === 'accept' || (action === 'suggest' && body.did === 'accept'))
+    ) {
+      return json({ error: RULE_TESTING_REFUSAL }, 409)
     }
     // The name the row's history keeps for this action.
     const by = me?.name || me?.email || null
