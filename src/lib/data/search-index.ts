@@ -277,7 +277,7 @@ async function getEventEntries(former: FormerNames): Promise<SearchEntry[]> {
       subtitle: e.host,
       description: e.description,
       category: [
-        dateRange(e.startDate, e.endDate),
+        e.datesApprox || dateRange(e.startDate, e.endDate),
         e.type.join(', '),
         where,
         deadline,

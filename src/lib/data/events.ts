@@ -1,5 +1,6 @@
 import { fetchAirtableRecords, type AirtableRawRecord } from './airtable'
 import { fetchPublicData, hasAirtableCredentials } from './public-api'
+import { compareEventDates, eventLastDay, roughPeriod } from '../event-dates'
 import { EVENT_TYPES, type EventType } from '../event-types'
 import { parseFeaturedRank } from '../featured'
 import { parseAttendMode, type AttendMode, type ProgramRound } from './training'
@@ -18,6 +19,7 @@ const FIELD = {
   mode: 'fldDGWhpZDJQEGf8Q',
   startDate: 'fldsDuvoXahPLGYEN',
   endDate: 'fldAAtwTu3POfROpi',
+  datesApprox: 'fldf4V4N6LJDLPxcb',
   deadline: 'fldRhQqHVTVvGFM3k',
   deadlineType: 'fldkz9cW2FkG8xHac',
   notYetOpen: 'fldF96eidqxAMF08c',
@@ -41,8 +43,11 @@ export interface EventListing {
   type: string[]
   location: string
   mode: AttendMode
+  /** Both null while `datesApprox` is filled. */
   startDate: string | null
   endDate: string | null
+  /** The organizer's own wording ("May 2027") when the dates are only rough. */
+  datesApprox: string | null
   startTime: string | null
   endTime: string | null
   host: string
@@ -76,11 +81,19 @@ function normalizeUrl(url: string): string {
   return `https://${trimmed}`
 }
 
-function isUpcomingOrOngoing(
-  endDate: string | null,
-  startDate: string | null
-): boolean {
-  const effectiveEnd = endDate || startDate
+/** The record's dates. The rough wording outranks exact dates, as on
+ *  /training: a stand-in date typed beside it must never reach the card. */
+function datesOf(f: Record<string, unknown>) {
+  const datesApprox = optionalString(f[FIELD.datesApprox])?.trim() || null
+  return {
+    startDate: datesApprox ? null : optionalString(f[FIELD.startDate]),
+    endDate: datesApprox ? null : optionalString(f[FIELD.endDate]),
+    datesApprox,
+  }
+}
+
+function isUpcomingOrOngoing(dates: ReturnType<typeof datesOf>): boolean {
+  const effectiveEnd = eventLastDay(dates)
   if (!effectiveEnd) return true
   const end = new Date(effectiveEnd + 'T23:59:59Z').getTime()
   if (Number.isNaN(end)) return true
@@ -104,8 +117,12 @@ export function eventFromRecord(
   const name = optionalString(f[FIELD.name])
   if (!name) return null
 
-  const startDate = optionalString(f[FIELD.startDate])
-  const endDate = optionalString(f[FIELD.endDate])
+  const dates = datesOf(f)
+  if (dates.datesApprox && !roughPeriod(dates.datesApprox)) {
+    console.warn(
+      `[events] "${name}" has Dates (approximate) "${dates.datesApprox}" with no year — it will stay on /events until someone changes it`
+    )
+  }
 
   const rawTypes = toArray(f[FIELD.type])
   for (const t of rawTypes) {
@@ -160,8 +177,7 @@ export function eventFromRecord(
     type,
     location,
     mode,
-    startDate,
-    endDate,
+    ...dates,
     // The Events table has no time fields yet.
     startTime: null,
     endTime: null,
@@ -209,25 +225,14 @@ export async function getEvents(): Promise<EventListing[]> {
   for (const record of raw) {
     const f = record.fields
     if (f[FIELD.publish] !== true || f[FIELD.hide] === true) continue
-    if (
-      !isUpcomingOrOngoing(
-        optionalString(f[FIELD.endDate]),
-        optionalString(f[FIELD.startDate])
-      )
-    )
-      continue
+    if (!isUpcomingOrOngoing(datesOf(f))) continue
 
     const event = eventFromRecord(record, today)
     if (!event) continue
     results.push(event)
   }
 
-  results.sort((a, b) => {
-    if (!a.startDate && !b.startDate) return 0
-    if (!a.startDate) return 1
-    if (!b.startDate) return -1
-    return a.startDate.localeCompare(b.startDate)
-  })
+  results.sort(compareEventDates)
 
   return results
 }
@@ -256,15 +261,19 @@ export async function getEventRounds(): Promise<ProgramRound[]> {
     const name = optionalString(f[FIELD.name])
     if (!name) continue
     if (f[FIELD.publish] !== true || f[FIELD.hide] === true) continue
+    const { startDate, endDate, datesApprox } = datesOf(f)
+    // As for a training round, rough wording goes out with stand-in dates
+    // (here the ends of its period), so past and upcoming still sort.
+    const rough = roughPeriod(datesApprox)
     rounds.push({
       id: record.id,
       name,
       url: normalizeUrl(optionalString(f[FIELD.url]) || ''),
       description: optionalString(f[FIELD.description]) || '',
       host: optionalString(f[FIELD.host]),
-      startDate: optionalString(f[FIELD.startDate]),
-      startDateApprox: null,
-      endDate: optionalString(f[FIELD.endDate]),
+      startDate: rough?.start ?? startDate,
+      startDateApprox: datesApprox,
+      endDate: rough?.end ?? endDate,
       applicationsClose: optionalString(f[FIELD.deadline]),
     })
   }

@@ -118,6 +118,45 @@ describe('missingFields', () => {
     ])
   })
 
+  it('takes rough dates in place of an event’s start and end date', () => {
+    const undated = { ...EVENT, 'Start date': null, 'End date': null }
+    expect(missingFields('/events', undated)).toEqual([
+      'Start date',
+      'End date',
+    ])
+    const rough = (text: string) =>
+      missingFields('/events', { ...undated, 'Dates (approximate)': text })
+    expect(rough('May 2027')).toEqual([])
+    expect(rough('spring 2027')).toEqual([])
+    expect(rough('   ')).toEqual(['Start date', 'End date'])
+    // Typed in the Queue, not yet saved.
+    expect(
+      neededLeft(
+        '/events',
+        null,
+        undated,
+        { 'Dates (approximate)': 'May 2027' },
+        []
+      )
+    ).toEqual([])
+  })
+
+  it('wants the year in an event’s rough dates', () => {
+    const undated = { ...EVENT, 'Start date': null, 'End date': null }
+    const missing = missingFields('/events', {
+      ...undated,
+      Cost: '',
+      'Dates (approximate)': 'May',
+    })
+    expect(missing).toEqual(['Dates (approximate)', 'Cost'])
+    expect(fillFirst(missing)).toBe(
+      'Fill in Cost. Add the year to Dates (approximate) first'
+    )
+    expect(fillFirst(['Dates (approximate)'])).toBe(
+      'Add the year to Dates (approximate) first'
+    )
+  })
+
   it('takes an approximate start date for a training program', () => {
     const training = {
       Name: 'x',

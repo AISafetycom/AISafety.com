@@ -28,6 +28,7 @@ import { selectFeatured, withRandomStandIns } from '@/lib/featured'
 import { trackFilterApply, trackFilterRemove } from '@/lib/analytics'
 import { gridListings, placementsById } from '@/lib/placements'
 import type { EventListing } from '@/lib/data/events'
+import { eventMonth } from '@/lib/event-dates'
 import { bottomMetaFor, eventCardProps, parseISO, titleMetaFor } from './card'
 import styles from './page.module.css'
 
@@ -56,18 +57,13 @@ interface EventsClientProps {
   events: EventListing[]
 }
 
-function monthKey(startDate: string | null): string {
-  if (!startDate) return 'tbc'
-  const d = parseISO(startDate)
-  return `${d.getUTCFullYear()}-${String(d.getUTCMonth()).padStart(2, '0')}`
-}
-function monthLabel(startDate: string | null): string {
-  if (!startDate) return 'Dates to be confirmed'
+function monthLabel(month: string | null): string {
+  if (!month) return 'Dates to be confirmed'
   return new Intl.DateTimeFormat('en-GB', {
     month: 'long',
     year: 'numeric',
     timeZone: 'UTC',
-  }).format(parseISO(startDate))
+  }).format(parseISO(`${month}-01`))
 }
 
 function pluralizeTypes(types: string[]): string {
@@ -351,10 +347,11 @@ export default function EventsClient({ events }: EventsClientProps) {
   const monthGroups = useMemo(() => {
     const groups: { key: string; label: string; events: EventListing[] }[] = []
     for (const event of gridEvents) {
-      const key = monthKey(event.startDate)
+      const month = eventMonth(event)
+      const key = month ?? 'tbc'
       let group = groups.find(g => g.key === key)
       if (!group) {
-        group = { key, label: monthLabel(event.startDate), events: [] }
+        group = { key, label: monthLabel(month), events: [] }
         groups.push(group)
       }
       group.events.push(event)

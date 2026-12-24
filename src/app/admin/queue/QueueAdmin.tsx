@@ -14030,6 +14030,7 @@ const SHARED_ICONS: Record<string, string> = {
   'start date': 'calendar',
   'start date (approximate)': 'calendar',
   'end date': 'calendar',
+  'dates (approximate)': 'calendar',
   'typical length': 'calendar',
   deadline: 'paper',
   'deadline type': 'paper',

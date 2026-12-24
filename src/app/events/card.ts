@@ -56,7 +56,9 @@ function formatDeadline(event: EventListing): string | null {
 }
 
 export function titleMetaFor(event: EventListing) {
-  const date = formatEventDate(event.startDate, event.endDate)
+  // Rough dates ("May 2027") read as the organizer wrote them.
+  const date =
+    event.datesApprox || formatEventDate(event.startDate, event.endDate)
   const time = formatEventTime(event.startTime, event.endTime)
   const rows: ListingCardMeta[] = []
   // Online events say so via Mode rather than the Location text (mirroring
