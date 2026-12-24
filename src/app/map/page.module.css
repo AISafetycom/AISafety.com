@@ -33,6 +33,12 @@
   top: 24px;
   left: 24px;
   z-index: 95;
+}
+
+/* The width is set only while the search is open. Closed, the wrapper is as
+   small as its button, so it doesn't catch taps meant for the logos beside
+   it. */
+.map-search-open {
   width: 340px;
 }
 
@@ -182,6 +188,9 @@
   .map-search {
     top: 16px;
     left: 16px;
+  }
+
+  .map-search-open {
     /* Clear of the zoom controls in the top-right corner */
     width: calc(100% - 96px);
   }
