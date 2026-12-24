@@ -164,6 +164,11 @@ import {
 } from '@/lib/newsletter-cards-store'
 import { siteRowOf, type SiteRow } from '@/lib/admin/newsletter-site-rows'
 import { LinkError, newCardHref } from '@/lib/admin/newsletter-card-link'
+import {
+  EditBusyError,
+  inTurn,
+  noteDraftVersion,
+} from '@/lib/admin/newsletter-live'
 
 /** Re-exported for callers that already import them from here. */
 export {
@@ -656,6 +661,9 @@ export interface DraftSummary {
   fromName: string
   createdAt: string | null
   messageId: string | null
+  /** The checksum of its email: another one means the email has changed (what
+   *  an open page goes by, newsletter-live.ts). */
+  version: string
   listId: string | null
   listName: string | null
   /** Active contacts on the list right now (who would receive the send). */
@@ -2385,6 +2393,7 @@ export async function listDrafts(): Promise<DraftSummary[]> {
       fromName: msg.fromname,
       createdAt: c.cdate,
       messageId: msg.id,
+      version: contentDigest(msg.html ?? ''),
       listId,
       listName: listId ? (names.get(listId) ?? null) : null,
       activeContacts,
@@ -4728,7 +4737,7 @@ export async function editDraftCard(
   values: Record<string, string>,
   fit?: string,
   knownMessageId?: string
-): Promise<{ cards: CardGroup[] }> {
+): Promise<DraftCards> {
   if (Object.keys(values).length === 0 && fit === undefined)
     throw new FieldError('nothing to change')
   return rewriteDraft(
@@ -4759,7 +4768,7 @@ export async function editDraftCardLink(
   key: string,
   url: string,
   knownMessageId?: string
-): Promise<{ cards: CardGroup[] }> {
+): Promise<DraftCards> {
   return rewriteDraft(
     draftId,
     async body => {
@@ -4789,7 +4798,7 @@ export async function editDraftHeading(
   gid: string,
   heading: string,
   knownMessageId?: string
-): Promise<{ cards: CardGroup[] }> {
+): Promise<DraftCards> {
   return rewriteDraft(
     draftId,
     body => setHeadingHtml(body, gid, heading),
@@ -4807,7 +4816,7 @@ export async function editDraftSubject(
   draftId: string,
   subject: string | null,
   knownMessageId?: string
-): Promise<{ subject: string; subjectEdit: SubjectEdit }> {
+): Promise<{ subject: string; subjectEdit: SubjectEdit; version: string }> {
   if (subject !== null) {
     const why = subjectEditRefusal(subject)
     if (why) throw new FieldError(why)
@@ -4830,11 +4839,22 @@ export async function editDraftSubject(
   )
   if (!made.edit)
     throw new Error('the subject marker is missing after the edit')
-  return { subject: out.subject, subjectEdit: made.edit }
+  return {
+    subject: out.subject,
+    subjectEdit: made.edit,
+    version: out.version,
+  }
 }
 
-/** Move the cards of a draft into `order` ({ groupId: keys }) inside
- *  ActiveCampaign: verify the draft first (same checks as approval), rewrite
+/** The email's cards as they are ordered now: { groupId: keys }. */
+function orderOf(html: string): Record<string, string[]> {
+  const order: Record<string, string[]> = {}
+  for (const b of cardBlocks(html)) (order[b.gid] ??= []).push(b.key)
+  return order
+}
+
+/** Move the cards of a draft into `order` ({ groupId: keys }; a section left
+ *  out stays as it is) inside ActiveCampaign: verify the draft first (same checks as approval), rewrite
  *  the message HTML + text, re-stamp the content marker, write it back, and
  *  re-check the live message. Returns the new card order, and the subject
  *  (a highlights line names its listings in the email's order). */
@@ -4842,10 +4862,12 @@ export async function reorderDraft(
   draftId: string,
   order: Record<string, string[]>,
   knownMessageId?: string
-): Promise<{ cards: CardGroup[]; subject: string }> {
+): Promise<DraftCards> {
   return rewriteDraft(
     draftId,
-    body => reorderHtml(body, order),
+    // The sections `order` leaves out keep the order they are in: the text
+    // is rebuilt from the order of every section.
+    body => reorderHtml(body, { ...orderOf(body), ...order }),
     `reordered: ${Object.entries(order)
       .map(([g, k]) => `${g}=${k.join(',')}`)
       .join(' ')}`,
@@ -4861,6 +4883,8 @@ export interface DraftCards {
   removed: RemovedCard[]
   removedSections: RemovedSection[]
   subject: string
+  /** The email's checksum now (DraftSummary.version). */
+  version: string
 }
 
 /** Take one card out of a draft, the same way as a reorder: verify, rewrite
@@ -4977,7 +5001,7 @@ export async function editDraftFit(
   gid: string,
   key: string,
   fit: string
-): Promise<{ cards: CardGroup[] }> {
+): Promise<DraftCards> {
   return rewriteDraft(
     draftId,
     body => setFitHtml(body, gid, key, fit),
@@ -4985,11 +5009,32 @@ export async function editDraftFit(
   )
 }
 
-/** The write path shared by every edit: verify the draft (same checks as
- *  approval), apply `change` to the message body, re-stamp the content
- *  marker, write it back through the v3 API and check the stored message AC
- *  answers with. Two round trips when the page passes the message id. */
+/** The write path shared by every edit, one edit of a draft at a time: two
+ *  people may have the page open (newsletter-live.ts). */
 async function rewriteDraft(
+  ...edit: Parameters<typeof rewriteDraftNow>
+): Promise<DraftCards> {
+  const [draftId] = edit
+  try {
+    return await inTurn(draftId, async () => {
+      const out = await rewriteDraftNow(...edit)
+      await noteDraftVersion(draftId, out.version)
+      return out
+    })
+  } catch (err) {
+    if (err instanceof EditBusyError)
+      throw new DraftProblemError([
+        'another change to this issue is still being saved – try again in a moment',
+      ])
+    throw err
+  }
+}
+
+/** Verify the draft (same checks as approval), apply `change` to the message
+ *  body, re-stamp the content marker, write it back through the v3 API and
+ *  check the stored message AC answers with. Two round trips when the page
+ *  passes the message id. */
+async function rewriteDraftNow(
   draftId: string,
   /** `text` null: the plain-text version stays as it is. */
   change: (
@@ -5077,6 +5122,36 @@ async function rewriteDraft(
     removed: removedCards(shown),
     removedSections: removedSections(shown),
     subject: subject ?? msg.subject ?? '',
+    version: m[1],
+  }
+}
+
+/** What an open page shows of a draft's email and an edit can change. */
+export interface DraftContent extends DraftCards {
+  preview: string | null
+  subjectEdit: SubjectEdit | null
+}
+
+/** A draft's email as it reads now, for a page whose copy is out of date
+ *  (someone else edited it): one read, with the message id the page listed.
+ *  Null when that isn't a pipeline email with cards. */
+export async function draftContent(
+  messageId: string
+): Promise<DraftContent | null> {
+  const msg = await message(messageId)
+  const html = msg.html ?? ''
+  if (!MARKER_RE.test(html)) return null
+  const shown = await cardsHtml(html)
+  const cards = cardGroups(shown)
+  if (!cards) return null
+  return {
+    cards,
+    removed: removedCards(shown),
+    removedSections: removedSections(shown),
+    subject: msg.subject ?? '',
+    version: contentDigest(html),
+    preview: previewText(html),
+    subjectEdit: subjectEditOf(html),
   }
 }
 

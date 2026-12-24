@@ -446,6 +446,8 @@ export interface FixResult {
   applied: boolean
   /** The card's text in the email was rewritten. */
   cardUpdated: boolean
+  /** The email's checksum after that; null when it wasn't rewritten. */
+  version: string | null
   /** What still needs doing, in plain words; null when nothing does. */
   note: string | null
 }
@@ -507,6 +509,7 @@ export async function fixListing(
   const card = group.cards.find(c => c.key === key) as CardInfo
   const props = siteProps(card, await previewsFor([card]))
   let cardUpdated = false
+  let version: string | null = null
   if (props && card.fields.length > 0) {
     const cmp = compareCard(card, siteFields(props))
     if (cmp.changes.length > 0 && cmp.updatable) {
@@ -514,16 +517,16 @@ export async function fixListing(
         const values = Object.fromEntries(
           cmp.changes.map(c => [c.name, c.site])
         )
-        groups = (
-          await editDraftCard(
-            draftId,
-            group.id,
-            key,
-            values,
-            undefined,
-            messageId
-          )
-        ).cards
+        const edited = await editDraftCard(
+          draftId,
+          group.id,
+          key,
+          values,
+          undefined,
+          messageId
+        )
+        groups = edited.cards
+        version = edited.version
         cardUpdated = true
       } catch (err) {
         if (!(err instanceof DraftProblemError)) throw err
@@ -547,5 +550,5 @@ export async function fixListing(
     await previewsFor(allCards(groups)),
     await holdsFor(allCards(groups))
   )
-  return { cards: groups, alerts, applied, cardUpdated, note }
+  return { cards: groups, alerts, applied, cardUpdated, version, note }
 }
