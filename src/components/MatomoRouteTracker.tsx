@@ -2,7 +2,12 @@
 
 import { usePathname, useSearchParams } from 'next/navigation'
 import { useEffect, useRef } from 'react'
-import { trackPageView, trackedPath, isTrackingOptedOut } from '@/lib/analytics'
+import {
+  trackPageView,
+  trackedPath,
+  isTrackingOptedOut,
+  TRACKING_OFF_EVENT,
+} from '@/lib/analytics'
 
 /**
  * Notifies Matomo AND our first-party analytics about page views on Next.js
@@ -12,6 +17,9 @@ import { trackPageView, trackedPath, isTrackingOptedOut } from '@/lib/analytics'
  * initial load. Without this component, navigations between pages via Next.js
  * Link clicks would never be recorded as page views, and listing click events
  * would be attributed to the original landing page's URL.
+ *
+ * Also silences Matomo in a tab where it is already running when the visitor
+ * switches analytics off.
  */
 export default function MatomoRouteTracker() {
   const pathname = usePathname()
@@ -57,6 +65,29 @@ export default function MatomoRouteTracker() {
     window._paq.push(['setDocumentTitle', document.title])
     window._paq.push(['trackPageView'])
   }, [pathname, searchParams])
+
+  // Analytics switched off mid-visit. The checks above and in analytics.ts stop
+  // what we send, but the loaded matomo.js goes on reporting outbound links and
+  // forms by itself. requireConsent makes it hold every request, and since
+  // consent is never given, none goes out. (Matomo's own optUserOut would leave
+  // a cookie behind that outlasts switching analytics back on.) The switch may
+  // have been flipped in this tab, in another one ('storage'), or before the
+  // Back button brought this page out of the browser's cache ('pageshow').
+  // Switched back on, Matomo starts again with the next full page load.
+  useEffect(() => {
+    let silenced = false
+    const silenceIfOptedOut = () => {
+      if (silenced || !isTrackingOptedOut()) return
+      silenced = true
+      window._paq?.push(['requireConsent'])
+    }
+    const events = [TRACKING_OFF_EVENT, 'storage', 'pageshow']
+    events.forEach(name => window.addEventListener(name, silenceIfOptedOut))
+    return () =>
+      events.forEach(name =>
+        window.removeEventListener(name, silenceIfOptedOut)
+      )
+  }, [])
 
   return null
 }
