@@ -85,6 +85,7 @@ Each page adds its own bar, and seriousness is a separate gate: on topic isn't t
 **/training** – fellowships, courses, bootcamps, immersive workshops.
 - If it's really a job (a manager, an open-ended role, or a single position on a careers page), it belongs on /jobs, not here.
 - A salary alone doesn't make it a job. A research residency people apply to in intake rounds, where residents pursue their own research for a fixed term, is listed here even when paid.
+- A volunteer drive for a campaign isn't listed here, even when it starts with a short training. A program that teaches advocacy or organizing skills is judged normally.
 - Expression-of-interest programs are too early.
 - So is a program with no dates yet. A confirmed cohort whose applications open later can be listed, but only once it has a start date, an end date, or an application deadline.
 - A call for mentors isn't a listing on its own. If the program's participant round has dates, we list that round instead, even before its applications open. The round has to be announced to participants – dates that appear only in the mentor call are too early.
@@ -163,5 +164,5 @@ An existing listing isn't a guarantee, and we review and remove listings often.
 - **Tell us if we misread you.** If we missed x-risk work on your site or picked the wrong page, show us where. Reply to our email or use the "Send us a message" button.
 - **Suggest a correction.** If you think another listing shouldn't be there, use "Suggest correction" on that page and say why.
 
-Last updated: 22 December 2026
+Last updated: 24 December 2026
 `
