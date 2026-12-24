@@ -74,8 +74,8 @@ Each page adds its own bar, and seriousness is a separate gate: on topic isn't t
 - One-off networking or panel events about AI safety are fine even when business or investor oriented.
 - Side events of an already-listed conference are generally out.
 - A local hub of a hackathon that runs across many sites isn't listed on its own. The main hackathon's listing covers it.
-- An event needs a date. An announced event with no date yet is too early.
-- The event's own page needs to be finished. A placeholder page ("more info coming", a one-line description) isn't ready to list. Suggest it again once the page is done.
+- An event needs a date, or at least the month it runs. A season or a year on its own is too early.
+- Save-the-dates are fine. The page can still be missing its program or speakers, as long as the host, the series, or the title already makes the x-risk link clear. If that depends on a program nobody has seen yet, we wait for it. A save-the-date goes in our newsletter once the details are out, or straight away if it has a deadline.
 - Protests: a movement's major or coordinated protests are listed, not a local chapter's own small protest.
 - A community's first meetup can be listed. Its later meetups and socials are covered by the community's own listing.
 - An event only for a group's existing members isn't listed, whatever its topic. Approval-required sign-up is fine.
@@ -88,7 +88,7 @@ Each page adds its own bar, and seriousness is a separate gate: on topic isn't t
 - A salary alone doesn't make it a job. A research residency people apply to in intake rounds, where residents pursue their own research for a fixed term, is listed here even when paid.
 - A volunteer drive for a campaign isn't listed here, even when it starts with a short training. A program that teaches advocacy or organizing skills is judged normally.
 - Expression-of-interest programs are too early.
-- So is a program with no dates yet. A confirmed cohort whose applications open later can be listed, but only once it has a start date, an end date, or an application deadline.
+- So is a program with no dates yet. A confirmed cohort whose applications open later can be listed, but only once we know when it starts or when applications close. If the program already has a Recurring listing, that listing covers the next round until it has exact dates, a deadline, or open applications.
 - A call for mentors isn't a listing on its own. If the program's participant round has dates, we list that round instead, even before its applications open. The round has to be announced to participants – dates that appear only in the mentor call are too early.
 - Individual projects or streams within a larger program aren't listed, only the round itself.
 - Rationalist or effective altruism programs that aren't labeled AI safety can be listed if the link to the field is real.
