@@ -2793,9 +2793,42 @@ select.input {
 }
 
 .rulePopFrom {
-  color: var(--q-text-2);
-  font-size: 13.5px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+/* The listing's name with its page beside it, or under it when the name is
+   long. */
+.rulePopListing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  min-width: 0;
+}
+
+/* The page's tag keeps to one line, inside its outline. */
+.rulePopListing a {
+  flex: none;
+  white-space: nowrap;
+}
+
+.rulePopName {
+  font-size: 14.5px;
+  font-weight: 500;
+  color: var(--q-text);
   overflow-wrap: anywhere;
+}
+
+/* The listing's logo, bigger than on a list row: it is there to bring the
+   listing back to mind (Bryce, 24 Dec 2026). */
+.rulePopFrom .rowLogo {
+  width: 44px;
+  height: 44px;
+  border-radius: 8px;
+  padding: 3px;
 }
 
 .rulePopLead {
@@ -4621,6 +4654,16 @@ button.chatFileChip:hover {
     inset: 12px 12px calc(12px + var(--pop-lift, 0px));
     width: auto;
     padding: 16px;
+  }
+
+  /* Room for the longest page tag ("Training programs recurring"). */
+  .rulePopHead {
+    gap: 4px;
+  }
+
+  .rulePopFrom .rowLogo {
+    width: 36px;
+    height: 36px;
   }
 
   .emptyDetail,
