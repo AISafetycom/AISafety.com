@@ -209,7 +209,11 @@ import {
   readDue,
   readStands,
 } from '@/lib/admin/queue-record-read'
-import { COMPUTED_TYPES, HOUSEKEEPING } from '@/lib/admin/queue-fields'
+import {
+  COMPUTED_TYPES,
+  HOUSEKEEPING,
+  notesLast,
+} from '@/lib/admin/queue-fields'
 import {
   editBoxText,
   editChanges,
@@ -11809,10 +11813,44 @@ function ItemDetail({
       />
     )
   }
+  const extraRow = (k: string) => (
+    <ExtraChangeRow
+      key={`extra:${k}`}
+      field={k}
+      page={item.page}
+      info={types.get(k)}
+      was={extraWas(k)}
+      edit={extraEdits[k]}
+      editing={d.editing === k}
+      canEdit={canChange || canFix}
+      cap={k === cap.field ? cap.cap : undefined}
+      onEditing={on => setD({ editing: on ? k : null })}
+      onFix={fix ? text => fix(k, text) : undefined}
+      onEdit={text => {
+        const edits = { ...d.edits }
+        if (text === null) delete edits[k]
+        else edits[k] = text
+        setD({ editing: null, edits })
+      }}
+    />
+  )
+  // A change's rows, each field once: what it proposes, what Fable changed
+  // from the chat, what was edited by hand; Internal notes under them all.
+  const changeRows = notesLast(
+    [
+      ...new Set([
+        ...item.changes.map(c => c.field),
+        ...fableFields.keys(),
+        ...extraFields,
+      ]),
+    ],
+    k => k
+  )
   // What the picker offers: the record's other fields that can be typed
-  // into, in the table's order. Sort, on a page kept in a manual order, is
-  // Position, with where the listing sits now once the page's order is
-  // read (only when the list is opened: it is a read of the whole page).
+  // into, in the table's order, Internal notes last. Sort, on a page kept
+  // in a manual order, is Position, with where the listing sits now once
+  // the page's order is read (only when the list is opened: it is a read of
+  // the whole page).
   const [orderFor, setOrderFor] = useState('')
   const pageOrder = usePageOrder(
     placeableChange && orderFor === item.id ? item.targetTable : null
@@ -11830,7 +11868,7 @@ function ItemDetail({
   const pickable =
     item.type !== 'Change' || !live
       ? null
-      : live.schema
+      : notesLast(live.schema, f => f.name)
           .filter(
             f =>
               !HOUSEKEEPING.test(f.name) &&
@@ -12975,12 +13013,13 @@ function ItemDetail({
             <div
               className={`${styles.diff} ${canChange ? styles.droppable : ''}`}
             >
-              {item.changes.map(c => {
+              {changeRows.map(field => {
                 // A proposed field Fable has since changed on the record
                 // shows Fable's value in its place, once; Accept keeps it.
-                if (fableFields.has(c.field)) {
-                  return fableRow(fableFields.get(c.field)!)
-                }
+                const byFable = fableFields.get(field)
+                if (byFable) return fableRow(byFable)
+                const c = item.changes.find(x => x.field === field)
+                if (!c) return extraRow(field)
                 if (gone.includes(c.field)) {
                   return (
                     <LeftOutRow
@@ -13162,30 +13201,6 @@ function ItemDetail({
                   </div>
                 )
               })}
-              {fableChanges
-                .filter(c => !proposedFields.has(c.field))
-                .map(fableRow)}
-              {extraFields.map(k => (
-                <ExtraChangeRow
-                  key={`extra:${k}`}
-                  field={k}
-                  page={item.page}
-                  info={types.get(k)}
-                  was={extraWas(k)}
-                  edit={extraEdits[k]}
-                  editing={d.editing === k}
-                  canEdit={canChange || canFix}
-                  cap={k === cap.field ? cap.cap : undefined}
-                  onEditing={on => setD({ editing: on ? k : null })}
-                  onFix={fix ? text => fix(k, text) : undefined}
-                  onEdit={text => {
-                    const edits = { ...d.edits }
-                    if (text === null) delete edits[k]
-                    else edits[k] = text
-                    setD({ editing: null, edits })
-                  }}
-                />
-              ))}
             </div>
           ))}
 
@@ -14588,8 +14603,8 @@ function Fields({
       </em>
     ) : null
   // With the table's field list we show every column, empty ones included,
-  // in the table's order (name, link and description first); without it,
-  // only what the snapshot carries.
+  // in the table's order (name, link and description first, Internal notes
+  // last); without it, only what the snapshot carries.
   const types = new Map(schema.map(f => [f.name, f.type]))
   const infos = new Map(schema.map(f => [f.name, f]))
   const all: Record<string, unknown> = {}
@@ -14606,7 +14621,7 @@ function Fields({
   const missing = neededLeft(item.page, item.targetTable, all, d.edits, schema)
   const missingSet = new Set(missing)
   for (const k of missing) if (!(k in all)) all[k] = null
-  const entries = Object.entries(all)
+  const entries = notesLast(Object.entries(all), ([k]) => k)
   const pick = (re: RegExp) => entries.filter(([k]) => re.test(k))
   const main = [...pick(NAME_KEYS), ...pick(URL_KEYS), ...pick(DESC_KEYS)]
   const seen = new Set(main.map(([k]) => k))
