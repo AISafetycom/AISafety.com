@@ -25,7 +25,11 @@ import type {
   Verdict,
 } from '@/lib/admin/queue'
 import { fillFirst, neededLeft } from '@/lib/admin/queue-needed'
-import { HELD_RULE_NOTE } from '@/lib/admin/queue-rule-held'
+import { ruleWaitNote } from '@/lib/admin/queue-rule-held'
+import {
+  RULE_TESTING_NOTE,
+  RULE_UNTESTED_NOTE,
+} from '@/lib/admin/queue-rule-tested'
 import { replyWho } from '@/lib/admin/queue-also'
 import {
   asideOf,
@@ -99,7 +103,7 @@ import {
   mayTeach,
   rememberClosed,
   RULE_STATUS_MS,
-  RULE_TEST_REFRESH_MS,
+  RULE_STORY_REFRESH_MS,
   ruleToPopUp,
   settleRuleWatch,
   type RulePublic,
@@ -7039,18 +7043,17 @@ function QueueInbox({
   // The page dims behind the card while it shows, so the card is all that
   // stands out (Bryce, 19 Nov 2026: "Otherwise, things look a bit messy").
   const [shadeShown, shadeClosing] = useClosing(!!popUp)
-  // A rule pops up as it is written, its test still running on the Mac:
-  // the list is read again until the result is in, so it fills in on the
-  // card. The same for how it came about, when the Mac has yet to write it.
-  const popTesting =
-    popUp && (!popUp.ruleTest || !popUp.ruleOrigin?.text) ? popUp.id : null
+  // A rule pops up with its test done. How it came about is missing when
+  // the Mac has yet to write it: the list is read again until it is there,
+  // so it fills in on the card.
+  const popUntold = popUp && !popUp.ruleOrigin?.text ? popUp.id : null
   useEffect(() => {
-    if (!popTesting) return
+    if (!popUntold) return
     const t = setInterval(() => {
       if (document.visibilityState === 'visible') void load({ sync: true })
-    }, RULE_TEST_REFRESH_MS)
+    }, RULE_STORY_REFRESH_MS)
     return () => clearInterval(t)
-  }, [popTesting, load])
+  }, [popUntold, load])
   const closePop = useCallback((id: string) => {
     setPopRejecting(null)
     setPopClosed(prev => {
@@ -7319,9 +7322,9 @@ function QueueInbox({
           ) {
             e.preventDefault()
             // A passed addition can't go out, nor a rule that waits for
-            // the decision on its item (queue-rule-held.ts): its note
-            // flashes instead.
-            if (passedBlock(item) || item.ruleHeld) {
+            // the decision on its item or for its test (queue-rule-held.ts):
+            // its note flashes instead.
+            if (passedBlock(item) || ruleWaitNote(item)) {
               setBlockedFlash(n => n + 1)
               break
             }
@@ -11906,6 +11909,8 @@ function ItemDetail({
     setSeenFlash(blockedFlash)
     setFlash(blockedFlash)
   }
+  // A rule that can't be applied yet, and why (queue-rule-held.ts).
+  const ruleWait = ruleWaitNote(item)
   const blockedNote = (id: string, text: React.ReactNode) => (
     <span
       key={`${id}-${flash ?? 'still'}`}
@@ -13860,15 +13865,15 @@ function ItemDetail({
               disabled={
                 d.busy ||
                 Boolean(tooLate) ||
-                Boolean(item.ruleHeld) ||
+                Boolean(ruleWait) ||
                 unplaced ||
                 unfilled.length > 0
               }
               title={
                 tooLate
                   ? tooLate
-                  : item.ruleHeld
-                    ? HELD_RULE_NOTE
+                  : ruleWait
+                    ? ruleWait
                     : unplaced
                       ? NO_PLACE
                       : unfilled.length > 0
@@ -13966,7 +13971,7 @@ function ItemDetail({
             {noteButton}
             {recordWaits && !d.busy && blockedNote('record', RECORD_NOT_READ)}
             {tooLate && !d.busy && blockedNote('passed', tooLate)}
-            {item.ruleHeld && !d.busy && blockedNote('held', HELD_RULE_NOTE)}
+            {ruleWait && !d.busy && blockedNote('held', ruleWait)}
             {!tooLate &&
               unplaced &&
               !d.busy &&
@@ -15596,7 +15601,7 @@ function RuleCard({
           (test ? (
             <RuleTestStat test={test} />
           ) : (
-            <p className={styles.note}>Not tested on your past decisions.</p>
+            <p className={styles.note}>{noTestNote(item)}</p>
           ))}
         <RuleNeedsYou test={test} />
         {/* The words Apply writes, folded: the box above says what the rule
@@ -15658,10 +15663,7 @@ function RuleCard({
         // replay.py skips them, so there is no test line at all.
         wording
       ) : !test ? (
-        <p className={styles.note}>
-          Not tested yet. The Mac tests it on your past decisions within a few
-          minutes.
-        </p>
+        <p className={styles.note}>{noTestNote(item)}</p>
       ) : (
         <RuleTestStat test={test} />
       )}
@@ -16075,6 +16077,11 @@ function RuleWording({
   )
 }
 
+/** What stands in for a rule's test result while there is none. */
+function noTestNote(item: QueueItem): string {
+  return item.ruleTesting ? RULE_TESTING_NOTE : RULE_UNTESTED_NOTE
+}
+
 /** One line on the test on his past decisions, its counts as labels. */
 function RuleTestStat({ test }: { test: RuleTest }) {
   return (
@@ -16197,7 +16204,7 @@ function RulePopUp({
           (test ? (
             <RuleTestStat test={test} />
           ) : (
-            <p className={styles.note}>Being tested on your past decisions…</p>
+            <p className={styles.note}>{noTestNote(item)}</p>
           ))}
         <RuleNeedsYou test={test} />
         {item.ruleMark && !item.ruleEdits ? (
