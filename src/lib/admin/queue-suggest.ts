@@ -1,7 +1,7 @@
 /*
   "Bryce checks first" (27 November 2026): a new teammate works the Queue
   with the 'suggest' grant (access.ts). Their Publish or Apply, Reject,
-  Delete and Review again in a week change nothing live: each saves a
+  Delete and Review again change nothing live: each saves a
   suggestion on the row, and someone with full Queue edit confirms it with
   the usual key or button, changes it first, or decides differently. They
   can also ask a question on any item ("Ask Bryce"), decided ones included,
@@ -103,6 +103,7 @@
 */
 
 import { CHECKER_NAME } from './access'
+import { keptWeeks, weeksWord } from './queue-later'
 import { LEFT_OUT_KEY } from './queue-left-out'
 import { withPictures } from './queue-note-pictures'
 import { copiedPicture } from './queue-prepared'
@@ -144,6 +145,8 @@ export interface Suggestion {
   /** When, ISO. The page sends it back with Confirm. */
   at: string
   did: SuggestDid
+  /** Review again: in how many weeks. Absent = one (queue-later.ts). */
+  weeks?: number
   /** Why: the reject reason, or a note with another call. */
   reason: string | null
   /** Reject: the decline text as their page showed it. */
@@ -245,8 +248,12 @@ export interface Decided {
   at: string
   decidedBy: string | null
   did: SuggestDid
+  /** Set aside: for how many weeks. Absent = one (queue-later.ts). */
+  weeks?: number
   /** What they suggested, or 'ask' for a question. */
   suggested: SuggestDid | 'ask'
+  /** A suggested Review again: in how many weeks. Absent = one. */
+  suggestedWeeks?: number
   /** Their question, and its answer if it had one. */
   question: string | null
   answer: string | null
@@ -272,6 +279,8 @@ export interface SentBack {
   /** Their suggestion as it was: its call and their reason. Null on a
    *  note handed to them (handedNote). */
   suggested: SuggestDid | null
+  /** A suggested Review again: in how many weeks. Absent = one. */
+  weeks?: number
   reason: string | null
   /** Screenshots that came with the note (queue-note-pictures.ts). */
   pictures?: string[]
@@ -370,6 +379,7 @@ export function forBryceOf(raw: unknown): ForBryce | null {
       by,
       at,
       did,
+      ...(did === 'later' ? keptWeeks(r.weeks) : {}),
       reason: text(r.reason),
       rejectReply: text(r.rejectReply),
       keep: names(r.keep),
@@ -409,13 +419,16 @@ export function forBryceOf(raw: unknown): ForBryce | null {
     const suggested = r.suggested as SuggestDid | 'ask'
     if (!SUGGEST_DIDS.includes(did)) return null
     if (suggested !== 'ask' && !SUGGEST_DIDS.includes(suggested)) return null
+    const theirs = keptWeeks(r.suggestedWeeks).weeks
     return {
       kind: 'decided',
       by,
       at,
       decidedBy: text(r.decidedBy, MAX_NAME),
       did,
+      ...(did === 'later' ? keptWeeks(r.weeks) : {}),
       suggested,
+      ...(suggested === 'later' && theirs ? { suggestedWeeks: theirs } : {}),
       question: text(r.question),
       answer: text(r.answer),
       note: text(r.note),
@@ -465,6 +478,7 @@ function backOf(
     sentBy: text(r.sentBy, MAX_NAME),
     note,
     suggested,
+    ...(suggested === 'later' ? keptWeeks(r.weeks) : {}),
     reason: text(r.reason),
     ...withPictures('pictures', r.pictures),
     ...(text(r.ask) ? { ask: text(r.ask) as string } : {}),
@@ -711,10 +725,11 @@ export function printDiff(a: Print, b: Print): (keyof Print)[] {
 // ─── Words for the page ─────────────────────────────────────────────────────
 
 /** A suggestion's call in the page's button words: Publish, Apply, Reject,
- *  Delete, Review again in a week. */
+ *  Delete, Review again in a week (or in as many as `weeks`). */
 export function suggestWord(
   did: SuggestDid,
-  type: 'Add' | 'Change' | 'Rule'
+  type: 'Add' | 'Change' | 'Rule',
+  weeks?: number
 ): string {
   switch (did) {
     case 'accept':
@@ -724,12 +739,12 @@ export function suggestWord(
     case 'delete':
       return 'Delete'
     case 'later':
-      return 'Review again in a week'
+      return `Review again in ${weeksWord(weeks)}`
   }
 }
 
 /** A suggestion's colour, as a Fable verdict's: go (Publish, Apply), no
- *  (Reject, Delete), or later (Review again in a week). So a suggested
+ *  (Reject, Delete), or later (Review again). So a suggested
  *  Reject never looks like a suggested Apply (Bryce, 9 Dec 2026). */
 export function suggestTone(did: SuggestDid): 'go' | 'no' | 'later' {
   if (did === 'accept') return 'go'
@@ -778,8 +793,8 @@ export function backLabel(fbs: (ForBryce | null | undefined)[]): string {
 }
 
 /** Where an item sits inside its page in From Rob, lowest first: a
- *  suggested Publish (or Apply), then a question, then Review again in a
- *  week, Reject, and Delete (Bryce, 9 Dec 2026: "order secondarily by
+ *  suggested Publish (or Apply), then a question, then Review again,
+ *  Reject, and Delete (Bryce, 9 Dec 2026: "order secondarily by
  *  whether it's suggest publish, ask, or reject"). Nothing waiting goes
  *  last. */
 const FROM_RANK: Record<SuggestDid | 'ask', number> = {
@@ -805,7 +820,7 @@ export function fromAsked(fb: ForBryce | null | undefined): boolean {
  *  "Bryce answered", "Bryce sent it back", "Note from Bryce". */
 export function rowNote(fb: ForBryce, type: 'Add' | 'Change' | 'Rule'): string {
   if (fb.kind === 'suggest') {
-    return `${firstName(fb.by)} suggests ${suggestWord(fb.did, type)}`
+    return `${firstName(fb.by)} suggests ${suggestWord(fb.did, type, fb.weeks)}`
   }
   if (fb.kind === 'decided') return decidedNote(fb, type)
   if (fb.kind === 'back') {
@@ -830,6 +845,13 @@ export function rejectSeed(
   return { chip, other: chip ? '' : reason, decline: s.rejectReply }
 }
 
+/** Where a confirmed Review again starts: the weeks suggested, or null when
+ *  that is not what was suggested. */
+export function weeksSeed(fb: ForBryce | null | undefined): number | null {
+  const s = openSuggestion(fb)
+  return s?.did === 'later' ? (s.weeks ?? 1) : null
+}
+
 /** Where a confirmed Apply of a rule starts on its public listing policy
  *  wording: as the suggester chose (true = it stays internal), or null to
  *  leave it as the row has it. */
@@ -842,10 +864,11 @@ export function publicSeed(fb: ForBryce | null | undefined): boolean | null {
 // ─── A decision, back to whoever suggested it ───────────────────────────────
 
 /** What was decided, in the past tense: "published", "applied", "rejected",
- *  "deleted", "set aside for a week". */
+ *  "deleted", "set aside for a week" (or for as many as `weeks`). */
 export function decidedWord(
   did: SuggestDid,
-  type: 'Add' | 'Change' | 'Rule'
+  type: 'Add' | 'Change' | 'Rule',
+  weeks?: number
 ): string {
   switch (did) {
     case 'accept':
@@ -855,7 +878,7 @@ export function decidedWord(
     case 'delete':
       return 'deleted'
     case 'later':
-      return 'set aside for a week'
+      return `set aside for ${weeksWord(weeks)}`
   }
 }
 
@@ -881,7 +904,7 @@ export function decidedNote(
   type: 'Add' | 'Change' | 'Rule'
 ): string {
   const who = firstName(d.decidedBy)
-  const base = `${who} ${decidedWord(d.did, type)}`
+  const base = `${who} ${decidedWord(d.did, type, d.weeks)}`
   const how = overrode(d)
     ? `${base} instead`
     : d.changes.length > 0

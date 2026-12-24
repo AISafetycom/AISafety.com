@@ -108,6 +108,17 @@ function soonest(
   return best
 }
 
+/** A listing's next date, "Closes 14 Jan", when it is within `window` days;
+ *  null for one with no date to come. */
+export function nextDate(
+  dates: ListingDates,
+  today: string,
+  window: number
+): string | null {
+  const { start = null, closes = null } = dates
+  return soonest(start, closes, today, window)?.label ?? null
+}
+
 /** What a Fix corrects that visitors can act on wrongly today, strongest
  *  first, or null when it only tidies (a logo, a name, a description). */
 function wrongInfo(changes: UrgentInput['changes']): string | null {

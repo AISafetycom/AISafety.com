@@ -379,6 +379,20 @@ describe('with full edit', () => {
     expect(called()).toEqual(['acceptItem'])
   })
 
+  it('sets aside for as many weeks as were picked, 1 to 52', async () => {
+    expect((await post({ action: 'later', weeks: 6 })).status).toBe(200)
+    // A tab from before there was a choice sends none: a week.
+    expect((await post({ action: 'later' })).status).toBe(200)
+    expect(h.calls.map(c => c.args[3])).toEqual([6, 1])
+    h.calls = []
+    for (const weeks of [0, 53, 2.5, '3', null]) {
+      expect((await post({ action: 'later', weeks })).status).toBe(400)
+    }
+    expect(called()).toEqual([])
+    // Nothing to do with the other decisions.
+    expect((await post({ action: 'reject', weeks: 99 })).status).toBe(200)
+  })
+
   it('passes a note for the suggester on to each decision', async () => {
     const note = 'Commas between a name and a year, please.'
     await post({ action: 'accept', note })

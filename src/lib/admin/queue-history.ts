@@ -3,8 +3,8 @@
   person about to decide items: "Stamp each change with who made it … a name
   and an undo on each record").
 
-  Every decision made on the page (Publish or Apply, Reject, Review again in
-  a week, Delete, Reopen, Undo, and a field fixed after the decision) adds
+  Every decision made on the page (Publish or Apply, Reject, Review again,
+  Delete, Reopen, Undo, and a field fixed after the decision) adds
   one entry to the row's History field in Airtable: a JSON list, oldest
   first, written in the same write as the decision itself. The name is the
   signed-in admin's, as their Google sign-in gives it.
@@ -77,6 +77,7 @@
   Dependency-free, so the page and the server share it.
 */
 
+import { keptWeeks, weeksWord } from './queue-later'
 import { notePicturesOf, withPictures } from './queue-note-pictures'
 import {
   firstName,
@@ -147,6 +148,8 @@ const DID: readonly string[] = [
 export interface Suggested {
   by: string | null
   did: SuggestDid | 'ask'
+  /** A suggested Review again: in how many weeks. Absent = one. */
+  weeks?: number
 }
 
 /** What an Undo took back. */
@@ -163,6 +166,8 @@ export interface HistoryEntry {
   /** accept of a change: the fields written · fix: the fields edited ·
    *  fable: the fields Fable changed. */
   fields?: string[]
+  /** later: for how many weeks. Absent = one (queue-later.ts). */
+  weeks?: number
   /** undo: what it took back. */
   undid?: Undid
   /** accept of a /map policy org: Publish held it for the week's notice
@@ -229,6 +234,7 @@ function asEntry(x: unknown): HistoryEntry | null {
   const entry: HistoryEntry = { at, by: clean(o.by), did: did as HistoryDid }
   const fields = cleanFields(o.fields)
   if (fields.length > 0) entry.fields = fields
+  if (did === 'later') Object.assign(entry, keptWeeks(o.weeks))
   const undid = clean(o.undid)
   if (did === 'undo' && undid && UNDID.includes(undid)) {
     entry.undid = undid as Undid
@@ -242,7 +248,11 @@ function asEntry(x: unknown): HistoryEntry | null {
       what &&
       (what === 'ask' || (SUGGEST_DIDS as readonly string[]).includes(what))
     ) {
-      entry.suggested = { by: clean(s.by), did: what as Suggested['did'] }
+      entry.suggested = {
+        by: clean(s.by),
+        did: what as Suggested['did'],
+        ...(what === 'later' ? keptWeeks(s.weeks) : {}),
+      }
     }
   }
   if (did === 'note') {
@@ -333,6 +343,7 @@ export function withEntry(
     by: string | null
     did: HistoryDid
     fields?: string[]
+    weeks?: number
     undid?: Undid | null
     held?: boolean
     suggested?: Suggested | null
@@ -364,7 +375,7 @@ export interface HistoryRow {
   decidedAt: string | null
   /** The decision was a Reject of an addition (queue-reopen.ts). */
   declined: boolean
-  /** Set aside with "Review again in a week". */
+  /** Set aside with "Review again". */
   reviewAgainOn: string | null
   history: HistoryEntry[]
   /** A change: the proposed fields its Apply wrote, for a decision made
@@ -399,7 +410,7 @@ function isOpenStatus(status: string): boolean {
 }
 
 /** The entry of the decision that stands on the row now: the Publish, Apply
- *  or Reject its Decided at belongs to, or the "Review again in a week" an
+ *  or Reject its Decided at belongs to, or the "Review again" an
  *  item set aside is waiting out. Null when the row is open, or when its
  *  decision has no entry. */
 export function standing(row: HistoryRow): HistoryEntry | null {
@@ -515,7 +526,7 @@ export interface Exchange {
 }
 
 /** The entries since the last decision that still stands: one undone since
- *  does not count, nor does Review again in a week, after which the item
+ *  does not count, nor does Review again, after which the item
  *  comes back as it was. */
 function thisRound(history: HistoryEntry[]): HistoryEntry[] {
   let undone = 0
@@ -567,7 +578,8 @@ export function exchangeIn(
       }
       asked = null
     } else if (e.did === 'back') {
-      if (e.note) back = backFrom(e, who, s.did === 'ask' ? null : s.did)
+      if (e.note)
+        back = backFrom(e, who, s.did === 'ask' ? null : s.did, s.weeks)
     }
   }
   return { back, turns: trimEarlier(turns) }
@@ -576,7 +588,8 @@ export function exchangeIn(
 function backFrom(
   e: HistoryEntry,
   who: string,
-  suggested: SuggestDid | null
+  suggested: SuggestDid | null,
+  weeks?: number
 ): SentBack {
   return {
     kind: 'back',
@@ -585,6 +598,7 @@ function backFrom(
     sentBy: e.by,
     note: e.note ?? '',
     suggested,
+    ...keptWeeks(weeks),
     reason: null,
     ...withPictures('pictures', e.pictures),
   }
@@ -629,7 +643,7 @@ export function noteLabel(line: HistoryEntry): string {
 
 /** What a suggestion asked for, in a line's words. */
 function suggestedWord(s: Suggested, type: HistoryRow['type']): string {
-  return s.did === 'ask' ? 'question' : suggestWord(s.did, type)
+  return s.did === 'ask' ? 'question' : suggestWord(s.did, type, s.weeks)
 }
 
 /** What a line says happened, in the words the page uses for a decision. */
@@ -641,7 +655,7 @@ export function lineText(line: HistoryLine): string {
   if (s.did === 'ask') return `${base} · ${firstName(s.by)} had asked`
   return s.did === line.did
     ? `${base} · suggested by ${firstName(s.by)}`
-    : `${base} · ${firstName(s.by)} suggested ${suggestWord(s.did, line.type)}`
+    : `${base} · ${firstName(s.by)} suggested ${suggestWord(s.did, line.type, s.weeks)}`
 }
 
 const DECIDES: readonly HistoryDid[] = ['accept', 'reject', 'later', 'delete']
@@ -688,7 +702,7 @@ function decisionText(line: HistoryLine): string {
         ? `Rejected a change to ${nameList(fields)}`
         : 'Rejected'
     case 'later':
-      return 'Set aside for a week'
+      return `Set aside for ${weeksWord(line.weeks)}`
     case 'fix':
       return fields.length > 0 ? `Edited ${nameList(fields)}` : 'Edited'
     case 'fable':
@@ -714,7 +728,7 @@ function decisionText(line: HistoryLine): string {
       return 'Undid the decision'
     case 'suggest':
       return line.suggested && line.suggested.did !== 'ask'
-        ? `${firstName(line.by)} suggested ${suggestWord(line.suggested.did, line.type)}`
+        ? `${firstName(line.by)} suggested ${suggestWord(line.suggested.did, line.type, line.suggested.weeks)}`
         : `${firstName(line.by)} made a suggestion`
     case 'ask':
       return `${firstName(line.by)} asked a question`
@@ -732,7 +746,7 @@ function decisionText(line: HistoryLine): string {
         : 'Left a note'
     case 'back':
       return line.suggested && line.suggested.did !== 'ask'
-        ? `Sent ${firstName(line.suggested.by)}'s suggestion (${suggestWord(line.suggested.did, line.type)}) back`
+        ? `Sent ${firstName(line.suggested.by)}'s suggestion (${suggestWord(line.suggested.did, line.type, line.suggested.weeks)}) back`
         : 'Sent the suggestion back'
     case 'withdraw': {
       const s = line.suggested

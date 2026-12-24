@@ -218,7 +218,7 @@ with the "Mac" dot at the top right.
     at once, before the page has read it: nothing is applied, the toast
     says "Not applied · The changes were updated just before you pressed.
     Have another look.", and the item shows the new value. The next press
-    goes. Reject and Review again in a week always go, since they apply
+    goes. Reject and Review again always go, since they apply
     nothing. The same holds for a rule's edits.
 
 12. An addition is published as you saw it. As Bryce, open "Demo: Harbor
