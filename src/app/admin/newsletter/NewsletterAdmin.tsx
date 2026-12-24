@@ -23,6 +23,21 @@ import {
   type QueueOnly,
 } from '@/lib/admin/newsletter-queue-only'
 import {
+  cameIn,
+  whileChecking,
+  withoutGone,
+  type CheckState,
+} from '@/lib/admin/newsletter-listing-check'
+import {
+  putBackNote,
+  removedNote,
+  sectionHeldNote,
+} from '@/lib/admin/newsletter-removal-notes'
+import type {
+  NewsletterRetickUpdate,
+  NewsletterTickUpdate,
+} from '@/lib/admin/newsletter-listing'
+import {
   cleanText,
   keepTyped,
   takeInCards,
@@ -123,10 +138,7 @@ interface ListingAlert {
   hold: string | null
 }
 
-type AlertState =
-  | { status: 'loading' }
-  | { status: 'ok'; items: ListingAlert[] }
-  | { status: 'error'; error: string }
+type AlertState = CheckState<ListingAlert>
 
 /** Pen stamps each item with its Airtable record id; only those cards can
  *  pass a title or description on to the site's listing. */
@@ -192,6 +204,9 @@ interface RemovedSection {
  *  in Airtable (Events and Training; Funding listings have none). */
 interface SectionTicks {
   changed: number
+  /** Unticked too, but a Newsletter hold keeps them out all the same (a
+   *  removal's answer only). */
+  held?: number
   failed: string[]
 }
 
@@ -1324,6 +1339,13 @@ export default function NewsletterAdmin({
           }
         : d
     )
+    // A warning goes with its card.
+    const { cards } = content
+    if (cards)
+      setAlerts(a => {
+        const left = withoutGone(a[draftId], cards)
+        return left && left !== a[draftId] ? { ...a, [draftId]: left } : a
+      })
   }
 
   /** A reorder or a text edit was written into the draft: keep the cards
@@ -1421,8 +1443,13 @@ export default function NewsletterAdmin({
       if ((contentAt.current.get(id) ?? 0) > started) return
       setContent(id, body.content)
       liveSeen.current.set(id, body.noted)
-      // Someone may have settled a changed listing.
-      if (alertsFor(id).length > 0) void fetchAlerts(previewed, true)
+      // Someone may have settled a changed listing, or put a card back that
+      // has something to say (a held one).
+      if (
+        alertsFor(id).length > 0 ||
+        cameIn(previewed.cards ?? [], body.content.cards ?? [])
+      )
+        void fetchAlerts(previewed)
     } catch (err) {
       console.warn(
         `[newsletter] checking draft ${id} for changes failed: ${err instanceof Error ? err.message : String(err)}`
@@ -1466,11 +1493,20 @@ export default function NewsletterAdmin({
   const [alerts, setAlerts] = useState<Record<string, AlertState>>({})
   const [fixingKey, setFixingKey] = useState<string | null>(null)
   const alertsAsked = useRef<Set<string>>(new Set())
+  const alertsTurn = useRef<Map<string, number>>(new Map())
 
-  /** `quiet` = keep the list on the page until the answer is in. */
-  const fetchAlerts = useCallback(async (draft: Draft, quiet = false) => {
+  /** The list on the page stays until the answer is in: the approve dialog
+   *  goes by it. Of two checks at once the later one counts, whichever
+   *  answers last. */
+  const fetchAlerts = useCallback(async (draft: Draft) => {
     alertsAsked.current.add(draft.id)
-    if (!quiet) setAlerts(a => ({ ...a, [draft.id]: { status: 'loading' } }))
+    const turn = (alertsTurn.current.get(draft.id) ?? 0) + 1
+    alertsTurn.current.set(draft.id, turn)
+    const answer = (state: AlertState) => {
+      if (alertsTurn.current.get(draft.id) === turn)
+        setAlerts(a => ({ ...a, [draft.id]: state }))
+    }
+    setAlerts(a => ({ ...a, [draft.id]: whileChecking(a[draft.id]) }))
     try {
       const q = new URLSearchParams({ draft: draft.id })
       if (draft.messageId) q.set('message', draft.messageId)
@@ -1486,18 +1522,12 @@ export default function NewsletterAdmin({
         throw new Error(
           body.problems?.join('; ') ?? body.error ?? `HTTP ${res.status}`
         )
-      setAlerts(a => ({
-        ...a,
-        [draft.id]: { status: 'ok', items: body.alerts ?? [] },
-      }))
+      answer({ status: 'ok', items: body.alerts })
     } catch (err) {
-      setAlerts(a => ({
-        ...a,
-        [draft.id]: {
-          status: 'error',
-          error: err instanceof Error ? err.message : String(err),
-        },
-      }))
+      answer({
+        status: 'error',
+        error: err instanceof Error ? err.message : String(err),
+      })
     }
   }, [])
 
@@ -3004,10 +3034,7 @@ function ReorderPanel({
           removed?: RemovedCard[]
           subject?: string
           version?: string
-          tick?:
-            | { status: 'unticked'; hold?: string }
-            | { status: 'none'; why: string }
-            | { status: 'failed'; reason: string }
+          tick?: NewsletterTickUpdate
         }
         if (!res.ok || !body.cards) {
           throw new Error(
@@ -3081,10 +3108,7 @@ function ReorderPanel({
           removed?: RemovedCard[]
           subject?: string
           version?: string
-          tick?:
-            | { status: 'ticked'; lifted?: string }
-            | { status: 'none'; why: string }
-            | { status: 'failed'; reason: string }
+          tick?: NewsletterRetickUpdate
         }
         if (!res.ok || !body.cards) {
           throw new Error(
@@ -3101,18 +3125,9 @@ function ReorderPanel({
           body.subject,
           body.version
         )
-        const tick = body.tick
         setRemoveNote({
           kind: 'ok',
-          text: `Put back “${card.title}” where it was.${
-            tick?.status === 'ticked'
-              ? ` Its Newsletter box in Airtable is ticked again${
-                  tick.lifted ? ` and its hold (“${tick.lifted}”) emptied` : ''
-                }.`
-              : tick?.status === 'failed'
-                ? ` Its Newsletter box in Airtable couldn’t be ticked again (${tick.reason}): tick it there, or Pen may pick it for a later issue too.`
-                : ''
-          }${subjectNote(body.subject)}`,
+          text: `Put back “${card.title}” where it was.${putBackNote(body.tick)}${subjectNote(body.subject)}`,
         })
         return true
       } catch (err) {
@@ -3192,9 +3207,13 @@ function ReorderPanel({
         )
         const ticks = body.ticks ?? { changed: 0, failed: [] }
         const n = ticks.changed
-        const boxes =
-          n === 1 ? 'Its card’s Newsletter box' : `${n} Newsletter boxes`
         const failed = ticks.failed.length
+        const boxes =
+          n > 1
+            ? `${n} Newsletter boxes`
+            : ticks.held || failed
+              ? 'One Newsletter box'
+              : 'Its card’s Newsletter box'
         setRemoveNote({
           kind: 'ok',
           text:
@@ -3203,7 +3222,7 @@ function ReorderPanel({
                   n > 0
                     ? ` ${boxes} in Airtable ${n === 1 ? 'is' : 'are'} unticked, so Pen can use ${n === 1 ? 'it' : 'them'} in a later issue.`
                     : ''
-                }${
+                }${sectionHeldNote(ticks.held ?? 0)}${
                   failed > 0
                     ? ` ${failed === 1 ? 'One Newsletter box' : `${failed} Newsletter boxes`} in Airtable couldn’t be unticked (${ticks.failed[0]}): untick ${failed === 1 ? 'it' : 'them'} there if ${failed === 1 ? 'it' : 'they'} should go in a later issue.`
                     : ''
@@ -3915,7 +3934,7 @@ function ReorderPanel({
             sectionShown.cards.length === 1
               ? `its card (${sectionShown.cards[0].title})`
               : `all ${sectionShown.cards.length} of its cards`
-          } come out of this email now, and a rebuild of the issue leaves the section out too. Events and Training cards get their Newsletter box in Airtable unticked, so Pen can put them in a later issue. Put back brings the section back.`}
+          } come out of this email now, and a rebuild of the issue leaves the section out too. Events and Training cards get their Newsletter box in Airtable unticked, so Pen can put them in a later issue unless they have a Newsletter hold. Put back brings the section back.`}
           confirmLabel="Remove section"
           closing={sectionClosing}
           onCancel={() => setRemovingSection(null)}
@@ -4907,26 +4926,6 @@ function ConfirmDelete({
       </div>
     </div>
   )
-}
-
-/** What the Removed line says of the listing after it. */
-function removedNote(
-  tick:
-    | { status: 'unticked'; hold?: string }
-    | { status: 'none'; why: string }
-    | { status: 'failed'; reason: string }
-    | undefined,
-  never: boolean
-): string {
-  if (tick?.status === 'unticked')
-    return tick.hold
-      ? ` Its Newsletter hold is “${tick.hold}”, so it stays out of later issues.`
-      : ' Its Newsletter box in Airtable is unticked, so it can go in a later issue.'
-  if (tick?.status === 'failed')
-    return never
-      ? ` Its Newsletter hold in Airtable couldn’t be set (${tick.reason}): set it to “Site only” there and untick Newsletter.`
-      : ` Its Newsletter box in Airtable couldn’t be unticked (${tick.reason}): untick it there if it should go in a later issue.`
-  return never && tick ? ` It has no Newsletter hold to set (${tick.why}).` : ''
 }
 
 /** Confirmation for Remove on a card row or a section. An Events or Training

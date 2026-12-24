@@ -169,7 +169,7 @@ describe('pickNewListings', () => {
     })
   })
   it('holds a listing whose hold it doesn’t know', () => {
-    const { items, held } = pick([TAIS], { [TAIS.id]: 'Released' })
+    const { items, held } = pick([TAIS], { [TAIS.id]: 'Something else' })
     expect(items).toEqual([])
     expect(held.map(h => h.name)).toEqual([TAIS.name])
   })

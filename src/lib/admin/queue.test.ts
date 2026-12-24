@@ -1008,9 +1008,13 @@ describe('fields edited beyond a change’s proposal', () => {
     { id: 'fldHold', name: 'Newsletter hold', type: 'singleSelect' },
   ]
   let patches: { path: string; fields: Record<string, unknown> }[]
+  // The record's Newsletter hold as Accept finds it: empty unless a test
+  // fills it.
+  let holdNow: string | null
 
   beforeEach(() => {
     patches = []
+    holdNow = null
     process.env.AIRTABLE_TOKEN = 'test-token'
     process.env.AIRTABLE_BASE_ID = 'appTest'
     vi.stubGlobal(
@@ -1032,7 +1036,11 @@ describe('fields edited beyond a change’s proposal', () => {
         // the record as it is before Accept: an unticked box is absent
         return Response.json({
           id: rid('fund'),
-          fields: { Name: 'Old name', Description: 'Old words' },
+          fields: {
+            Name: 'Old name',
+            Description: 'Old words',
+            ...(holdNow ? { 'Newsletter hold': holdNow } : {}),
+          },
         })
       }
     )
@@ -1142,6 +1150,55 @@ describe('fields edited beyond a change’s proposal', () => {
       patches = []
       await acceptItem(change(), { [HOLD]: null })
       expect(patches[0].fields).toEqual({ Name: 'New name', [HOLD]: null })
+    })
+
+    // "Site only" is a person's word (24 Dec 2026): a release proposed
+    // before it was chosen doesn't undo it.
+    it('leaves a hold that has become Site only since, and says so', async () => {
+      holdNow = 'Site only'
+      const both = release({
+        changes: [
+          { field: 'Name', from: 'Old name', to: 'New name' },
+          { field: HOLD, from: 'Until details are out', to: null },
+        ],
+      })
+      await acceptItem(both, {})
+      expect(patches[0].fields).toEqual({ Name: 'New name' })
+      expect(patches[1].fields[STATUS]).toBe('Applied')
+      const saved = JSON.parse(String(patches[1].fields[ROW]))
+      expect(saved).toEqual({ [LEFT_OUT_KEY]: [HOLD] })
+      // Undo takes back the name alone.
+      patches = []
+      await undoItem({ ...both, status: 'Applied', leftOut: [HOLD] })
+      expect(patches[0].fields).toEqual({ Name: 'Old name' })
+    })
+
+    it('writes nothing when that was all the change proposed', async () => {
+      holdNow = 'Site only'
+      await acceptItem(release(), {})
+      expect(patches).toHaveLength(1)
+      expect(patches[0].fields[STATUS]).toBe('Applied')
+      expect(JSON.parse(String(patches[0].fields[ROW]))).toEqual({
+        [LEFT_OUT_KEY]: [HOLD],
+      })
+    })
+
+    it('still ends Site only when the change or the row says to', async () => {
+      holdNow = 'Site only'
+      await acceptItem(
+        release({ changes: [{ field: HOLD, from: 'Site only', to: null }] }),
+        {}
+      )
+      expect(patches[0].fields).toEqual({ [HOLD]: null })
+      patches = []
+      await acceptItem(release(), { [HOLD]: null })
+      expect(patches[0].fields).toEqual({ [HOLD]: null })
+    })
+
+    it('still ends the hold it was proposed for', async () => {
+      holdNow = 'Until details are out'
+      await acceptItem(release(), {})
+      expect(patches[0].fields).toEqual({ [HOLD]: null })
     })
 
     it('puts the hold back on Undo', async () => {

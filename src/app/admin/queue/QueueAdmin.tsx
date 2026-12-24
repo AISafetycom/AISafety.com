@@ -6916,6 +6916,13 @@ function QueueInbox({
           const draftPending = action === 'accept' && wantsDraft(updated)
           const rejectReplyPending =
             action === 'reject' && wantsRejectReply(updated)
+          // The site left the Newsletter hold as it is (queue.ts,
+          // siteOnlySince): not what this page said Apply would do.
+          const crossed =
+            (opts.draft ?? drafts[item.id])?.leftOut ?? item.leftOut ?? []
+          const holdStays =
+            action === 'accept' &&
+            updated.leftOut?.some(k => isHoldField(k) && !crossed.includes(k))
           const text =
             action === 'reject'
               ? updated.rejectReason
@@ -6973,7 +6980,9 @@ function QueueInbox({
                             ? `You already replied to them on ${updated.alreadyReplied.date} · no draft saved`
                             : updated.source === 'Discord' && updated.replyDraft
                               ? 'Reply drafted · copy it and send it yourself on Discord'
-                              : undefined,
+                              : holdStays
+                                ? 'Its Newsletter hold stays: it was set to “Site only” in the meantime'
+                                : undefined,
                 }
               : prev
           )

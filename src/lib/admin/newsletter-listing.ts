@@ -27,12 +27,14 @@
   listing's Newsletter hold (newsletter-hold.ts) then becomes "Site only".
   The page only says that it was chosen; the record is the card just taken
   out of the draft, and the field and its value are set here. Putting that
-  card back empties whatever hold the listing has: it can't be in an issue
-  and held out of them.
+  card back gives the listing the hold it had before (newsletter-never.ts).
+  A hold the removal didn't set stays: "Site only" is a person's choice, and
+  the draft's listing check names it.
 */
 
 import { airtableRequest, isRecordId } from '@/lib/admin/airtable'
 import { HOLD_FIELD, holdOf, SITE_ONLY } from '@/lib/admin/newsletter-hold'
+import { beforeNever, noteBeforeNever } from '@/lib/admin/newsletter-never'
 import {
   listingValues,
   SITE_ROW_NAMES,
@@ -219,7 +221,8 @@ export type NewsletterTickUpdate =
 
 /** Clear the Newsletter tick of the listing behind a card that was removed
  *  from a draft, and leave a record comment saying why. With `never`, its
- *  Newsletter hold becomes "Site only" in the same write. Never throws: the
+ *  Newsletter hold becomes "Site only" in the same write, and the one it had
+ *  is noted for retickNewsletter. Never throws: the
  *  card is already out of the email when this runs, so a failure here is
  *  reported next to the removal, not instead of it. */
 export async function untickNewsletter(
@@ -238,6 +241,8 @@ export async function untickNewsletter(
     const ticked = found.fields[newsletter.tick] === true
     const held = holdOf(found.fields[newsletter.hold])
     const setHold = never && held !== SITE_ONLY
+    // This removal leaves the hold alone: so must putting the card back.
+    if (!setHold) await noteBeforeNever(recordId, null)
     if (!ticked && !never)
       return { status: 'none', why: 'its Newsletter box wasn’t ticked' }
     if (ticked || setHold) {
@@ -251,6 +256,7 @@ export async function untickNewsletter(
         }),
       })
       if (!res.ok) return { status: 'failed', reason: await refusal(res) }
+      if (setHold) await noteBeforeNever(recordId, { hold: held })
       const did = [
         ticked ? 'Newsletter unticked' : null,
         setHold ? `Newsletter hold set to ${SITE_ONLY}` : null,
@@ -277,22 +283,22 @@ export async function untickNewsletter(
 }
 
 export type NewsletterRetickUpdate =
-  /** The tick is set. `lifted`: the Newsletter hold emptied with it. */
-  | { status: 'ticked'; lifted?: string }
+  /** The tick is set. `undone`: the hold the card's removal had put on,
+   *  taken off again with it. `hold`: the one the listing has now. */
+  | { status: 'ticked'; undone?: string; hold?: string }
   /** Nothing to set: why (not a listing, Funding, or ticked already). */
   | { status: 'none'; why: string }
   | { status: 'failed'; reason: string }
 
 /** Tick the Newsletter box again on the listing behind a card that was put
- *  back into a draft, and leave a record comment saying why. With `lift`,
- *  its Newsletter hold is emptied in the same write: somebody chose this one
- *  card for the issue, so it isn't for a whole section put back, where a
- *  held listing gets the draft's warning instead (newsletter-changes.ts).
- *  Never throws: the card is already back in the email when this runs, so a
- *  failure here is reported next to it, not instead of it. */
+ *  back into a draft, and leave a record comment saying why. When its
+ *  removal had set the hold to "Site only", the listing gets the hold it had
+ *  before in the same write; any other hold stays, and the draft's listing
+ *  check warns about it (newsletter-changes.ts). Never throws: the card is
+ *  already back in the email when this runs, so a failure here is reported
+ *  next to it, not instead of it. */
 export async function retickNewsletter(
-  recordId: string,
-  { lift = false }: { lift?: boolean } = {}
+  recordId: string
 ): Promise<NewsletterRetickUpdate> {
   try {
     const found = await findListing(recordId)
@@ -304,29 +310,42 @@ export async function retickNewsletter(
     if (!newsletter)
       return { status: 'none', why: 'Funding listings have no Newsletter tick' }
     const ticked = found.fields[newsletter.tick] === true
-    const held = lift ? holdOf(found.fields[newsletter.hold]) : null
-    if (ticked && !held)
+    const held = holdOf(found.fields[newsletter.hold])
+    // Only while it still says what the removal set: a hold somebody changed
+    // since is theirs.
+    const before = held === SITE_ONLY ? await beforeNever(recordId) : null
+    if (ticked && !before)
       return { status: 'none', why: 'its Newsletter box is ticked already' }
     const res = await airtableRequest(`${table}/${recordId}`, {
       method: 'PATCH',
       body: JSON.stringify({
         fields: {
           ...(ticked ? {} : { [newsletter.tick]: true }),
-          ...(held ? { [newsletter.hold]: null } : {}),
+          ...(before ? { [newsletter.hold]: before.hold } : {}),
         },
       }),
     })
     if (!res.ok) return { status: 'failed', reason: await refusal(res) }
+    if (before) await noteBeforeNever(recordId, null)
     const did = [
       ticked ? null : 'Newsletter ticked again',
-      held ? `Newsletter hold emptied (it was ${held})` : null,
+      before
+        ? before.hold
+          ? `Newsletter hold back to ${before.hold} (it was ${SITE_ONLY})`
+          : `Newsletter hold emptied (it was ${SITE_ONLY})`
+        : null,
     ].filter(Boolean)
     await noteOnRecord(
       table,
       recordId,
       `${did.join(' and ')}: its card was put back into a newsletter draft`
     )
-    return held ? { status: 'ticked', lifted: held } : { status: 'ticked' }
+    const hold = before ? before.hold : held
+    return {
+      status: 'ticked',
+      ...(before ? { undone: SITE_ONLY } : {}),
+      ...(hold ? { hold } : {}),
+    }
   } catch (err) {
     console.error(
       `[newsletter] retick ${recordId} failed: ${

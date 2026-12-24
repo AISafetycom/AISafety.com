@@ -157,6 +157,7 @@ import {
 } from './queue-notice'
 import { reasonsText, type FlagUpdate } from './queue-flag'
 import { LEFT_OUT_KEY, leftOutOf, withLeftOut } from './queue-left-out'
+import { holdOf, isHoldField, SITE_ONLY } from './newsletter-hold'
 import {
   GONE_KEY,
   goneFields,
@@ -3178,6 +3179,28 @@ async function currentValues(
   return out
 }
 
+/** The change's Newsletter hold field, when the listing has been set to
+ *  "Site only" since the change was proposed (24 Dec 2026): that is a
+ *  person's word, which a release proposed before it never undoes. Null
+ *  otherwise, for a change that names "Site only" itself, and for a field
+ *  in `settled` (edited, kept or left out already). */
+async function siteOnlySince(
+  item: QueueItem,
+  t: { table: string; record: string },
+  settled: string[]
+): Promise<string | null> {
+  const c = item.changes.find(
+    c =>
+      isHoldField(c.field) &&
+      !settled.includes(c.field) &&
+      holdOf(c.from) !== SITE_ONLY &&
+      holdOf(c.to) !== SITE_ONLY
+  )
+  if (!c) return null
+  const now = await currentValues(t.table, t.record, [c.field])
+  return holdOf(now[c.field]) === SITE_ONLY ? c.field : null
+}
+
 /** A rule that brings wording for the public listing policy goes in only
  *  with a choice for it, made on the wording the page showed. */
 function requirePublicSeen(
@@ -3325,6 +3348,16 @@ export async function acceptItem(
         .map(c => c.field)
         .filter(k => keep.includes(k) && !(k in edits))
       if (kept.length > 0) saved[KEPT_KEY] = kept
+      // As if it had been crossed out, so the row shows it and Undo leaves
+      // it alone. A hold picked on the row itself goes in as picked.
+      const siteOnly =
+        t &&
+        (await siteOnlySince(item, t, [
+          ...Object.keys(edits),
+          ...kept,
+          ...leftOut,
+        ]))
+      if (siteOnly) leftOut.push(siteOnly)
       // A proposed field the admin left out is not written at all: the
       // listing keeps what it holds there (Bryce, 15 Oct 2026: "I want to
       // be able to delete a suggested field change"). The row keeps which,

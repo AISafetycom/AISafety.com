@@ -207,25 +207,68 @@ describe('the Newsletter hold (24 Dec 2026)', () => {
     ).toBe('failed')
     expect(event().fields[HOLD.events]).toBeUndefined()
   })
-  it('is emptied when that one card is put back', async () => {
-    await untickNewsletter('recEventTicked001', { never: true })
-    expect(await retickNewsletter('recEventTicked001', { lift: true })).toEqual(
-      { status: 'ticked', lifted: 'Site only' }
-    )
-    expect(event().fields).toEqual({
-      fldHDwWtiBFYN9fgf: 'Spillover Prediction Challenge',
-      fldRdDbcWhCsoLrQj: true,
-    })
-    expect(event().comments.at(-1)).toBe(
-      'Newsletter ticked again and Newsletter hold emptied (it was Site only): its card was put back into a newsletter draft'
-    )
+  it('is as it was once the card is put back, whatever it was', async () => {
+    const was = [undefined, 'Until details are out', 'Not before May']
+    for (const hold of was) {
+      if (hold) event().fields[HOLD.events] = hold
+      const before = { ...event().fields }
+      await untickNewsletter('recEventTicked001', { never: true })
+      expect(event().fields[HOLD.events]).toBe('Site only')
+      expect(await retickNewsletter('recEventTicked001')).toEqual({
+        status: 'ticked',
+        undone: 'Site only',
+        ...(hold ? { hold } : {}),
+      })
+      expect(event().fields).toEqual(before)
+    }
+    expect(event().comments.filter((_, i) => i % 2)).toEqual([
+      'Newsletter ticked again and Newsletter hold emptied (it was Site only): its card was put back into a newsletter draft',
+      ...was
+        .slice(1)
+        .map(
+          h =>
+            `Newsletter ticked again and Newsletter hold back to ${h} (it was Site only): its card was put back into a newsletter draft`
+        ),
+    ])
   })
-  it('stays when a whole section is put back', async () => {
-    training().fields[HOLD.training] = 'Until details are out'
-    expect(await retickNewsletter('recTrainingClear1')).toEqual({
+  it('stays on Put back when that removal didn’t set it, a Never too', async () => {
+    for (const hold of ['Site only', 'Until details are out'])
+      for (const never of [false, true]) {
+        if (never && hold !== 'Site only') continue
+        event().fields[HOLD.events] = hold
+        const before = { ...event().fields }
+        await untickNewsletter('recEventTicked001', { never })
+        expect(await retickNewsletter('recEventTicked001')).toEqual({
+          status: 'ticked',
+          hold,
+        })
+        expect(event().fields).toEqual(before)
+      }
+  })
+  it('goes by the latest removal: an older Never isn’t undone by it', async () => {
+    await untickNewsletter('recEventTicked001', { never: true })
+    // In a later issue all the same, and only left out of that one.
+    event().fields.fldRdDbcWhCsoLrQj = true
+    await untickNewsletter('recEventTicked001')
+    await retickNewsletter('recEventTicked001')
+    expect(event().fields[HOLD.events]).toBe('Site only')
+  })
+  it('is somebody else’s once they changed it after the removal', async () => {
+    await untickNewsletter('recEventTicked001', { never: true })
+    event().fields[HOLD.events] = 'Until details are out'
+    expect(await retickNewsletter('recEventTicked001')).toEqual({
       status: 'ticked',
+      hold: 'Until details are out',
     })
-    expect(training().fields[HOLD.training]).toBe('Until details are out')
+    expect(event().fields[HOLD.events]).toBe('Until details are out')
+  })
+  it('is undone once: a later Site only stays', async () => {
+    await untickNewsletter('recEventTicked001', { never: true })
+    await retickNewsletter('recEventTicked001')
+    event().fields[HOLD.events] = 'Site only'
+    delete event().fields.fldRdDbcWhCsoLrQj
+    await retickNewsletter('recEventTicked001')
+    expect(event().fields[HOLD.events]).toBe('Site only')
   })
 })
 
