@@ -59,6 +59,12 @@ const NEEDS: Record<string, { view: 'detail' | 'row'; noEditor: boolean }> = {
   '1': { view: 'detail', noEditor: true },
   '2': { view: 'detail', noEditor: true },
   '3': { view: 'detail', noEditor: true },
+  '4': { view: 'detail', noEditor: true },
+  '5': { view: 'detail', noEditor: true },
+  '6': { view: 'detail', noEditor: true },
+  '7': { view: 'detail', noEditor: true },
+  '8': { view: 'detail', noEditor: true },
+  '9': { view: 'detail', noEditor: true },
   // Open something on its detail: Fable's box, the Position list, the
   // field picker, the answer or Ask box.
   f: { view: 'detail', noEditor: false },

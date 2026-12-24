@@ -294,6 +294,9 @@ describe('lineText', () => {
     ).toBe('Accepted')
     expect(lineText(line({ did: 'reject' }))).toBe('Rejected')
     expect(lineText(line({ did: 'later' }))).toBe('Set aside for a week')
+    expect(lineText(line({ did: 'later', weeks: 5 }))).toBe(
+      'Set aside for 5 weeks'
+    )
     expect(lineText(line({ did: 'fix', fields: ['Name'] }))).toBe('Edited Name')
     expect(lineText(line({ did: 'reopen' }))).toBe('Reopened')
     // A /map policy org held for its week's notice (queue-notice.ts)

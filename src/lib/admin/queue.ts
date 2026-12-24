@@ -14,8 +14,8 @@
                       rejected suggestion 24 hours later, so there is an undo)
     revise          → mark Revising with a note; the worker asks Claude to
                       rewrite the proposal and puts it back as Pending
-    later           → set Review again on a week ahead: the page sets the
-                      item aside until then, and the Mac worker has Fable
+    later           → set Review again on as many weeks ahead as he picked:
+                      the page sets the item aside until then, and the Mac worker has Fable
                       review it again when it is due (queue-later.ts)
     undo            → reverse an accept or reject made in the last day, or
                       bring back an item set aside
@@ -104,7 +104,7 @@ import {
 } from './queue-place'
 import { fillFirst, neededLeft } from './queue-needed'
 import { addedDates, type ListingDates } from './queue-urgent'
-import { reviewAgainAt } from './queue-later'
+import { keptWeeks, reviewAgainAt, weeksWord } from './queue-later'
 import { reviewedAtOf } from './queue-reviewed'
 import {
   passedBlock,
@@ -253,7 +253,7 @@ const F = {
   // Mac saves exactly that (Bryce, 5 Oct 2026).
   rejectDrafts: 'fldPusDzL9nnzibyt',
   rejectReply: 'fldUQqwJn7btv6EBP',
-  // "Review again in a week": when the item comes back (queue-later.ts).
+  // "Review again": when the item comes back (queue-later.ts).
   reviewAgainOn: 'fldm9eFBj0iWuN23P',
   // When it came back: the date it was due, written by the Mac worker as it
   // clears Review again on, so the page can say it is back (queue-later.ts).
@@ -469,7 +469,7 @@ export interface QueueItem {
   decidedAt: string | null
   appliedAt: string | null
   error: string | null
-  /** Set aside with "Review again in a week": when it comes back. The Mac
+  /** Set aside with "Review again": when it comes back. The Mac
    *  worker clears it once Fable has looked again. */
   reviewAgainOn: string | null
   /** It came back from being set aside: the date it was due. */
@@ -2483,6 +2483,7 @@ function stamped(
   at: string,
   more: {
     fields?: string[]
+    weeks?: number
     undid?: Undid | null
     decided?: Decided | null
     held?: boolean
@@ -2494,9 +2495,7 @@ function stamped(
   // as the suggestion it replaced went with the decision.
   const undone = did === 'undo' && item.forBryce?.kind === 'decided'
   const suggested: Suggested | null =
-    fb && isWaiting(fb)
-      ? { by: fb.by, did: fb.kind === 'suggest' ? fb.did : 'ask' }
-      : null
+    fb && isWaiting(fb) ? suggestedIn(fb) : null
   return {
     [F.history]: historyWith(item, {
       at,
@@ -2513,6 +2512,14 @@ function stamped(
   }
 }
 
+/** What a decision, a withdrawal or a send-back was about, for its History
+ *  line: the suggestion as it was, or the question. */
+function suggestedIn(fb: ForBryce): Suggested {
+  return fb.kind === 'suggest'
+    ? { by: fb.by, did: fb.did, ...keptWeeks(fb.weeks) }
+    : { by: fb.by, did: 'ask' }
+}
+
 /** What a decision went with, for the `decided` record (decidedFor). */
 interface DecidedWith {
   /** The decider's word for whoever suggested it or asked. */
@@ -2526,6 +2533,8 @@ interface DecidedWith {
   /** A Reject's reason and decline text. */
   reason?: string | null
   decline?: string | null
+  /** Set aside: for how many weeks. */
+  weeks?: number
 }
 
 /** The edits a suggestion was made with: as its author sent them, or, on
@@ -2550,8 +2559,8 @@ function theirReply(s: Suggestion, item: QueueItem): string | null | undefined {
 /** The record a decision leaves for whoever's suggestion or question it
  *  settles (queue-suggest.ts, Decided): null when there is nobody else to
  *  tell (nothing waiting, or the decider's own). A decided record still
- *  unread is brought up to this decision instead (a "Review again in a
- *  week" followed by a Publish), keeping what it said before.
+ *  unread is brought up to this decision instead (a "Review again"
+ *  followed by a Publish), keeping what it said before.
  *
  *  The fields are compared only where both sides are known; a field one
  *  side leaves alone is read from the listing, or for a change taken from
@@ -2572,14 +2581,23 @@ async function decidedFor(
   // suggestion of theirs to tell them about, so it simply goes.
   if (handedNote(fb)) return null
   if (fb.kind === 'decided') {
-    return { ...fb, at, decidedBy: by, did, note: note ?? fb.note }
+    return {
+      ...fb,
+      at,
+      decidedBy: by,
+      did,
+      weeks: keptWeeks(dw.weeks).weeks,
+      note: note ?? fb.note,
+    }
   }
+  const theirWeeks = fb.kind === 'ask' ? undefined : keptWeeks(fb.weeks).weeks
   const base: Decided = {
     kind: 'decided',
     by: fb.by,
     at,
     decidedBy: by,
     did,
+    ...keptWeeks(dw.weeks),
     // A suggestion sent back and decided before its author suggested
     // again: what they had suggested.
     // (A note handed to them has no suggestion, but it went above.)
@@ -2589,6 +2607,7 @@ async function decidedFor(
         : fb.kind === 'back'
           ? (fb.suggested ?? 'ask')
           : 'ask',
+    ...(theirWeeks ? { suggestedWeeks: theirWeeks } : {}),
     question: fb.kind === 'ask' ? fb.question : null,
     answer: fb.kind === 'ask' ? fb.answer : null,
     note,
@@ -2639,6 +2658,14 @@ async function decidedFor(
       theirsReply === undefined
         ? null
         : textChange('Reply draft', theirsReply, dw.reply)
+    if (c) changes.push(c)
+  }
+  if (fb.did === 'later' && did === 'later') {
+    const c = textChange(
+      'Review again in',
+      weeksWord(fb.weeks),
+      weeksWord(dw.weeks)
+    )
     if (c) changes.push(c)
   }
   if (fb.did === 'reject' && did === 'reject') {
@@ -3480,14 +3507,15 @@ export async function rejectItem(
   await patchQueueRow(item.id, fields)
 }
 
-/** "Review again in a week": the item leaves the list until then, and the
- *  Mac worker has Fable review it again when it is due. Nothing else on the
+/** "Review again" in `weeks` weeks: the item leaves the list until then, and
+ *  the Mac worker has Fable review it again when it is due. Nothing else on the
  *  row changes, so its edits and chat are there when it comes back. */
 export async function laterItem(
   item: QueueItem,
   by: string | null = null,
   /** Their word for whoever suggested it (queue-suggest.ts, Decided). */
-  note: string | null = null
+  note: string | null = null,
+  weeks = 1
 ): Promise<void> {
   requireOpen(item)
   const at = now()
@@ -3495,13 +3523,14 @@ export async function laterItem(
   // decision leaves, so they are what is compared.
   const decided = await decidedFor(item, by, 'later', at, {
     note,
+    weeks,
     ...(item.type === 'Rule'
       ? {}
       : { edits: withLeftOut(item.edits ?? {}, item.leftOut ?? []) }),
   })
   await patchQueueRow(item.id, {
-    [F.reviewAgainOn]: reviewAgainAt(Date.now()),
-    ...stamped(item, by, 'later', at, { decided }),
+    [F.reviewAgainOn]: reviewAgainAt(Date.parse(at), weeks),
+    ...stamped(item, by, 'later', at, { decided, weeks }),
   })
 }
 
@@ -3826,7 +3855,7 @@ export async function saveRuleWording(
   }
   const open = openSuggestion(item.forBryce)
   if (open && who.checkFirst) {
-    const what = suggestWord(open.did, item.type)
+    const what = suggestWord(open.did, item.type, open.weeks)
     throw new QueueError(
       open.by === who.by
         ? `You suggested ${what} on this. Take it back first to change anything.`
@@ -3905,7 +3934,7 @@ export async function saveEdits(
   requireOpen(item)
   const open = openSuggestion(item.forBryce)
   if (open && who?.checkFirst) {
-    const what = suggestWord(open.did, item.type)
+    const what = suggestWord(open.did, item.type, open.weeks)
     throw new QueueError(
       open.by === who.by
         ? `You suggested ${what} on this. Take it back first to change anything.`
@@ -4461,7 +4490,7 @@ export function requireSuggestionSeen(
   const s = openSuggestion(item.forBryce)
   if (!s || seen === s.at) return
   throw new QueueError(
-    `${firstName(s.by)} suggested ${suggestWord(s.did, item.type)} just before you pressed. Have another look.`,
+    `${firstName(s.by)} suggested ${suggestWord(s.did, item.type, s.weeks)} just before you pressed. Have another look.`,
     412
   )
 }
@@ -4471,6 +4500,8 @@ export function requireSuggestionSeen(
  *  and decline text, a change's kept fields, a rule's public wording). */
 export interface SuggestInput {
   did: SuggestDid
+  /** Review again: in how many weeks; none is one (queue-later.ts). */
+  weeks?: number
   /** The page's edits, as Accept would send them; null keeps the row's. */
   edits: Record<string, unknown> | null
   replyDraft: string | null
@@ -4495,7 +4526,7 @@ export async function suggestItem(
   const fb = item.forBryce ?? null
   const open = openSuggestion(fb)
   if (open) {
-    const what = suggestWord(open.did, item.type)
+    const what = suggestWord(open.did, item.type, open.weeks)
     throw new QueueError(
       open.by === by
         ? `You suggested ${what} on this already. Take it back first to suggest something else.`
@@ -4566,6 +4597,7 @@ export async function suggestItem(
     by,
     at,
     did: input.did,
+    ...(input.did === 'later' ? keptWeeks(input.weeks) : {}),
     reason: text(input.reason),
     rejectReply: input.did === 'reject' ? text(input.rejectReply) : null,
     keep: input.did === 'accept' ? input.keep.slice(0, 50) : [],
@@ -4600,7 +4632,7 @@ export async function suggestItem(
       at,
       by,
       did: 'suggest',
-      suggested: { by, did: input.did },
+      suggested: suggestedIn(suggestion),
       note: suggestion.reason,
     }),
   })
@@ -4641,7 +4673,7 @@ export async function withdrawItem(
       at: now(),
       by,
       did: 'withdraw',
-      suggested: { by: fb.by, did: fb.kind === 'suggest' ? fb.did : 'ask' },
+      suggested: suggestedIn(fb),
     })
   }
   await patchQueueRow(item.id, fields)
@@ -4694,6 +4726,7 @@ export async function sendBackItem(
     sentBy: by,
     note: n,
     suggested: s.did,
+    ...keptWeeks(s.weeks),
     reason: s.reason,
   }
   await patchQueueRow(item.id, {
@@ -4702,7 +4735,7 @@ export async function sendBackItem(
       at,
       by,
       did: 'back',
-      suggested: { by: s.by, did: s.did },
+      suggested: suggestedIn(s),
       note: n,
     }),
   })

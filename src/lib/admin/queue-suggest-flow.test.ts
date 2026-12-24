@@ -46,11 +46,15 @@ import {
   type QueueItem,
   type SuggestInput,
 } from './queue'
+import { reviewAgainAt } from './queue-later'
 import {
+  decidedNote,
   handedNote,
   isWaiting,
   plainConfirm,
+  rowNote,
   standingBack,
+  weeksSeed,
   type Decided,
 } from './queue-suggest'
 
@@ -400,6 +404,80 @@ describe('confirming a suggestion', () => {
       did: 'later',
       by: BRYCE,
       suggested: { by: ROB, did: 'accept' },
+    })
+  })
+
+  it('Review again: the weeks go with it, and confirm as suggested', async () => {
+    await suggestItem(
+      await current(),
+      suggestion({ did: 'later', weeks: 3 }),
+      ROB
+    )
+    const item = await current()
+    expect(weeksSeed(item.forBryce)).toBe(3)
+    expect(rowNote(item.forBryce!, 'Add')).toBe(
+      'Rob suggests Review again in 3 weeks'
+    )
+    expect(last()).toMatchObject({
+      did: 'suggest',
+      suggested: { by: ROB, did: 'later', weeks: 3 },
+    })
+    await laterItem(item, BRYCE, null, 3)
+    const now = await current()
+    expect(last()).toMatchObject({ did: 'later', by: BRYCE, weeks: 3 })
+    const at = now.history?.at(-1)?.at ?? ''
+    expect(now.reviewAgainOn).toBe(reviewAgainAt(Date.parse(at), 3))
+    const d = await decided()
+    expect(d).toMatchObject({ did: 'later', weeks: 3, suggestedWeeks: 3 })
+    expect(plainConfirm(d)).toBe(true)
+    expect(decidedNote(d, 'Add')).toBe('Bryce set aside for 3 weeks')
+  })
+
+  it('Review again in another number of weeks tells them so', async () => {
+    await suggestItem(await current(), suggestion({ did: 'later' }), ROB)
+    await laterItem(await current(), BRYCE, null, 6)
+    const d = await decided()
+    expect(d).toMatchObject({
+      did: 'later',
+      weeks: 6,
+      changes: [{ field: 'Review again in', from: 'a week', to: '6 weeks' }],
+    })
+    expect(d.suggestedWeeks).toBeUndefined()
+    expect(plainConfirm(d)).toBe(false)
+    // Rejected once it is back, before they read that: no weeks left on it.
+    row[F.reviewAgainOn] = null
+    await rejectItem(await current(), 'Not in scope', null, BRYCE)
+    const later = await decided()
+    expect(later).toMatchObject({ did: 'reject', suggested: 'later' })
+    expect(later.weeks).toBeUndefined()
+  })
+
+  it('a suggested wait sent back or taken back keeps its weeks', async () => {
+    await suggestItem(
+      await current(),
+      suggestion({ did: 'later', weeks: 4 }),
+      ROB
+    )
+    const item = await current()
+    await sendBackItem(item, 'Two is enough', item.forBryce!.at, BRYCE)
+    expect((await current()).forBryce).toMatchObject({
+      kind: 'back',
+      suggested: 'later',
+      weeks: 4,
+    })
+    expect(last()).toMatchObject({
+      did: 'back',
+      suggested: { did: 'later', weeks: 4 },
+    })
+    await suggestItem(
+      await current(),
+      suggestion({ did: 'later', weeks: 2 }),
+      ROB
+    )
+    await withdrawItem(await current(), ROB, false)
+    expect(last()).toMatchObject({
+      did: 'withdraw',
+      suggested: { did: 'later', weeks: 2 },
     })
   })
 

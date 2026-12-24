@@ -27,7 +27,15 @@ import type {
 import { fillFirst, neededLeft } from '@/lib/admin/queue-needed'
 import { HELD_RULE_NOTE } from '@/lib/admin/queue-rule-held'
 import { replyWho } from '@/lib/admin/queue-also'
-import { backSince, laterSince, laterUntil } from '@/lib/admin/queue-later'
+import {
+  asideOf,
+  backSince,
+  laterUntil,
+  MAX_WEEKS,
+  weeksOf,
+  weeksWord,
+  type Aside,
+} from '@/lib/admin/queue-later'
 import { reviewedTitle } from '@/lib/admin/queue-reviewed'
 import {
   answeredReview,
@@ -167,6 +175,7 @@ import {
   type Question,
   type SuggestDid,
   type Suggestion,
+  weeksSeed,
   withLabel,
 } from '@/lib/admin/queue-suggest'
 import { CHAT_SOURCE, chatHeading } from '@/lib/admin/queue-chat-source'
@@ -242,6 +251,7 @@ import Chat, {
 } from './Chat'
 import { parseInline } from '@/lib/admin/queue-markdown'
 import RejectReason, { type RejectReasonControl } from './RejectReason'
+import ReviewAgain, { weeksPicked, weeksToType } from './ReviewAgain'
 import DictatedBox from './DictatedBox'
 import { DictateProvider } from './useBoxDictation'
 import { keepWords, keptWords, useKeptWords } from './keptWords'
@@ -280,6 +290,7 @@ import {
 import {
   addedDates,
   byUrgency,
+  nextDate,
   urgencyOf,
   type ListingDates,
   type Urgency,
@@ -911,7 +922,7 @@ function isoDate(ms: number): string {
 /** Decided at or after the given moment. A row with no decision time
  *  (there should be none) is shown rather than lost. */
 /** When an item shown as decided comes back, if it was set aside with
- *  "Review again in a week" rather than decided. Only for items isOpen()
+ *  "Review again" rather than decided. Only for items isOpen()
  *  calls decided: an open status there means set aside. */
 function setAsideUntil(item: QueueItem): string | null {
   return item.status === 'Pending' || item.status === 'Failed'
@@ -919,10 +930,10 @@ function setAsideUntil(item: QueueItem): string | null {
     : null
 }
 
-/** When it was decided, or set aside (a week before it comes back). */
+/** When it was decided, or set aside. */
 function decidedAtOf(item: QueueItem): string | null {
   const later = setAsideUntil(item)
-  return later ? laterSince(later) : item.decidedAt
+  return later ? asideOf(later, item.history).since : item.decidedAt
 }
 
 /** A rejection, including one whose record the Mac has since deleted (its
@@ -1055,9 +1066,9 @@ function DecidedBy({ item, lead = '' }: { item: QueueItem; lead?: string }) {
   )
 }
 
-/** Back from "Review again in a week": when it was set aside, while it is
- *  open again (queue-later.ts). */
-function backFrom(item: QueueItem): string | null {
+/** Back from "Review again": when it was set aside and for how long, while
+ *  it is open again (queue-later.ts). */
+function backFrom(item: QueueItem): Aside | null {
   return isOpen(item) ? backSince(item, Date.now()) : null
 }
 
@@ -1506,8 +1517,8 @@ function draftOfRow(items: QueueItem[] | null | undefined, id: string): Draft {
   }
   // A suggestion confirms as it was made: a suggested Reject's reason and
   // decline text are filled in, so R and Enter confirm it as suggested,
-  // and a suggested Apply keeps the choice made for a rule's public
-  // wording.
+  // a suggested Review again its weeks, and a suggested Apply keeps the
+  // choice made for a rule's public wording.
   const reject = rejectSeed(item.forBryce, item.rejectChips)
   const internal = publicSeed(item.forBryce)
   // A note typed before a reload and not sent yet (keptWords.ts).
@@ -1527,6 +1538,7 @@ function draftOfRow(items: QueueItem[] | null | undefined, id: string): Draft {
     edits: editsAsText(item.edits ?? {}),
     leftOut: item.leftOut ?? [],
     ...(reject ?? {}),
+    weeks: weeksToType(weeksSeed(item.forBryce)),
     ...(internal !== null ? { keepInternal: internal } : {}),
     note,
     seed: at,
@@ -1676,8 +1688,8 @@ function sameList(a: string[], b: string[]): boolean {
   return a.length === b.length && a.every((x, i) => x === b[i])
 }
 
-/** Waiting for a decision. An item set aside with "Review again in a
- *  week" counts as decided until its date. */
+/** Waiting for a decision. An item set aside with "Review again"
+ *  counts as decided until its date. */
 function isOpen(item: QueueItem): boolean {
   return (
     (item.status === 'Pending' ||
@@ -2091,6 +2103,16 @@ function laterNote(item: QueueItem): string {
     : 'Back in the list then'
 }
 
+/** The listing's own next date, "Closes 14 Jan", for picking how long an item
+ *  is set aside; null when none comes within the longest wait. */
+function dateToCome(fields: Record<string, unknown>): string | null {
+  return nextDate(
+    addedDates({ type: 'Add', fields }),
+    isoDate(Date.now()),
+    MAX_WEEKS * 7
+  )
+}
+
 /** What Delete asks before it goes ahead: it has no Undo. */
 function deleteAsk(item: QueueItem): string {
   const after =
@@ -2139,19 +2161,29 @@ const AFTER_REPLY_WORDS: Record<string, [string, string]> = {
   'Publishing…': ['Publishes', 'Not published'],
   'Rejecting…': ['Rejects', 'Not rejected'],
   'Deleting…': ['Deletes', 'Not deleted'],
-  'Setting it aside…': ['Goes out of the list for a week', 'Not set aside'],
+  'Setting it aside…': ['Goes out of the list', 'Not set aside'],
   'Accepting…': ['Accepts', 'Not accepted'],
   'Applying…': ['Applies', 'Not applied'],
+}
+
+/** The weeks a Review again goes with; nothing for any other decision. */
+function weeksIn(extra?: Record<string, unknown>): number | undefined {
+  return weeksOf(extra?.weeks) ?? undefined
 }
 
 function afterReplyWords(
   item: QueueItem,
   action: Decision,
   mode: QueueMode,
-  d?: Draft
+  d?: Draft,
+  extra?: Record<string, unknown>
 ): [string, string] {
   if (mode === 'suggest') {
-    const word = suggestWord(action as SuggestDid, item.type).toLowerCase()
+    const word = suggestWord(
+      action as SuggestDid,
+      item.type,
+      weeksIn(extra)
+    ).toLowerCase()
     return [`Suggests ${word}`, 'Not suggested']
   }
   return (
@@ -2201,8 +2233,11 @@ type ActOpts = {
 interface Draft {
   /** reject: picking a reason. delete: asked to confirm, since a delete
    *  has no Undo. why: "Bryce checks first", a short note on why before a
-   *  suggested Publish or Apply goes (Bryce, 5 Dec 2026). */
-  mode: 'idle' | 'reject' | 'delete' | 'why'
+   *  suggested Publish or Apply goes (Bryce, 5 Dec 2026). later: picking
+   *  how many weeks until it is reviewed again (ReviewAgain.tsx). */
+  mode: 'idle' | 'reject' | 'delete' | 'why' | 'later'
+  /** later: the text of the box for another number of weeks. */
+  weeks: string
   edits: Record<string, string>
   /** A change's proposed fields left out with the cross: Accept does not
    *  write them, so the listing keeps what it holds there. */
@@ -2241,7 +2276,7 @@ interface Draft {
   ruleText: { index: number; text: string } | null
   ruleError: string | null
   /** "Bryce checks first": a note to go with a suggested Publish, Delete or
-   *  Review again in a week (a suggested Reject carries its reason). */
+   *  Review again (a suggested Reject carries its reason). */
   note: string
   /** The time of the suggestion waiting on the row when this draft was made
    *  from it, or null (queue-suggest.ts, suggestionAt). A draft made before
@@ -2257,6 +2292,7 @@ interface Draft {
 
 const FRESH: Draft = {
   mode: 'idle',
+  weeks: '',
   edits: {},
   leftOut: [],
   editing: null,
@@ -2929,6 +2965,8 @@ function QueueInbox({
   }, [])
   // Bumped when A finds a /map addition with no place: its strip shows.
   const [spotFocus, setSpotFocus] = useState(0)
+  // The box for another number of weeks (ReviewAgain.tsx): W goes to it.
+  const weeksRef = useRef<HTMLInputElement>(null)
   // Bumped when A can't accept yet: the "first" note flashes red.
   const [blockedFlash, setBlockedFlash] = useState(0)
   const wantedRef = useRef<string | null>(null)
@@ -5239,7 +5277,7 @@ function QueueInbox({
         draftsRef.current[item.id] ??
         draftOfRow(itemsRef.current, item.id)
       const internal = d.keepInternal ?? item.rulePublicChoice === 'internal'
-      const word = suggestWord(did as SuggestDid, item.type)
+      const word = suggestWord(did as SuggestDid, item.type, weeksIn(extra))
       setDraft(item.id, { busy: true, error: null })
       const working: Toast = {
         item,
@@ -6135,7 +6173,13 @@ function QueueInbox({
       setUndoable(null)
       pendingRef.current = { ...pendingRef.current, [item.id]: action }
       setPending(pendingRef.current)
-      const [goes] = afterReplyWords(item, action, modeFor(item, mode), d)
+      const [goes] = afterReplyWords(
+        item,
+        action,
+        modeFor(item, mode),
+        d,
+        extra
+      )
       setToast({
         item,
         no: action === 'reject' || action === 'delete',
@@ -6907,7 +6951,7 @@ function QueueInbox({
             state: 'failed',
             text: reread
               ? `${not} · ${message}`
-              : `${action === 'reject' ? 'Reject' : action === 'delete' ? 'Delete' : action === 'later' ? 'Review again in a week' : acceptLabel(item)} failed · ${closed ? message.replace(/\s*Reload the page\.$/, '') : message}`,
+              : `${action === 'reject' ? 'Reject' : action === 'delete' ? 'Delete' : action === 'later' ? 'Review again' : acceptLabel(item)} failed · ${closed ? message.replace(/\s*Reload the page\.$/, '') : message}`,
             sub: closed ? 'Moved to Done today' : 'Still in the list',
             retry:
               closed || reread
@@ -7370,6 +7414,16 @@ function QueueInbox({
           ) {
             e.preventDefault()
             void act(item, 'delete')
+          } else if (
+            e.key === 'Enter' &&
+            canEdit &&
+            item &&
+            d.mode === 'later' &&
+            !d.busy
+          ) {
+            e.preventDefault()
+            const weeks = weeksPicked(d.weeks, weeksSeed(item.forBryce))
+            if (weeks !== null) void act(item, 'later', { weeks })
           }
           break
         case 'x':
@@ -7396,11 +7450,18 @@ function QueueInbox({
             item &&
             isOpen(item) &&
             item.status !== 'Revising' &&
-            d.mode === 'idle' &&
             !d.busy
           ) {
-            e.preventDefault()
-            void act(item, 'later')
+            // W asks how many weeks (Bryce, 24 Dec 2026); W again goes to
+            // the box, for a number with no button.
+            if (d.mode === 'idle') {
+              e.preventDefault()
+              setDraft(item.id, { mode: 'later' })
+            } else if (d.mode === 'later') {
+              e.preventDefault()
+              weeksRef.current?.focus()
+              weeksRef.current?.select()
+            }
           }
           break
         case 'g': {
@@ -7500,7 +7561,17 @@ function QueueInbox({
         case '1':
         case '2':
         case '3':
-          if (item && d.mode === 'reject' && !d.busy) {
+        case '4':
+        case '5':
+        case '6':
+        case '7':
+        case '8':
+        case '9':
+          if (canEdit && item && d.mode === 'later' && !d.busy) {
+            // That many weeks, in one go.
+            e.preventDefault()
+            void act(item, 'later', { weeks: Number(e.key) })
+          } else if (item && d.mode === 'reject' && !d.busy) {
             const chip = item.rejectChips[Number(e.key) - 1]
             if (chip) {
               // the number picks the reason and rejects in one go
@@ -7627,7 +7698,12 @@ function QueueInbox({
             // and Esc then went nowhere (Bryce, 10 Oct 2026, on a Type field).
             setDraft(item.id, { editing: null })
           } else if (item && d.mode !== 'idle') {
-            setDraft(item.id, { mode: 'idle', chip: null, other: '' })
+            setDraft(item.id, {
+              mode: 'idle',
+              chip: null,
+              other: '',
+              weeks: weeksToType(weeksSeed(item.forBryce)),
+            })
           } else if (showDone && doneOpen) setDoneOpen(false)
           else if (searching) clearSearch()
           break
@@ -8504,7 +8580,8 @@ function QueueInbox({
                           replyWaits[selected.id].item,
                           replyWaits[selected.id].action,
                           modeFor(replyWaits[selected.id].item, mode),
-                          replyWaits[selected.id].draft
+                          replyWaits[selected.id].draft,
+                          replyWaits[selected.id].extra
                         )[0]
                       } once Fable’s reply is done`
                     : null
@@ -8539,6 +8616,7 @@ function QueueInbox({
                 spot={spots[selected.id] ?? null}
                 onSpot={spot => setSpot(selected.id, spot)}
                 spotFocus={spotFocus}
+                weeksRef={weeksRef}
                 claimed={claimed}
                 blockedFlash={blockedFlash}
                 readOnly={
@@ -8886,9 +8964,11 @@ function QueueInbox({
                 <kbd>W</kbd>
               </dt>
               <dd>
-                review again in a week: out of the list until then, and Fable
-                reviews an addition again before it comes back, marked Back from
-                the day you set it aside
+                review again, then <kbd>1</kbd>–<kbd>9</kbd> picks how many
+                weeks; or <kbd>W</kbd> again to type any number up to{' '}
+                {MAX_WEEKS}. Out of the list until then, and Fable reviews an
+                addition again before it comes back, marked Back from the day
+                you set it aside
               </dd>
               <dt>
                 <kbd>G</kbd>
@@ -9098,7 +9178,7 @@ function ForBryceTag({ fb, item }: { fb: ForBryce; item: QueueItem }) {
     <span className={`${styles.withIcon} ${styles.forBryceTag} ${call}`}>
       <Icon src={fb.kind === 'ask' ? ICON.question : ICON.person} size={12} />
       {mine && fb.kind === 'suggest'
-        ? `You suggest ${suggestWord(fb.did, item.type)}`
+        ? `You suggest ${suggestWord(fb.did, item.type, fb.weeks)}`
         : mine && fb.kind === 'ask' && !fb.answer
           ? `You asked ${CHECKER_NAME}`
           : text}
@@ -9124,18 +9204,18 @@ function FableDot({ mark }: { mark: FableMark | null }) {
   )
 }
 
-/** On a row that came back from "Review again in a week": since when. */
+/** On a row that came back from "Review again": since when. */
 function BackTag({ item }: { item: QueueItem }) {
   const back = backFrom(item)
   if (!back) return null
   return (
     <span
       className={styles.withIcon}
-      title={`You set it aside on ${dayMonth(back)} to review again in a week`}
+      title={`You set it aside on ${dayMonth(back.since)} to review again in ${weeksWord(back.weeks)}`}
     >
       <Icon src={ICON.clock} size={12} />
       Back from{' '}
-      {new Date(back).toLocaleDateString('en-GB', {
+      {new Date(back.since).toLocaleDateString('en-GB', {
         day: 'numeric',
         month: 'short',
       })}
@@ -9296,7 +9376,7 @@ function ConfirmedLine({
               {fb?.kind === 'decided' && (
                 <span className={styles.note}>
                   {' · '}
-                  {decidedWord(fb.did, item.type)} {ago(fb.at)}
+                  {decidedWord(fb.did, item.type, fb.weeks)} {ago(fb.at)}
                 </span>
               )}
             </li>
@@ -10549,7 +10629,7 @@ function ForBryceCard({
   const closed = !isOpen(item)
   let body: React.ReactNode
   if (fb.kind === 'suggest') {
-    const what = suggestWord(fb.did, item.type)
+    const what = suggestWord(fb.did, item.type, fb.weeks)
     // What was said before it: kept on the suggestion, or, when that was
     // off the item by then, in its History.
     const before = exchangeIn(item.history ?? [], fb.by, fb.at)
@@ -10717,7 +10797,7 @@ function ForBryceCard({
         <NotePictures pictures={fb.pictures} />
         {fb.suggested && (
           <p className={styles.note}>
-            {who} suggested {suggestWord(fb.suggested, item.type)}
+            {who} suggested {suggestWord(fb.suggested, item.type, fb.weeks)}
             {fb.reason ? ` \u201c${fb.reason}\u201d` : ''}
           </p>
         )}
@@ -10933,7 +11013,8 @@ function ExchangeBefore({ fb, item }: { fb: Question; item: QueueItem }) {
         ) : (
           <p className={styles.note}>
             {name(back.sentBy)} sent it back &ldquo;{back.note}&rdquo; ·{' '}
-            {name(fb.by)} had suggested {suggestWord(back.suggested, item.type)}
+            {name(fb.by)} had suggested{' '}
+            {suggestWord(back.suggested, item.type, back.weeks)}
             {back.reason ? ` \u201c${back.reason}\u201d` : ''}
           </p>
         ))}
@@ -10972,7 +11053,7 @@ function DecidedBody({
   const iDecided = fb.decidedBy !== null && fb.decidedBy === me
   const decider = firstName(fb.decidedBy)
   const Decider = iDecided ? 'You' : decider
-  const word = decidedWord(fb.did, item.type)
+  const word = decidedWord(fb.did, item.type, fb.weeks)
   const they = mine ? 'you' : firstName(fb.by)
   const They = mine ? 'You' : firstName(fb.by)
   const before = fb.changes.filter(c => !c.after)
@@ -11000,7 +11081,8 @@ function DecidedBody({
           </>
         ) : overrode(fb) ? (
           <span className={styles.decidedOther}>
-            {They} suggested {suggestWord(fb.suggested, item.type)}
+            {They} suggested{' '}
+            {suggestWord(fb.suggested, item.type, fb.suggestedWeeks)}
           </span>
         ) : (
           `As ${they} suggested`
@@ -11160,6 +11242,7 @@ function ItemDetail({
   spot,
   onSpot,
   spotFocus,
+  weeksRef,
   claimed,
   blockedFlash = 0,
   readOnly,
@@ -11281,6 +11364,8 @@ function ItemDetail({
   onSpot: (spot: Spot | null) => void
   /** Bumped when A finds a /map addition with no place: its strip shows. */
   spotFocus: number
+  /** The box for another number of weeks (ReviewAgain.tsx), for W. */
+  weeksRef: React.Ref<HTMLInputElement>
   /** Places other open /map additions hold in their edits, by record. */
   claimed: Record<string, Spot>
   /** Bumped when A can't accept yet: the "first" note flashes red. */
@@ -11335,7 +11420,7 @@ function ItemDetail({
       Note <kbd>Z</kbd>
     </button>
   ) : null
-  // Set aside with "Review again in a week": when it comes back. Until
+  // Set aside with "Review again": when it comes back. Until
   // then its fields edit into the draft, as an open item's do.
   const later = setAsideUntil(item)
   const draftable = isOpen(item) || Boolean(later)
@@ -12208,7 +12293,7 @@ function ItemDetail({
   // with Fable's one line on whether it changes the call; or, when Bryce
   // reopened it himself, how it came back.
   const pushback = isOpen(item) ? item.pushback : null
-  // Back from "Review again in a week" (Bryce, 20 Oct 2026: "I need to know
+  // Back from "Review again" (Bryce, 20 Oct 2026: "I need to know
   // if something is coming back a week later").
   const back = backFrom(item)
   // A question he asked them before deciding (queue-asked.ts): their answer
@@ -12444,7 +12529,8 @@ function ItemDetail({
   ) : back ? (
     <p className={`${styles.note} ${styles.withIcon} ${styles.returnNote}`}>
       <Icon src={ICON.clock} size={12} />
-      Back after a week · you set it aside on {dayMonth(back)}
+      Back after {weeksWord(back.weeks)} · you set it aside on{' '}
+      {dayMonth(back.since)}
       {item.type === 'Add' && item.targetRecord
         ? ' · Fable reviewed it again'
         : ' · not checked again since'}
@@ -13540,13 +13626,14 @@ function ItemDetail({
           </div>
         ) : lockedFb && !lockedMine ? (
           <p className={styles.note}>
-            {`${firstName(lockedFb.by)} suggested ${suggestWord(lockedFb.did, item.type)} · waiting for ${CHECKER_NAME}. It can’t be changed until ${CHECKER_NAME} decides it.`}
+            {`${firstName(lockedFb.by)} suggested ${suggestWord(lockedFb.did, item.type, lockedFb.weeks)} · waiting for ${CHECKER_NAME}. It can’t be changed until ${CHECKER_NAME} decides it.`}
           </p>
         ) : lockedFb ? (
           <div className={styles.buttons}>
             <span className={styles.note}>
-              You suggested {suggestWord(lockedFb.did, item.type)} · waiting for{' '}
-              {CHECKER_NAME}. Take it back to change anything.
+              You suggested{' '}
+              {suggestWord(lockedFb.did, item.type, lockedFb.weeks)} · waiting
+              for {CHECKER_NAME}. Take it back to change anything.
             </span>
             <button
               className={styles.ghost}
@@ -13605,6 +13692,25 @@ function ItemDetail({
               {replyingNote}
             </div>
           </div>
+        ) : d.mode === 'later' ? (
+          <ReviewAgain
+            typed={d.weeks}
+            onType={weeks => setD({ weeks })}
+            suggested={weeksSeed(item.forBryce)}
+            suggests={mode === 'suggest'}
+            soon={dateToCome({ ...original, ...activeEdits(d) })}
+            busy={d.busy}
+            onPick={weeks => act('later', { weeks })}
+            onCancel={() =>
+              setD({
+                mode: 'idle',
+                weeks: weeksToType(weeksSeed(item.forBryce)),
+              })
+            }
+            boxRef={weeksRef}
+          >
+            {replyingNote}
+          </ReviewAgain>
         ) : d.mode === 'why' ? (
           // Bryce checks first: why it should go, before a suggested Publish
           // or Apply (Bryce, 5 Dec 2026), as a reject carries its reason.
@@ -13823,11 +13929,11 @@ function ItemDetail({
             <button
               className={`${styles.ghost} ${styles.inMore}`}
               disabled={d.busy}
-              title="Out of the list for a week, then back for another look"
-              onClick={() => act('later')}
+              title="Out of the list for as many weeks as you pick, then back for another look"
+              onClick={() => setD({ mode: 'later' })}
             >
               <Icon src={ICON.clock} size={12} />
-              {suggestLabel(mode, 'Review again in a week')} <kbd>W</kbd>
+              {suggestLabel(mode, 'Review again in…')} <kbd>W</kbd>
             </button>
             {waitChoice(item) && (
               <button

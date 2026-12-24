@@ -46,7 +46,8 @@
   POST /api/admin/queue  body { id, action, edits?, reason?, replyDraft? } → { item }
        action: accept | reject | edit | later | undo | flag | reopen | fix
        | delete | wait | public | position-seen
-       (later sets the item aside for a week, Fable reviews it again then;
+       (later sets the item aside for { weeks } weeks, 1 to 52 and one when
+       none is sent, and Fable reviews it again then – queue-later.ts;
        wait, body { on }, puts it in Waiting on them for a question he asked
        them outside email, or with on: false takes it out – waitItem;
        position-seen marks an addition's Position list as opened, so the
@@ -77,8 +78,8 @@
 
   Bryce checks first (queue-suggest.ts). With the 'suggest' grant, accept,
   reject, delete and later are refused (403); the page sends them as
-       suggest  body { did: accept | reject | delete | later, edits?,
-                replyDraft?, keep?, public?, publicSeen?, reason?,
+       suggest  body { did: accept | reject | delete | later, weeks?,
+                edits?, replyDraft?, keep?, public?, publicSeen?, reason?,
                 rejectReply? } – runs the decision's own checks, keeps the
                 edits and reply draft on the row, and saves the suggestion
                 on For Bryce; nothing is decided
@@ -169,6 +170,7 @@ import {
   SUGGEST_DIDS,
   type SuggestDid,
 } from '@/lib/admin/queue-suggest'
+import { MAX_WEEKS, weeksOf } from '@/lib/admin/queue-later'
 import { listingEdits } from '@/lib/admin/listing-edits'
 import { mapForStrip } from '@/lib/admin/queue-map'
 import {
@@ -531,7 +533,7 @@ async function decide(
       )
     }
     // What the page showed matters to what goes live (accept) and to what
-    // can't be undone (delete). A Reject or a week's wait puts nothing on
+    // can't be undone (delete). A Reject or a Review again puts nothing on
     // the site and has its Undo, so it goes through whatever was updated a
     // moment before (Bryce, 22 Dec 2026).
     const does = action === 'suggest' ? body.did : action
@@ -548,6 +550,12 @@ async function decide(
     } else if (item.shown && body.shown !== item.shown) {
       // Not what they saw, so not kept on the History line as if it were.
       item.shown = null
+    }
+    // Review again: in how many weeks. A tab from before there was a choice
+    // sends none, which is the week it offered.
+    const weeks = body.weeks === undefined ? 1 : weeksOf(body.weeks)
+    if (does === 'later' && weeks === null) {
+      return json({ error: `Pick 1 to ${MAX_WEEKS} weeks.` }, 400)
     }
     // Publishing an addition, or suggesting it, is made on the record the
     // page showed: what goes on the site is the record as it stands.
@@ -577,6 +585,7 @@ async function decide(
         item,
         {
           did,
+          weeks: weeks ?? 1,
           edits: body.edits === undefined ? null : sanitiseEdits(body.edits),
           replyDraft:
             typeof body.replyDraft === 'string' ? body.replyDraft : null,
@@ -678,7 +687,7 @@ async function decide(
     } else if (action === 'fix') {
       await fixItem(item, sanitiseEdits(body.edits), by)
     } else if (action === 'later') {
-      await laterItem(item, by, note)
+      await laterItem(item, by, note, weeks ?? 1)
     } else if (action === 'wait') {
       await waitItem(item, body.on !== false, by)
     } else if (action === 'position-seen') {

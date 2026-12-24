@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest'
 
-import { byUrgency, urgencyOf, type UrgentInput } from './queue-urgent'
+import {
+  byUrgency,
+  nextDate,
+  urgencyOf,
+  type UrgentInput,
+} from './queue-urgent'
 
 const TODAY = '2026-10-04'
 
@@ -17,6 +22,22 @@ function fix(
 ): UrgentInput {
   return { type: 'Change', verdict, fields: null, changes }
 }
+
+describe('nextDate', () => {
+  const next = (start: string | null, closes: string | null) =>
+    nextDate({ start, closes }, TODAY, 364)
+  it('is the sooner of the start and the deadline, however far', () => {
+    expect(next('2027-05-14', '2026-11-20')).toBe('Closes 20 Nov')
+    expect(next('2027-05-14', null)).toBe('Starts 14 May')
+  })
+  it('skips a date gone by, and is null with none to come', () => {
+    expect(next('2027-05-14', '2026-09-01')).toBe('Starts 14 May')
+    expect(next('2026-09-01', null)).toBeNull()
+    expect(next(null, null)).toBeNull()
+    expect(nextDate({}, TODAY, 364)).toBeNull()
+    expect(next('2028-05-14', null)).toBeNull()
+  })
+})
 
 describe('urgencyOf: dated additions', () => {
   it('flags a start or deadline in the next four days, soonest first', () => {

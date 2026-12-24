@@ -1744,7 +1744,7 @@ a.pageNav:hover {
   color: var(--q-text-2);
 }
 
-/* Brought back after a decline, or back from "Review again in a week". */
+/* Brought back after a decline, or back from "Review again". */
 .returnNote {
   display: flex;
 }
@@ -2465,6 +2465,51 @@ button.historyLine:hover .historyWhat {
   outline: 2px solid var(--q-accent);
   outline-offset: 1px;
   border-color: transparent;
+}
+
+/* "Review again in …" (ReviewAgain.tsx): a chip's number is its key, so on
+   a touch screen, where keys are not named, it stays as plain words. */
+.weekChip {
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px 0 8px;
+  white-space: nowrap;
+}
+
+.queue .weekChip kbd {
+  margin: 0;
+}
+
+.weeksOther {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.weeksOther kbd {
+  margin: 0;
+}
+
+.weeksBox {
+  width: 44px;
+  height: 32px;
+  padding: 0 4px;
+  text-align: center;
+}
+
+@media (hover: none) {
+  .queue .weekChip kbd {
+    display: inline;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    font: inherit;
+    color: inherit;
+  }
+  .weekChip {
+    gap: 4px;
+    padding-left: 12px;
+  }
 }
 
 .check {

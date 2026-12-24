@@ -14,7 +14,7 @@
 // The Queue has one more: `'suggest'`, "can edit, Bryce checks first"
 // (27 November 2026, for a new teammate's first weeks). Everything on the
 // tab works as with 'edit', except that Publish or Apply, Reject, Delete and
-// Review again in a week save a suggestion on the item instead of deciding
+// Review again save a suggestion on the item instead of deciding
 // it, and someone with 'edit' confirms it (queue-suggest.ts). It is a grant
 // value rather than a separate setting so it fails closed: canEdit() is
 // false for it, and code that does not know the value (an older deploy, a
