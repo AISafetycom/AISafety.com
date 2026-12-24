@@ -1,5 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+vi.hoisted(() => {
+  // The Vercel build has Upstash set, and newsletter-never.ts would then
+  // write its notes to the real one; without it they stay in this process.
+  for (const key of [
+    'KV_REST_API_URL',
+    'KV_REST_API_TOKEN',
+    'UPSTASH_REDIS_REST_URL',
+    'UPSTASH_REDIS_REST_TOKEN',
+  ])
+    delete process.env[key]
+})
+
 /** A stand-in for the base: records by id, each in one table, with only its
  *  filled fields (as Airtable answers with returnFieldsByFieldId). */
 interface FakeRecord {

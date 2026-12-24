@@ -9,7 +9,18 @@ const KEY = 'recSIMONS00000001'
 const NAME = 'fldHDwWtiBFYN9fgf'
 const TICK = 'fldRdDbcWhCsoLrQj'
 const HOLD = 'fldXBpUPTKDrPWBkc'
-const h = vi.hoisted(() => ({ fields: {} as Record<string, unknown> }))
+const h = vi.hoisted(() => {
+  // The Vercel build has Upstash set, and newsletter-never.ts would then
+  // write its notes to the real one; without it they stay in this process.
+  for (const key of [
+    'KV_REST_API_URL',
+    'KV_REST_API_TOKEN',
+    'UPSTASH_REDIS_REST_URL',
+    'UPSTASH_REDIS_REST_TOKEN',
+  ])
+    delete process.env[key]
+  return { fields: {} as Record<string, unknown> }
+})
 
 vi.mock('@/lib/admin/auth', () => ({ canSendNewsletter: async () => true }))
 vi.mock('@/lib/admin/newsletter', () => {
