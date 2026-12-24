@@ -1,5 +1,6 @@
 import type { CardProps, ListingCardMeta } from '@/components/ListingCard'
 import type { EventListing } from '@/lib/data/events'
+import { roughDatesLine } from '@/lib/event-dates'
 import { eventTypeColor } from '@/lib/event-types'
 
 // Builds the card content for one event. Plain TS (no JSX) so the page's
@@ -58,7 +59,7 @@ function formatDeadline(event: EventListing): string | null {
 export function titleMetaFor(event: EventListing) {
   // Rough dates ("May 2027") read as the organizer wrote them.
   const date =
-    event.datesApprox || formatEventDate(event.startDate, event.endDate)
+    roughDatesLine(event) ?? formatEventDate(event.startDate, event.endDate)
   const time = formatEventTime(event.startTime, event.endTime)
   const rows: ListingCardMeta[] = []
   // Online events say so via Mode rather than the Location text (mirroring

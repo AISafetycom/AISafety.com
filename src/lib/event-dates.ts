@@ -85,6 +85,13 @@ export interface EventDates {
   datesApprox?: string | null
 }
 
+/** The rough wording as a line of its own on a card or in the site search:
+ *  "early June 2027" → "Early June 2027". Null when there is none. */
+export function roughDatesLine(event: EventDates): string | null {
+  const text = event.datesApprox
+  return text ? text.charAt(0).toUpperCase() + text.slice(1) : null
+}
+
 /** The month (YYYY-MM) an event sits under on /events, or null for "Dates to
  *  be confirmed": no dates at all, or wording vaguer than a month ("spring
  *  2027"), which would look wrong under any one month's heading. */

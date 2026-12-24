@@ -3,6 +3,7 @@ import {
   compareEventDates,
   eventLastDay,
   eventMonth,
+  roughDatesLine,
   roughPeriod,
 } from './event-dates'
 
@@ -17,6 +18,18 @@ const rough = (datesApprox: string) => ({
   datesApprox,
 })
 const undated = { startDate: null, endDate: null, datesApprox: null }
+
+describe('roughDatesLine', () => {
+  it('starts with a capital and otherwise keeps the wording', () => {
+    expect(roughDatesLine(rough('early June 2027'))).toBe('Early June 2027')
+    expect(roughDatesLine(rough('May 2027'))).toBe('May 2027')
+  })
+
+  it('is null with exact dates or none', () => {
+    expect(roughDatesLine(exact('2027-05-28'))).toBeNull()
+    expect(roughDatesLine(undated)).toBeNull()
+  })
+})
 
 describe('roughPeriod', () => {
   // The same cases as the self-test in ~/Broom/training/listing_window.py.
