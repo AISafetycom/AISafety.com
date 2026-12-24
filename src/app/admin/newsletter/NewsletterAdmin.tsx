@@ -114,6 +114,8 @@ interface ListingAlert {
   /** The card can be rewritten from the listing line by line. */
   updatable: boolean
   note: string | null
+  /** Its Newsletter hold, set since the email was built; null without one. */
+  hold: string | null
 }
 
 type AlertState =
@@ -368,11 +370,18 @@ interface Recent {
 type LineupSection =
   | {
       items: Array<{ id: string; name: string }>
-      /** "8 September 2026" (Events, Training) or "Issue #22, 2026"
-       *  (Funding): what "new" is measured from. */
-      since: string
+      /** Funding only: "Issue #22, 2026", which "new" is measured from. */
+      since?: string
       /** Funding only: closing in the next two weeks (not new). */
       closing?: Array<{ id: string; name: string }>
+      /** Events and Training: held until their details are out, with when
+       *  they start; `soon` = within four weeks. Not counted. */
+      held?: Array<{
+        id: string
+        name: string
+        starts: string | null
+        soon: boolean
+      }>
     }
   | { error: string }
 
@@ -389,11 +398,10 @@ interface Payload {
 const LINEUP: Array<{
   key: keyof Payload['lineup']
   label: string
-  since: string
-  /** After the date: Events and Training count only listings Pen hasn't
-   *  put in an issue yet (Newsletter not ticked), so the caption says so
-   *  (Bryce, 22 Oct 2026). */
-  after?: string
+  /** Under the number: Events and Training count the listings Pen hasn't
+   *  put in an issue yet (Bryce, 22 Oct 2026), whenever they were added
+   *  (since 24 Dec 2026); Funding's names its last issue after this. */
+  caption: string
   /** The resource page the listings are on: each name opens its card there
    *  (Bryce, 25 Nov 2026). */
   page: string
@@ -401,18 +409,16 @@ const LINEUP: Array<{
   {
     key: 'events',
     label: 'Events',
-    since: 'added since',
-    after: 'and not yet in an issue',
+    caption: 'not yet in an issue',
     page: '/events',
   },
   {
     key: 'training',
     label: 'Training',
-    since: 'added since',
-    after: 'and not yet in an issue',
+    caption: 'not yet in an issue',
     page: '/training',
   },
-  { key: 'funding', label: 'Funding', since: 'new since', page: '/funding' },
+  { key: 'funding', label: 'Funding', caption: 'new since', page: '/funding' },
 ]
 
 /** How often the page rereads ActiveCampaign on its own, so an approved
@@ -1289,15 +1295,17 @@ export default function NewsletterAdmin({
         : rs
     })
     if (text) setNotice({ kind: 'ok', text })
-    // A saved edit can settle a changed listing (or not): check again.
-    if (text) recheckListings(draftId)
+    // A saved edit can settle a changed listing (or not), and so does a card
+    // removed or put back: check again.
+    if (text || removed) recheckListings(draftId)
   }
 
   /* ─── Listings that changed since the email was built (9 Oct 2026) ───
      Bryce rarely opens the Queue, so Broom's fixes for listings in a waiting
      email, and any listing edited after the build, show on the draft itself
      with a button each. Read once per draft (an ActiveCampaign read and two
-     Airtable reads), again after a Fix, a saved edit or Refresh. */
+     Airtable reads), again after a Fix, a saved edit, a card removed or put
+     back, or Refresh. */
   const [alerts, setAlerts] = useState<Record<string, AlertState>>({})
   const [fixingKey, setFixingKey] = useState<string | null>(null)
   const alertsAsked = useRef<Set<string>>(new Set())
@@ -1499,7 +1507,7 @@ export default function NewsletterAdmin({
           already in a draft waiting below aren’t counted.
         </p>
         <div className={styles.lineup}>
-          {LINEUP.map(({ key, label, since, after, page }) => {
+          {LINEUP.map(({ key, label, caption, page }) => {
             const section = data?.lineup[key]
             return (
               <div key={key} className={styles.lineupTile}>
@@ -1511,8 +1519,7 @@ export default function NewsletterAdmin({
                 ) : (
                   <LineupCounts
                     section={section}
-                    since={since}
-                    after={after}
+                    caption={caption}
                     page={page}
                   />
                 )}
@@ -2201,6 +2208,12 @@ function ReorderPanel({
     card: CardInfo
   } | null>(null)
   const [removeShown, removeClosing] = useClosing(removing)
+  /** Whether that card's listing can be kept out of every issue: only a
+   *  listing can, and Funding has no Newsletter hold. */
+  const canNever =
+    removeShown != null &&
+    RECORD_KEY_RE.test(removeShown.card.key) &&
+    ['Events', 'Training'].includes(splitIssueName(draft.name).newsletter ?? '')
   /** The section waiting on its Remove dialog (2 Dec 2026). */
   const [removingSection, setRemovingSection] = useState<CardGroup | null>(null)
   const [sectionShown, sectionClosing] = useClosing(removingSection)
@@ -2730,7 +2743,7 @@ function ReorderPanel({
    *  draft's answer is the cards left; the panel says what happened to the
    *  listing's Newsletter tick. Waits for a save in flight, and saves wait
    *  for it. */
-  async function removeCard(gid: string, card: CardInfo) {
+  async function removeCard(gid: string, card: CardInfo, never: boolean) {
     setRemoving(null)
     // Its open editor goes with it, unsaved text and all.
     if (editing?.gid === gid && editing.key === card.key) setEditing(null)
@@ -2746,6 +2759,9 @@ function ReorderPanel({
             message: draft.messageId ?? undefined,
             group: gid,
             key: card.key,
+            // Only that it was chosen: the server sets the listing's
+            // Newsletter hold.
+            never: never || undefined,
           }),
         })
         const body = (await res.json()) as {
@@ -2755,7 +2771,7 @@ function ReorderPanel({
           removed?: RemovedCard[]
           subject?: string
           tick?:
-            | { status: 'unticked' }
+            | { status: 'unticked'; hold?: string }
             | { status: 'none'; why: string }
             | { status: 'failed'; reason: string }
         }
@@ -2781,13 +2797,7 @@ function ReorderPanel({
         )
         setRemoveNote({
           kind: 'ok',
-          text: `Removed “${card.title}”.${
-            tick?.status === 'unticked'
-              ? ' Its Newsletter box in Airtable is unticked, so it can go in a later issue.'
-              : tick?.status === 'failed'
-                ? ` Its Newsletter box in Airtable couldn’t be unticked (${tick.reason}): untick it there if it should go in a later issue.`
-                : ''
-          }${subjectNote(body.subject)}`,
+          text: `Removed “${card.title}”.${removedNote(tick, never)}${subjectNote(body.subject)}`,
           undo: undoable
             ? { gid, key: card.key, title: card.title }
             : undefined,
@@ -2838,7 +2848,7 @@ function ReorderPanel({
           removed?: RemovedCard[]
           subject?: string
           tick?:
-            | { status: 'ticked' }
+            | { status: 'ticked'; lifted?: string }
             | { status: 'none'; why: string }
             | { status: 'failed'; reason: string }
         }
@@ -2859,7 +2869,9 @@ function ReorderPanel({
           kind: 'ok',
           text: `Put back “${card.title}” where it was.${
             tick?.status === 'ticked'
-              ? ' Its Newsletter box in Airtable is ticked again.'
+              ? ` Its Newsletter box in Airtable is ticked again${
+                  tick.lifted ? ` and its hold (“${tick.lifted}”) emptied` : ''
+                }.`
               : tick?.status === 'failed'
                 ? ` Its Newsletter box in Airtable couldn’t be ticked again (${tick.reason}): tick it there, or Pen may pick it for a later issue too.`
                 : ''
@@ -3626,12 +3638,16 @@ function ReorderPanel({
       )}
       {removeShown && (
         <ConfirmRemove
-          question={`Remove “${removeShown.card.title}” from this issue?`}
-          note="It comes out of this email now, and a rebuild of the issue leaves it out too. Its Newsletter box in Airtable is unticked, so Pen can put it in a later issue."
+          // Another card starts from the default choice again.
+          key={removeShown.card.key}
+          question={`Remove “${removeShown.card.title}”${canNever ? '' : ' from this issue'}?`}
+          canNever={canNever}
           confirmLabel="Remove card"
           closing={removeClosing}
           onCancel={() => setRemoving(null)}
-          onConfirm={() => void removeCard(removeShown.gid, removeShown.card)}
+          onConfirm={never =>
+            void removeCard(removeShown.gid, removeShown.card, never)
+          }
         />
       )}
       {sectionShown && (
@@ -3728,6 +3744,12 @@ function ListingChanges({
                     {c.site}”
                   </span>
                 ))}
+              {a.hold && (
+                <span className={styles.changeLine}>
+                  Its Newsletter hold is now “{a.hold}”: remove the card, or
+                  empty the hold in Airtable.
+                </span>
+              )}
               {a.note && (
                 <span className={`${styles.changeLine} ${styles.muted}`}>
                   {a.note}
@@ -3954,7 +3976,10 @@ function ConfirmSend({
                 <legend>Listings changed since this email was built</legend>
                 <ul className={styles.warningList}>
                   {changed.map(a => (
-                    <li key={a.key}>{a.title}</li>
+                    <li key={a.key}>
+                      {a.title}
+                      {a.hold && ` (Newsletter hold: ${a.hold})`}
+                    </li>
                   ))}
                 </ul>
                 <label className={styles.checkRow}>
@@ -3963,7 +3988,7 @@ function ConfirmSend({
                     checked={changedOk}
                     onChange={e => setChangedOk(e.target.checked)}
                   />
-                  Send it with the old details anyway
+                  Send it as it is anyway
                 </label>
               </fieldset>
             )}
@@ -4249,23 +4274,29 @@ const STOP_LABELS: Record<StopAction, string> = {
  *  name opens its card on the live page in a new tab: every site card
  *  carries its record id as an anchor, which ScrollToHash finds once the
  *  page has rendered. Funding has a second number: closing in the next two
- *  weeks. */
+ *  weeks. Events and Training name the listings on hold too, uncounted, so
+ *  one that starts soon isn't forgotten (24 Dec 2026). */
 function LineupCounts({
   section,
-  since,
-  after,
+  caption,
   page,
 }: {
   section: Extract<LineupSection, { items: unknown }>
-  since: string
-  after?: string
+  caption: string
   page: string
 }) {
-  const groups = [
+  const groups: Array<{
+    title: string | null
+    items: Array<{
+      id: string
+      name: string
+      starts?: string | null
+      soon?: boolean
+    }>
+  }> = [
     { title: section.closing ? 'New' : null, items: section.items },
-    ...(section.closing
-      ? [{ title: 'Closing in the next two weeks', items: section.closing }]
-      : []),
+    { title: 'Closing in the next two weeks', items: section.closing ?? [] },
+    { title: 'Held until details are out', items: section.held ?? [] },
   ].filter(g => g.items.length > 0)
   return (
     <>
@@ -4273,8 +4304,8 @@ function LineupCounts({
         <div className={styles.lineupStat}>
           <span className={styles.lineupCount}>{section.items.length}</span>
           <span className={styles.lineupSince}>
-            {since} {section.since}
-            {after && ` ${after}`}
+            {caption}
+            {section.since && ` ${section.since}`}
           </span>
         </div>
         {section.closing && (
@@ -4302,6 +4333,10 @@ function LineupCounts({
                     >
                       {item.name}
                     </a>
+                    {item.starts && ` · ${item.starts}`}
+                    {item.soon && (
+                      <span className={styles.lineupSoon}> · starts soon</span>
+                    )}
                   </li>
                 ))}
               </ul>
@@ -4616,24 +4651,50 @@ function ConfirmDelete({
   )
 }
 
-/** Confirmation for Remove on a card row or a section: what removing does,
- *  in plain words. Focus starts on "Go back". */
+/** What the Removed line says of the listing after it. */
+function removedNote(
+  tick:
+    | { status: 'unticked'; hold?: string }
+    | { status: 'none'; why: string }
+    | { status: 'failed'; reason: string }
+    | undefined,
+  never: boolean
+): string {
+  if (tick?.status === 'unticked')
+    return tick.hold
+      ? ` Its Newsletter hold is “${tick.hold}”, so it stays out of later issues.`
+      : ' Its Newsletter box in Airtable is unticked, so it can go in a later issue.'
+  if (tick?.status === 'failed')
+    return never
+      ? ` Its Newsletter hold in Airtable couldn’t be set (${tick.reason}): set it to “Site only” there and untick Newsletter.`
+      : ` Its Newsletter box in Airtable couldn’t be unticked (${tick.reason}): untick it there if it should go in a later issue.`
+  return never && tick ? ` It has no Newsletter hold to set (${tick.why}).` : ''
+}
+
+/** Confirmation for Remove on a card row or a section. An Events or Training
+ *  card offers to keep its listing out of every issue (24 Dec 2026): left
+ *  unticked, Pen would offer it again each week until it starts. Focus
+ *  starts on "Go back". */
 function ConfirmRemove({
   question,
   note,
+  canNever = false,
   confirmLabel,
   closing = false,
   onCancel,
   onConfirm,
 }: {
   question: string
-  note: string
+  /** What removing does, in plain words, when that isn't plain already. */
+  note?: string
+  canNever?: boolean
   confirmLabel: string
   /** Playing its closing animation: shown, but no longer usable. */
   closing?: boolean
   onCancel: () => void
-  onConfirm: () => void
+  onConfirm: (never: boolean) => void
 }) {
+  const [never, setNever] = useState(false)
   const backRef = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     backRef.current?.focus()
@@ -4659,7 +4720,30 @@ function ConfirmRemove({
         <h2 id="confirm-remove-card-title" className={styles.dialogTitle}>
           {question}
         </h2>
-        <p className={styles.dialogNote}>{note}</p>
+        {note && <p className={styles.dialogNote}>{note}</p>}
+        {canNever && (
+          <fieldset
+            className={styles.dialogChoice}
+            aria-labelledby="confirm-remove-card-title"
+          >
+            {(
+              [
+                [false, 'Leave it out of this issue'],
+                [true, 'Never put it in a newsletter'],
+              ] as const
+            ).map(([value, text]) => (
+              <label key={text} className={styles.checkRow}>
+                <input
+                  type="radio"
+                  name="remove-card-how"
+                  checked={never === value}
+                  onChange={() => setNever(value)}
+                />
+                {text}
+              </label>
+            ))}
+          </fieldset>
+        )}
         <div className={styles.dialogActions}>
           <button
             ref={backRef}
@@ -4672,7 +4756,7 @@ function ConfirmRemove({
           <button
             type="button"
             className={styles.buttonPrimary}
-            onClick={onConfirm}
+            onClick={() => onConfirm(never)}
           >
             {confirmLabel}
           </button>

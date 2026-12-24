@@ -30,7 +30,12 @@ vi.mock('./queue', async importOriginal => ({
   getPreviewListings: vi.fn(async () => []),
 }))
 
-import { fixListing, listingAlerts } from './newsletter-changes'
+import { listAll } from './airtable'
+import {
+  draftListingAlerts,
+  fixListing,
+  listingAlerts,
+} from './newsletter-changes'
 import { getQueueItem } from './queue'
 import { actingAs } from './queue-actor'
 import { GONE_KEY } from './queue-retired'
@@ -472,5 +477,63 @@ describe('fixListing on a Broom item that names a deleted column', () => {
         },
       ])
     })
+  })
+})
+
+describe('draftListingAlerts on a listing held since the issue was drafted', () => {
+  const EVENTS = 'tblXbN9swwldwq8f7'
+  const HELD = rid('held')
+  const card = (key: string) => ({
+    key,
+    title: key,
+    logo: null,
+    fit: null,
+    pipelineFit: null,
+    fields: [],
+    slots: [],
+    site: false,
+    link: null,
+  })
+
+  it('reads the hold of the draft’s own listings, and names the held one', async () => {
+    mocks.draftCardGroups.mockResolvedValue([
+      {
+        id: 'g0',
+        label: 'New events',
+        cards: [card(HELD), card(rid('free')), card('manual-callout')],
+      },
+    ])
+    const read = vi.mocked(listAll)
+    read.mockClear()
+    read.mockImplementation(async table =>
+      table === EVENTS
+        ? [
+            {
+              id: HELD,
+              createdTime: '2026-12-20T00:00:00.000Z',
+              fields: { fldXBpUPTKDrPWBkc: 'Until details are out' },
+            },
+            {
+              id: rid('free'),
+              createdTime: '2026-12-20T00:00:00.000Z',
+              fields: {},
+            },
+          ]
+        : []
+    )
+    const alerts = await draftListingAlerts('draft1')
+    expect(alerts.map(a => [a.key, a.hold])).toEqual([
+      [HELD, 'Until details are out'],
+    ])
+    const params = read.mock.calls.map(([, p]) => p!)
+    expect(params.map(p => p.getAll('fields[]'))).toEqual([
+      ['fldXBpUPTKDrPWBkc'],
+      ['fld2GM0Ka6CtwipVb'],
+    ])
+    // The hand-made card's key is no record and never reaches the formula.
+    expect(params[0].get('filterByFormula')).toBe(
+      `OR(RECORD_ID()='${HELD}',RECORD_ID()='${rid('free')}')`
+    )
+    read.mockImplementation(async () => [])
   })
 })

@@ -13,7 +13,10 @@
       (the listing was edited after the issue was built),
   with one button each: Fix (apply Broom's change to the listing, exactly as
   the Queue's Apply does, then rewrite the card) or Update email (rewrite the
-  card from the listing).
+  card from the listing). And each listing in it that has
+    - a Newsletter hold (newsletter-hold.ts), set since Pen drafted the issue:
+      it isn't for this newsletter, or not yet (24 Dec 2026). Remove is what
+      answers that one.
 
   Fix is a Queue decision like any other, so it goes on what the page
   showed (queue-shown.ts): each Broom item comes with the fingerprint of the
@@ -50,7 +53,7 @@ import type { Funder } from '@/lib/data/funding'
 import { TABLE_ID as FUNDING_TABLE } from '@/lib/data/funding'
 import type { TrainingProgram } from '@/lib/data/training'
 import { TRAINING_TABLE_ID } from '@/lib/data/training'
-import { airtableRequest, isRecordId } from './airtable'
+import { airtableRequest, isRecordId, listAll } from './airtable'
 import {
   DraftProblemError,
   draftCardGroups,
@@ -58,6 +61,7 @@ import {
   type CardGroup,
   type CardInfo,
 } from './newsletter'
+import { HOLD_FIELD, holdOf } from './newsletter-hold'
 import {
   queueOnlyOf,
   queueOnlyText,
@@ -125,6 +129,9 @@ export interface ListingAlert {
   updatable: boolean
   /** Why it can't, or what else to know; null when there's nothing. */
   note: string | null
+  /** The listing's Newsletter hold, which keeps it out of the newsletters;
+   *  null when it has none. */
+  hold: string | null
 }
 
 const OPEN = new Set(['Pending', 'Failed', 'Revising'])
@@ -279,13 +286,15 @@ function siteProps(
   )
 }
 
-/** Pure: the alerts for one draft, from its cards, the open Queue rows and
- *  each listing as the site would map it now (keyed "table/record"; see
- *  siteProps for the tables tried). */
+/** Pure: the alerts for one draft, from its cards, the open Queue rows, each
+ *  listing as the site would map it now (keyed "table/record"; see
+ *  siteProps for the tables tried) and the Newsletter holds set on them, by
+ *  record. */
 export function listingAlerts(
   groups: CardGroup[],
   queue: QueueItem[],
-  previews: Record<string, PreviewListing | null>
+  previews: Record<string, PreviewListing | null>,
+  holds: ReadonlyMap<string, string> = new Map()
 ): ListingAlert[] {
   const keys = new Set(
     groups.flatMap(g => g.cards.map(c => c.key)).filter(isRecordId)
@@ -301,10 +310,12 @@ export function listingAlerts(
         props && card.fields.length > 0
           ? compareCard(card, siteFields(props))
           : { changes: [], updatable: false, note: null }
+      const hold = holds.get(card.key) ?? null
       // A shape change with no text change is still news (a deadline row
       // appeared); a Pen-worded funding card has no site card to compare
       // with.
-      if (mine.length === 0 && cmp.changes.length === 0 && !cmp.note) continue
+      if (mine.length === 0 && cmp.changes.length === 0 && !cmp.note && !hold)
+        continue
       out.push({
         key: card.key,
         group: g.id,
@@ -319,6 +330,7 @@ export function listingAlerts(
               ? NO_SITE_CARD_NOTE
               : 'This card’s text comes from Pen: after Fix, edit it in the preview or ask Pen to rebuild.'
             : null),
+        hold,
       })
     }
   }
@@ -351,6 +363,34 @@ async function previewsFor(
   )
 }
 
+/** The Newsletter holds set on the draft's Events and Training listings, by
+ *  record id: read uncached like previewsFor, so one set a moment ago
+ *  counts. */
+async function holdsFor(cards: CardInfo[]): Promise<Map<string, string>> {
+  const holds = new Map<string, string>()
+  const keys = [...new Set(cards.map(c => c.key).filter(isRecordId))]
+  for (const [table, field] of [
+    [EVENTS_TABLE, HOLD_FIELD.events],
+    [TRAINING_TABLE_ID, HOLD_FIELD.training],
+  ]) {
+    for (let i = 0; i < keys.length; i += 40) {
+      const params = new URLSearchParams({
+        returnFieldsByFieldId: 'true',
+        'fields[]': field,
+        filterByFormula: `OR(${keys
+          .slice(i, i + 40)
+          .map(k => `RECORD_ID()='${k}'`)
+          .join(',')})`,
+      })
+      for (const r of await listAll<Record<string, unknown>>(table, params)) {
+        const hold = holdOf(r.fields[field])
+        if (hold) holds.set(r.id, hold)
+      }
+    }
+  }
+  return holds
+}
+
 function allCards(groups: CardGroup[]): CardInfo[] {
   return groups.flatMap(g => g.cards)
 }
@@ -363,13 +403,14 @@ export async function draftListingAlerts(
 ): Promise<ListingAlert[]> {
   const groups = await draftCardGroups(draftId, messageId)
   const cards = allCards(groups)
-  const [queue, previews] = await Promise.all([
+  const [queue, previews, holds] = await Promise.all([
     cards.some(c => isRecordId(c.key))
       ? listQueue()
       : Promise.resolve([] as QueueItem[]),
     previewsFor(cards),
+    holdsFor(cards),
   ])
-  return listingAlerts(groups, queue, previews)
+  return listingAlerts(groups, queue, previews, holds)
 }
 
 /** Proposed fields someone already changed on the listing since Broom
@@ -503,7 +544,8 @@ export async function fixListing(
   const alerts = listingAlerts(
     groups,
     queue,
-    await previewsFor(allCards(groups))
+    await previewsFor(allCards(groups)),
+    await holdsFor(allCards(groups))
   )
   return { cards: groups, alerts, applied, cardUpdated, note }
 }

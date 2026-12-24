@@ -497,6 +497,34 @@ describe('listingAlerts', () => {
     expect(out).toEqual([])
   })
 
+  it('names a listing with a Newsletter hold, though its card is up to date', () => {
+    const upToDate = groups(testBenchCard('18 Oct 2026', '18 Oct 2026'))
+    const previews = {
+      [`${EVENTS}/${TEST_BENCH}`]: {
+        kind: 'event' as const,
+        listing: testBenchListing(),
+      },
+    }
+    for (const hold of ['Until details are out', 'Site only', 'Unknown']) {
+      const out = listingAlerts(
+        upToDate,
+        [],
+        previews,
+        new Map([
+          [TEST_BENCH, hold],
+          ['recNOTINTHISEMAIL', hold],
+        ])
+      )
+      expect(out).toHaveLength(1)
+      expect(out[0]).toMatchObject({
+        key: TEST_BENCH,
+        hold,
+        changes: [],
+        broom: [],
+      })
+    }
+  })
+
   it('still shows a Broom fix on a card the site doesn’t draw (funding)', () => {
     const out = listingAlerts(groups(), [broomRow()], {})
     expect(out).toHaveLength(1)
