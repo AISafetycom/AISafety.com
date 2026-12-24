@@ -89,7 +89,7 @@ export async function POST(req: NextRequest) {
       heading as string,
       message as string | undefined
     )
-    return json({ cards: result.cards })
+    return json({ cards: result.cards, version: result.version })
   } catch (err) {
     if (err instanceof DraftProblemError) {
       return json(
