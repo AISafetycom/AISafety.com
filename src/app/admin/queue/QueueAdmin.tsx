@@ -1752,6 +1752,17 @@ async function loadTargets(items: QueueItem[]): Promise<TargetLookup> {
     targets.push({ table: i.targetTable, record: i.targetRecord })
   }
   if (!targets.length) return NO_TARGETS
+  const found = await askTargets(targets)
+  if (found) return found
+  // not answered: asked again the next time
+  for (const t of targets) askedTargets.delete(t.record)
+  return NO_TARGETS
+}
+
+/** The lookup itself; null when it was not answered. */
+async function askTargets(
+  targets: { table: string; record: string }[]
+): Promise<TargetLookup | null> {
   try {
     const res = await fetch(`${API}/logos`, {
       method: 'POST',
@@ -1767,10 +1778,81 @@ async function loadTargets(items: QueueItem[]): Promise<TargetLookup> {
       }
     }
   } catch {
-    // not answered: asked again below
+    // the caller decides what a missing answer means
   }
-  for (const t of targets) askedTargets.delete(t.record)
-  return NO_TARGETS
+  return null
+}
+
+/** The logo of the listing a row is about, for a row that is not in the
+ *  page's list; null when it has none. */
+async function readRowLogo(row: string): Promise<string | null> {
+  const res = await fetch(`${API}?id=${encodeURIComponent(row)}`, {
+    cache: 'no-store',
+  })
+  if (!res.ok) throw new Error(`HTTP ${res.status}`)
+  const { item } = (await res.json()) as { item?: QueueItem }
+  if (!item) return null
+  if (item.logo) return item.logo
+  if (!item.targetTable || !item.targetRecord) return null
+  const found = await askTargets([
+    { table: item.targetTable, record: item.targetRecord },
+  ])
+  return found?.logos[item.targetRecord] ?? null
+}
+
+/** The logo of the listing a rule came from. */
+interface OriginLogo {
+  /** The item itself, while the page's list holds it. */
+  item: QueueItem | null
+  /** Null while it is being read, or when the listing has none. */
+  src: string | null
+  /** Its link has stopped working (Airtable links last a few hours). */
+  onDead: () => void
+}
+
+/** The logo that goes beside the listing's name on a rule's card (Bryce, 24
+ *  Dec 2026: "Let's show the logo as well to help me remember the
+ *  listing"). From the item itself while the page's list holds it, as it
+ *  does when a rule pops up right after a decision; an older decision's row
+ *  is read once. Null when the rule names no item: nothing is drawn. */
+function useOriginLogo(
+  items: QueueItem[] | null,
+  rule: QueueItem | null | undefined,
+  logoDied: (item: QueueItem) => void
+): OriginLogo | null {
+  const row = rule?.ruleOrigin?.row ?? null
+  const listed = row ? items?.find(i => i.id === row) : undefined
+  const [read, setRead] = useState<Record<string, string | null>>({})
+  const unread = row && items && !listed && !(row in read) ? row : null
+  useEffect(() => {
+    if (!unread) return
+    let left = false
+    readRowLogo(unread)
+      .catch((e: unknown) => {
+        // The rule reads fine without it.
+        console.warn('[queue] rule logo unavailable', e)
+        return null
+      })
+      .then(src => {
+        if (!left) setRead(prev => ({ ...prev, [unread]: src }))
+      })
+    return () => {
+      left = true
+    }
+  }, [unread])
+  if (!row) return null
+  if (listed) {
+    return {
+      item: listed,
+      src: listed.logo,
+      onDead: () => logoDied(listed),
+    }
+  }
+  return {
+    item: null,
+    src: read[row] ?? null,
+    onDead: () => setRead(prev => ({ ...prev, [row]: null })),
+  }
 }
 
 /** The row with the picture and link the lookup found for it, when the
@@ -1847,10 +1929,36 @@ function pageLabel(item: QueueItem): string | null {
 
 /** The item's page as the site's nav names and draws it, for its tag at
  *  the top of the item; null for a page the site does not list. */
-function navPage(item: QueueItem): { title: string; icon: string } | null {
+function navPage(
+  item: Pick<QueueItem, 'page'>
+): { title: string; icon: string } | null {
   const path = item.page?.trim().toLowerCase()
   const site = path === '/founder-toolkit' ? '/founders' : path
   return Object.values(SITE_PAGES).find(p => p.path === site) ?? null
+}
+
+/** Inside a page's tag: a small copy of the page's item in the site's nav
+ *  (Bryce, 29 Oct 2026), with "recurring" where the nav shows its count. */
+function PageTagBody({
+  nav,
+  recurring,
+}: {
+  nav: { title: string; icon: string }
+  recurring: boolean
+}) {
+  return (
+    <>
+      <span className={styles.pageTagIcon}>
+        <Icon
+          className="color-teal-800"
+          src={`/images/icons/${nav.icon}`}
+          size={12}
+        />
+      </span>
+      {nav.title}
+      {recurring && <span className={styles.pageTagNote}>recurring</span>}
+    </>
+  )
 }
 
 /** What search looks through for one item. */
@@ -1901,7 +2009,9 @@ function reviewNow(item: QueueItem): 'done' | 'running' | null {
 
 /** The live page, landing on this record's card (every site card carries
  *  its record id as an anchor; ScrollToHash finds it once rendered). */
-function livePageUrl(item: QueueItem): string {
+function livePageUrl(
+  item: Pick<QueueItem, 'page' | 'targetTable' | 'targetRecord'>
+): string {
   const view = item.targetTable === RECURRING_TABLE ? '?view=recurring' : ''
   const hash = item.targetRecord ? `#${item.targetRecord}` : ''
   return `https://aisafety.com${item.page ?? ''}${view}${hash}`
@@ -7047,6 +7157,8 @@ function QueueInbox({
   // The page dims behind the card while it shows, so the card is all that
   // stands out (Bryce, 19 Nov 2026: "Otherwise, things look a bit messy").
   const [shadeShown, shadeClosing] = useClosing(!!popUp)
+  const popLogo = useOriginLogo(items, popUp, logoDied)
+  const selectedLogo = useOriginLogo(items, selected, logoDied)
   // A rule pops up with its test done. How it came about is missing when
   // the Mac has yet to write it: the list is read again until it is there,
   // so it fills in on the card.
@@ -8561,6 +8673,7 @@ function QueueInbox({
                     }
                   : {})}
                 item={selected}
+                originLogo={selectedLogo}
                 onOpenRow={openRow}
                 onFlag={body => updateFlag(selected, body)}
                 live={live[selected.id] ?? null}
@@ -8878,6 +8991,7 @@ function QueueInbox({
         >
           <RulePopUp
             item={popUp}
+            logo={popLogo}
             draft={draft(popUp.id)}
             rejecting={popRejecting === popUp.id}
             lift={toastHeight ? toastHeight + 12 : 0}
@@ -9824,17 +9938,7 @@ function ListingFound({
     ],
   }
   const page = nav ? (
-    <>
-      <span className={styles.pageTagIcon}>
-        <Icon
-          className="color-teal-800"
-          src={`/images/icons/${nav.icon}`}
-          size={12}
-        />
-      </span>
-      {nav.title}
-      {recurring && <span className={styles.pageTagNote}>recurring</span>}
-    </>
+    <PageTagBody nav={nav} recurring={recurring} />
   ) : (
     listingPageLabel(listing)
   )
@@ -11213,6 +11317,7 @@ function Detail(props: React.ComponentProps<typeof ItemDetail>) {
 
 function ItemDetail({
   item,
+  originLogo = null,
   live,
   onImage,
   onWrote,
@@ -11266,6 +11371,8 @@ function ItemDetail({
   noteTick = 0,
 }: {
   item: QueueItem
+  /** A rule's: the logo of the listing it came from. */
+  originLogo?: OriginLogo | null
   live: { fields: Record<string, unknown>; schema: FieldInfo[] } | null
   /** Take back or dismiss a suggestion or question, ask one, or answer one
    *  (queue-suggest.ts); resolves to an error to show, or null. */
@@ -12707,22 +12814,10 @@ function ItemDetail({
                 onClick={() => copyListingName(item)}
               >
                 {nav ? (
-                  // A small copy of the page's item in the site's nav
-                  // (Bryce, 29 Oct 2026), with "recurring" where the nav
-                  // shows its count.
-                  <>
-                    <span className={styles.pageTagIcon}>
-                      <Icon
-                        className="color-teal-800"
-                        src={`/images/icons/${nav.icon}`}
-                        size={12}
-                      />
-                    </span>
-                    {nav.title}
-                    {item.targetTable === RECURRING_TABLE && (
-                      <span className={styles.pageTagNote}>recurring</span>
-                    )}
-                  </>
+                  <PageTagBody
+                    nav={nav}
+                    recurring={item.targetTable === RECURRING_TABLE}
+                  />
                 ) : (
                   pageLabel(item)
                 )}
@@ -13297,6 +13392,7 @@ function ItemDetail({
           <RuleCard
             key={`rule:${item.id}`}
             item={item}
+            logo={originLogo}
             internal={d.keepInternal ?? item.rulePublicChoice === 'internal'}
             onInternal={keepInternal => setD({ keepInternal })}
             disabled={d.busy || !isOpen(item)}
@@ -15565,6 +15661,7 @@ function ReplyDraft({
  *  wording wait behind one Details fold. */
 function RuleCard({
   item,
+  logo,
   internal,
   onInternal,
   disabled,
@@ -15572,6 +15669,7 @@ function RuleCard({
   wordingEdit,
 }: {
   item: QueueItem
+  logo: OriginLogo | null
   /** The wording for the public listing policy stays off the page. */
   internal: boolean
   onInternal: (internal: boolean) => void
@@ -15608,7 +15706,7 @@ function RuleCard({
   if (item.ruleMark) {
     return (
       <section className={styles.block}>
-        <RuleOriginBlock origin={item.ruleOrigin} />
+        <RuleOriginBlock origin={item.ruleOrigin} logo={logo} />
         <p className={styles.note}>
           {ruleMarkLine(item.ruleMark, item.ruleHeld)}
         </p>
@@ -15664,6 +15762,7 @@ function RuleCard({
     <section className={styles.block}>
       <RuleOriginBlock
         origin={item.ruleOrigin}
+        logo={logo}
         // Drafted minutes after one decision: until the Mac has written how
         // it came about, the listing it came from.
         fallback={
@@ -15731,9 +15830,13 @@ function RuleCard({
  *  rule"). */
 function RuleOriginBlock({
   origin,
+  logo = null,
   fallback = null,
 }: {
   origin: RuleOrigin | null | undefined
+  /** The listing's logo, on the button that names it; left out where the
+   *  card shows it already (the pop-up's head). */
+  logo?: OriginLogo | null
   fallback?: string | null
 }) {
   const text = origin?.text ?? fallback
@@ -15749,6 +15852,7 @@ function RuleOriginBlock({
           target="_blank"
           rel="noopener"
         >
+          {logo && <RuleOriginLogo logo={logo} />}
           {originButtonLabel(origin)}
           <Icon src={ICON.arrow} size={12} />
           {/* C opens it too, from anywhere on the rule (the key handler). */}
@@ -15756,6 +15860,23 @@ function RuleOriginBlock({
         </a>
       )}
     </div>
+  )
+}
+
+/** The logo of the listing a rule came from, drawn as on a list row. */
+function RuleOriginLogo({ logo }: { logo: OriginLogo }) {
+  return logo.src ? (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      className={styles.rowLogo}
+      src={logo.src}
+      alt=""
+      onError={logo.onDead}
+    />
+  ) : (
+    <span className={`${styles.rowLogo} ${styles.rowLogoEmpty}`}>
+      <Icon src={ICON.table} />
+    </span>
   )
 }
 
@@ -16138,6 +16259,7 @@ function RuleNeedsYou({ test }: { test: RuleTest | null }) {
  *  (Bryce, 19 Nov 2026); the Rules tab adds the background and the chat. */
 function RulePopUp({
   item,
+  logo,
   draft,
   rejecting,
   lift,
@@ -16151,6 +16273,8 @@ function RulePopUp({
   onClose,
 }: {
   item: QueueItem
+  /** The logo of the listing it came from. */
+  logo: OriginLogo | null
   draft: Draft
   rejecting: boolean
   /** How far to sit above the corner, in px: the decision toast's height
@@ -16166,6 +16290,7 @@ function RulePopUp({
   onClose: () => void
 }) {
   const from = item.ruleInstant
+  const nav = navPage({ page: from?.page ?? null })
   const { lead } = leadSentence(
     item.summary ?? 'No summary was written for this rule.'
   )
@@ -16177,10 +16302,41 @@ function RulePopUp({
       style={{ '--pop-lift': `${lift}px` } as React.CSSProperties}
     >
       <div className={styles.rulePopHead}>
-        <span className={styles.rulePopFrom}>
-          New rule from {from?.listing ?? 'your decision'}
-          {from?.page ? ` (${from.page})` : ''}
-        </span>
+        {/* Just the listing and its page, drawn as on an addition or a
+            change (Bryce, 24 Dec 2026: "The words new rule from are
+            redundant"). */}
+        <div className={styles.rulePopFrom}>
+          {logo && <RuleOriginLogo logo={logo} />}
+          <div className={styles.rulePopListing}>
+            <span className={styles.rulePopName}>
+              {from?.listing ?? 'From your decision'}
+            </span>
+            {from?.page && (
+              <a
+                className={nav ? styles.pageNav : styles.pageTag}
+                href={livePageUrl(
+                  logo?.item ?? {
+                    page: from.page,
+                    targetTable: null,
+                    targetRecord: null,
+                  }
+                )}
+                target="_blank"
+                rel="noreferrer"
+                title="Opens the page on the site"
+              >
+                {nav ? (
+                  <PageTagBody
+                    nav={nav}
+                    recurring={logo?.item?.targetTable === RECURRING_TABLE}
+                  />
+                ) : (
+                  from.page
+                )}
+              </a>
+            )}
+          </div>
+        </div>
         <button
           className={styles.toastClose}
           aria-label="Dismiss"
