@@ -59,3 +59,7 @@ Initial release.
   an online platform), because the Airtable field it came from is being
   retired. It stays in v1 responses and filters until v2 drops it; new code
   should use `scope` and `platform` instead (3 December 2026).
+- `events` gains `datesApprox`: the organizer's own wording (for example "May
+  2027") when only rough dates have been announced. `startDate` and `endDate`
+  are null on those events; `datesApprox` is null on every other event (24
+  December 2026).

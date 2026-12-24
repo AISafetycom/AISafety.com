@@ -346,6 +346,7 @@ export async function buildCatalog(): Promise<Catalog> {
         cost: e.cost.join(', '),
         startDate: e.startDate,
         endDate: e.endDate,
+        datesApprox: e.datesApprox,
         applicationsClose: e.applicationsClose,
         deadlineType: e.deadlineType,
         notYetOpen: e.notYetOpen ? 'Yes' : null,

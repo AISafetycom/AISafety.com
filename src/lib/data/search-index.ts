@@ -12,6 +12,7 @@ import {
   getFormerNames,
   type FormerNames,
 } from './former-names'
+import { roughDatesLine } from '@/lib/event-dates'
 import { applicationLabel } from '@/lib/funding-meta'
 import { focusLabel } from '@/lib/advisor-meta'
 import {
@@ -277,7 +278,7 @@ async function getEventEntries(former: FormerNames): Promise<SearchEntry[]> {
       subtitle: e.host,
       description: e.description,
       category: [
-        dateRange(e.startDate, e.endDate),
+        roughDatesLine(e) ?? dateRange(e.startDate, e.endDate),
         e.type.join(', '),
         where,
         deadline,

@@ -13,10 +13,13 @@
  *  it on the map), a
  *  Featured tagline once the record is Featured. An event whose sign-up is
  *  not open yet has a deadline type and no deadline, and needs none. A
- *  dated training program needs a start date, exact or approximate; a recurring one has no dates
+ *  event needs a start and an end date, unless Dates (approximate) holds
+ *  rough ones (24 Dec 2026), which must name a year for the site to know when
+ *  they are over. A dated training program needs a start date, exact or approximate; a recurring one has no dates
  *  and needs its typical length instead. Field names are Airtable's own,
  *  matched without regard to case. */
 
+import { roughPeriod } from '../event-dates'
 import { listed } from './queue-fable'
 
 type Fields = Record<string, unknown>
@@ -28,6 +31,8 @@ type Need =
   | { any: string[] }
   /** Only when the record says so. */
   | { field: string; when: (f: Fields) => boolean }
+  /** Never when empty, only when what it holds is no use. */
+  | { field: string; unusable: (value: string) => boolean }
 
 /** Nothing there: no value, blank text, an empty list or an unticked box.
  *  A number is a value, zero included (the map's x and y). */
@@ -81,6 +86,10 @@ function notYetOpen(f: Fields): boolean {
   })
 }
 
+/** An event's rough dates, in the organizer's words ("May 2027"). */
+const ROUGH_DATES = 'Dates (approximate)'
+const noRoughDates = (f: Fields) => !filled(ROUGH_DATES)(f)
+
 const FEATURED_TAGLINE: Need = {
   field: 'Featured tagline',
   when: filled('Featured'),
@@ -93,8 +102,9 @@ const NEEDED: Record<string, Need[]> = {
     'Description',
     'Type',
     'Mode',
-    'Start date',
-    'End date',
+    { field: 'Start date', when: noRoughDates },
+    { field: 'End date', when: noRoughDates },
+    { field: ROUGH_DATES, unusable: v => roughPeriod(v) === null },
     'Host name',
     'Cost',
     'Logo',
@@ -235,6 +245,11 @@ export function missingFields(
       if (need.any.every(n => isEmptyValue(valueOf(fields, n)))) {
         out.push(need.any[0])
       }
+    } else if ('unusable' in need) {
+      const value = valueOf(fields, need.field)
+      if (!isEmptyValue(value) && need.unusable(String(value))) {
+        out.push(need.field)
+      }
     } else if (need.when(fields) && isEmptyValue(valueOf(fields, need.field))) {
       out.push(need.field)
     }
@@ -268,5 +283,9 @@ export function neededLeft(
 
 /** What Accept says while an addition lacks `missing`. */
 export function fillFirst(missing: string[]): string {
-  return `Fill in ${listed(missing)} first`
+  const empty = missing.filter(k => k !== ROUGH_DATES)
+  const todo = empty.length > 0 ? [`Fill in ${listed(empty)}`] : []
+  // All that rough dates can lack is their year.
+  if (empty.length < missing.length) todo.push(`Add the year to ${ROUGH_DATES}`)
+  return `${todo.join('. ')} first`
 }
