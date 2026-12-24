@@ -318,7 +318,7 @@ export default function MapSearch({
   return (
     <div
       ref={rootRef}
-      className={className}
+      className={`${className} ${styles['map-search-open']}`}
       onKeyDownCapture={handleKeyDownCapture}
     >
       <SearchBar
