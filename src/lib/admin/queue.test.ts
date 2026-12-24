@@ -582,7 +582,7 @@ describe('an addition needs its place and its needed fields', () => {
   })
 
   it('never asks for a field the table does not have', async () => {
-    // /events needs a Cost, dates and more, but this table has none of them.
+    // /events needs a Mode, dates and more, but this table has none of them.
     stored = { Name: 'An event', 'Host name': 'XLab', Logo: LOGO }
     await acceptItem(item({}), {})
     expect(event()).toMatchObject({ 'Publish?': true })

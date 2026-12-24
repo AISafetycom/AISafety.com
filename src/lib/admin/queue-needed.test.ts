@@ -26,9 +26,17 @@ const EVENT = {
 
 describe('missingFields', () => {
   it('names the needed field an event leaves empty', () => {
-    expect(missingFields('/events', { ...EVENT, Cost: null })).toEqual(['Cost'])
-    expect(missingFields('/events', { ...EVENT, Cost: '  ' })).toEqual(['Cost'])
+    for (const empty of [null, '  ']) {
+      expect(
+        missingFields('/events', { ...EVENT, 'Host name': empty })
+      ).toEqual(['Host name'])
+    }
     expect(missingFields('/events', EVENT)).toEqual([])
+  })
+
+  it('never asks for an event’s cost, which may not be settled yet', () => {
+    expect(missingFields('/events', { ...EVENT, Cost: null })).toEqual([])
+    expect(neededLeft('/events', null, EVENT, { Cost: '' }, [])).toEqual([])
   })
 
   it('never asks for housekeeping or an unknown page', () => {
@@ -112,7 +120,6 @@ describe('missingFields', () => {
       'Start date',
       'End date',
       'Host name',
-      'Cost',
       'Logo',
       'Location',
     ])
@@ -145,12 +152,12 @@ describe('missingFields', () => {
     const undated = { ...EVENT, 'Start date': null, 'End date': null }
     const missing = missingFields('/events', {
       ...undated,
-      Cost: '',
+      'Host name': '',
       'Dates (approximate)': 'May',
     })
-    expect(missing).toEqual(['Dates (approximate)', 'Cost'])
+    expect(missing).toEqual(['Dates (approximate)', 'Host name'])
     expect(fillFirst(missing)).toBe(
-      'Fill in Cost. Add the year to Dates (approximate) first'
+      'Fill in Host name. Add the year to Dates (approximate) first'
     )
     expect(fillFirst(['Dates (approximate)'])).toBe(
       'Add the year to Dates (approximate) first'
@@ -353,21 +360,27 @@ describe('missingFields', () => {
 
 describe('neededLeft', () => {
   const columns = Object.keys(EVENT).map(name => ({ name }))
-  const noCostNoLogo: Record<string, unknown> = { ...EVENT }
-  delete noCostNoLogo.Cost
-  delete noCostNoLogo.Logo
+  const noHostNoLogo: Record<string, unknown> = { ...EVENT }
+  delete noHostNoLogo['Host name']
+  delete noHostNoLogo.Logo
 
   it('goes by the record with the edits in', () => {
-    expect(neededLeft('/events', null, noCostNoLogo, {}, columns)).toEqual([
-      'Cost',
+    expect(neededLeft('/events', null, noHostNoLogo, {}, columns)).toEqual([
+      'Host name',
       'Logo',
     ])
     expect(
-      neededLeft('/events', null, noCostNoLogo, { Cost: 'Free' }, columns)
+      neededLeft(
+        '/events',
+        null,
+        noHostNoLogo,
+        { 'Host name': 'XLab' },
+        columns
+      )
     ).toEqual(['Logo'])
-    expect(neededLeft('/events', null, EVENT, { Cost: '' }, columns)).toEqual([
-      'Cost',
-    ])
+    expect(
+      neededLeft('/events', null, EVENT, { 'Host name': '' }, columns)
+    ).toEqual(['Host name'])
   })
 
   it('reads an edit of "false" as an unticked box', () => {
@@ -383,15 +396,15 @@ describe('neededLeft', () => {
   })
 
   it('never asks for a field the table does not have', () => {
-    const noCost = columns.filter(c => c.name !== 'Cost')
-    expect(neededLeft('/events', null, noCostNoLogo, {}, noCost)).toEqual([
+    const noHost = columns.filter(c => c.name !== 'Host name')
+    expect(neededLeft('/events', null, noHostNoLogo, {}, noHost)).toEqual([
       'Logo',
     ])
   })
 
   it('counts every needed field until the field list is known', () => {
-    expect(neededLeft('/events', null, noCostNoLogo, {}, [])).toEqual([
-      'Cost',
+    expect(neededLeft('/events', null, noHostNoLogo, {}, [])).toEqual([
+      'Host name',
       'Logo',
     ])
   })

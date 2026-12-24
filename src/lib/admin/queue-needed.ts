@@ -6,7 +6,9 @@
  *  an addition cannot be published until none is (29 Oct 2026).
  *
  *  Housekeeping (Publish?, Hide?, Featured, Sort, Newsletter, Internal
- *  notes) is never needed. A field the site draws only in some cases is
+ *  notes) is never needed. Nor is an event's Cost (since 24 Dec 2026):
+ *  an event can be announced before its price is settled, and its card
+ *  then leaves the Cost row out. A field the site draws only in some cases is
  *  needed only in those: Location once the Mode is in person, a deadline's
  *  type once there is a deadline, a Location once a community meets in person
  *  and coordinates once it meets in person or has a Location (either puts
@@ -106,7 +108,6 @@ const NEEDED: Record<string, Need[]> = {
     { field: 'End date', when: noRoughDates },
     { field: ROUGH_DATES, unusable: v => roughPeriod(v) === null },
     'Host name',
-    'Cost',
     'Logo',
     { field: 'Location', when: inPerson },
     // A deadline type with no date is right while sign-up has not opened:
