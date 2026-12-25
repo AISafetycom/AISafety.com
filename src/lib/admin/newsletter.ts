@@ -2586,7 +2586,7 @@ function stripHtml(fragment: string): string {
   let text = fragment
   for (let prev = ''; prev !== text; ) {
     prev = text
-    text = text.replace(/<[^>]*>/g, '')
+    text = dropTags(text)
   }
   return text
     .replace(/&nbsp;|&zwnj;|&#8204;|\u00a0|\u200c/g, ' ')
@@ -2605,6 +2605,22 @@ function stripHtml(fragment: string): string {
     .replace(/&amp;/g, '&')
     .replace(/\s+/g, ' ')
     .trim()
+}
+
+/** One pass of tag removal: everything from each "<" to the next ">" goes.
+ *  The same result as replacing /<[^>]*>/g, read once from left to right so
+ *  the time stays in step with the length whatever the text holds. */
+function dropTags(text: string): string {
+  let out = ''
+  let at = 0
+  for (;;) {
+    const open = text.indexOf('<', at)
+    const close = open === -1 ? -1 : text.indexOf('>', open + 1)
+    if (close === -1) break
+    out += text.slice(at, open)
+    at = close + 1
+  }
+  return out + text.slice(at)
 }
 
 function escapeHtml(s: string): string {
