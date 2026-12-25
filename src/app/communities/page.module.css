@@ -76,6 +76,16 @@
   z-index: 3;
 }
 
+/* MOCK-UP ONLY: the Network filter on the map, under the title (so a wide
+   pill and its tooltip never run into it), lined up with the "View online
+   communities" button's 16px inset */
+.mapNetwork {
+  position: absolute;
+  top: 100px;
+  left: 16px;
+  z-index: 6;
+}
+
 /* Mapbox tooltip */
 :global(#mapbox-tooltip) {
   position: fixed;
@@ -190,5 +200,9 @@
   .mapControls {
     top: auto;
     bottom: 24px;
+  }
+
+  .mapNetwork {
+    top: 80px;
   }
 }

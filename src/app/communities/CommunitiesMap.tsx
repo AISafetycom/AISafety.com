@@ -1,9 +1,13 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import Script from 'next/script'
 import Button from '@/components/Button'
+import FilterDropdown from '@/components/FilterDropdown'
 import MapControls from '@/components/MapControls'
+// MOCK-UP ONLY: the Network filter, shared with the one above the cards.
+import { NETWORKS, hasMockChapters, networkOf } from '@/lib/data/mock-chapters'
+import { toggleNetwork, useNetworkFilters } from './network-filter'
 import styles from './page.module.css'
 import { Community } from '@/lib/data/communities'
 import { positionTooltip } from '@/lib/mapTooltip'
@@ -204,7 +208,32 @@ function toFeatureCollection(pins: MapPin[]) {
   }
 }
 
-export default function CommunitiesMap({ communities }: CommunitiesMapProps) {
+export default function CommunitiesMap({
+  communities: allCommunities,
+}: CommunitiesMapProps) {
+  // MOCK-UP ONLY: the pins follow the Network filter. The counts are the
+  // groups with a pin, so each number matches what ticking it shows.
+  const showNetworks = useMemo(
+    () => hasMockChapters(allCommunities),
+    [allCommunities]
+  )
+  const networkFilters = useNetworkFilters()
+  const communities = useMemo(
+    () =>
+      networkFilters.length === 0
+        ? allCommunities
+        : allCommunities.filter(c => networkFilters.includes(networkOf(c))),
+    [allCommunities, networkFilters]
+  )
+  const networkCounts = useMemo(() => {
+    const counts: Record<string, number> = {}
+    for (const pin of toMapPins(allCommunities)) {
+      const c = allCommunities.find(x => x.id === pin.id)!
+      counts[networkOf(c)] = (counts[networkOf(c)] ?? 0) + 1
+    }
+    return counts
+  }, [allCommunities])
+
   const mapContainerRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<any>(null)
   const tooltipRef = useRef<HTMLDivElement>(null)
@@ -1022,6 +1051,19 @@ export default function CommunitiesMap({ communities }: CommunitiesMapProps) {
         >
           View online communities
         </Button>
+        {showNetworks && !mapFailed && (
+          <div className={styles.mapNetwork}>
+            <FilterDropdown
+              trackingPage="Communities"
+              title="Network"
+              icon="/images/icons/team.svg"
+              options={NETWORKS}
+              selected={networkFilters}
+              counts={networkCounts}
+              onToggle={toggleNetwork}
+            />
+          </div>
+        )}
         {!mapFailed && (
           <MapControls
             className={styles.mapControls}
