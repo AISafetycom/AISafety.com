@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   addRowsRaw,
+  cardBlocks,
   cardGroups,
   contentChecks,
   contentDigest,
@@ -181,6 +182,62 @@ describe('cardGroups', () => {
   })
   it('is null for emails without markers (built before 10 Sept 2026)', () => {
     expect(cardGroups('<html><body><p>old</p></body></html>')).toBeNull()
+  })
+})
+
+describe('cardBlocks', () => {
+  const block = (html: string, raw: string, gid: string, key: string) => {
+    const start = html.indexOf(raw)
+    return { gid, key, start, end: start + raw.length, raw }
+  }
+  it('finds each block with its section, key and place', () => {
+    const a = '<!--card:g0:a--><div>a</div><!--/card-->'
+    const b = '<!--card:g12:b_c-9-->\n<p>b</p>\n<!--/card-->'
+    const html = `<p>intro</p>${a}<h2>Next</h2>${b}<p>footer</p>`
+    expect(cardBlocks(html)).toEqual([
+      block(html, a, 'g0', 'a'),
+      block(html, b, 'g12', 'b_c-9'),
+    ])
+    expect(cardBlocks('<p>no cards</p>')).toEqual([])
+    expect(cardBlocks('')).toEqual([])
+  })
+  it('ends a block at the first closing marker', () => {
+    const first = '<!--card:g0:a-->x<!--card:g1:b-->y<!--/card-->'
+    const html = `${first}z<!--/card-->`
+    expect(cardBlocks(html)).toEqual([block(html, first, 'g0', 'a')])
+  })
+  it('keeps every character before the closing dashes in the key', () => {
+    const dash = '<!--card:g0:a--->x<!--/card-->'
+    expect(cardBlocks(dash)).toEqual([block(dash, dash, 'g0', 'a-')])
+    const inner = '<!--card:g0:<!--card:g1:b-->x<!--/card-->'
+    expect(cardBlocks(inner)).toEqual([
+      block(inner, inner, 'g0', '<!--card:g1:b'),
+    ])
+  })
+  it('skips markers that aren’t a whole card', () => {
+    for (const html of [
+      '<!--card:gx:a-->x<!--/card-->', // no section number
+      '<!--card:g:a-->x<!--/card-->',
+      '<!--card:g1a-->x<!--/card-->', // no colon after it
+      '<!--card:g1:-->x<!--/card-->', // no key
+      '<!--card:g1:a>x<!--/card-->', // opening marker not closed
+      '<!--card:g1:a',
+      '<!--card:g1:a-->x', // no closing marker
+      '<!--card:g1',
+    ])
+      expect(cardBlocks(html)).toEqual([])
+  })
+  it('carries on after a marker that isn’t a card', () => {
+    const good = '<!--card:g1:b-->x<!--/card-->'
+    for (const bad of [
+      '<!--card:g0:a>',
+      '<!--card:g0:-->',
+      '<!--card:gx:a-->',
+      '<!--card:g0',
+    ]) {
+      const html = `${bad}${good}`
+      expect(cardBlocks(html)).toEqual([block(html, good, 'g1', 'b')])
+    }
   })
 })
 
