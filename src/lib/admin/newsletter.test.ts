@@ -455,6 +455,11 @@ describe('previewText', () => {
   it('is null without a preheader', () => {
     expect(previewText('<p>no preheader</p>')).toBeNull()
   })
+  it('drops tags and keeps a "<" that never closes', () => {
+    const html =
+      '<div style="display:none;">Grants <b>under</b> $5k <br/>when 3 < 5</div>'
+    expect(previewText(html)).toBe('Grants under $5k when 3 < 5')
+  })
 })
 
 describe('designOf (the stamp ~/Newsletter/design.py writes)', () => {
