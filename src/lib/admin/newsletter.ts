@@ -2719,7 +2719,8 @@ function instantMs(stamp: string | null, offset: string): number {
 
 /* ─── Reorderable cards ─────────────────────────────────────────────── */
 
-const CARD_RE = /<!--card:(g\d+):([^>]+?)-->([\s\S]*?)<!--\/card-->/g
+const CARD_OPEN = '<!--card:g'
+const CARD_CLOSE = '<!--/card-->'
 const MANIFEST_RE = /<!--aisafety-cards:([A-Za-z0-9+/=]+)-->/
 
 export interface CardInfo {
@@ -2894,16 +2895,43 @@ interface Block {
   raw: string
 }
 
-function cardBlocks(html: string): Block[] {
+/** Pure: every `<!--card:gN:KEY-->…<!--/card-->` block, in document order.
+ *  N is digits, KEY at least one character with no `>` in it, and a block
+ *  ends at the first closing marker after its opening one. Read in a single
+ *  pass with indexOf, so the time it takes grows in step with the email's
+ *  length whatever the email holds. */
+export function cardBlocks(html: string): Block[] {
   const out: Block[] = []
-  for (const m of html.matchAll(CARD_RE)) {
+  let from = 0
+  for (;;) {
+    const start = html.indexOf(CARD_OPEN, from)
+    if (start < 0) break
+    from = start + 1
+    // N: digits (char codes 48–57), then a colon.
+    const digits = start + CARD_OPEN.length
+    let i = digits
+    while (html.charCodeAt(i) >= 48 && html.charCodeAt(i) <= 57) i++
+    if (i === digits || html[i] !== ':') continue
+    // KEY: up to the `-->` that the first `>` after it closes.
+    const keyStart = i + 1
+    const gt = html.indexOf('>', keyStart)
+    if (gt < 0) break
+    if (gt < keyStart + 3 || !html.startsWith('--', gt - 2)) {
+      // An opening marker beginning before this `>` would end at it too.
+      from = gt + 1
+      continue
+    }
+    const close = html.indexOf(CARD_CLOSE, gt + 1)
+    if (close < 0) break
+    const end = close + CARD_CLOSE.length
     out.push({
-      gid: m[1],
-      key: m[2],
-      start: m.index ?? 0,
-      end: (m.index ?? 0) + m[0].length,
-      raw: m[0],
+      gid: html.slice(digits - 1, i),
+      key: html.slice(keyStart, gt - 2),
+      start,
+      end,
+      raw: html.slice(start, end),
     })
+    from = end
   }
   return out
 }
@@ -3209,7 +3237,7 @@ export function restoreCardHtml(
   const one = ONE_CARD_RE.exec(copy.block ?? '')
   if (
     !one ||
-    [...copy.block.matchAll(CARD_RE)].length !== 1 ||
+    cardBlocks(copy.block).length !== 1 ||
     one[1] !== gid ||
     one[2] !== key
   )
