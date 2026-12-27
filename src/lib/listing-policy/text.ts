@@ -75,7 +75,7 @@ Each page adds its own bar, and seriousness is a separate gate: on topic isn't t
 - Side events of an already-listed conference are generally out.
 - A local hub of a hackathon that runs across many sites isn't listed on its own. The main hackathon's listing covers it.
 - An event needs a date, or at least the month it runs. A season or a year on its own is too early.
-- Save-the-dates are fine. The page can still be missing its program or speakers, as long as the host, the series, or the title already makes the x-risk link clear. If that depends on a program nobody has seen yet, we wait for it. A save-the-date goes in our newsletter once the details are out, or straight away if it has a deadline.
+- Save-the-dates are fine. The page can still be missing its program or speakers, as long as the host, the series, or the title already makes the x-risk link clear. If that depends on a program nobody has seen yet, we wait for it. A save-the-date goes in our newsletter once the details are out, or straight away if it has a deadline or people can already sign up to be notified about it.
 - Protests: a movement's major or coordinated protests are listed, not a local chapter's own small protest.
 - A community's first meetup can be listed. Its later meetups and socials are covered by the community's own listing.
 - An event only for a group's existing members isn't listed, whatever its topic. Approval-required sign-up is fine.
@@ -165,5 +165,5 @@ An existing listing isn't a guarantee, and we review and remove listings often.
 - **Tell us if we misread you.** If we missed x-risk work on your site or picked the wrong page, show us where. Reply to our email or use the "Send us a message" button.
 - **Suggest a correction.** If you think another listing shouldn't be there, use "Suggest correction" on that page and say why.
 
-Last updated: 24 December 2026
+Last updated: 27 December 2026
 `
