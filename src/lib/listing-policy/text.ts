@@ -87,8 +87,8 @@ Each page adds its own bar, and seriousness is a separate gate: on topic isn't t
 - If it's really a job (a manager, an open-ended role, or a single position on a careers page), it belongs on /jobs, not here.
 - A salary alone doesn't make it a job. A research residency people apply to in intake rounds, where residents pursue their own research for a fixed term, is listed here even when paid.
 - A volunteer drive for a campaign isn't listed here, even when it starts with a short training. A program that teaches advocacy or organizing skills is judged normally.
-- Expression-of-interest programs are too early.
-- So is a program with no dates yet. A confirmed cohort whose applications open later can be listed, but only once we know when it starts or when applications close. If the program already has a Recurring listing, that listing covers the next round until it has exact dates, a deadline, or open applications.
+- A program that's only gathering expressions of interest, with no round confirmed yet, is too early.
+- So is a program with no dates yet. A confirmed cohort whose applications open later can be listed, even if all it has so far is an interest form, but only once we know when it starts or when applications close. If the program already has a Recurring listing, that listing covers the next round until it has exact dates, a deadline, or open applications.
 - A call for mentors isn't a listing on its own. If the program's participant round has dates, we list that round instead, even before its applications open. The round has to be announced to participants – dates that appear only in the mentor call are too early.
 - Individual projects or streams within a larger program aren't listed, only the round itself.
 - Rationalist or effective altruism programs that aren't labeled AI safety can be listed if the link to the field is real.
