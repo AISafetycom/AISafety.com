@@ -4429,11 +4429,20 @@ export async function undoItem(
       return []
     }
     const t = target(item)
+    // "Site only" chosen after Accept (a card removed from a newsletter
+    // draft for good) stands, unless this row's own edit had set it.
+    const siteOnly = await siteOnlySince(item, t, [
+      ...Object.keys(item.edits ?? {}),
+      ...(item.keptByFable ?? []),
+      ...(item.leftOut ?? []),
+      ...(item.gone ?? []),
+    ])
     const fields: Record<string, unknown> = {}
     for (const c of item.changes) {
       // Accept did not write it (Fable had changed it, it was left out,
       // or its column was no longer in Airtable), so it stays.
       if (
+        c.field === siteOnly ||
         item.keptByFable?.includes(c.field) ||
         item.leftOut?.includes(c.field) ||
         item.gone?.includes(c.field)

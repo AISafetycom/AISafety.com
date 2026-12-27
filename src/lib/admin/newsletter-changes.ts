@@ -499,11 +499,11 @@ export async function fixListing(
     // the Apply below writes carries the same fingerprint.
     requireShown(item, shown)
     const keep = await alreadyChanged(item)
-    // Broom's changes as proposed: the row has no saved edits (above).
+    // The changes as proposed: the row has no saved edits (above).
     const gone = await acceptItem(item, {}, null, keep, null, by)
     applied = true
     if (keep.length)
-      note = `Left ${keep.join(', ')} as it is: someone changed it on the listing after Broom’s check.`
+      note = `Left ${keep.join(', ')} as it is: someone changed it on the listing since this fix was suggested.`
     // An old flag's field whose column has since been deleted from Airtable.
     if (gone.length && item.targetTable)
       note = `${note ? `${note} ` : ''}${goneNote(item.targetTable, gone)}`

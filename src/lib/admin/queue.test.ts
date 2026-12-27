@@ -1205,6 +1205,30 @@ describe('fields edited beyond a change’s proposal', () => {
       await undoItem(release({ status: 'Applied' }))
       expect(patches[0].fields).toEqual({ [HOLD]: 'Until details are out' })
     })
+
+    it('leaves a Site only chosen after Accept alone on Undo', async () => {
+      holdNow = 'Site only'
+      await undoItem(
+        release({
+          status: 'Applied',
+          changes: [
+            { field: 'Name', from: 'Old name', to: 'New name' },
+            { field: HOLD, from: 'Until details are out', to: null },
+          ],
+        })
+      )
+      expect(patches[0].fields).toEqual({ Name: 'Old name' })
+      // One the row's own edit had set goes back like any other edit.
+      patches = []
+      await undoItem(
+        release({
+          status: 'Applied',
+          edits: { [HOLD]: 'Site only' },
+          before: { [HOLD]: 'Until details are out' },
+        })
+      )
+      expect(patches[0].fields).toEqual({ [HOLD]: 'Until details are out' })
+    })
   })
 
   it('still never writes Hide? or Publish? typed in beyond the proposal', async () => {

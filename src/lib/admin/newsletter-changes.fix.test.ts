@@ -231,7 +231,7 @@ describe('fixListing on a Broom item that names a deleted column', () => {
     listing = { ...listing, [OLD]: 'Applications on a rolling basis' }
     const res = await fix()
     expect(res.note).toBe(
-      'Left Accepting applications? as it is: someone changed it on the listing after Broom’s check.'
+      'Left Accepting applications? as it is: someone changed it on the listing since this fix was suggested.'
     )
     expect(writes).toEqual([
       {
