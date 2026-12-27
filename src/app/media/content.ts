@@ -34,9 +34,9 @@ export const PEOPLE: {
 }[] = [
   {
     name: 'Søren Elverlin',
-    role: 'Founder, project lead, back-end development',
+    role: 'Project lead, back-end development',
     photo: '/images/soeren.png',
-    bio: 'Søren Elverlin founded AISafety.com. He bought the domain in 2017 and built the first version of the site. He also founded AI Safety Danmark in 2016, leads PauseAI Denmark, and has run the AISafety.com reading group for more than 340 sessions, making him one of the longer-running community organizers in the field.',
+    bio: 'Søren Elverlin bought the AISafety.com domain in 2017 and built the first version of the site. He founded AI Safety Danmark in 2016, leads PauseAI Denmark, and has run the AISafety.com reading group for more than 340 sessions, making him one of the longer-running community organizers in the field.',
     speaksTo:
       'The arguments for and against AI existential risk, AI safety in Denmark and the Nordics, the case for pausing frontier AI development.',
   },
