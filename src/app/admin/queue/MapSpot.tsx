@@ -35,6 +35,12 @@
   and nothing is suggested until someone presses the button for it, which
   shows when the listing's area changes or it has no place: the spot then
   becomes an edit like a dragged one.
+
+  So does a listing with nothing waiting on it (`onSave`): one the search
+  found (Bryce, 27 Dec 2026: "make it so that I can edit its location in this
+  view on the map"), or one opened after its decision. Its own logo then
+  saves as it is dropped, as every other field there does, through the
+  page's own save, with the same Undo as the other listings'.
 */
 
 import {
@@ -49,6 +55,7 @@ import {
 import MapEditorCanvas, {
   type CanvasControls,
 } from '@/app/admin/map/MapEditorCanvas'
+import { isExpiredAttachment } from '@/lib/admin/attachment-url'
 import type { EditorRecord } from '@/lib/admin/map-editor-core'
 import {
   AREA_LABELS,
@@ -83,6 +90,18 @@ export const MoveOthersContext = createContext(false)
 const FRESH_MS = 2 * 60 * 1000
 
 let mapRead: { at: number; records: Promise<EditorRecord[]> } | null = null
+/** Map logos put on a listing from this page, by record: the map as read
+ *  may hold the one before. */
+const newLogos = new Map<string, string>()
+
+/** A picture went onto a listing from this page: its map logo shows on the
+ *  strip at once. */
+export function noteMapLogo(record: string, field: string, urls: string[]) {
+  if (field !== 'Logo (for map)') return
+  if (urls[0]) newLogos.set(record, urls[0])
+  else newLogos.delete(record)
+}
+
 /** Listings published from this page a little while ago, or moved on a
  *  strip, by record: where they went. A read of the map may predate them,
  *  so they are laid over it, and the next suggestion keeps clear of them. Kept for a while after the
@@ -193,18 +212,28 @@ function saveMove(id: string, to: Spot, expected: Spot): Promise<MoveResult> {
   return result
 }
 
-/** One move made on this strip, for Undo. */
+/** One move made on this strip, for Undo. Only the strip's own listing can
+ *  have come from nowhere (`from` null), or be put back there. */
 interface Moved {
   id: string
   name: string
-  from: Spot
-  to: Spot
+  from: Spot | null
+  to: Spot | null
 }
 
-type MoveNote =
-  | { kind: 'saving'; text: string }
-  | { kind: 'saved'; text: string }
-  | { kind: 'error'; text: string }
+interface MoveNote {
+  kind: 'saving' | 'saved' | 'error'
+  text: string
+  /** The listing it is about. */
+  about: string
+}
+
+/** Puts the strip's own listing somewhere, as a drop does (null = off the
+ *  map). */
+export type PlaceOnMap = (to: Spot | null) => void
+
+const sameSpot = (a: Spot | null, b: Spot | null) =>
+  a?.x === b?.x && a?.y === b?.y
 
 const fmt = (n: number) => n.toFixed(1)
 
@@ -371,6 +400,7 @@ function SuggestedWords({
 }
 
 export default function MapSpot({
+  item,
   record,
   title,
   label,
@@ -380,15 +410,22 @@ export default function MapSpot({
   scale,
   logo,
   spot,
+  stored,
   edited,
   claimed,
   canEdit,
   change = null,
-  focusTick,
+  onSave = null,
+  placeRef,
+  focusTick = 0,
   onSuggest,
   onMove,
   onReset,
+  onMovedOther,
 }: {
+  /** The Queue item the strip is for (its listing's record, where there is
+   *  none). Two items can be about one listing: each has its own Undo. */
+  item: string
   /** The Map record being added, or changed. */
   record: string
   /** Its Long name, and what /map prints under the logo (Short name). */
@@ -404,6 +441,10 @@ export default function MapSpot({
   logo: string | null
   /** The place the record or the edits hold; null = none yet. */
   spot: Spot | null
+  /** The place the listing itself holds in Airtable, as last read: `spot`
+   *  without what is typed or still being saved. Undefined until it has
+   *  been read. */
+  stored: Spot | null | undefined
   /** That place is an edit made on this page. */
   edited: boolean
   /** Places other open additions hold in their own edits, by record. */
@@ -411,15 +452,25 @@ export default function MapSpot({
   canEdit: boolean
   /** Set on a change to a listing already on the map; null = an addition. */
   change?: ChangeSpot | null
+  /** Set on a listing with nothing waiting on it: writes its place at once
+   *  (null = off the map). Resolves to why it was not saved, or null. The
+   *  page shows the place while it is on its way, and says why it failed. */
+  onSave?: ((spot: Spot | null) => Promise<string | null>) | null
+  /** Filled with what puts the listing somewhere, for the page's own "Save
+   *  again": sent from there it would not be among the moves to undo. */
+  placeRef?: React.RefObject<PlaceOnMap | null>
   /** Bumped when Publish is pressed with no place, or when a change's strip
    *  is asked for: the strip shows itself. */
-  focusTick: number
+  focusTick?: number
   /** An addition's suggested spot, whenever it changes (null = none). */
   onSuggest?: (spot: Spot | null) => void
-  onMove: (spot: Spot) => void
+  /** Its place as an edit, where it waits for a decision. */
+  onMove?: (spot: Spot) => void
   /** Drop the edited place, back to the suggested one (a change's: to
    *  where it is now, or where the change proposes). */
-  onReset: () => void
+  onReset?: () => void
+  /** Another listing was moved here: what the page holds of it is old. */
+  onMovedOther?: (record: string) => void
 }) {
   const [map, setMap] = useState<EditorRecord[] | null>(null)
   const [ground, setGround] = useState<Ground | null | undefined>(undefined)
@@ -442,11 +493,13 @@ export default function MapSpot({
   const [seeking, setSeeking] = useState(false)
   const [sought, setSought] = useState<Sought | null>(null)
 
-  // Another item now: its own moves, note and Undo, and a map that could
-  // not be read is tried again (as a strip opened afresh would).
-  const [shownFor, setShownFor] = useState(record)
-  if (shownFor !== record) {
-    setShownFor(record)
+  // Another item now (or the same one, decided since: a drop on it now
+  // saves): its own moves, note and Undo, and a map that could not be read
+  // is tried again (as a strip opened afresh would).
+  const stage = `${item}/${onSave ? 'live' : 'edit'}`
+  const [shownFor, setShownFor] = useState(stage)
+  if (shownFor !== stage) {
+    setShownFor(stage)
     setMoved({})
     setHistory([])
     setNote(null)
@@ -459,9 +512,9 @@ export default function MapSpot({
   }
   // The item on screen now: a save that lands after it has changed still
   // moves the pin, but its note and Undo belonged to the item before.
-  const recordRef = useRef(record)
+  const stageRef = useRef(stage)
   useEffect(() => {
-    recordRef.current = record
+    stageRef.current = stage
   })
 
   useEffect(() => {
@@ -483,7 +536,8 @@ export default function MapSpot({
     }
   }, [attempt])
 
-  const isChange = change !== null
+  // Already a listing: it is where it is, and nothing is suggested unasked.
+  const isListed = change !== null || onSave !== null
   const area = areaOf(category, status)
   const [alike, setAlike] = useState<{ key: string; answer: Alike } | null>(
     null
@@ -500,7 +554,9 @@ export default function MapSpot({
         return at ? { ...r, x: at.x, y: at.y } : r
       })
       .filter(r => r.x !== null && r.y !== null)
-  }, [map, record, claimed])
+    // `stage`: moves made on the strip before are in justPlaced only.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [map, record, claimed, stage])
 
   // The question for Claude: which of its area's listings this one is
   // most like. There is none when its area is empty (then there is no one
@@ -521,7 +577,7 @@ export default function MapSpot({
     return { key, body: { area, listing, among } }
   }, [others, area, title, description, category])
   // Asked unprompted only for an addition with no place of its own.
-  const alikeAsk = spot || isChange ? null : question
+  const alikeAsk = spot || isListed ? null : question
 
   useEffect(() => {
     if (!alikeAsk) return
@@ -578,7 +634,7 @@ export default function MapSpot({
   const suggested = useMemo(() => {
     if (
       spot ||
-      isChange ||
+      isListed ||
       !others ||
       ground === undefined ||
       alikeNow === undefined
@@ -586,7 +642,7 @@ export default function MapSpot({
       return null
     }
     return findSpot(likeIds)
-  }, [spot, isChange, others, ground, alikeNow, likeIds, findSpot])
+  }, [spot, isListed, others, ground, alikeNow, likeIds, findSpot])
 
   /** What the hint names as the listings it sits beside. */
   const likeNames = useMemo(() => namesOf(likeIds), [namesOf, likeIds])
@@ -610,14 +666,17 @@ export default function MapSpot({
   // A change's listing may have been dragged on another strip since its
   // record was read: where that left it is where it is now.
   const here =
-    change && !edited && !change.proposed
+    change && !onSave && !edited && !change.proposed
       ? (justPlaced.get(record) ?? spot)
       : spot
   const at = here ?? suggested
 
   // The listing as a pin, drawn from the card as it reads now, so an
   // edit to its Short name, Scale or Category shows here too.
-  const newLogo = change?.newLogo ?? null
+  const putOn = newLogos.get(record)
+  const newLogo =
+    change?.newLogo ?? (putOn && !isExpiredAttachment(putOn) ? putOn : null)
+  const pinPublished = change !== null
   const records = useMemo(() => {
     if (!others) return []
     const base = map?.find(r => r.id === record)
@@ -635,7 +694,7 @@ export default function MapSpot({
       mapLogo: newLogo ?? base?.mapLogo ?? logo,
       x: at?.x ?? null,
       y: at?.y ?? null,
-      published: isChange ? (base?.published ?? true) : false,
+      published: isListed ? (base?.published ?? pinPublished) : false,
       isMagic: false,
       createdTime: base?.createdTime ?? null,
       // On top of everything, wherever /map would stack it.
@@ -660,7 +719,8 @@ export default function MapSpot({
     scale,
     logo,
     newLogo,
-    isChange,
+    isListed,
+    pinPublished,
     at?.x,
     at?.y,
   ])
@@ -686,14 +746,93 @@ export default function MapSpot({
     }
   }, [focusTick])
 
-  const move = (x: number, y: number) => onMove(tidySpot(x, y))
+  /** Where Airtable has this listing: as the page last read it (`read`),
+   *  then where its saves here have put it since (`at`), with how many are
+   *  still on their way. Undo goes back to where it really was, never to a
+   *  spot that was not saved. */
+  const anew = { stage, record, at: stored ?? null, read: stored, going: 0 }
+  const standing = useRef(anew)
+  useEffect(() => {
+    if (standing.current.stage !== stage) standing.current = anew
+    const s = standing.current
+    if (!onSave || stored === undefined) return
+    if (s.going > 0 || (s.read !== undefined && sameSpot(s.read, stored))) {
+      return
+    }
+    // Not where the saves here left it: it was moved somewhere else, and
+    // every other strip shows it there too.
+    if (s.read !== undefined && !sameSpot(s.at, stored)) {
+      if (stored) justPlaced.set(record, { ...stored, at: Date.now() })
+      else justPlaced.delete(record)
+    }
+    s.at = stored
+    s.read = stored
+  })
+
+  /** Saves this listing's own place at once, where nothing waits on it.
+   *  Called as it is dropped, never later: the page works out the write
+   *  from the listing as it is then, and sends its saves in turn. With
+   *  `undone`, the move this puts back. */
+  const place = (to: Spot | null, undone?: Moved) => {
+    if (!onSave) return
+    const mine = standing.current
+    const name = label || title
+    mine.going++
+    setNote({
+      kind: 'saving',
+      text: undone ? `Putting ${name} back…` : `Saving ${name}…`,
+      about: mine.record,
+    })
+    void onSave(to).then(failed => {
+      mine.going--
+      const from = mine.at
+      if (failed === null) {
+        mine.at = to
+        // Every other strip shows it there too.
+        if (to) justPlaced.set(mine.record, { ...to, at: Date.now() })
+        else forgetMap(mine.record)
+      }
+      if (stageRef.current !== mine.stage) return
+      if (failed === null && !undone) {
+        setHistory(h => [...h, { id: mine.record, name, from, to }])
+      }
+      if (failed !== null && undone) setHistory(h => [...h, undone])
+      // A newer save of it says how that one went. Why one failed is told by
+      // the page, under the listing's fields.
+      if (mine.going > 0) return
+      setNote({
+        kind: failed !== null ? 'error' : 'saved',
+        text:
+          failed !== null
+            ? `${name} was not ${undone ? 'put back' : 'moved'}.`
+            : !to
+              ? `Took ${name} off the map again.`
+              : undone
+                ? `Put ${name} back.`
+                : `Saved ${name}.`,
+        about: mine.record,
+      })
+    })
+  }
+  useEffect(() => {
+    if (placeRef) placeRef.current = place
+  })
+
+  /** Puts this listing somewhere: saved at once, or as an edit. */
+  const put = (to: Spot) => {
+    if (!onSave) onMove?.(to)
+    else if (to.x !== here?.x || to.y !== here.y) place(to)
+  }
+  const move = (x: number, y: number) => put(tidySpot(x, y))
 
   // Finds a change's listing a free spot in its area, as an addition gets,
   // and moves it there as an edit. Claude's answer can take some seconds:
-  // it counts only if the same item is still open, in the same area.
-  const now = useRef({ alive: true, area, canEdit, onMove, findSpot, namesOf })
+  // it counts only if the same item is still open, in the same area, and
+  // nobody has put it anywhere since.
+  const latest = { alive: true, area, here, canEdit, put, findSpot, namesOf }
+  const now = useRef(latest)
   useEffect(() => {
-    now.current = { alive: true, area, canEdit, onMove, findSpot, namesOf }
+    now.current = latest
   })
   useEffect(
     () => () => {
@@ -703,15 +842,16 @@ export default function MapSpot({
   )
   const seek = async () => {
     if (!area || seeking) return
-    const startedOn = record
+    const startedOn = stage
     setSought(null)
     setSeeking(true)
     const answer = question
       ? await askAlike(question.key, question.body)
       : { ids: [] }
-    if (!now.current.alive || recordRef.current !== startedOn) return
+    if (!now.current.alive || stageRef.current !== startedOn) return
     setSeeking(false)
     if (now.current.area !== area || !now.current.canEdit) return
+    if (!sameSpot(now.current.here, here)) return
     const ids = 'ids' in answer ? answer.ids : undefined
     const found = now.current.findSpot(ids)
     setSought({
@@ -721,7 +861,7 @@ export default function MapSpot({
       error: 'error' in answer ? answer.error : null,
     })
     if (!found) return
-    now.current.onMove(found)
+    now.current.put(found)
     controlsRef.current.focusOn(found.x, found.y, OPEN_ZOOM)
   }
 
@@ -743,17 +883,19 @@ export default function MapSpot({
     kind: 'move' | 'undo'
   ) => {
     const name = r.labelName || r.title
-    const startedOn = record
-    const here = () => recordRef.current === startedOn
+    const startedOn = stage
+    const here = () => stageRef.current === startedOn
     setMoved(m => ({ ...m, [r.id]: to }))
     setNote({
       kind: 'saving',
       text: kind === 'undo' ? `Putting ${name} back…` : `Saving ${name}…`,
+      about: r.id,
     })
     void saveMove(r.id, to, from).then(result => {
       if (result.kind === 'saved') {
         justPlaced.set(r.id, { ...result.at, at: Date.now() })
         setMoved(m => ({ ...m, [r.id]: result.at }))
+        onMovedOther?.(r.id)
         if (!here()) return
         if (kind === 'move') {
           setHistory(h => [...h, { id: r.id, name, from, to: result.at }])
@@ -764,6 +906,7 @@ export default function MapSpot({
             kind === 'undo'
               ? `Put ${name} back at (${fmt(result.at.x)}, ${fmt(result.at.y)}).`
               : `Saved ${name} at (${fmt(result.at.x)}, ${fmt(result.at.y)}).`,
+          about: r.id,
         })
       } else if (result.kind === 'stale') {
         // What Airtable holds is the truth now: show that, write nothing.
@@ -779,6 +922,7 @@ export default function MapSpot({
           text: result.at
             ? `${name} had been moved elsewhere since the map was read, so nothing was saved. It now shows where it is, at (${fmt(result.at.x)}, ${fmt(result.at.y)}).`
             : `${name} had been taken off the map since it was read, so nothing was saved.`,
+          about: r.id,
         })
       } else {
         setMoved(m => ({ ...m, [r.id]: from }))
@@ -789,6 +933,7 @@ export default function MapSpot({
         setNote({
           kind: 'error',
           text: `${name} was not ${kind === 'undo' ? 'put back' : 'moved'} (${result.error.replace(/\.$/, '')}).`,
+          about: r.id,
         })
       }
     })
@@ -801,13 +946,36 @@ export default function MapSpot({
     shift(r, { x: r.x, y: r.y }, tidySpot(x, y), 'move')
   }
 
+  // This listing's own moves can be undone only while it is where the last
+  // of them left it (someone else may have moved it since), and not while a
+  // newer one is on its way or shows as not saved (Discard drops that one).
+  const ownLast = history.findLast(m => m.id === record)
+  const undoable =
+    ownLast &&
+    stored !== undefined &&
+    sameSpot(ownLast.to, stored) &&
+    sameSpot(here, stored)
+      ? history
+      : history.filter(m => m.id !== record)
   const undoMove = () => {
-    const last = history[history.length - 1]
-    const r = last && records.find(p => p.id === last.id)
-    if (!last || !r) return
-    setHistory(h => h.slice(0, -1))
+    const last = undoable.at(-1)
+    if (!last) return
+    if (last.id === record) {
+      setHistory(h => h.filter(m => m !== last))
+      place(last.from, last)
+      return
+    }
+    const r = records.find(p => p.id === last.id)
+    if (!r || !last.from || !last.to) return
+    setHistory(h => h.filter(m => m !== last))
     shift(r, last.to, last.from, 'undo')
   }
+
+  /** It sits on the spot found for it here. */
+  const onSought =
+    Boolean(here && sought?.spot) &&
+    sought?.spot?.x === here?.x &&
+    sought?.spot?.y === here?.y
 
   const state: React.ReactNode = error ? (
     <span className={own.error}>
@@ -829,11 +997,32 @@ export default function MapSpot({
         ? 'Finding the listings it is most like…'
         : 'Reading the map…'}
     </span>
+  ) : onSave ? (
+    <span className={!here ? own.unplaced : edited ? own.error : own.muted}>
+      {!here ? (
+        'Not on the map'
+      ) : onSought && sought ? (
+        <SuggestedWords {...sought} />
+      ) : edited ? (
+        'Not saved'
+      ) : (
+        !canEdit && 'Where it is now'
+      )}
+      {canEdit &&
+        (!here ? (
+          ' · click the map to place it'
+        ) : edited ? null : (
+          <>
+            {onSought ? ' · drag' : 'Drag'} {moveOthers ? 'any' : 'its'} logo to
+            move it · saves as you drop it
+          </>
+        ))}
+    </span>
   ) : change ? (
     <span className={here ? own.muted : own.unplaced}>
       {!here ? (
         'Not on the map'
-      ) : edited && sought?.spot?.x === here.x && sought.spot.y === here.y ? (
+      ) : edited && onSought && sought ? (
         <SuggestedWords {...sought} />
       ) : edited ? (
         'New spot'
@@ -874,18 +1063,63 @@ export default function MapSpot({
   // place: say so, and offer a spot, until it is put somewhere.
   const areaMoves = change !== null && change.fromArea !== area
   const offers =
-    change !== null &&
+    isListed &&
     ready &&
     !error &&
     !edited &&
-    !change.proposed &&
+    !change?.proposed &&
     (areaMoves || !here)
+
+  const offer = !offers ? null : sought &&
+    !sought.spot &&
+    sought.area === area ? (
+    <span className={own.muted}>No free spot found in {sought.area}</span>
+  ) : (
+    area &&
+    canEdit && (
+      <button
+        type="button"
+        className={own.link}
+        disabled={seeking}
+        onClick={() => void seek()}
+      >
+        {seeking
+          ? 'Finding the listings it is most like…'
+          : onSave
+            ? `Place it in ${area}`
+            : `Suggest a spot in ${area}`}
+      </button>
+    )
+  )
+  // A spot of its own that failed to save says so itself (`state`).
+  const noted = note && !(edited && note.about === record) && (
+    <>
+      <span className={note.kind === 'error' ? own.error : own.muted}>
+        {note.text}
+      </span>
+      {note.kind !== 'saving' && undoable.length > 0 && (
+        <button type="button" className={own.link} onClick={undoMove}>
+          Undo
+        </button>
+      )}
+    </>
+  )
+  // Where every drop saves, how it went takes the place of the hint, on the
+  // one line: a line of its own would push the map down under the cursor.
+  const oneLine = onSave !== null
 
   return (
     <section className={own.spot} ref={sectionRef}>
       <div className={own.line}>
         <span className={styles.label}>Spot on the map</span>
-        {state}
+        {oneLine ? (
+          <span className={own.said} role="status">
+            {(ready && noted) || state}
+            {offer}
+          </span>
+        ) : (
+          state
+        )}
         {at && (
           <span className={own.numbers}>
             <Coordinate
@@ -907,7 +1141,7 @@ export default function MapSpot({
             {edited && <em className={styles.edited}>edited</em>}
           </span>
         )}
-        {canEdit && edited && (
+        {canEdit && edited && onReset && (
           <button type="button" className={own.link} onClick={onReset}>
             {!change
               ? 'Back to the suggested spot'
@@ -922,7 +1156,7 @@ export default function MapSpot({
           </button>
         )}
       </div>
-      {offers && (
+      {offers && !oneLine && (
         <div className={own.line} role="status">
           {areaMoves && (
             <span className={own.unplaced}>
@@ -931,37 +1165,12 @@ export default function MapSpot({
                 : 'This change leaves it without a category, so in no area'}
             </span>
           )}
-          {sought && !sought.spot && sought.area === area ? (
-            <span className={own.muted}>
-              No free spot found in {sought.area}
-            </span>
-          ) : (
-            area &&
-            canEdit && (
-              <button
-                type="button"
-                className={own.link}
-                disabled={seeking}
-                onClick={() => void seek()}
-              >
-                {seeking
-                  ? 'Finding the listings it is most like…'
-                  : `Suggest a spot in ${area}`}
-              </button>
-            )
-          )}
+          {offer}
         </div>
       )}
-      {note && (
+      {noted && !oneLine && (
         <div className={own.line} role="status">
-          <span className={note.kind === 'error' ? own.error : own.muted}>
-            {note.text}
-          </span>
-          {note.kind !== 'saving' && history.length > 0 && (
-            <button type="button" className={own.link} onClick={undoMove}>
-              Undo
-            </button>
-          )}
+          {noted}
         </div>
       )}
       {!error && (

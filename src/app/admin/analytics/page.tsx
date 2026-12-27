@@ -2453,6 +2453,10 @@ function CardEditsPanel({ counts }: { counts: CardEditCounts | null }) {
           rows={[
             { name: 'Removed', count: counts.remove },
             {
+              name: 'Of those, never to go in a newsletter',
+              count: counts['remove-never'],
+            },
+            {
               name: 'Put back with Undo, right after removing',
               count: counts['put-back-undo'],
             },

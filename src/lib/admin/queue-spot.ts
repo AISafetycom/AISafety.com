@@ -23,13 +23,18 @@ export const SPOT_FIELDS = ['x', 'y'] as const
 
 type Fields = Record<string, unknown>
 
+/** Whether a table's listings sit on the Field map. */
+export function sitsOnMap(table: string | null): boolean {
+  return table === MAP_TABLE_ID
+}
+
 /** Whether an item is an addition to the Field map: the kind that always
  *  gets the map strip, and goes out at its suggested spot. */
 export function wantsSpot(item: {
   type: string
   targetTable: string | null
 }): boolean {
-  return item.type === 'Add' && item.targetTable === MAP_TABLE_ID
+  return item.type === 'Add' && sitsOnMap(item.targetTable)
 }
 
 /** Whether an item is a change to a listing on the Field map: the kind that
@@ -41,7 +46,7 @@ export function canMoveSpot(item: {
 }): boolean {
   return (
     item.type === 'Change' &&
-    item.targetTable === MAP_TABLE_ID &&
+    sitsOnMap(item.targetTable) &&
     Boolean(item.targetRecord)
   )
 }
@@ -93,7 +98,13 @@ export function movedTo(
   const out = { ...edits }
   for (const k of SPOT_FIELDS) delete out[k]
   if (!to || (base?.x === to.x && base.y === to.y)) return out
-  return { ...out, x: String(to.x), y: String(to.y) }
+  return { ...out, ...spotEdits(to) }
+}
+
+/** A place as the page's editors hold it: x and y as text, both empty for a
+ *  listing taken off the map. */
+export function spotEdits(to: Spot | null): Record<'x' | 'y', string> {
+  return { x: to ? String(to.x) : '', y: to ? String(to.y) : '' }
 }
 
 function coordinate(v: unknown): number | null {

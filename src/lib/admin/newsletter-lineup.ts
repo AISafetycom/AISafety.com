@@ -5,10 +5,14 @@
 
   - Events / Training: on the site now (getEvents / getTrainingPrograms:
     published, not hidden, not over, which is also what the build keeps),
-    added in the last month, not started yet, and not in an issue: Newsletter
-    not ticked, or ticked but in no issue sent (Bryce, 22 Oct 2026: "These
-    numbers should reflect exactly how many would go into an issue if Pen
-    created an issue right now").
+    not started yet, applications not closed, Newsletter hold empty
+    (newsletter-hold.ts), and never in an issue: Newsletter not ticked, or
+    ticked but in no issue sent (Bryce, 22 Oct 2026: "These numbers should
+    reflect exactly how many would go into an issue if Pen created an issue
+    right now"). When a listing was added doesn't matter (since 24 Dec 2026;
+    before, only the last month's counted, and one held for longer than that
+    would never have gone out). The ones held until their details are out are
+    named under the count, so one held by mistake or starting soon is seen.
   - Funding, new: on the site and accepting applications now, and not
     accepting (or not listed) when the last Funding issue went out.
     Accepting is the Application status "Applications open" with no
@@ -34,10 +38,12 @@
 
 import { Redis } from '@upstash/redis'
 import { cardGroups, sentIssuesOn } from '@/lib/admin/newsletter'
+import { HOLD_FIELD, holdOf, SITE_ONLY } from '@/lib/admin/newsletter-hold'
 import { fetchAirtableRecords } from '@/lib/data/airtable'
 import { getEvents, TABLE_ID as EVENTS_TABLE } from '@/lib/data/events'
 import { getFunders } from '@/lib/data/funding'
 import { getTrainingPrograms, TRAINING_TABLE_ID } from '@/lib/data/training'
+import { roughPeriod } from '@/lib/event-dates'
 import { resolveApplicationStatus } from '@/lib/funding-meta'
 import { MIN_READERS, issueSlug } from '@/lib/newsletter-archive'
 import { WEB_NEWSLETTERS } from '@/lib/newsletter-web'
@@ -77,14 +83,25 @@ export interface LineupItem {
   name: string
 }
 
+/** A listing held until its details are out. */
+export interface HeldItem extends LineupItem {
+  /** When it starts: "31 March 2027", or the organizer's rough wording
+   *  ("May 2027"). Null when nothing says. */
+  starts: string | null
+  /** It starts within four weeks, so somebody should decide now. */
+  soon: boolean
+}
+
 export type LineupSection =
   | {
       items: LineupItem[]
-      /** What "new" is measured from: "8 September 2026" (added since) for
-       *  Events and Training, the last issue's name for Funding. */
-      since: string
+      /** Funding only: the last issue's name, which "new" is measured from. */
+      since?: string
       /** Funding only: closing in the next two weeks, not new. */
       closing?: LineupItem[]
+      /** Events and Training: on the site, held out of the newsletter until
+       *  their details are out. Not counted. */
+      held?: HeldItem[]
     }
   | { error: string }
 
@@ -104,40 +121,52 @@ export function monthBefore(day: string): string {
   return `${year}-${String(month).padStart(2, '0')}-${String(Math.min(d, last)).padStart(2, '0')}`
 }
 
-/** Pure: the listing has started by `today`, the day an issue Pen drafted
- *  now would carry. Pen leaves those out, competitions included (Bryce,
- *  8 Oct 2026, of week 41's Spillover Prediction Challenge: "Please remove
- *  this, it's already started"), and the issue's own day counts: an event
- *  on 8 October stayed out of that day's week 41. A training program with
- *  only rough timing ("October 2026") hasn't visibly started: the site keeps
- *  it until that period is over, and week 41 kept DISPATCH. */
-export function hasStarted(
-  listing: { startDate: string | null; startDateApprox?: string | null },
-  today: string
-): boolean {
-  return (
-    !listing.startDateApprox &&
-    listing.startDate != null &&
-    listing.startDate <= today
-  )
+/** What the rules below read of an event or a training program. */
+interface Listing {
+  id: string
+  name: string
+  dateAdded: string | null
+  type?: string[]
+  startDate: string | null
+  endDate?: string | null
+  /** The organizer's rough wording ("May 2027"). Training has it beside a
+   *  stand-in startDate, Events (datesApprox) in place of one. */
+  startDateApprox?: string | null
+  datesApprox?: string | null
+  applicationsClose?: string | null
 }
 
-/** The last Events & Training issue sent through Substack (week 40). The
- *  site can't read what those issues carried, so a listing added by then
- *  with Newsletter ticked counts as sent. From 1 November 2026 the month
- *  Pen looks back over starts after this and it no longer matters. */
-const LAST_SUBSTACK_ISSUE = '2026-10-01'
+/** Pure: the listing has started by `today`, the day an issue Pen drafted
+ *  now would carry. Pen leaves those out (Bryce, 8 Oct 2026: "Please remove
+ *  this, it's already started"), and the issue's own day counts: an event
+ *  on 8 October stayed out of that day's week 41. A competition stays in
+ *  until its end date (Bryce, 3 Dec 2026: "people can still start them
+ *  halfway through"). A training program with only rough timing ("October
+ *  2026") hasn't visibly started: the site keeps it until that period is
+ *  over, and week 41 kept DISPATCH. */
+export function hasStarted(
+  listing: Pick<Listing, 'type' | 'startDate' | 'endDate' | 'startDateApprox'>,
+  today: string
+): boolean {
+  if (listing.startDateApprox || listing.startDate == null) return false
+  if (listing.type?.includes('Competition'))
+    return (listing.endDate ?? listing.startDate) < today
+  return listing.startDate <= today
+}
 
 /** Pure: the ticked listings an issue really carried. Pen also takes a
  *  listing added inside the month whose tick no issue explains: a record
  *  copied from an earlier round can arrive ticked (Foresight Fellowship:
  *  2028, created 15 September 2026 with the 2027 round's tick, never sent).
- *  `sentKeys` is every record id in the issues sent in that month, or null
- *  when they couldn't be read, and every tick then counts as sent. */
+ *  `sentKeys` is every record id in the issues sent since `since`, a month
+ *  ago, or null when they couldn't be read, and every tick then counts as
+ *  sent. So does the tick of a listing added before `since`, whose issue may
+ *  be older than those. */
 export function inAnIssue(
-  listings: ReadonlyArray<{ id: string; dateAdded: string | null }>,
+  listings: ReadonlyArray<Pick<Listing, 'id' | 'dateAdded'>>,
   ticked: ReadonlySet<string>,
-  sentKeys: ReadonlySet<string> | null
+  sentKeys: ReadonlySet<string> | null,
+  since: string
 ): Set<string> {
   return new Set(
     listings
@@ -146,37 +175,59 @@ export function inAnIssue(
           ticked.has(l.id) &&
           (sentKeys == null ||
             l.dateAdded == null ||
-            l.dateAdded <= LAST_SUBSTACK_ISSUE ||
+            l.dateAdded < since ||
             sentKeys.has(l.id))
       )
       .map(l => l.id)
   )
 }
 
-/** Pure: the listings Pen would take as new events or training — added on
- *  or after `since`, not started by `today`, not in an issue (`sent`, from
- *  inAnIssue). */
-export function pickNewListings(
-  listings: Array<{
-    id: string
-    name: string
-    dateAdded: string | null
-    startDate: string | null
-    startDateApprox?: string | null
-  }>,
-  sent: ReadonlySet<string>,
-  since: string,
+/** A held listing starting this soon is marked, as in Pen's summary. */
+const SOON_DAYS = 28
+
+/** Pure: when a held listing starts, in words, and whether that is within
+ *  four weeks of `today`. Rough dates count from their first month; wording
+ *  vaguer than a month ("spring 2027") is never called soon. */
+export function startOf(
+  listing: Pick<Listing, 'startDate' | 'startDateApprox' | 'datesApprox'>,
   today: string
-): LineupItem[] {
-  return listings
-    .filter(
-      l =>
-        l.dateAdded != null &&
-        l.dateAdded >= since &&
-        !sent.has(l.id) &&
-        !hasStarted(l, today)
-    )
-    .map(({ id, name }) => ({ id, name }))
+): Pick<HeldItem, 'starts' | 'soon'> {
+  const rough = listing.datesApprox || listing.startDateApprox || null
+  const period = roughPeriod(rough)
+  const first = period
+    ? period.month && period.start
+    : (listing.startDate ?? null)
+  return {
+    starts: rough ?? (listing.startDate ? longDate(listing.startDate) : null),
+    soon: first != null && first <= addDays(today, SOON_DAYS),
+  }
+}
+
+/** Pure: the listings Pen would take as new events or training (`items`),
+ *  and the ones waiting for their details (`held`). Left out of both: one
+ *  in an issue (`sent`, from inAnIssue), one that has started by `today`,
+ *  and one for the site only. A closed listing isn't taken, but one on hold
+ *  whose Deadline has passed is still named: a call for papers can be over
+ *  before sign-up opens. */
+export function pickNewListings(
+  listings: ReadonlyArray<Listing>,
+  sent: ReadonlySet<string>,
+  holds: ReadonlyMap<string, string>,
+  today: string
+): { items: LineupItem[]; held: HeldItem[] } {
+  const items: LineupItem[] = []
+  const held: HeldItem[] = []
+  for (const l of listings) {
+    if (sent.has(l.id) || hasStarted(l, today)) continue
+    const hold = holds.get(l.id)
+    const item = { id: l.id, name: l.name }
+    if (hold) {
+      if (hold !== SITE_ONLY) held.push({ ...item, ...startOf(l, today) })
+    } else if (l.applicationsClose == null || l.applicationsClose >= today) {
+      items.push(item)
+    }
+  }
+  return { items, held }
 }
 
 interface FunderStatus {
@@ -271,13 +322,15 @@ export function withoutWaiting(
   lineup: Lineup,
   waiting: ReadonlySet<string>
 ): Lineup {
-  const keep = (items: LineupItem[]) => items.filter(i => !waiting.has(i.id))
+  const keep = <T extends LineupItem>(items: T[]) =>
+    items.filter(i => !waiting.has(i.id))
   const drop = (s: LineupSection): LineupSection =>
     'items' in s
       ? {
           ...s,
           items: keep(s.items),
           ...(s.closing ? { closing: keep(s.closing) } : {}),
+          ...(s.held ? { held: keep(s.held) } : {}),
         }
       : s
   return {
@@ -302,14 +355,25 @@ function longDate(day: string): string {
   })
 }
 
-/** Record ids whose Newsletter box is ticked. Same arguments as the data
+/** Each record's own word on its newsletter: the ids whose Newsletter box is
+ *  ticked, and the Newsletter holds that are set. Same arguments as the data
  *  module's own read, so this is the same cached Airtable result. */
-async function tickedIds(table: string, field: string): Promise<Set<string>> {
+async function newsletterMarks(
+  table: string,
+  kind: 'events' | 'training'
+): Promise<{ ticked: Set<string>; holds: Map<string, string> }> {
   const raw = await fetchAirtableRecords({
     tableId: table,
     returnFieldsByFieldId: true,
   })
-  return new Set(raw.filter(r => r.fields[field] === true).map(r => r.id))
+  const ticked = new Set<string>()
+  const holds = new Map<string, string>()
+  for (const r of raw) {
+    if (r.fields[NEWSLETTER_FIELD[kind]] === true) ticked.add(r.id)
+    const hold = holdOf(r.fields[HOLD_FIELD[kind]])
+    if (hold) holds.set(r.id, hold)
+  }
+  return { ticked, holds }
 }
 
 function failed(what: string, err: unknown): LineupSection {
@@ -424,39 +488,34 @@ export async function readLineup(
   today = new Date().toISOString().slice(0, 10)
 ): Promise<Lineup> {
   const since = monthBefore(today)
-  const listingsSince = longDate(since)
   const sentKeys = sentListingKeys(since)
   const [events, training, funding] = await Promise.all([
     Promise.all([
       getEvents(),
-      tickedIds(EVENTS_TABLE, NEWSLETTER_FIELD.events),
+      newsletterMarks(EVENTS_TABLE, 'events'),
       sentKeys,
     ]).then(
-      ([listings, ticked, sent]): LineupSection => ({
-        items: pickNewListings(
+      ([listings, { ticked, holds }, sent]): LineupSection =>
+        pickNewListings(
           listings,
-          inAnIssue(listings, ticked, sent),
-          since,
+          inAnIssue(listings, ticked, sent, since),
+          holds,
           today
         ),
-        since: listingsSince,
-      }),
       err => failed('events', err)
     ),
     Promise.all([
       getTrainingPrograms(),
-      tickedIds(TRAINING_TABLE_ID, NEWSLETTER_FIELD.training),
+      newsletterMarks(TRAINING_TABLE_ID, 'training'),
       sentKeys,
     ]).then(
-      ([listings, ticked, sent]): LineupSection => ({
-        items: pickNewListings(
+      ([listings, { ticked, holds }, sent]): LineupSection =>
+        pickNewListings(
           listings,
-          inAnIssue(listings, ticked, sent),
-          since,
+          inAnIssue(listings, ticked, sent, since),
+          holds,
           today
         ),
-        since: listingsSince,
-      }),
       err => failed('training', err)
     ),
     Promise.all([

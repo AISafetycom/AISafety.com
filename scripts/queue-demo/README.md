@@ -152,6 +152,13 @@ with the "Mac" dot at the top right.
    nothing: any sound gives the words of a made-up sentence, more of them
    the longer it goes on.
 
+   Map: search for `Foundations Lab` and open it under Listings. The map
+   sits under its fields, open where its logo is. Drag the logo: it saves
+   as it is dropped, with Undo beside it. Bryce Demo may edit the map, so
+   the other logos drag too; Rob Demo only moves the listing opened. "Demo:
+   Retired Theory Circle" has no place yet: click the map, or let it be
+   placed in its area.
+
 7. Start again from the seed at any time by deleting
    `.admin-dev/queue-demo.json` (the next request writes a fresh one), or by
    running `start.sh` with `--reset`. The server's log names every write

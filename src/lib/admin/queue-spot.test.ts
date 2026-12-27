@@ -3,7 +3,9 @@ import { MAP_TABLE_ID } from './map-editor-core'
 import {
   canMoveSpot,
   movedTo,
+  sitsOnMap,
   spotChange,
+  spotEdits,
   spotOf,
   tidySpot,
   wantsSpot,
@@ -16,6 +18,27 @@ describe('wantsSpot', () => {
     expect(wantsSpot({ type: 'Change', targetTable: MAP_TABLE_ID })).toBe(false)
     expect(wantsSpot({ type: 'Add', targetTable: 'tblOther' })).toBe(false)
     expect(wantsSpot({ type: 'Add', targetTable: null })).toBe(false)
+  })
+})
+
+describe('sitsOnMap', () => {
+  it('is for the Field map table only', () => {
+    expect(sitsOnMap(MAP_TABLE_ID)).toBe(true)
+    expect(sitsOnMap('tblOther')).toBe(false)
+    expect(sitsOnMap(null)).toBe(false)
+  })
+})
+
+describe('spotEdits', () => {
+  it('writes both numbers, and reads back as the same place', () => {
+    const at = { x: 0, y: 7.8 }
+    expect(spotEdits(at)).toEqual({ x: '0', y: '7.8' })
+    expect(spotOf({ x: 42.6, y: 3 }, spotEdits(at))).toEqual(at)
+  })
+
+  it('empties both for a listing taken off the map', () => {
+    expect(spotEdits(null)).toEqual({ x: '', y: '' })
+    expect(spotOf({ x: 42.6, y: 3 }, spotEdits(null))).toBeNull()
   })
 })
 
