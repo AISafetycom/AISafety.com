@@ -49,28 +49,19 @@
 }
 
 /* States. Error and success come last, so their ring stays while the box is
-   hovered or being fixed. */
+   hovered or being fixed. An image upload's square follows the words beside it,
+   and the keyboard on its hidden file input; :where() keeps those weaker than
+   an error's ring. */
 .box:focus,
-.box:has(.input:focus) {
+.box:has(.input:focus),
+.square:where(.file:focus-visible + .picker *) {
   background-color: var(--teal-900);
   outline: 2px solid color-mix(in srgb, var(--teal-400) 60%, transparent);
 }
 /* Only where there is a mouse: on a touch screen the hover ring would stay on
    after a tap, as if the box still had the focus. */
 @media (hover: hover) {
-  .box:hover {
-    outline: 2px solid color-mix(in srgb, var(--teal-400) 60%, transparent);
-  }
-}
-/* An image upload's square lights up with the words beside it, which open the
-   file window too, and for the keyboard, which is on the hidden file input.
-   :where() keeps these as weak as the rules above, so an error's ring still
-   wins. */
-.square:where(.file:focus-visible + .picker *) {
-  background-color: var(--teal-900);
-  outline: 2px solid color-mix(in srgb, var(--teal-400) 60%, transparent);
-}
-@media (hover: hover) {
+  .box:hover,
   .square:where(.picker:hover *) {
     outline: 2px solid color-mix(in srgb, var(--teal-400) 60%, transparent);
   }
@@ -255,17 +246,19 @@
 }
 
 /* A file held over it. */
-.dragging {
+.dragging,
+.dragging:hover {
   background-color: var(--teal-900);
   outline: 2px solid var(--teal-300);
 }
 
-/* As wide as the field, so a long file name wraps instead of widening it. */
+/* A file can be dropped anywhere across the field, not only on the square. */
 .upload {
   width: 100%;
 }
+
+/* A long file name has no spaces to wrap at. */
 .chosen {
-  min-width: 0;
   overflow-wrap: anywhere;
 }
 
