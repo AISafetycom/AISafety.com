@@ -29,11 +29,10 @@ import { trackFilterApply, trackFilterRemove } from '@/lib/analytics'
 import { gridListings, placementsById } from '@/lib/placements'
 import type { EventListing } from '@/lib/data/events'
 import { eventMonth } from '@/lib/event-dates'
+import { suggestHref } from '@/lib/suggest-listing'
 import { bottomMetaFor, eventCardProps, parseISO, titleMetaFor } from './card'
 import styles from './page.module.css'
 
-const ADD_EVENT_URL =
-  'https://airtable.com/appF8XfZUGXtfi40E/pagns0zQqcM713eKk/form'
 const SUGGEST_CORRECTION_URL =
   'https://airtable.com/appF8XfZUGXtfi40E/pagndDvdya1DSqoxN/form'
 const AIRTABLE_VIEW_URL =
@@ -542,7 +541,7 @@ export default function EventsClient({ events }: EventsClientProps) {
         <ContributeButtons
           trackingPage="Events"
           sidebar
-          suggestEntryUrl={ADD_EVENT_URL}
+          suggestEntryUrl={suggestHref('Events')}
           suggestCorrectionUrl={SUGGEST_CORRECTION_URL}
           noun="event"
           airtableUrl={AIRTABLE_VIEW_URL}

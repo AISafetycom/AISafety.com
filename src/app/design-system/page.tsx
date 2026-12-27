@@ -285,6 +285,15 @@ export default function DesignSystemPage() {
                   className="width-4-col"
                   variant={variant}
                   size={size}
+                  label="Notice"
+                  icon={MAIL}
+                  defaultValue="alex@example.com"
+                  notice="This address already gets our newsletter."
+                />
+                <TextField
+                  className="width-4-col"
+                  variant={variant}
+                  size={size}
                   label="Helper text and character limit"
                   optional
                   icon={MAIL}

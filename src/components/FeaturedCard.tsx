@@ -96,8 +96,9 @@ export default function FeaturedCard({
       // A click anywhere on the card opens the title link (CardClicks). The
       // pointer also lets iPhones send that click from a tap on plain text.
       data-card={href ? '' : undefined}
-      // The listing's record id, for the admin's "Change a listing" tool
-      // (ListingCard carries it as its element id).
+      // The listing's record id, so a link can point at the card, as with a
+      // ListingCard. The admin's "Change a listing" tool reads the second.
+      id={trackingId}
       data-listing-id={trackingId}
     >
       {accent ? (

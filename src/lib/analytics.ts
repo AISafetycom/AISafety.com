@@ -433,6 +433,43 @@ export function trackFeedbackForm(
   })
 }
 
+/** How far a visitor got with the listing suggestion form (/suggest): it
+ *  opening, a notice that the listing looks like one already there and a click
+ *  on that one, it being sent, or sending failing. */
+export type SuggestFormStage =
+  | 'open'
+  | 'notice'
+  | 'notice_click'
+  | 'sent'
+  | 'error'
+
+/**
+ * Track the listing suggestion form (/suggest). `resource` is the page chosen in
+ * it, when one is; `listingId` the listing a notice names. What the visitor
+ * typed is never recorded.
+ */
+export function trackSuggestForm(
+  stage: SuggestFormStage,
+  resource?: string,
+  listingId?: string
+): void {
+  if (typeof window === 'undefined') return
+  if (isTrackingOptedOut()) return
+  window._paq?.push([
+    'trackEvent',
+    'Suggestion form',
+    stage,
+    resource || 'none',
+  ])
+  sendTrackEvent({
+    type: 'suggest_form',
+    page: '/suggest',
+    source: stage,
+    label: resource || undefined,
+    listingId,
+  })
+}
+
 /**
  * Track an action on the press and media page (/media). `label` names the
  * thing ('Copied short boilerplate', 'Downloaded press kit'), `url` is the

@@ -670,13 +670,9 @@ export default async function MediaPage() {
             </div>
             <p>
               Not a journalist?{' '}
-              <FeedbackFormLink
-                kind="contact"
-                href="https://airtable.com/appF8XfZUGXtfi40E/pagUmmzVb8OnVvTZS/form"
-                className="link"
-              >
+              <Link href="/suggest" className="link">
                 Suggest a listing
-              </FeedbackFormLink>
+              </Link>
               ,{' '}
               <FeedbackFormLink
                 kind="correction"

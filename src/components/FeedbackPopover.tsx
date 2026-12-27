@@ -9,6 +9,7 @@ import TextField from '@/components/TextField'
 import { trackFeedbackForm, trackedPath } from '@/lib/analytics'
 import type { SearchEntry } from '@/lib/data/search-index'
 import { FEEDBACK_FORM_EVENT, type FeedbackRequest } from '@/lib/feedback-form'
+import { loadListingIndex } from '@/lib/listing-index'
 import { findListing, pickableListings } from '@/lib/listing-pick'
 import { quoteForForm, resourceForPath } from '@/lib/selection-feedback'
 import { RESOURCE_CHOICES, type FeedbackKind } from '@/lib/site-feedback'
@@ -59,31 +60,6 @@ interface Opened extends FeedbackRequest {
   draft: Draft
   /** Counts openings, so each one starts a fresh form. */
   n: number
-}
-
-// The listings "Which listing?" offers: the site search's index, loaded once
-// the first time the box is shown and kept for the page's life. null when it
-// couldn't load: then any typed name goes, as before.
-let listingIndex: Promise<SearchEntry[] | null> | null = null
-function loadListingIndex(): Promise<SearchEntry[] | null> {
-  listingIndex ??= fetch('/api/search-index', { credentials: 'omit' })
-    .then(res => {
-      if (!res.ok) throw new Error(`HTTP ${res.status}`)
-      return res.json() as Promise<unknown>
-    })
-    .then(body => {
-      if (!Array.isArray(body)) throw new Error('not an array')
-      return body as SearchEntry[]
-    })
-    .catch(err => {
-      console.warn(
-        'Corrections form: the listings to pick from did not load',
-        err
-      )
-      listingIndex = null
-      return null
-    })
-  return listingIndex
 }
 
 // The name the selected text is marked under while the form is open.

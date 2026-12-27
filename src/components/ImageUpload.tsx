@@ -78,6 +78,7 @@ export default function ImageUpload({
   helper = IMAGE_HELPER,
   error,
   success,
+  notice,
   className,
   value,
   onChange,
@@ -144,7 +145,7 @@ export default function ImageUpload({
 
   return (
     <Field
-      {...{ id, label, optional, helper, success, className, disabled }}
+      {...{ id, label, optional, helper, success, notice, className, disabled }}
       error={message}
     >
       <div
@@ -173,7 +174,7 @@ export default function ImageUpload({
           // Once there's a logo, the Replace button is the one to tab to.
           tabIndex={value ? -1 : undefined}
           onChange={e => void choose(e.target.files?.[0])}
-          {...boxAria(id, { error: message, success, helper })}
+          {...boxAria(id, { error: message, success, notice, helper })}
         />
         <label
           htmlFor={id}

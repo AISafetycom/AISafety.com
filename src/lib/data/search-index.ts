@@ -12,6 +12,8 @@ import {
   getFormerNames,
   type FormerNames,
 } from './former-names'
+import { applicationFilterValue } from '@/lib/application-filter'
+import { homeTab } from '@/lib/community-tabs'
 import { roughDatesLine } from '@/lib/event-dates'
 import { applicationLabel } from '@/lib/funding-meta'
 import { focusLabel } from '@/lib/advisor-meta'
@@ -54,6 +56,13 @@ export interface SearchEntry {
    *  rather than an upcoming cohort, which the corrections form tells
    *  apart. */
   recurring?: boolean
+  /** The tab of its page the listing is under, as ?view= names it, when it isn't
+   *  the one the page opens on. With `filteredOut`, it lets the suggestion form
+   *  link to a listing's card. */
+  view?: 'online' | 'local'
+  /** Its page doesn't show it until a filter is changed: an event that isn't
+   *  open for sign-ups, an organization on the Field map that's inactive. */
+  filteredOut?: true
   /** Names the listing had before a rebrand, for a year after it (the
    *  Former names table). Search matches them like the title. */
   formerNames?: string[]
@@ -288,6 +297,10 @@ async function getEventEntries(former: FormerNames): Promise<SearchEntry[]> {
       keywords: e.cost.join(', '),
       url: url || '/events',
       logo: e.logo ?? faviconFor(url),
+      ...(e.mode === 'Online' && { view: 'online' as const }),
+      ...(applicationFilterValue(e) !== 'Open' && {
+        filteredOut: true as const,
+      }),
     }
   })
 }
@@ -402,6 +415,7 @@ async function getCommunityEntries(
     keywords: c.activityLevel,
     url: c.joinLink !== '#' ? c.joinLink : '/communities',
     logo: c.logo,
+    ...(homeTab(c) === 'local' && { view: 'local' as const }),
   }))
 }
 
@@ -521,6 +535,7 @@ async function getMapEntries(former: FormerNames): Promise<SearchEntry[]> {
       category: [o.category, o.status].filter(Boolean).join(' · '),
       url: o.link || '/map',
       logo: o.logo,
+      ...(o.status === 'Inactive' && { filteredOut: true as const }),
     })
   }
   return entries

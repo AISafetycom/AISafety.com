@@ -93,7 +93,7 @@ export type ParseResult =
   | { ok: true; submission: Submission }
   | { ok: false; error: string }
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+export const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 // A site path: letters, digits, dashes, underscores and slashes only. Keeps
 // anything odd (a private stats token has its own route and is never sent)
 // out of Airtable and the owner's email.
@@ -273,7 +273,7 @@ export function pageName(s: Pick<Submission, 'path' | 'view'>): string {
   return words.charAt(0).toUpperCase() + words.slice(1)
 }
 
-function escapeHtml(text: string): string {
+export function escapeHtml(text: string): string {
   return text
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')

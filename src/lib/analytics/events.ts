@@ -196,6 +196,13 @@ export const ALLOWED_EVENT_TYPES = new Set<string>([
   // the text was on a listing's card, `listingId` its record. Never carries
   // what the visitor typed.
   'feedback_form',
+  // The listing suggestion form (/suggest, from December 2026): `source` is how
+  // far it got ('open'; 'notice' = it said the listing looks like one already
+  // there; 'notice_click' = that one was opened; 'sent'; 'error' = sending
+  // failed), `label` the page chosen in it ('Events'), unset while none is, and
+  // `listingId` the listing a notice names. Never carries what the visitor
+  // typed.
+  'suggest_form',
   'chatbot_open',
   // A message sent to the chatbot. `label`, when set, says what else it was:
   // 'dictated' (spoken with the microphone), 'document' (it carried one), or
@@ -293,6 +300,17 @@ const CALL_BANNER_LABEL: Record<string, string> = {
   close: 'Closed it',
 }
 const CALL_BANNER_ORDER = Object.values(CALL_BANNER_LABEL)
+
+/** Dashboard rows for the listing suggestion form (suggest_form.source), in the
+ *  order they happen. */
+const SUGGEST_FORM_LABEL: Record<string, string> = {
+  open: 'Opened it',
+  notice: 'Told it may be listed already',
+  notice_click: 'Opened that listing',
+  sent: 'Sent a suggestion',
+  error: "Couldn't send it",
+}
+const SUGGEST_FORM_ORDER = Object.values(SUGGEST_FORM_LABEL)
 
 /** Dashboard labels for what a press-page click did (press_action.source):
  *  the same four words Matomo records as the event's action, so the two
@@ -996,6 +1014,11 @@ export interface DashboardData {
    *  order, following the count mode. Views are counted once per browser
    *  session. */
   callBanner: Counted[]
+  /** The listing suggestion form (/suggest, from December 2026): each step in
+   *  the order it happens, following the count mode. */
+  suggestForm: Counted[]
+  /** The suggestions sent, per page they were for. */
+  suggestFormPages: Counted[]
   /** The press and media page (/media, from 19 September 2026): its copy,
    *  download, email and jump-button clicks, per action and per item. */
   press: PressPanelData
@@ -1133,6 +1156,8 @@ const EMPTY: Omit<DashboardData, 'source'> = {
   navOverflowOpenShare: [],
   anyNavOverflowOpenShare: { name: 'Any open', active: 0, visitors: 0 },
   callBanner: [],
+  suggestForm: [],
+  suggestFormPages: [],
   press: {
     byAction: [],
     byItem: [],
@@ -1716,6 +1741,7 @@ function aggregateSite(
       (CALL_BANNER_ORDER.indexOf(a.name) + 1 || 99) -
       (CALL_BANNER_ORDER.indexOf(b.name) + 1 || 99)
   )
+  const suggest = suggestFormPanel(inRange, unique)
   const press = pressPanel(inRange, unique, viewVidsByPage.get('/media'))
 
   const newsletterResults = newsletterSignupResults(inRange, unique)
@@ -1783,6 +1809,8 @@ function aggregateSite(
       navOverflowOpenShare,
       anyNavOverflowOpenShare,
       callBanner,
+      suggestForm: suggest.steps,
+      suggestFormPages: suggest.sentFor,
       press,
       funnel: {
         opened: usersOf('chatbot_open'),
@@ -4048,6 +4076,29 @@ function optOutSplit(events: AnalyticsEvent[]): { off: number; on: number } {
     else on++
   }
   return { off, on }
+}
+
+/** The Suggestion form panel: how far people got in the form (/suggest), in
+ *  that order, and the pages they sent suggestions for. */
+export function suggestFormPanel(
+  events: readonly AnalyticsEvent[],
+  unique: boolean
+): { steps: Counted[]; sentFor: Counted[] } {
+  const all = events.filter(e => e.type === 'suggest_form')
+  const place = (row: Counted) =>
+    SUGGEST_FORM_ORDER.indexOf(row.name) + 1 || SUGGEST_FORM_ORDER.length + 1
+  return {
+    steps: tallyBy(
+      all,
+      e => SUGGEST_FORM_LABEL[e.source ?? ''] ?? 'Unknown',
+      unique
+    ).sort((a, b) => place(a) - place(b)),
+    sentFor: tallyBy(
+      all.filter(e => e.source === 'sent'),
+      e => e.label ?? 'Unknown',
+      unique
+    ),
+  }
 }
 
 /** The press page's clicks (press_action), per action and per item. Follows

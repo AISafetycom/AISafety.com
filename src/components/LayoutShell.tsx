@@ -8,7 +8,7 @@ import MapPreload from './MapPreload'
 import CallBanner from './CallBanner'
 
 // Routes that render without Navigation/Footer/Assistant
-const standaloneRoutes = ['/poster-map', '/admin', '/work-test']
+const standaloneRoutes = ['/poster-map', '/admin', '/work-test', '/suggest']
 
 export default function LayoutShell({
   children,

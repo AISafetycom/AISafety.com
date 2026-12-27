@@ -46,6 +46,11 @@ export default function Footer() {
               </h2>
               <div className="paragraph-small flex flex-col gap-8px link-group">
                 <FooterLink
+                  href="/suggest"
+                  section="Help us out"
+                  label="Suggest a listing"
+                />
+                <FooterLink
                   href="https://airtable.com/appF8XfZUGXtfi40E/pagndDvdya1DSqoxN/form"
                   section="Help us out"
                   label="Suggest a correction"

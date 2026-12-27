@@ -51,6 +51,7 @@ import styles from './TextField.module.css'
      Character limit          → characterLimit  stops typing there, and counts
      Completed with error     → error           the message
      Completed with success   → success         the message
+     (not in Figma)           → notice          a message that isn't an error
      Inactive                 → disabled
      Hover, focus             → nothing to pass
 
@@ -163,6 +164,7 @@ const OWN_PROPS = [
   'characterLimit',
   'error',
   'success',
+  'notice',
   'className',
   'suggestions',
   'showAllSuggestions',
@@ -282,6 +284,7 @@ export default function TextField(props: TextFieldProps) {
       helper={props.helper}
       error={error}
       success={success}
+      notice={props.notice}
       className={props.className}
       disabled={props.disabled}
       count={limit === undefined ? undefined : { length, limit }}
