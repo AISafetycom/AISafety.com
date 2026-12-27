@@ -245,12 +245,14 @@ function broomFix(item: QueueItem): BroomFix {
   }
 }
 
-/** The open Broom items that should hold a send: anything but a Fable
- *  "Dismiss" (Broom was wrong). */
+/** The open changes that should hold a send: anything but a Fable
+ *  "Dismiss" (Broom was wrong). Broom reads the listing's page; Comb files
+ *  the dates a later post gives (27 December 2026), and Broom then stays
+ *  quiet about the same date. */
 export function openBroomItems(items: QueueItem[], keys: Set<string>) {
   return items.filter(
     i =>
-      i.source === 'Broom' &&
+      (i.source === 'Broom' || (i.source === 'Comb' && i.changes.length > 0)) &&
       i.type === 'Change' &&
       OPEN.has(i.status) &&
       i.verdict !== 'Dismiss' &&
@@ -477,12 +479,12 @@ export async function fixListing(
     const item = await getQueueItem(queueId)
     if (
       !item ||
-      item.source !== 'Broom' ||
+      (item.source !== 'Broom' && item.source !== 'Comb') ||
       item.type !== 'Change' ||
       item.targetRecord !== key
     )
       throw new QueueError(
-        'That Broom item is gone or isn’t about this listing. Reload the page.',
+        'That Queue item is gone or isn’t about this listing. Reload the page.',
         409
       )
     // Before anything is written. A row that holds more than this page

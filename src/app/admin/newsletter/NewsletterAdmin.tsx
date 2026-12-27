@@ -4002,7 +4002,7 @@ function ListingChanges({
               <span className={styles.changeName}>{a.title}</span>
               {a.broom.map(b => (
                 <span key={b.id} className={styles.changeLine}>
-                  Broom found:{' '}
+                  Waiting in the Queue:{' '}
                   {b.changes
                     .map(
                       c =>
@@ -4044,7 +4044,7 @@ function ListingChanges({
                       held
                         ? queueOnlyText(held)
                         : fix && !canQueue
-                          ? 'Applying a Broom fix needs Queue access'
+                          ? 'Applying this fix needs Queue access'
                           : undefined
                     }
                     onClick={() => onFix(a, fix?.id ?? null)}
