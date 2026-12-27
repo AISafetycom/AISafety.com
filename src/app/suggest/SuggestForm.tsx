@@ -25,6 +25,7 @@ import {
   type LogoOutcome,
   type SuggestPage,
 } from '@/lib/suggest-listing'
+import styles from './SuggestForm.module.css'
 
 const CONTACT_FORM =
   'https://airtable.com/appF8XfZUGXtfi40E/pagUmmzVb8OnVvTZS/form'
@@ -197,7 +198,11 @@ export default function SuggestForm({
     const { path, name } = SUGGEST_PAGES[page]
     return (
       <Column>
-        <h1 ref={thanksRef} tabIndex={-1} className="padding-bottom-16px">
+        <h1
+          ref={thanksRef}
+          tabIndex={-1}
+          className={`padding-bottom-16px ${styles.thanks}`}
+        >
           Thanks!
         </h1>
         <p className="color-teal-grey-300">
