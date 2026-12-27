@@ -228,7 +228,7 @@ export default function SuggestForm({
     <Column>
       <h1 className="padding-bottom-16px">Suggest a listing</h1>
       <p className="color-teal-grey-300 padding-bottom-40px">
-        Our{' '}
+        The{' '}
         <a
           href="/listing-policy"
           target="_blank"
@@ -237,7 +237,7 @@ export default function SuggestForm({
         >
           listing policy
         </a>{' '}
-        says what we include.
+        says what&apos;s included.
       </p>
 
       <form className="flex flex-col gap-32px" onSubmit={send}>

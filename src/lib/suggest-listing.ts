@@ -19,7 +19,7 @@ export type SuggestPage = (typeof RESOURCE_CHOICES)[number]
 interface PageForm {
   /** The page's name in the form's address (?page=events). */
   slug: string
-  /** The page, and what the "Back to" button calls it. */
+  /** The page, and what the "Go to" button calls it. */
   path: string
   name: string
   /** The Airtable table and its fields, by permanent id, so a rename in
