@@ -92,6 +92,13 @@ describe('abLine', () => {
     )
   })
 
+  it('doesn’t read an unfinished mark into the card after it', () => {
+    const broken = HTML.replace(card('recA'), '<!--card:g0:recX' + card('recA'))
+    expect(abLine(broken, TEST)).toBe(
+      'AI Safety Career Fair in SF, PauseAI in Parliament, and 2 more'
+    )
+  })
+
   it('is null once every pick is gone', () => {
     const gone = HTML.replace(card('recA'), '').replace(card('recC'), '')
     expect(abLine(gone, TEST)).toBeNull()

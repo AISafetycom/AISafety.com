@@ -99,7 +99,9 @@ export function joinLine(labels: string[], more: number): string {
   return `${parts.slice(0, -1).join(', ')}, and ${parts[parts.length - 1]}`
 }
 
-const CARD_MARK_RE = /<!--card:(g\d+):([^>]+?)-->/g
+// A key holds no `<` or `>`, so a mark ends before the next tag begins and
+// the search stays quick on an email of any size.
+const CARD_MARK_RE = /<!--card:(g\d+):([^<>]+?)-->/g
 
 /** Pure: the highlights line for the email as it is now: the picked cards
  *  still in it, in its order, then how many others it holds ("and N
