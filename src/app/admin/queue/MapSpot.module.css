@@ -18,6 +18,16 @@
   font-size: 13px;
 }
 
+/* The state, or how the last save went, with what can be done about it: as
+   tall as the number boxes beside it, so the line never changes height. */
+.said {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 14px;
+  min-height: 28px;
+}
+
 .muted {
   color: var(--q-text-2);
 }
