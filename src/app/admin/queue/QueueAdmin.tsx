@@ -230,6 +230,7 @@ import { readable } from '@/lib/admin/queue-rule-public'
 import type { ChatKind } from '@/lib/admin/queue-team-chat'
 import { teamChatFetch } from '@/lib/admin/queue-team-chat-transport'
 import { cleanStatusRows, ownReplyFirst } from '@/lib/admin/queue-chat-shared'
+import { isHoldField } from '@/lib/admin/newsletter-hold'
 import {
   askedMark,
   pastChatJoins,
@@ -1111,6 +1112,13 @@ function friendly(text: string): string {
   }
   if (DATE_TIME_RE.test(text)) return whenLabel(text) || text
   return text
+}
+
+/** A field's value as the page words it. Emptying the Newsletter hold is
+ *  what lets a listing into the next newsletter, so there an empty value
+ *  says "Not held" and not a dash (24 Dec 2026). */
+function worded(field: string, v: unknown): string {
+  return isHoldField(field) && isBlank(v) ? 'Not held' : friendly(show(v))
 }
 
 /** Saves a picture under its file name. A host that refuses a cross-site
@@ -6908,6 +6916,13 @@ function QueueInbox({
           const draftPending = action === 'accept' && wantsDraft(updated)
           const rejectReplyPending =
             action === 'reject' && wantsRejectReply(updated)
+          // The site left the Newsletter hold as it is (queue.ts,
+          // siteOnlySince): not what this page said Apply would do.
+          const crossed =
+            (opts.draft ?? drafts[item.id])?.leftOut ?? item.leftOut ?? []
+          const holdStays =
+            action === 'accept' &&
+            updated.leftOut?.some(k => isHoldField(k) && !crossed.includes(k))
           const text =
             action === 'reject'
               ? updated.rejectReason
@@ -6965,7 +6980,9 @@ function QueueInbox({
                             ? `You already replied to them on ${updated.alreadyReplied.date} · no draft saved`
                             : updated.source === 'Discord' && updated.replyDraft
                               ? 'Reply drafted · copy it and send it yourself on Discord'
-                              : undefined,
+                              : holdStays
+                                ? 'Its Newsletter hold stays: it was set to “Site only” in the meantime'
+                                : undefined,
                 }
               : prev
           )
@@ -11996,7 +12013,7 @@ function ItemDetail({
               ? { name: f.name, label: 'Position', value: placeNow() }
               : spottable && f.name === 'x'
                 ? { name: SPOT_ENTRY, value: spotText(spotOf(live.fields, {})) }
-                : { name: f.name, value: friendly(show(live.fields[f.name])) }
+                : { name: f.name, value: worded(f.name, live.fields[f.name]) }
           )
   const pickField = (name: string) => {
     if (name === SPOT_ENTRY) {
@@ -13185,7 +13202,7 @@ function ItemDetail({
                             onWhite={showsOnWhite(c.field)}
                           />
                         ) : (
-                          friendly(show(c.from))
+                          worded(c.field, c.from)
                         )
                       })()}
                     </span>
@@ -13256,10 +13273,11 @@ function ItemDetail({
                         ) : (
                           <>
                             <EditableValue
-                              text={friendly(
+                              text={worded(
+                                c.field,
                                 c.field in shownEdits
                                   ? shownEdits[c.field]
-                                  : show(c.to)
+                                  : c.to
                               )}
                               edited={c.field in shownEdits}
                               mark={
@@ -14161,6 +14179,8 @@ const SHARED_ICONS: Record<string, string> = {
   status: 'activity',
   organizer: 'author',
   category: 'category',
+  // On no card: the site's envelope for a newsletter.
+  'newsletter hold': 'mail',
 }
 const PAGE_ICONS: Record<string, Record<string, string>> = {
   // The card shows the deadline inside the open status line.
@@ -14343,7 +14363,9 @@ function ByFable({ change }: { change?: FableChange }) {
     <em
       className={styles.byFable}
       title={`Fable changed this in Airtable from the chat. Before: ${
-        touchesPicture(change) ? 'another picture' : friendly(show(change.from))
+        touchesPicture(change)
+          ? 'another picture'
+          : worded(change.field, change.from)
       }`}
     >
       by Fable
@@ -14466,7 +14488,7 @@ function LeftOutRow({
             onWhite={showsOnWhite(change.field)}
           />
         ) : (
-          friendly(show(change.from))
+          worded(change.field, change.from)
         )}
       </span>
       <span className={styles.arrow}>
@@ -14482,7 +14504,7 @@ function LeftOutRow({
               onWhite={showsOnWhite(change.field)}
             />
           ) : (
-            friendly(show(value))
+            worded(change.field, value)
           )}
         </span>
         <em className={styles.leftOutMark}>{mark}</em>
@@ -14591,7 +14613,7 @@ function ExtraChangeRow({
   } else {
     to = (
       <EditableValue
-        text={value === '' ? '—' : friendly(value)}
+        text={worded(field, value)}
         muted={value === ''}
         edited={edit !== undefined}
         canEdit={canEdit}
@@ -14606,7 +14628,7 @@ function ExtraChangeRow({
         {field}
       </span>
       <span className={styles.from}>
-        {box ? (was === true ? 'Yes' : 'No') : friendly(show(was))}
+        {box ? (was === true ? 'Yes' : 'No') : worded(field, was)}
       </span>
       <span className={styles.arrow}>
         <Icon src={ICON.arrow} size={12} />
@@ -14842,7 +14864,7 @@ function Fields({
     }
     return (
       <EditableValue
-        text={friendly(value)}
+        text={worded(k, value)}
         href={isUrl ? (v as string) : undefined}
         body={typePills(item.page, k, value)}
         icon={icon}

@@ -14,7 +14,8 @@
   Newsletter tick in Airtable, as for a removed card (Events/Training;
   Funding has none). The last section with cards can't go. Approvers only
   (canSendNewsletter) — it edits the email but sends nothing.
-  → { cards, removed, removedSections, ticks: { changed, failed } }
+  → { cards, removed, removedSections, ticks: { changed, held, failed } },
+    `held` = unticked too, but a Newsletter hold keeps them out all the same
     409 with { problems } when the draft fails verification (or sits on a
     real list, 6/7/8/9, and this isn't production, or waves of the issue are
     on their way), 400 for a bad body or a section that can't be removed,
@@ -104,10 +105,13 @@ export async function POST(req: NextRequest) {
   }
   // The section is out of the email now; the ticks are reported beside
   // that, one listing at a time (Airtable allows five requests a second).
-  const ticks = { changed: 0, failed: [] as string[] }
+  const ticks = { changed: 0, held: 0, failed: [] as string[] }
   for (const key of out.keys) {
     const tick = await untickNewsletter(key)
-    if (tick.status === 'unticked') ticks.changed++
+    if (tick.status === 'unticked') {
+      if (tick.hold) ticks.held++
+      else ticks.changed++
+    }
     if (tick.status === 'failed') {
       console.error(`[newsletter] untick ${key} failed: ${tick.reason}`)
       ticks.failed.push(tick.reason)

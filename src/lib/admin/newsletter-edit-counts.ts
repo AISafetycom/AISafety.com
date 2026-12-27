@@ -15,6 +15,8 @@ import { Redis } from '@upstash/redis'
 
 export type CardEditKind =
   | 'remove'
+  // of those, with "Never put it in a newsletter", since 24 Dec 2026
+  | 'remove-never'
   | 'put-back'
   | 'put-back-undo'
   // whole sections, since 2 Dec 2026
@@ -24,6 +26,7 @@ export type CardEditKind =
 
 const KINDS: CardEditKind[] = [
   'remove',
+  'remove-never',
   'put-back',
   'put-back-undo',
   'remove-section',

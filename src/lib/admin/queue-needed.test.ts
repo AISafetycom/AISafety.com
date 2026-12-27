@@ -107,6 +107,63 @@ describe('missingFields', () => {
     ).toEqual(['Deadline'])
   })
 
+  it('wants no deadline beside rough dates alone, open or not (24 Dec 2026)', () => {
+    const rough = {
+      ...EVENT,
+      'Start date': null,
+      'End date': null,
+      'Dates (approximate)': 'June 2027',
+      'Deadline type': 'Register',
+    }
+    expect(missingFields('/events', rough)).toEqual([])
+    // Once it has a Start date there is a day for sign-up to close on.
+    expect(
+      missingFields('/events', { ...rough, 'Start date': '2027-06-04' })
+    ).toEqual(['Deadline'])
+  })
+
+  it('wants no place for an event whose sign-up has not opened', () => {
+    const stub = { ...EVENT, Mode: 'In person', Location: '' }
+    expect(missingFields('/events', stub)).toEqual(['Location'])
+    expect(
+      missingFields('/events', {
+        ...stub,
+        'Applications/registrations not yet open?': true,
+      })
+    ).toEqual([])
+  })
+
+  it('wants a program’s details once its applications open', () => {
+    const stub = {
+      Name: 'x',
+      URL: 'https://x.org',
+      Description: 'y',
+      Type: ['Fellowship'],
+      Mode: 'In person',
+      Focus: ['Technical'],
+      Logo: ['https://example.com/logo.png'],
+      'Start date (approximate)': 'June 2027',
+    }
+    expect(missingFields('/training', stub)).toEqual([
+      'Entry bar',
+      'Time commitment',
+      'Stipend',
+      'Location',
+    ])
+    const waiting = { ...stub, 'Applications not yet open?': true }
+    expect(missingFields('/training', waiting)).toEqual([])
+    // What the listing is about is known from the start.
+    expect(missingFields('/training', { ...waiting, Focus: [] })).toEqual([
+      'Focus',
+    ])
+  })
+
+  it('never asks for the Newsletter hold, empty on most listings', () => {
+    expect(
+      missingFields('/events', { ...EVENT, 'Newsletter hold': null })
+    ).toEqual([])
+  })
+
   it('lists every gap in the page’s order, matching names loosely', () => {
     expect(
       missingFields('/events', {
