@@ -62,6 +62,19 @@
     outline: 2px solid color-mix(in srgb, var(--teal-400) 60%, transparent);
   }
 }
+/* An image upload's square lights up with the words beside it, which open the
+   file window too, and for the keyboard, which is on the hidden file input.
+   :where() keeps these as weak as the rules above, so an error's ring still
+   wins. */
+.square:where(.file:focus-visible + .picker *) {
+  background-color: var(--teal-900);
+  outline: 2px solid color-mix(in srgb, var(--teal-400) 60%, transparent);
+}
+@media (hover: hover) {
+  .square:where(.picker:hover *) {
+    outline: 2px solid color-mix(in srgb, var(--teal-400) 60%, transparent);
+  }
+}
 .error,
 .error:hover,
 .error:focus,
@@ -225,4 +238,46 @@
 .suggestion:hover,
 .suggestionActive {
   background-color: color-mix(in srgb, var(--teal-400) 10%, transparent);
+}
+
+/* <ImageUpload>: a square the size of a logo on a listing's card
+   (.featured-img), dashed until there's a logo in it. */
+.square {
+  flex: none;
+  width: 64px;
+  height: 64px;
+  border: 1px dashed color-mix(in srgb, var(--teal-300) 30%, transparent);
+  border-radius: 4px;
+}
+
+.filled {
+  border: none;
+}
+
+/* A file held over it. */
+.dragging {
+  background-color: var(--teal-900);
+  outline: 2px solid var(--teal-300);
+}
+
+/* As wide as the field, so a long file name wraps instead of widening it. */
+.upload {
+  width: 100%;
+}
+.chosen {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* A touch screen has no file to drag, so its words only offer to choose one. */
+.withMouse {
+  display: none;
+}
+@media (hover: hover) {
+  .withMouse {
+    display: inline;
+  }
+  .withTouch {
+    display: none;
+  }
 }
