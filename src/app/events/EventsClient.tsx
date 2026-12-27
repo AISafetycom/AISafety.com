@@ -185,9 +185,12 @@ function ViewParamSync({ onView }: { onView: (view: string | null) => void }) {
   return null
 }
 
-// The page opens on Open events only, so that one tick isn't "a filter the
-// visitor chose" — anyFilterActive below reads changes against this.
-const DEFAULT_STATUS = ['Open']
+// The page opens on every event you can attend or plan for: open ones, and
+// ones whose sign-up opens later (few visitors change this filter, so hidden
+// ones went unseen). Closed events stay out until someone asks for them.
+// These ticks aren't "a filter the visitor chose" – anyFilterActive below
+// reads changes against them.
+const DEFAULT_STATUS = ['Open', 'Not yet open']
 
 export default function EventsClient({ events }: EventsClientProps) {
   const [mode, setMode] = useState<Mode>('in-person')
@@ -325,7 +328,7 @@ export default function EventsClient({ events }: EventsClientProps) {
       selectedCities,
     ])
 
-  // Any filter changed from the page's opening state (Open events, nothing
+  // Any filter changed from the page's opening state (DEFAULT_STATUS, nothing
   // else ticked) counts; the city search is a filter too.
   const anyFilterActive =
     selectedStatus.length !== DEFAULT_STATUS.length ||
