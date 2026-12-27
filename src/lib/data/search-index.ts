@@ -12,7 +12,10 @@ import {
   getFormerNames,
   type FormerNames,
 } from './former-names'
-import { applicationFilterValue } from '@/lib/application-filter'
+import {
+  applicationFilterValue,
+  EVENTS_DEFAULT_STATUS,
+} from '@/lib/application-filter'
 import { homeTab } from '@/lib/community-tabs'
 import { roughDatesLine } from '@/lib/event-dates'
 import { applicationLabel } from '@/lib/funding-meta'
@@ -60,8 +63,8 @@ export interface SearchEntry {
    *  the one the page opens on. With `filteredOut`, it lets the suggestion form
    *  link to a listing's card. */
   view?: 'online' | 'local'
-  /** Its page doesn't show it until a filter is changed: an event that isn't
-   *  open for sign-ups, an organization on the Field map that's inactive. */
+  /** Its page doesn't show it until a filter is changed: an event whose
+   *  sign-ups have closed, an organization on the Field map that's inactive. */
   filteredOut?: true
   /** Names the listing had before a rebrand, for a year after it (the
    *  Former names table). Search matches them like the title. */
@@ -298,7 +301,7 @@ async function getEventEntries(former: FormerNames): Promise<SearchEntry[]> {
       url: url || '/events',
       logo: e.logo ?? faviconFor(url),
       ...(e.mode === 'Online' && { view: 'online' as const }),
-      ...(applicationFilterValue(e) !== 'Open' && {
+      ...(!EVENTS_DEFAULT_STATUS.includes(applicationFilterValue(e)) && {
         filteredOut: true as const,
       }),
     }
