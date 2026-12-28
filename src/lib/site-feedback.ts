@@ -301,6 +301,7 @@ export function ownerMail(
   text: string
   html: string
   fromName: 'AISafety.com Forms'
+  replyTo?: string
 } {
   const correction = s.kind === 'correction'
   const about = correction
@@ -348,5 +349,12 @@ export function ownerMail(
     `<p><b>${escapeHtml(label)}</b>:<br>${escapeHtml(s.text).replace(/\n/g, '<br>')}</p>`,
     `<p><a href="${escapeHtml(queueLink(recordUrl))}">Open in Queue</a></p>`,
   ].join('\n')
-  return { subject, text, html, fromName: 'AISafety.com Forms' }
+  return {
+    subject,
+    text,
+    html,
+    fromName: 'AISafety.com Forms',
+    // "Reply all" goes to the visitor, with the other teammate on Cc.
+    ...(s.email && { replyTo: s.email }),
+  }
 }

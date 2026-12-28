@@ -92,7 +92,7 @@ describe('sendAdminMail', () => {
     expect(body.name).toBeUndefined()
   })
 
-  it('passes the sender name on to the script', async () => {
+  it('passes the sender name and the reply address on to the script', async () => {
     process.env.ADMIN_MAIL_SCRIPT_URL = 'https://script.example/exec'
     process.env.ADMIN_MAIL_SECRET = 'shared-secret'
     let sent: Record<string, unknown> | undefined
@@ -111,11 +111,16 @@ describe('sendAdminMail', () => {
         text: 't',
         html: '<p>t</p>',
         fromName: 'AISafety.com Forms',
+        replyTo: 'visitor@example.org',
       },
       fakeFetch
     )
     expect(ok).toBe(true)
-    expect(sent).toMatchObject({ kind: 'team', name: 'AISafety.com Forms' })
+    expect(sent).toMatchObject({
+      kind: 'team',
+      name: 'AISafety.com Forms',
+      replyTo: 'visitor@example.org',
+    })
   })
 
   it('reports false when the script refuses or fails to send', async () => {

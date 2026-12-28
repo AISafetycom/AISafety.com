@@ -4,6 +4,8 @@ The Google Apps Script web app that sends the admin's emails (who asked for acce
 
 **Where it lives (since 17 December 2026):** the project "AISafety.com admin mail" in the aisafety.com Google account (bryce@aisafety.com), deployed as a web app executing as that account with access "Anyone". It sends from **forms@aisafety.com**, the team's forms group, which bryce@aisafety.com has as a "Send mail as" address (Gmail settings → Accounts; "Treat as an alias"), under the name the site asks for: "AISafety.com Forms" for the site form's email (`ownerMail`), "AISafety.com Admin" for everything else. Until then it lived in the owner's personal Google account and sent from his personal Gmail with MailApp, so his personal address was on every email and in the quote of every reply to a visitor.
 
+**Replies (since 28 December 2026):** the site form's email carries the visitor's address as `Reply-To` when they gave one, so "Reply all" in Gmail is To the visitor with the other teammate on Cc, and "Reply" is to the visitor alone. The script sets it on "team" mail only, and leaves it off (the email still goes out) when the address isn't one plain address.
+
 It sends through the Gmail API (the Gmail advanced service) with the `gmail.send` scope only, set in `appsscript.json`: it can send mail but never read any. MailApp can't send from another address, and GmailApp would need full access to the mailbox.
 
 The secret below is a placeholder; the deployed copy carries the real one, the same value as `ADMIN_MAIL_SECRET`. Editing: Project settings → tick "Show 'appsscript.json' manifest file in editor" to see the manifest. Redeploy after edits: Cmd+S, Deploy → Manage deployments → Edit → New version (the URL stays the same). `testTeamSend()`, run from the editor, emails the owner's work address only (with the Bcc to his Gmail) from forms@.
@@ -43,8 +45,9 @@ The secret below is a placeholder; the deployed copy carries the real one, the s
 //   kind "team"     → to the TEAM only: the site's correction, feedback and
 //                     contact form, and the newsletter watch
 // The site (src/lib/admin/mail.ts) POSTs JSON {secret, kind, to, subject, text,
-// html, name}. Anything without the shared secret is refused. Deployed as a web
-// app executing as the account, "Anyone" may call it (the secret is the gate).
+// html, name, replyTo}. Anything without the shared secret is refused. Deployed
+// as a web app executing as the account, "Anyone" may call it (the secret is
+// the gate).
 
 var SHARED_SECRET = '__SECRET__'
 var OWNER = 'bryceerobertson@gmail.com'
@@ -79,6 +82,7 @@ function doPost(e) {
     var name =
       NAMES.indexOf(String(data.name || '')) >= 0 ? String(data.name) : NAMES[0]
     var bcc = ''
+    var replyTo = ''
     if (kind === 'request' || kind === 'digest') {
       // Never anyone but the owner, whatever the request says.
       to = OWNER
@@ -86,6 +90,9 @@ function doPost(e) {
       // Never anyone but the team, whatever the request says.
       to = TEAM.join(', ')
       bcc = OWNER
+      // The visitor who filled in the site's form: "Reply all" goes to them,
+      // with the other teammate on Cc.
+      replyTo = plainAddress_(data.replyTo)
     } else if (kind !== 'approved') {
       return out.setContent(JSON.stringify({ ok: false, error: 'bad kind' }))
     }
@@ -97,6 +104,7 @@ function doPost(e) {
     send_({
       to: to,
       bcc: bcc,
+      replyTo: replyTo,
       subject: subject,
       text: text,
       html: html,
@@ -121,6 +129,7 @@ function send_(m) {
   var boundary = 'aisafety_' + Utilities.getUuid().replace(/-/g, '')
   var head = ['From: "' + m.name + '" <' + FROM + '>', 'To: ' + m.to]
   if (m.bcc) head.push('Bcc: ' + m.bcc)
+  if (m.replyTo) head.push('Reply-To: ' + m.replyTo)
   head.push(
     'Subject: ' + header_(m.subject),
     'MIME-Version: 1.0',
@@ -143,6 +152,19 @@ function send_(m) {
     { raw: Utilities.base64EncodeWebSafe(mime, Utilities.Charset.UTF_8) },
     'me'
   )
+}
+
+// One plain email address, or '' for anything else: no spaces or line breaks
+// (a second header), no commas, semicolons or brackets (a second address),
+// ASCII only.
+function plainAddress_(value) {
+  var a = String(value || '').trim()
+  return a.length <= 320 &&
+    /^[A-Za-z0-9.!#$%&'*+\/=?^_`{|}~-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/.test(
+      a
+    )
+    ? a
+    : ''
 }
 
 function part_(type, body) {
@@ -184,6 +206,7 @@ function testTeamSend() {
   send_({
     to: TEAM[0],
     bcc: OWNER,
+    replyTo: 'visitor@example.com',
     subject: 'AISafety.com admin mail: team test – ünïcödé ✓',
     text: 'A test of the route the site form uses (work address, Bcc to your Gmail), now from forms@aisafety.com. Nothing to do.',
     html: '<p>A test of the route the site form uses (work address, Bcc to your Gmail), now from <b>forms@aisafety.com</b>. Nothing to do.</p>',

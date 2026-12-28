@@ -161,6 +161,17 @@ describe('what a submission becomes', () => {
     expect(mail.fromName).toBe('AISafety.com Forms')
   })
 
+  it('sends replies to the visitor when they gave an email', () => {
+    const mail = (email?: string) =>
+      ownerMail(
+        parsed({ kind: 'feedback', text: 'Hi', path: '/founders', email }),
+        'https://airtable.com/x'
+      )
+    expect(mail('ada@example.org').replyTo).toBe('ada@example.org')
+    // none given: replies go to the sender, the team's forms@ address
+    expect(mail()).not.toHaveProperty('replyTo')
+  })
+
   it('names the page in the subject, not its slug', () => {
     const subject = (path: string, view?: string) =>
       ownerMail(
