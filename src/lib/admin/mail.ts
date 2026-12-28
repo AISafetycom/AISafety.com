@@ -520,3 +520,35 @@ export function chatbotKeyAlertMail(p: {
   )
   return { subject, text, html }
 }
+
+/** To the owner: the Fable server has stopped checking in (the cron at
+ *  /api/admin/server-watch; rules in src/lib/admin/server-watch.ts). Sent
+ *  once per silence and then once a day, as kind "digest". */
+export function serverSilentMail(p: {
+  /** ISO time of the last check-in. */
+  seen: string
+  now: string
+  /** True for the daily reminder. */
+  again: boolean
+  /** The word the server finds these emails by once it is back. */
+  ref: string
+}): Mail {
+  const hours = Math.round((Date.parse(p.now) - Date.parse(p.seen)) / 3_600_000)
+  const ago = hours <= 1 ? 'about an hour' : `about ${hours} hours`
+  const subject = p.again
+    ? 'The Fable server is still silent'
+    : 'The Fable server has gone silent'
+  const first = 'Start a Claude Code session and paste this email.'
+  const lines = [
+    `The server last checked in with the site on ${longDate(p.seen)}, ${ago} ago. It should do so every 10 minutes. If it is down, Comb, Broom, and every other job on it has stopped too.`,
+    'For the session: try “ssh fable”. If the server answers, only its job watch or its check-in has stopped: look at “systemctl --user status fable-job-watch.timer” and ~/logs/job-watch.log. If it doesn’t answer, see whether it is running at https://console.hetzner.cloud (Bryce signs in). ~/Server/README.md describes the server.',
+  ]
+  const footer = `Sent by the site itself, once when the server goes silent and then once a day. When the server is back, this email gets the label “Already fixed”. Reference: ${p.ref}`
+  const text = [first, '', ...lines.flatMap(l => [l, '']), footer].join('\n')
+  const html = wrap(
+    `<p><strong>${esc(first)}</strong></p>` +
+      lines.map(l => `<p>${esc(l)}</p>`).join('') +
+      `<p style="color:#666;font-size:13px">${esc(footer)}</p>`
+  )
+  return { subject, text, html }
+}
