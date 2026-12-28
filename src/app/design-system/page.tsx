@@ -4,6 +4,7 @@ import Button from '@/components/Button'
 import CallBanner from '@/components/CallBanner'
 import Checkbox from '@/components/Checkbox'
 import FeedbackFormLink from '@/components/FeedbackFormLink'
+import PageLink from '@/components/PageLink'
 import Select from '@/components/Select'
 import TextField from '@/components/TextField'
 import { CORRECTIONS_FORM, FEEDBACK_FORM } from '@/lib/selection-feedback'
@@ -451,6 +452,16 @@ export default function DesignSystemPage() {
           Give feedback
         </FeedbackFormLink>
       </div>
+
+      <h2 className="padding-top-40px padding-bottom-12px">Page link</h2>
+      <p className="paragraph-small color-teal-grey-300 padding-bottom-24px">
+        A link to a page on this site. When it&apos;s the page you&apos;re
+        already on, it scrolls back to the top. The footer&apos;s links are
+        PageLinks.
+      </p>
+      <PageLink href="/design-system" className="link">
+        Design system
+      </PageLink>
 
       <h2 className="padding-top-40px padding-bottom-12px">Banner</h2>
       <p className="paragraph-small color-teal-grey-300 padding-bottom-24px">
