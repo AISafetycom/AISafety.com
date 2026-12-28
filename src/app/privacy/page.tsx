@@ -112,7 +112,7 @@ export default function PrivacyPage() {
             Microsoft) and never to us.
           </p>
           <p className="color-teal-grey-300 padding-bottom-40px">
-            The past grants it mentions come from{' '}
+            The past grants the chatbot mentions come from{' '}
             <a
               href={withUtm('https://aisafety.fund', 'Privacy')}
               target="_blank"

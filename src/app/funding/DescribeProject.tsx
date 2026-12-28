@@ -45,8 +45,8 @@ export default function DescribeProject() {
   }
 
   const attach = async (files: File[]) => {
-    if (reading || files.length === 0) return
-    if (files.length > 1) {
+    if (files.length === 0) return
+    if (reading || files.length > 1) {
       setFileError('Only one document can be added.')
       trackDescribeProject('file-error', 'too-many')
       return
@@ -138,9 +138,7 @@ export default function DescribeProject() {
         helper={
           dropping
             ? 'Drop a PDF, a Word document, or a text file.'
-            : document?.truncated
-              ? 'That document is long, so only its first part is read.'
-              : 'Opens the chatbot. The conversation may be reviewed by the AISafety.com team and trusted partners.'
+            : `${document?.truncated ? 'That document is long, so only its first part is read. ' : ''}Opens the chatbot. The conversation may be reviewed by the AISafety.com team and trusted partners.`
         }
         clear={{
           label: 'Clear',
@@ -170,7 +168,9 @@ export default function DescribeProject() {
               iconPosition="only"
               aria-label="Attach or drop a document"
               loading={reading}
-              onClick={() => picker.current?.click()}
+              onClick={() => {
+                if (!reading) picker.current?.click()
+              }}
             />
             <Button
               type="submit"
