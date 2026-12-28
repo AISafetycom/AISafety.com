@@ -281,8 +281,17 @@ function escapeHtml(text: string): string {
     .replace(/"/g, '&quot;')
 }
 
+/** The Queue's link for a row a form saved, from the row's Airtable link:
+ *  /admin/queue/from/… opens the item the row became (queue-from.ts). */
+export function queueLink(recordUrl: string): string {
+  const [table, record] = new URL(recordUrl).pathname.split('/').slice(-2)
+  return `${SITE_ORIGIN}/admin/queue/from/${table}/${record}`
+}
+
 /** The email to the owner about a new submission: what was sent, from where,
- *  and the Airtable row. It comes from "AISafety.com Forms" <forms@aisafety.com>,
+ *  and the link to it in the Queue. The plain-text part, which Gmail doesn't
+ *  show, has the Airtable link instead: the owner's mail tools find the row
+ *  by it. It comes from "AISafety.com Forms" <forms@aisafety.com>,
  *  so the quote in a reply to the visitor shows the team's address. */
 export function ownerMail(
   s: Submission,
@@ -337,7 +346,7 @@ export function ownerMail(
       ? [`<p><b>Selected text</b>: &ldquo;${escapeHtml(s.quote)}&rdquo;</p>`]
       : []),
     `<p><b>${escapeHtml(label)}</b>:<br>${escapeHtml(s.text).replace(/\n/g, '<br>')}</p>`,
-    `<p><a href="${escapeHtml(recordUrl)}">Open it in Airtable</a></p>`,
+    `<p><a href="${escapeHtml(queueLink(recordUrl))}">Open in Queue</a></p>`,
   ].join('\n')
   return { subject, text, html, fromName: 'AISafety.com Forms' }
 }
