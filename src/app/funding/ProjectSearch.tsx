@@ -31,6 +31,7 @@ export default function ProjectSearch({ onMatches }: ProjectSearchProps) {
   const [state, setState] = useState<State>('idle')
   const request = useRef<AbortController | null>(null)
   const opened = useRef(false)
+  const box = useRef<HTMLTextAreaElement>(null)
 
   useEffect(() => () => request.current?.abort(), [])
 
@@ -73,6 +74,9 @@ export default function ProjectSearch({ onMatches }: ProjectSearchProps) {
     setProject('')
     setState('idle')
     onMatches(null)
+    // Clearing with the keyboard would otherwise leave the cursor nowhere. Not
+    // on a touch screen, where it would bring the keyboard back up.
+    if (window.matchMedia('(pointer: fine)').matches) box.current?.focus()
   }
 
   return (
@@ -85,6 +89,7 @@ export default function ProjectSearch({ onMatches }: ProjectSearchProps) {
     >
       <TextField
         as="textarea"
+        inputRef={box}
         label="Describe your project to find funders that fit"
         placeholder="e.g. AI risk workshops in Kenya, $40k"
         maxLength={PROJECT_LIMIT}
@@ -113,10 +118,11 @@ export default function ProjectSearch({ onMatches }: ProjectSearchProps) {
             'Finding the funders that fit. This takes a few seconds.'
           ) : state === 'none' ? (
             'No funders found for this. Try saying what you’d do, where, and how much you need.'
+          ) : state !== 'found' ? (
+            'Read by Claude, an AI model, and not saved by this site.'
           ) : (
             <>
-              Read by Claude, an AI model, and not saved by this site. Similar
-              grants come from{' '}
+              Similar grants come from{' '}
               <TrackedLink
                 className="link"
                 href="https://aisafety.fund"
