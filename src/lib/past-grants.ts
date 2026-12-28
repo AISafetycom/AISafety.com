@@ -1,12 +1,12 @@
 /*
   Grants that funders on /funding have already made, from AISafety.fund's
   public data, and the search that finds the ones most like a project someone
-  describes ("Describe your project" on /funding).
+  describes to the chatbot (its find_similar_grants tool).
 
   The data is AISafety.fund's own compact file, about 8,000 rows, read once a
   day by src/lib/data/past-grants.ts. It asks its readers not to work out who
   the people shown as "Individual #123" are: those labels are dropped here, and
-  the page never names a person who got a grant.
+  the chatbot is told never to name a person who got a grant.
 
   Pure module: no DOM, no next.
 */
@@ -25,7 +25,7 @@ export interface PastGrant {
 /** Which AISafety.fund lists hold each funder's grants, by the funder's
  *  Airtable record id. A list that is still empty there is named anyway, so
  *  its grants show up once AISafety.fund adds them. A funder that isn't here
- *  can still come out as a good fit; its card just names no past grants. */
+ *  can still come out as a good fit, just with no past grants to name. */
 export const GRANT_LISTS: Readonly<Record<string, readonly string[]>> = {
   recfh9GdUXGGrH038: ['manifund-sunlight-fund'],
   recuCwbbiYA20ujf7: ['far-ai-grantmaking'],
@@ -142,7 +142,7 @@ function grantText(row: Row): string {
     : purpose
 }
 
-/** AISafety.fund's grant lists as the grants this page can use. Throws when
+/** AISafety.fund's grant lists as the grants the chatbot can use. Throws when
  *  the file no longer looks like one, so a change there is noticed. */
 export function readGrants(data: unknown): PastGrant[] {
   if (typeof data !== 'object' || data === null || Array.isArray(data)) {

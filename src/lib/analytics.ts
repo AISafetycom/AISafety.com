@@ -35,8 +35,8 @@ interface TrackPayload {
   area?: string
   /** Site-search and map-search events: the query text as typed. */
   query?: string
-  /** search_query / map_search_query: how many results the query returned.
-   *  project_search: how many funders fit. */
+  /** search_query / map_search_query only: how many results the query
+   *  returned. */
   results?: number
 }
 
@@ -624,34 +624,27 @@ export function trackMapSearchPick(
   })
 }
 
-/** /funding's "Describe your project" search: the cursor first put in its box
+/** /funding's "Describe your project" box: the cursor first put in it
  *  ('open'), a document attached or one that couldn't be ('attached',
- *  'file-error'), a search answered ('searched'), or one that ended in the
- *  day's limit or an error. */
-export type ProjectSearchStage =
-  | 'open'
-  | 'attached'
-  | 'file-error'
-  | 'searched'
-  | 'limit'
-  | 'error'
+ *  'file-error'), or the chatbot asked ('asked'). */
+export type DescribeProjectStage = 'open' | 'attached' | 'file-error' | 'asked'
 
 /**
- * Track the "Describe your project" search on /funding. `results` is how many
- * funders fit (0 = none did). `label` is the kind of file attached ('pdf',
- * 'docx', 'text'), why one couldn't be, or 'document' on a search that had one.
- * Never carries the description, the file's name, or anything in it.
+ * Track the "Describe your project" box on /funding, which opens the chatbot;
+ * what happens there is in the chatbot's own events. `label` is the kind of
+ * file attached ('pdf', 'docx', 'text'), why one couldn't be, or 'document' on
+ * a question that had one. Never carries the description, the file's name, or
+ * anything in it.
  */
-export function trackProjectSearch(
-  stage: ProjectSearchStage,
-  { results, label }: { results?: number; label?: string } = {}
+export function trackDescribeProject(
+  stage: DescribeProjectStage,
+  label?: string
 ): void {
   if (typeof window === 'undefined') return
   sendTrackEvent({
-    type: 'project_search',
+    type: 'describe_project',
     page: 'Funding',
     source: stage,
-    results,
     label,
   })
 }

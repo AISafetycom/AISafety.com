@@ -232,12 +232,11 @@ export const ALLOWED_EVENT_TYPES = new Set<string>([
   'map_search_open',
   'map_search_query',
   'map_search_pick',
-  // /funding's "Describe your project" search: `source` is 'open' (the cursor
-  // first put in the box, once per page load), 'searched' (`results` = how
-  // many funders fit, 0 when none did), 'limit' (the day's searches used up)
-  // or 'error'. Never carries the description. A click on a funder in the
-  // results is a listing_click with the source 'project-search'.
-  'project_search',
+  // /funding's "Describe your project" box: `source` is 'open' (the cursor
+  // first put in it, once per page load), 'attached' or 'file-error' (a
+  // document), or 'asked' (it opened the chatbot, whose own events follow).
+  // Never carries the description.
+  'describe_project',
   // The Field map moving to an organization because a chatbot reply showed
   // its card: `label` its title, `url` its link, `listingId` its record id.
   'map_chat_focus',
@@ -722,19 +721,18 @@ export interface MapSearchPanelData {
   picked: ListingRow[]
 }
 
-/** /funding's "Describe your project" search. */
-export interface ProjectSearchPanelData {
+/** /funding's "Describe your project" box, which opens the chatbot. */
+export interface DescribeProjectPanelData {
   /** Unique users at each step. */
   funnel: {
     opened: number
-    searched: number
+    asked: number
+    /** Then opened a listing or link from the chatbot's answer. */
     clicked: number
   }
   /** Distinct visitors who opened it vs the Funding page's distinct visitors.
    *  Null when the Funding page isn't selected. */
   openShare: VisitorShare | null
-  /** How the searches ended ('Found funders', 'No funders fit', …). */
-  outcomes: Counted[]
   /** Documents attached, by kind, and files that couldn't be. */
   documents: Counted[]
 }
@@ -1044,7 +1042,7 @@ export interface DashboardData {
   mapSearch: MapSearchPanelData
   /** The Funding tab's "Describe your project" panel. Empty on every other
    *  page. */
-  projectSearch: ProjectSearchPanelData
+  describeProject: DescribeProjectPanelData
   /** The privacy page's analytics switch, one bucket per browser by its latest
    *  toggle in range: `off` = switched analytics off and hasn't switched it
    *  back, `on` = switched it back on. Changing your mind moves a browser
@@ -1200,10 +1198,9 @@ const EMPTY: Omit<DashboardData, 'source'> = {
     noResultQueries: [],
     picked: [],
   },
-  projectSearch: {
-    funnel: { opened: 0, searched: 0, clicked: 0 },
+  describeProject: {
+    funnel: { opened: 0, asked: 0, clicked: 0 },
     openShare: null,
-    outcomes: [],
     documents: [],
   },
   optOuts: { off: 0, on: 0 },
@@ -1505,7 +1502,7 @@ type PageFields = Pick<
   | 'anyHoverShare'
   | 'areaClicks'
   | 'mapSearch'
-  | 'projectSearch'
+  | 'describeProject'
   | 'pageTrends'
   | 'org'
 >
@@ -2322,10 +2319,10 @@ function aggregatePage(
       : EMPTY.mapSearch
 
   // Like the map's search panels: one page has the box, never source-narrowed.
-  const projectSearch: ProjectSearchPanelData =
+  const describeProject: DescribeProjectPanelData =
     selectedPage === 'Funding'
-      ? projectSearchPanel(inRange, unique, anyOnPage)
-      : EMPTY.projectSearch
+      ? describeProjectPanel(inRange, unique, anyOnPage)
+      : EMPTY.describeProject
 
   // The page's tiles over time, counted like the site's (siteTrends).
   const { frame } = site.fields.trends
@@ -2404,7 +2401,7 @@ function aggregatePage(
     anyHoverShare,
     areaClicks,
     mapSearch,
-    projectSearch,
+    describeProject,
     pageTrends,
     org: org
       ? orgLookup(inRange, org, unique, site.viewVidsByPage, site.range)
@@ -4063,50 +4060,41 @@ function mapSearchPanels(
   }
 }
 
-/** The source of a click on a funder in the "Describe your project" results. */
-const PROJECT_SEARCH_SOURCE = 'project-search'
-
 /** /funding's "Describe your project" panel. The funnel always counts unique
- *  users; the outcomes follow `unique` like every table. Exported for the unit
- *  test. */
-export function projectSearchPanel(
+ *  users; the documents follow `unique` like every table. Exported for the
+ *  unit test. */
+export function describeProjectPanel(
   inRange: AnalyticsEvent[],
   unique: boolean,
   anyOnPage: (hits: AnalyticsEvent[], name: string) => VisitorShare | null
-): ProjectSearchPanelData {
-  const events = inRange.filter(e => e.type === 'project_search')
-  // Dropping a file on the box uses it without a click into it.
-  const opens = events.filter(e =>
-    ['open', 'attached', 'file-error'].includes(e.source ?? '')
-  )
-  const searches = events.filter(e =>
-    ['searched', 'limit', 'error'].includes(e.source ?? '')
-  )
+): DescribeProjectPanelData {
+  const events = inRange.filter(e => e.type === 'describe_project')
   const files = events.filter(
     e => e.source === 'attached' || e.source === 'file-error'
   )
+  // Dropping a file on the box uses it without a click into it.
+  const opens = [...files, ...events.filter(e => e.source === 'open')]
+  // When each visitor first asked, to tell what they opened afterwards.
+  const askedAt = new Map<string, string>()
+  for (const e of events) {
+    if (e.source !== 'asked' || !e.vid) continue
+    const first = askedAt.get(e.vid)
+    if (!first || e.ts < first) askedAt.set(e.vid, e.ts)
+  }
   const clicks = inRange.filter(
-    e => e.type === 'listing_click' && e.source === PROJECT_SEARCH_SOURCE
+    e =>
+      e.type === 'chatbot_click' &&
+      chatbotPage(e) === '/funding' &&
+      e.vid !== undefined &&
+      e.ts >= (askedAt.get(e.vid) ?? '\uffff')
   )
   return {
     funnel: {
       opened: uniqueUsers(opens),
-      searched: uniqueUsers(searches),
+      asked: askedAt.size,
       clicked: uniqueUsers(clicks),
     },
     openShare: anyOnPage(opens, 'Describe your project'),
-    outcomes: tallyBy(
-      searches,
-      e =>
-        e.source === 'limit'
-          ? 'Daily limit reached'
-          : e.source === 'error'
-            ? 'Didn’t work'
-            : e.results
-              ? 'Found funders'
-              : 'No funders fit',
-      unique
-    ),
     documents: tallyBy(
       files,
       e =>

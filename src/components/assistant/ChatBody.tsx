@@ -37,6 +37,7 @@ import {
   documentErrorMessage,
   extractDocument,
 } from '@/lib/assistant/extract-document'
+import type { ChatbotQuestion } from '@/lib/ask-chatbot'
 import AttachmentChip from '@/components/AttachmentChip'
 import Composer from './Composer'
 import MessageContent from './MessageContent'
@@ -226,10 +227,30 @@ export interface UIMessage {
  *  none: a document cut to a few lines helps nobody. */
 const MIN_DOCUMENT_ROOM = 2000
 
+const CONVERSATION_FULL =
+  'This conversation has reached its limit for attached documents. Clear the chat to attach more.'
+
+/** The document, cut to what a conversation already holding `used` characters
+ *  of documents still has room for; null when that's as good as none. */
+function fitDocument(document: Attachment, used: number): Attachment | null {
+  const room = MAX_CONVERSATION_ATTACHMENT_CHARS - used
+  if (room < MIN_DOCUMENT_ROOM) return null
+  return document.text.length > room
+    ? {
+        ...document,
+        text: fitToBudget(document.text, room).text,
+        truncated: true,
+      }
+    : document
+}
+
 export interface ChatBodyHandle {
   clear: () => void
   /** Focus the composer input so the user can start typing immediately. */
   focusInput: () => void
+  /** Send a question asked somewhere else on the page, once any reply still
+   *  coming has finished. */
+  ask: (question: ChatbotQuestion) => void
 }
 
 /** How one reply's request went, from the browser's point of view. See the
@@ -610,6 +631,8 @@ const ChatBody = forwardRef<ChatBodyHandle, Props>(function ChatBody(
   // failed.
   const [readingFile, setReadingFile] = useState(false)
   const [attachError, setAttachError] = useState<string | null>(null)
+  // Questions from elsewhere on the page that haven't gone out yet.
+  const [asked, setAsked] = useState<ChatbotQuestion[]>([])
   const abortRef = useRef<AbortController | null>(null)
   const bodyRef = useRef<HTMLDivElement>(null)
   const composerRef = useRef<HTMLTextAreaElement>(null)
@@ -716,6 +739,7 @@ const ChatBody = forwardRef<ChatBodyHandle, Props>(function ChatBody(
     setDraftDictated(false)
     setPendingAttachments([])
     setAttachError(null)
+    setAsked([])
     abortRef.current?.abort()
     abortRef.current = null
     setIsWaiting(false)
@@ -726,6 +750,7 @@ const ChatBody = forwardRef<ChatBodyHandle, Props>(function ChatBody(
     () => ({
       clear: handleClear,
       focusInput: () => composerRef.current?.focus(),
+      ask: question => setAsked(prev => [...prev, question]),
     }),
     [handleClear]
   )
@@ -747,13 +772,18 @@ const ChatBody = forwardRef<ChatBodyHandle, Props>(function ChatBody(
     async (
       text: string,
       historyOverride?: UIMessage[],
-      isAutoRetry = false
+      isAutoRetry = false,
+      // A question from elsewhere on the page brings its own documents, and
+      // leaves what's in the message box alone.
+      askedDocuments?: Attachment[]
     ) => {
       const trimmed = text.trim()
       // A fresh message takes the documents waiting in the composer; a
       // re-send already has its own in the history it was handed. A message
       // may be documents alone, with nothing typed.
-      const documents = historyOverride ? [] : pendingAttachments
+      const documents = historyOverride
+        ? []
+        : (askedDocuments ?? pendingAttachments)
       const hasDocuments = historyOverride
         ? Boolean(
             historyOverride[historyOverride.length - 1]?.attachments?.length
@@ -761,7 +791,8 @@ const ChatBody = forwardRef<ChatBodyHandle, Props>(function ChatBody(
         : documents.length > 0
       if ((!trimmed && !hasDocuments) || isWaiting) return
       // A fresh user message (not a retry/regenerate) — funnel "sent a message".
-      const dictated = !historyOverride && draftDictated && Boolean(trimmed)
+      const dictated =
+        !historyOverride && !askedDocuments && draftDictated && Boolean(trimmed)
       if (!historyOverride)
         onUserSendRef.current?.({ dictated, documents: documents.length })
 
@@ -792,9 +823,9 @@ const ChatBody = forwardRef<ChatBodyHandle, Props>(function ChatBody(
         isStreaming: true,
       }
       setMessages([...baseHistory, asstMsg])
-      setInput('')
-      if (!historyOverride) setDraftDictated(false)
-      if (!historyOverride) {
+      if (!askedDocuments) setInput('')
+      if (!historyOverride && !askedDocuments) {
+        setDraftDictated(false)
         setPendingAttachments([])
         setAttachError(null)
       }
@@ -1108,6 +1139,30 @@ const ChatBody = forwardRef<ChatBodyHandle, Props>(function ChatBody(
     ]
   )
 
+  // Send a question asked elsewhere on the page, after any reply still coming.
+  useEffect(() => {
+    if (asked.length === 0 || isWaiting) return
+    const [question, ...rest] = asked
+    setAsked(rest)
+    const documents: Attachment[] = []
+    for (const d of question.documents) {
+      const fitted = fitDocument(
+        d,
+        attachmentChars(messages) +
+          attachmentChars([{ attachments: documents }])
+      )
+      if (!fitted) {
+        setAttachError(CONVERSATION_FULL)
+        onAttachRef.current?.('error', 'conversation-full')
+        // The words aren't lost: they wait in the message box.
+        if (question.text) setInput(question.text)
+        return
+      }
+      documents.push(fitted)
+    }
+    void send(question.text, undefined, false, documents)
+  }, [asked, isWaiting, messages, send])
+
   // Read each picked file into text, here in the browser, and line it up to
   // go with the next message. A file that can't be read is explained under
   // the message box; the ones that can still attach.
@@ -1124,28 +1179,17 @@ const ChatBody = forwardRef<ChatBodyHandle, Props>(function ChatBody(
       }
       setReadingFile(true)
       try {
-        let document = await extractDocument(file)
-        // What the conversation's document allowance still has room for,
-        // counting the documents already sent and the ones waiting.
-        const room =
-          MAX_CONVERSATION_ATTACHMENT_CHARS -
-          attachmentChars(messagesRef.current) -
-          attachmentChars([{ attachments: pendingAttachmentsRef.current }])
-        if (room < MIN_DOCUMENT_ROOM) {
-          setAttachError(
-            'This conversation has reached its limit for attached documents. Clear the chat to attach more.'
-          )
+        // Counting the documents already sent and the ones waiting.
+        const attached = fitDocument(
+          await extractDocument(file),
+          attachmentChars(messagesRef.current) +
+            attachmentChars([{ attachments: pendingAttachmentsRef.current }])
+        )
+        if (!attached) {
+          setAttachError(CONVERSATION_FULL)
           onAttachRef.current?.('error', 'conversation-full')
           break
         }
-        if (document.text.length > room) {
-          document = {
-            ...document,
-            text: fitToBudget(document.text, room).text,
-            truncated: true,
-          }
-        }
-        const attached = document
         // Updated here as well as by the effect, so the next file in this
         // same batch sees this one.
         pendingAttachmentsRef.current = [

@@ -29,9 +29,8 @@ import {
 import { COUNTRIES, COUNTRY_ALIASES } from '@/lib/countries'
 import { filterItems, optionCounts } from '@/lib/filter-counts'
 import { gridListings, placementsById } from '@/lib/placements'
-import type { ProjectMatch } from '@/lib/project-match'
 import { funderCardProps } from './card'
-import ProjectSearch from './ProjectSearch'
+import DescribeProject from './DescribeProject'
 
 interface FundingClientProps {
   funders: Funder[]
@@ -47,26 +46,10 @@ export default function FundingClient({ funders }: FundingClientProps) {
   const [countryFilters, setCountryFilters] = useState<string[]>([])
   const [focusFilters, setFocusFilters] = useState<string[]>([])
   const [grantRange, setGrantRange] = useState<[number, number]>([0, GRANT_TOP])
-  // What "Describe your project" found, best fit first; null without a search.
-  const [matches, setMatches] = useState<ProjectMatch[] | null>(null)
 
   // Each funder's slot in the full (unfiltered) page order, so a click is
   // tagged with the rank Bryce set — not its position within an active filter.
   const placements = useMemo(() => placementsById(funders), [funders])
-
-  // The funders the filters work on: all of them, or the ones that fit the
-  // project, in order of fit.
-  const pool = useMemo(
-    () =>
-      matches
-        ? matches.flatMap(m => funders.find(f => f.id === m.funderId) ?? [])
-        : funders,
-    [matches, funders]
-  )
-  const similarGrants = useMemo(
-    () => new Map(matches?.map(m => [m.funderId, m.similarGrants])),
-    [matches]
-  )
 
   // Grant size is a range rather than a list of options, so it narrows every
   // list and count as an always-on condition instead of one of the groups.
@@ -103,34 +86,34 @@ export default function FundingClient({ funders }: FundingClientProps) {
   )
 
   const filteredFunders = useMemo(
-    () => filterItems(pool, grantFilter, groups),
-    [pool, grantFilter, groups]
+    () => filterItems(funders, grantFilter, groups),
+    [funders, grantFilter, groups]
   )
 
   const filterCounts = useMemo(
     () => ({
       status: optionCounts(
-        filterItems(pool, grantFilter, groups, 'status'),
+        filterItems(funders, grantFilter, groups, 'status'),
         statusOptions,
         groups.status.matches
       ),
       who: optionCounts(
-        filterItems(pool, grantFilter, groups, 'who'),
+        filterItems(funders, grantFilter, groups, 'who'),
         whoOptions,
         groups.who.matches
       ),
       country: optionCounts(
-        filterItems(pool, grantFilter, groups, 'country'),
+        filterItems(funders, grantFilter, groups, 'country'),
         COUNTRIES,
         groups.country.matches
       ),
       focus: optionCounts(
-        filterItems(pool, grantFilter, groups, 'focus'),
+        filterItems(funders, grantFilter, groups, 'focus'),
         focusOptions,
         groups.focus.matches
       ),
     }),
-    [pool, grantFilter, groups]
+    [funders, grantFilter, groups]
   )
 
   // The bars above the slider show every funder, whatever else is ticked.
@@ -164,10 +147,9 @@ export default function FundingClient({ funders }: FundingClientProps) {
 
   const count = filteredFunders.length
 
-  // Featured funders show in the grid only once a filter or a project search
-  // is on; without one, the featured row above already has them.
+  // Featured funders show in the grid only once a filter is on; unfiltered,
+  // the featured row above already has them.
   const filtering =
-    matches !== null ||
     statusFilters.length > 0 ||
     whoFilters.length > 0 ||
     countryFilters.length > 0 ||
@@ -177,17 +159,9 @@ export default function FundingClient({ funders }: FundingClientProps) {
 
   return (
     <>
-      <ProjectSearch onMatches={setMatches} />
+      <DescribeProject />
 
-      <FilterBar
-        count={count}
-        noun="funder"
-        label={
-          matches
-            ? `${count} funder${count === 1 ? '' : 's'}${count > 1 ? ', best fit first' : ''}`
-            : undefined
-        }
-      >
+      <FilterBar count={count} noun="funder">
         <FilterDropdown
           trackingPage="Funding"
           title="Application status"
@@ -248,11 +222,11 @@ export default function FundingClient({ funders }: FundingClientProps) {
           {gridFunders.map(funder => (
             <ListingCard
               key={funder.id}
-              {...funderCardProps(funder, similarGrants.get(funder.id))}
+              {...funderCardProps(funder)}
               trackingPage="Funding"
               listingId={funder.id}
               placement={placements.get(funder.id)}
-              trackingSource={matches ? 'project-search' : 'cards'}
+              trackingSource="cards"
             />
           ))}
           {filteredFunders.length === 0 && (

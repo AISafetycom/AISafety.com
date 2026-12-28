@@ -11,6 +11,9 @@ import {
 } from './program-history'
 import { datedRoundsByProgram } from './dated-rounds'
 import { distanceNote } from './distance-note'
+import { similarGrants } from './similar-grants'
+import { getGrantFinder } from '@/lib/data/past-grants'
+import type { FindGrants } from '@/lib/past-grants'
 
 export const TOOL_DEFINITIONS: Anthropic.Tool[] = [
   {
@@ -203,6 +206,25 @@ Each round carries name, startDate (plus startDateApprox where the organizer onl
       required: [],
     },
   },
+  {
+    name: 'find_similar_grants',
+    description: `Grants that the funders on the site have ALREADY made for work that may be like the user's project, a few per funder. Call it whenever someone describes a project they want funded, typed or in an attached document, in the SAME step as your search_listings call for funders.
+
+Pass \`project\` in one or two sentences of your own: the kind of activity (research, a course, a workshop, a stipend), the topic, and where, when it matters. Leave out the amount, names, and anything personal.
+
+Each funder comes with its id, its status line, and \`grants\`: what each was for, the amount, and the year, straight from public records. They are matched on shared words only, so many are NOT really similar: judge each one, and use only those for the same kind of activity or the same topic. A funder missing here may still fit; it just has no matching grants on file. This tool says nothing about who can apply, countries, or grant sizes: take those from search_listings.`,
+    input_schema: {
+      type: 'object',
+      properties: {
+        project: {
+          type: 'string',
+          description:
+            'The project in a sentence or two, e.g. "Six months of independent interpretability research on deception in language models".',
+        },
+      },
+      required: ['project'],
+    },
+  },
 ]
 
 interface SearchInput {
@@ -225,6 +247,10 @@ interface ReadListingPageInput {
 interface ProgramHistoryInput {
   id?: string
   query?: string
+}
+
+interface SimilarGrantsInput {
+  project?: string
 }
 
 /** Pre-computed application-window status for an event or training program,
@@ -620,6 +646,44 @@ async function executeProgramHistory(
   }
 }
 
+async function executeSimilarGrants(
+  input: SimilarGrantsInput,
+  catalog: Catalog
+): Promise<ToolExecutionResult> {
+  const project = typeof input.project === 'string' ? input.project.trim() : ''
+  if (!project) {
+    return { ok: false, content: 'Error: project is required', listings: [] }
+  }
+  let find: FindGrants
+  try {
+    find = await getGrantFinder()
+  } catch (err) {
+    console.warn(
+      `[assistant] no past grants from AISafety.fund: ${err instanceof Error ? err.message : String(err)}`
+    )
+    return {
+      ok: false,
+      content:
+        'Past grants cannot be read right now. Recommend funders from their listings alone, and say nothing about past grants.',
+      listings: [],
+    }
+  }
+  const funders = similarGrants(project, catalog.listings, find)
+  return {
+    ok: true,
+    content: JSON.stringify({
+      funders: funders.map(({ listing, grants }) => ({
+        id: listing.id,
+        name: listing.name,
+        applications: listing.meta.applications,
+        grants,
+      })),
+    }),
+    listings: funders.map(f => f.listing),
+    summary: `${funders.length} funder${funders.length === 1 ? '' : 's'}`,
+  }
+}
+
 export async function executeTool(
   name: string,
   input: unknown,
@@ -635,6 +699,8 @@ export async function executeTool(
       return executeReadListingPage(safeInput as ReadListingPageInput, catalog)
     case 'get_program_history':
       return executeProgramHistory(safeInput as ProgramHistoryInput, catalog)
+    case 'find_similar_grants':
+      return executeSimilarGrants(safeInput as SimilarGrantsInput, catalog)
     default:
       return {
         ok: false,

@@ -6,6 +6,7 @@ import { chipsFor, greetingFor } from '@/lib/assistant/pages'
 import { getPageContext } from '@/lib/assistant/page-context'
 import { suggestFormUrl } from '@/lib/assistant/constants'
 import { trackEvent, trackedPath, isTrackingOptedOut } from '@/lib/analytics'
+import { ASK_CHATBOT_EVENT, type ChatbotQuestion } from '@/lib/ask-chatbot'
 import { openFeedbackForm } from '@/lib/feedback-form'
 import type { CitationRef } from '@/lib/assistant/types'
 import { loadUnseenReply, storeUnseenReply } from '@/lib/assistant/unseen-reply'
@@ -176,7 +177,7 @@ export default function Assistant() {
   }, [])
 
   const handleOpen = useCallback(
-    (trigger: 'pill' | 'chip' | 'keyboard') => {
+    (trigger: 'pill' | 'chip' | 'keyboard' | 'page') => {
       setIsOpen(true)
       void fireLog({ kind: 'open', trigger, currentPage })
       // First-party funnel: unique users who open the chatbot. The page and
@@ -242,6 +243,16 @@ export default function Assistant() {
     } else {
       handleOpen('pill')
     }
+  }, [isOpen, handleOpen])
+
+  // A question asked in a box on the page (ask-chatbot.ts): open, and send it.
+  useEffect(() => {
+    const onAsk = (e: Event) => {
+      if (!isOpen) handleOpen('page')
+      chatRef.current?.ask((e as CustomEvent<ChatbotQuestion>).detail)
+    }
+    window.addEventListener(ASK_CHATBOT_EVENT, onAsk)
+    return () => window.removeEventListener(ASK_CHATBOT_EVENT, onAsk)
   }, [isOpen, handleOpen])
 
   const handleClose = useCallback(() => {

@@ -7,7 +7,7 @@ import {
 } from '@/lib/past-grants'
 
 // AISafety.fund's compact grant file (about 3 MB), the one its own site loads.
-// Its data is CC BY-NC-SA 4.0; the search's part of /privacy credits it.
+// Its data is CC BY-NC-SA 4.0; the chatbot's part of /privacy credits it.
 const GRANTS_URL = 'https://aisafety.fund/data/grantLists.slim.json'
 
 async function fetchGrants(): Promise<{ readAt: string; grants: PastGrant[] }> {

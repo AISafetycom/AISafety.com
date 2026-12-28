@@ -96,12 +96,13 @@ export default function PrivacyPage() {
             country, estimated from your IP address, which we don&apos;t keep).
             Conversations may be reviewed by the AISafety.com team and trusted
             partners, and we use Claude to summarize the common topics people
-            ask about. You&apos;ll see a notice about this in the chat window
-            before you type anything. Please don&apos;t share sensitive personal
+            ask about. You&apos;ll see a notice about this before you type
+            anything, in the chat window or, on the Funding page, under the box
+            that opens it. Please don&apos;t share sensitive personal
             information in the chat, and if you&apos;d like a conversation
             deleted, contact us using the form below.
           </p>
-          <p className="color-teal-grey-300 padding-bottom-40px">
+          <p className="color-teal-grey-300 padding-bottom-24px">
             If you attach a document, your browser reads it and sends only its
             text, which goes to Anthropic along with your message. The file
             itself never leaves your computer, and the saved conversation keeps
@@ -110,17 +111,8 @@ export default function PrivacyPage() {
             audio goes to the company that makes your browser (Google, Apple, or
             Microsoft) and never to us.
           </p>
-
-          <h3 className="padding-bottom-16px">Describe your project</h3>
           <p className="color-teal-grey-300 padding-bottom-40px">
-            The search on the Funding page that finds funders for your project
-            is powered by Claude too. What you type is sent to Anthropic to find
-            the funders that fit, and Anthropic doesn&apos;t train its models on
-            it. If you add a document, your browser reads it and sends only its
-            text; the file itself never leaves your computer. We don&apos;t save
-            any of it – our analytics only counts searches, how many funders
-            they found, and what kind of file was added. The similar grants it
-            shows come from{' '}
+            The past grants it mentions come from{' '}
             <a
               href={withUtm('https://aisafety.fund', 'Privacy')}
               target="_blank"
@@ -161,9 +153,9 @@ export default function PrivacyPage() {
           <p className="color-teal-grey-300 padding-bottom-40px">
             The site runs on Vercel (hosting), Matomo Cloud (analytics),
             Airtable (our listings database, forms, and chatbot logs), Anthropic
-            (Claude, the AI model behind the chatbot and the funding search),
-            ipapi.co (the approximate-location lookup for chatbot
-            conversations), ActiveCampaign (the newsletters), and Substack (the
+            (Claude, the AI model behind the chatbot), ipapi.co (the
+            approximate-location lookup for chatbot conversations),
+            ActiveCampaign (the newsletters), and Substack (the
             newsletters&apos; issues from before they moved).
           </p>
 

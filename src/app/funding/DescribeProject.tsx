@@ -1,10 +1,11 @@
 'use client'
 
-import { useEffect, useRef, useState, type DragEvent } from 'react'
+import { useRef, useState, type DragEvent } from 'react'
 import AttachmentChip from '@/components/AttachmentChip'
 import Button from '@/components/Button'
 import TextField from '@/components/TextField'
-import { trackProjectSearch } from '@/lib/analytics'
+import { trackDescribeProject } from '@/lib/analytics'
+import { QUESTION_LIMIT, askChatbot, chatbotQuestion } from '@/lib/ask-chatbot'
 import {
   ACCEPTED_FILE_TYPES,
   documentKind,
@@ -15,36 +16,16 @@ import {
   documentErrorMessage,
   extractDocument,
 } from '@/lib/assistant/extract-document'
-import {
-  PROJECT_LIMIT,
-  type ProjectMatch,
-  type ProjectMatchResponse,
-} from '@/lib/project-match'
 
-interface ProjectSearchProps {
-  /** The funders that fit, best first; null when the search is cleared. */
-  onMatches: (matches: ProjectMatch[] | null) => void
-}
-
-type State = 'idle' | 'searching' | 'found' | 'none' | 'failed' | 'limit'
-
-const ERRORS: Partial<Record<State, string>> = {
-  failed: 'The search didn’t work. Try again in a moment.',
-  limit: 'That’s the most searches for one day. Try again tomorrow.',
-}
-
-/* "Describe your project": puts the funders that fit what someone types first,
-   with similar grants each has made. They can also drop or attach a document,
-   such as a proposal; the browser reads its text and the file stays with them.
-   What they give goes to Claude through /api/project-match and isn't kept. */
-export default function ProjectSearch({ onMatches }: ProjectSearchProps) {
+/* "Describe your project": opens the chatbot with what someone types, a
+   document they drop or attach (such as a proposal), or both. Like the
+   chatbot's own message box, it empties once that is sent. */
+export default function DescribeProject() {
   const [project, setProject] = useState('')
   const [document, setDocument] = useState<Attachment>()
   const [reading, setReading] = useState(false)
   const [fileError, setFileError] = useState('')
   const [dropping, setDropping] = useState(false)
-  const [state, setState] = useState<State>('idle')
-  const request = useRef<AbortController | null>(null)
   const opened = useRef(false)
   const box = useRef<HTMLTextAreaElement>(null)
   const picker = useRef<HTMLInputElement>(null)
@@ -52,83 +33,39 @@ export default function ProjectSearch({ onMatches }: ProjectSearchProps) {
   // count tells when a file has really left it.
   const dragDepth = useRef(0)
 
-  useEffect(() => () => request.current?.abort(), [])
+  const canAsk = !reading && Boolean(project.trim() || document)
 
-  const canSearch = !reading && Boolean(project.trim() || document)
-
-  const search = async () => {
-    if (!canSearch || state === 'searching') return
+  const ask = () => {
+    if (!canAsk) return
     setFileError('')
-    const controller = new AbortController()
-    request.current = controller
-    setState('searching')
-    try {
-      const response = await fetch('/api/project-match', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ project, document }),
-        signal: controller.signal,
-      })
-      if (response.status === 429) {
-        onMatches(null)
-        setState('limit')
-        trackProjectSearch('limit')
-        return
-      }
-      if (!response.ok) throw new Error(`HTTP ${response.status}`)
-      const { matches } = (await response.json()) as ProjectMatchResponse
-      onMatches(matches.length > 0 ? matches : null)
-      setState(matches.length > 0 ? 'found' : 'none')
-      trackProjectSearch('searched', {
-        results: matches.length,
-        label: document && 'document',
-      })
-    } catch (err) {
-      // Cleared or left while it was on its way.
-      if (controller.signal.aborted) return
-      console.error('[project-search]', err)
-      // What an earlier search found isn't for this description.
-      onMatches(null)
-      setState('failed')
-      trackProjectSearch('error')
-    }
-  }
-
-  /** What's typed and attached now. With nothing left of either, the full list
-   *  comes back. */
-  const change = (text: string, attached: Attachment | undefined) => {
-    setProject(text)
-    setDocument(attached)
-    setFileError('')
-    if (text || attached) return
-    request.current?.abort()
-    setState('idle')
-    onMatches(null)
+    askChatbot(chatbotQuestion(project, document))
+    trackDescribeProject('asked', document && 'document')
+    setProject('')
+    setDocument(undefined)
   }
 
   const attach = async (files: File[]) => {
     if (reading || files.length === 0) return
     if (files.length > 1) {
       setFileError('Only one document can be added.')
-      trackProjectSearch('file-error', { label: 'too-many' })
+      trackDescribeProject('file-error', 'too-many')
       return
     }
     setReading(true)
     setFileError('')
     try {
       setDocument(await extractDocument(files[0]))
-      // An earlier search that found nothing wasn't about this document.
-      setState(s => (s === 'found' || s === 'searching' ? s : 'idle'))
-      trackProjectSearch('attached', {
-        label: documentKind(files[0].name, files[0].type) ?? undefined,
-      })
+      trackDescribeProject(
+        'attached',
+        documentKind(files[0].name, files[0].type) ?? undefined
+      )
     } catch (err) {
       const code = err instanceof DocumentError ? err.code : 'unreadable'
       if (!(err instanceof DocumentError)) {
-        console.warn('[project-search] could not read a file', err)
+        console.warn('[describe-project] could not read a file', err)
       }
       setFileError(documentErrorMessage(code))
-      trackProjectSearch('file-error', { label: code })
+      trackDescribeProject('file-error', code)
     } finally {
       setReading(false)
     }
@@ -169,7 +106,7 @@ export default function ProjectSearch({ onMatches }: ProjectSearchProps) {
       })}
       onSubmit={e => {
         e.preventDefault()
-        void search()
+        ask()
       }}
     >
       <TextField
@@ -178,38 +115,38 @@ export default function ProjectSearch({ onMatches }: ProjectSearchProps) {
         inputRef={box}
         label="Describe your project to find funders that fit"
         placeholder="e.g. interpretability project, $40k"
-        maxLength={PROJECT_LIMIT}
+        maxLength={QUESTION_LIMIT}
         value={project}
-        onChange={e => change(e.target.value, document)}
+        onChange={e => {
+          setProject(e.target.value)
+          setFileError('')
+        }}
         onFocus={() => {
           if (opened.current) return
           opened.current = true
-          trackProjectSearch('open')
+          trackDescribeProject('open')
         }}
         onKeyDown={e => {
-          // Enter searches, Shift+Enter starts a new line, as in the chatbot.
+          // Enter sends, Shift+Enter starts a new line, as in the chatbot.
           // Not while an input method is still composing a word.
           if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing)
             return
           e.preventDefault()
-          void search()
+          ask()
         }}
-        error={fileError || ERRORS[state]}
+        error={fileError}
         helper={
           dropping
             ? 'Drop a PDF, a Word document, or a text file.'
-            : state === 'searching'
-              ? 'Finding the funders that fit. This takes a few seconds.'
-              : state === 'none'
-                ? 'No funders found for this. Try saying what you’d do, where, and how much you need.'
-                : document?.truncated
-                  ? 'That document is long, so only its first part is read.'
-                  : 'Read by Claude, an AI model, and not saved by this site.'
+            : document?.truncated
+              ? 'That document is long, so only its first part is read.'
+              : 'Opens the chatbot. The conversation may be reviewed by the AISafety.com team and trusted partners.'
         }
         clear={{
           label: 'Clear',
           onClick: () => {
-            change('', document)
+            setProject('')
+            setFileError('')
             focusBox()
           },
         }}
@@ -241,9 +178,8 @@ export default function ProjectSearch({ onMatches }: ProjectSearchProps) {
               size="fill"
               icon="/images/icons/arrow-right-large.svg"
               iconPosition="only"
-              aria-label="Find funders"
-              loading={state === 'searching'}
-              disabled={!canSearch}
+              aria-label="Ask the chatbot"
+              disabled={!canAsk}
             />
           </>
         }
@@ -253,17 +189,13 @@ export default function ProjectSearch({ onMatches }: ProjectSearchProps) {
           <AttachmentChip
             name={document.name}
             onRemove={() => {
-              change(project, undefined)
+              setDocument(undefined)
+              setFileError('')
               focusBox()
             }}
           />
         </ul>
       )}
-      {/* The list changes further down the page, so say so out loud. */}
-      <p className="visually-hidden" role="status">
-        {state === 'found' && 'The list now shows the funders that fit.'}
-        {state === 'none' && 'No funders found.'}
-      </p>
     </form>
   )
 }

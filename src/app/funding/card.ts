@@ -17,12 +17,8 @@ export const STATUS_ICONS: Record<string, string> = {
 
 // The metadata lines on a funder's card: application status, who can apply,
 // countries, focus and grant size, each left out when the funder has no value
-// for it. Shared by the grid cards and the featured cards. In the results of
-// "Describe your project" the grants it has made for similar work follow.
-export function funderMeta(
-  funder: Funder,
-  similarGrants: string[] = []
-): ListingCardMeta[] {
+// for it. Shared by the grid cards and the featured cards.
+export function funderMeta(funder: Funder): ListingCardMeta[] {
   const status = applicationLabel(funder.applicationStatus, funder.deadline)
   const who = whoCanApplyLabel(funder.whoCanApply)
   const countries = countriesLabel(funder)
@@ -50,26 +46,18 @@ export function funderMeta(
     ...(grant
       ? [{ icon: '/images/icons/grant-size.svg', label: null, value: grant }]
       : []),
-    ...similarGrants.map(value => ({
-      icon: '/images/icons/clock-arrow-back.svg',
-      label: null,
-      value,
-    })),
   ]
 }
 
 // The ListingCard props for one funder, exactly as the /funding grid renders
 // it. Plain TS (no JSX) so the page's client component and the admin Queue's
 // "how it will look on the site" preview build the same card.
-export function funderCardProps(
-  funder: Funder,
-  similarGrants?: string[]
-): CardProps {
+export function funderCardProps(funder: Funder): CardProps {
   return {
     href: funder.url !== '#' ? funder.url : undefined,
     name: funder.name,
     description: funder.description,
     logo: funder.logo,
-    meta: funderMeta(funder, similarGrants),
+    meta: funderMeta(funder),
   }
 }
