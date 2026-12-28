@@ -45,6 +45,7 @@ import styles from './TextField.module.css'
      (not in Figma)           → tags            picked values, before the text
      (not in Figma)           → actions         buttons at the end of a text
                                                 area that starts one line tall
+     (not in Figma)           → dropping        a file is held over a text area
      Label                    → label, or an aria-label for a box without one,
                                 or aria-labelledby when it's elsewhere
      Helper text              → helper
@@ -133,6 +134,8 @@ type TextAreaField = FieldProps & {
   actions?: ReactNode
   /** With `actions`: a × before them. */
   clear?: FieldClear
+  /** A file is being held over it, to drop there: shows the focus ring. */
+  dropping?: boolean
   /** The most characters it takes, counted under the box ("16 / 2000"). */
   characterLimit?: number
 } & Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'className'>
@@ -160,6 +163,7 @@ const OWN_PROPS = [
   'clear',
   'tags',
   'actions',
+  'dropping',
   'inputRef',
   'helper',
   'characterLimit',
@@ -205,7 +209,8 @@ export default function TextField(props: TextFieldProps) {
     ...boxAria(id, props, props['aria-describedby'], limit !== undefined),
   }
   const type = typeClass(size)
-  const boxClasses = boxClass({ variant, size, error, success })
+  const dropping = props.as === 'textarea' && props.dropping
+  const boxClasses = boxClass({ variant, size, error, success, dropping })
 
   let box: ReactNode
   if (props.as === 'textarea') {

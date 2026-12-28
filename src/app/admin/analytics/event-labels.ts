@@ -74,9 +74,13 @@ export function labelFor(e: {
       ? 'Opened “Describe your project”'
       : e.source === 'limit'
         ? 'Hit the daily limit on “Describe your project”'
-        : e.source === 'error'
-          ? '“Describe your project” didn’t work'
-          : `Described a project (${e.results ?? 0} funders fit)`
+        : e.source === 'attached'
+          ? 'Attached a document to “Describe your project”'
+          : e.source === 'file-error'
+            ? 'Couldn’t attach a file to “Describe your project”'
+            : e.source === 'error'
+              ? '“Describe your project” didn’t work'
+              : `Described a project (${e.results ?? 0} funders fit)`
   if (e.type === 'filter_apply') {
     // Renamed filters log their original names; show the current wording.
     const page = e.page ?? ''

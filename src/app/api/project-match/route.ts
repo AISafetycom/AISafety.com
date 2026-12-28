@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { cleanAttachments, type Attachment } from '@/lib/assistant/attachments'
 import {
   checkProjectMatchRateLimit,
   getClientIp,
@@ -9,9 +10,9 @@ import type { FindGrants } from '@/lib/past-grants'
 import { PROJECT_LIMIT, type ProjectMatchResponse } from '@/lib/project-match'
 import { askProjectMatch } from '@/lib/project-match-claude'
 
-// "Describe your project" on /funding: takes the description, answers with the
-// funders that fit it. The description goes to Anthropic and nowhere else: it
-// is never stored, logged, or put in an analytics event (the page says so, and
+// "Describe your project" on /funding: takes the description, the text of an
+// attached document, or both, and answers with the funders that fit. It goes to
+// Anthropic and nowhere else: it is never stored, logged, or put in an analytics event (the page says so, and
 // so does /privacy).
 
 export const runtime = 'nodejs'
@@ -32,16 +33,23 @@ async function grantFinderOrNone(): Promise<FindGrants> {
 }
 
 export async function POST(req: NextRequest) {
-  let project: unknown
+  let body: { project?: unknown; document?: unknown } | null
   try {
-    project = ((await req.json()) as { project?: unknown } | null)?.project
+    body = await req.json()
   } catch {
     return NextResponse.json({ error: 'invalid JSON' }, { status: 400 })
   }
+  const project = body?.project
+  let document: Attachment | undefined
+  try {
+    document = cleanAttachments([body?.document])[0]
+  } catch {
+    return NextResponse.json({ error: 'document too long' }, { status: 400 })
+  }
   if (
     typeof project !== 'string' ||
-    !project.trim() ||
-    project.length > PROJECT_LIMIT
+    project.length > PROJECT_LIMIT ||
+    !(project.trim() || document)
   ) {
     return NextResponse.json({ error: 'invalid project' }, { status: 400 })
   }
@@ -64,6 +72,7 @@ export async function POST(req: NextRequest) {
     ])
     const matches = await askProjectMatch(
       project.trim(),
+      document,
       funders,
       find,
       req.signal

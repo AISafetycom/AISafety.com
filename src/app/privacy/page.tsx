@@ -116,9 +116,11 @@ export default function PrivacyPage() {
             The search on the Funding page that finds funders for your project
             is powered by Claude too. What you type is sent to Anthropic to find
             the funders that fit, and Anthropic doesn&apos;t train its models on
-            it. We don&apos;t save it – our analytics only counts that a search
-            was made and how many funders it found. The similar grants it shows
-            come from{' '}
+            it. If you add a document, your browser reads it and sends only its
+            text; the file itself never leaves your computer. We don&apos;t save
+            any of it – our analytics only counts searches, how many funders
+            they found, and what kind of file was added. The similar grants it
+            shows come from{' '}
             <a
               href={withUtm('https://aisafety.fund', 'Privacy')}
               target="_blank"

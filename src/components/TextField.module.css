@@ -51,7 +51,8 @@
 /* States. Error and success come last, so their ring stays while the box is
    hovered or being fixed. */
 .box:focus,
-.box:has(.input:focus) {
+.box:has(.input:focus),
+.dropping {
   background-color: var(--teal-900);
   outline: 2px solid color-mix(in srgb, var(--teal-400) 60%, transparent);
 }

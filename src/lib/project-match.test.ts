@@ -48,10 +48,18 @@ describe('the question', () => {
   })
 
   it('gives the past grants with the number of their funder', () => {
-    const text = matchQuestion('Evals of agents', funders, offered)
+    const text = matchQuestion('Evals of agents', undefined, funders, offered)
     expect(text).toContain('1. Funder 1: A workshop\n2. Funder 2: Evals')
     expect(text).toContain('<project>\nEvals of agents\n</project>')
-    expect(matchQuestion('x', funders, [])).toContain('(none)')
+    expect(matchQuestion('x', undefined, funders, [])).toContain('(none)')
+  })
+
+  it('carries an attached document, with or without words beside it', () => {
+    const document = { name: 'plan.pdf', text: 'We will run a course.' }
+    const text = matchQuestion('', document, funders, offered)
+    expect(text).toContain('(described in the document)')
+    expect(text).toContain('<attached_document name="plan.pdf">')
+    expect(text).toContain('We will run a course.')
   })
 })
 

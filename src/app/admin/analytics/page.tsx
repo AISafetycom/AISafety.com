@@ -1684,7 +1684,7 @@ async function AnalyticsView({
                     <Funnel
                       stages={[
                         {
-                          label: 'Clicked into the box',
+                          label: 'Clicked into the box or added a file',
                           value: data.projectSearch.funnel.opened,
                         },
                         {
@@ -1700,8 +1700,8 @@ async function AnalyticsView({
                     <p className={styles.caption}>
                       Unique users at each step;{' '}
                       {shareCell(data.projectSearch.openShare ?? undefined)} of
-                      the page&apos;s visitors clicked into the box at all. What
-                      they type is never recorded.
+                      the page&apos;s visitors did the first at all. What they
+                      type or attach is never recorded.
                     </p>
                   </Panel>
                   <Panel title="Describe your project · results">
@@ -1710,6 +1710,17 @@ async function AnalyticsView({
                       labelHead="Result"
                       countHead={unique ? 'Users' : 'Searches'}
                       total={data.projectSearch.outcomes.reduce(
+                        (s, r) => s + r.count,
+                        0
+                      )}
+                    />
+                  </Panel>
+                  <Panel title="Describe your project · documents">
+                    <CountTable
+                      rows={data.projectSearch.documents}
+                      labelHead="File"
+                      countHead={unique ? 'Users' : 'Files'}
+                      total={data.projectSearch.documents.reduce(
                         (s, r) => s + r.count,
                         0
                       )}

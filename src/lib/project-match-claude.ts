@@ -5,6 +5,7 @@
 */
 
 import Anthropic from '@anthropic-ai/sdk'
+import type { Attachment } from '@/lib/assistant/attachments'
 import { DEFAULT_MODEL_ID, outputConfig } from '@/lib/assistant/models'
 import type { Funder } from '@/lib/data/funding'
 import type { FindGrants } from './past-grants'
@@ -26,6 +27,7 @@ const MODEL = DEFAULT_MODEL_ID
 /** The funders that fit the project, best first; none when nothing does. */
 export async function askProjectMatch(
   project: string,
+  document: Attachment | undefined,
   funders: Funder[],
   find: FindGrants,
   signal: AbortSignal
@@ -37,7 +39,7 @@ export async function askProjectMatch(
     apiKey: process.env.ANTHROPIC_API_KEY,
     maxRetries: 1,
   })
-  const offered = grantsToOffer(project, funders, find)
+  const offered = grantsToOffer(project, document, funders, find)
   const response = await client.messages.create(
     {
       model: MODEL,
@@ -54,7 +56,10 @@ export async function askProjectMatch(
         format: { type: 'json_schema', schema: MATCH_SCHEMA },
       },
       messages: [
-        { role: 'user', content: matchQuestion(project, funders, offered) },
+        {
+          role: 'user',
+          content: matchQuestion(project, document, funders, offered),
+        },
       ],
     },
     { signal }

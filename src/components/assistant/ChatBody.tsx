@@ -37,7 +37,7 @@ import {
   documentErrorMessage,
   extractDocument,
 } from '@/lib/assistant/extract-document'
-import AttachmentChip from './AttachmentChip'
+import AttachmentChip from '@/components/AttachmentChip'
 import Composer from './Composer'
 import MessageContent from './MessageContent'
 import ToolCallPill from './ToolCallPill'

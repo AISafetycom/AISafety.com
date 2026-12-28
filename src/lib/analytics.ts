@@ -625,17 +625,26 @@ export function trackMapSearchPick(
 }
 
 /** /funding's "Describe your project" search: the cursor first put in its box
- *  ('open'), a search answered ('searched'), or one that ended in the day's
- *  limit or an error. */
-export type ProjectSearchStage = 'open' | 'searched' | 'limit' | 'error'
+ *  ('open'), a document attached or one that couldn't be ('attached',
+ *  'file-error'), a search answered ('searched'), or one that ended in the
+ *  day's limit or an error. */
+export type ProjectSearchStage =
+  | 'open'
+  | 'attached'
+  | 'file-error'
+  | 'searched'
+  | 'limit'
+  | 'error'
 
 /**
  * Track the "Describe your project" search on /funding. `results` is how many
- * funders fit (0 = none did). Never carries the description itself.
+ * funders fit (0 = none did). `label` is the kind of file attached ('pdf',
+ * 'docx', 'text'), why one couldn't be, or 'document' on a search that had one.
+ * Never carries the description, the file's name, or anything in it.
  */
 export function trackProjectSearch(
   stage: ProjectSearchStage,
-  results?: number
+  { results, label }: { results?: number; label?: string } = {}
 ): void {
   if (typeof window === 'undefined') return
   sendTrackEvent({
@@ -643,6 +652,7 @@ export function trackProjectSearch(
     page: 'Funding',
     source: stage,
     results,
+    label,
   })
 }
 

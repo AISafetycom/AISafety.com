@@ -735,6 +735,8 @@ export interface ProjectSearchPanelData {
   openShare: VisitorShare | null
   /** How the searches ended ('Found funders', 'No funders fit', …). */
   outcomes: Counted[]
+  /** Documents attached, by kind, and files that couldn't be. */
+  documents: Counted[]
 }
 
 export interface PressPanelData {
@@ -1202,6 +1204,7 @@ const EMPTY: Omit<DashboardData, 'source'> = {
     funnel: { opened: 0, searched: 0, clicked: 0 },
     openShare: null,
     outcomes: [],
+    documents: [],
   },
   optOuts: { off: 0, on: 0 },
   visits: {
@@ -4072,8 +4075,16 @@ export function projectSearchPanel(
   anyOnPage: (hits: AnalyticsEvent[], name: string) => VisitorShare | null
 ): ProjectSearchPanelData {
   const events = inRange.filter(e => e.type === 'project_search')
-  const opens = events.filter(e => e.source === 'open')
-  const searches = events.filter(e => e.source !== 'open')
+  // Dropping a file on the box uses it without a click into it.
+  const opens = events.filter(e =>
+    ['open', 'attached', 'file-error'].includes(e.source ?? '')
+  )
+  const searches = events.filter(e =>
+    ['searched', 'limit', 'error'].includes(e.source ?? '')
+  )
+  const files = events.filter(
+    e => e.source === 'attached' || e.source === 'file-error'
+  )
   const clicks = inRange.filter(
     e => e.type === 'listing_click' && e.source === PROJECT_SEARCH_SOURCE
   )
@@ -4094,6 +4105,18 @@ export function projectSearchPanel(
             : e.results
               ? 'Found funders'
               : 'No funders fit',
+      unique
+    ),
+    documents: tallyBy(
+      files,
+      e =>
+        e.source === 'file-error'
+          ? 'Couldn’t be attached'
+          : e.label === 'pdf'
+            ? 'PDF'
+            : e.label === 'docx'
+              ? 'Word document'
+              : 'Text file',
       unique
     ),
   }
