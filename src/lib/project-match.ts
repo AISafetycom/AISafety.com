@@ -16,6 +16,7 @@
 */
 
 import {
+  MAX_ATTACHMENT_CHARS,
   attachmentPromptBlock,
   type Attachment,
 } from '@/lib/assistant/attachments'
@@ -23,8 +24,13 @@ import type { Funder } from '@/lib/data/funding'
 import { ANY_COUNTRY, applicationLabel, formatUsd } from '@/lib/funding-meta'
 import { GRANT_LISTS, type FindGrants, type PastGrant } from '@/lib/past-grants'
 
-/** The longest description it takes, not counting an attached document. */
-export const PROJECT_LIMIT = 2000
+/** The longest description it takes, not counting an attached document: as much
+ *  as a document, since a proposal may be pasted in instead. */
+export const PROJECT_LIMIT = MAX_ATTACHMENT_CHARS
+
+/** How much of the description, and of the document, is compared with past
+ *  grants. */
+const COMPARED_CHARS = 2000
 
 /** The most funders it names, and the most past grants on one card. */
 const MOST_FUNDERS = 10
@@ -119,16 +125,18 @@ export interface OfferedGrant {
 }
 
 /** The past grants worth showing Claude for this project: a few from each
- *  funder that has any with words in common. Of a document only the start is
- *  compared, where a proposal sums itself up: over many pages nearly every
- *  grant has words in common. */
+ *  funder that has any with words in common. Only the start is compared,
+ *  where a proposal sums itself up: over many pages nearly every grant has
+ *  words in common. */
 export function grantsToOffer(
   project: string,
   document: Attachment | undefined,
   funders: Funder[],
   find: FindGrants
 ): OfferedGrant[] {
-  const text = `${project}\n${document?.text.slice(0, PROJECT_LIMIT) ?? ''}`
+  const text = [project, document?.text ?? '']
+    .map(t => t.slice(0, COMPARED_CHARS))
+    .join('\n')
   return funders.flatMap(funder =>
     find(text, GRANT_LISTS[funder.id] ?? [], GRANTS_TO_CHOOSE_FROM).map(
       grant => ({ funderId: funder.id, grant })
