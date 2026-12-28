@@ -30,6 +30,10 @@
       "schedule": "*/10 * * * *"
     },
     {
+      "path": "/api/admin/server-watch",
+      "schedule": "*/10 * * * *"
+    },
+    {
       "path": "/api/admin/newsletter/archive",
       "schedule": "37 6 * * *"
     },
