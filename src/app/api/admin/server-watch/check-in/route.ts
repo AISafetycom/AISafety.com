@@ -2,14 +2,15 @@
   POST /api/admin/server-watch/check-in — "I'm running", from the Fable
   server's job watch (~/Server/job_watch.py), every 10 minutes.
 
-       { at, sig }  → { ok: true, watched, alarm }
+       { at, sig }  → { ok: true, watched, alarm, unsent }
 
   `at` is the server's time (ISO) and `sig` its Ed25519 signature over
   signedText(at), in base64. The route keeps one thing: when this arrived.
   It answers with `watched`, when the site last looked at the check-ins (so
-  the server notices if this alarm itself has stopped), and `alarm`, the
+  the server notices if this alarm itself has stopped), `alarm`, the
   reference of the emails sent about a silence this check-in ends, so the
-  server can label them "Already fixed".
+  server can label them "Already fixed", and `unsent`, true while an email
+  about a silence won't go out, which the server then reports itself.
 
   No admin session: the signature is the only way in, and it opens nothing
   else. The rules are in src/lib/admin/server-watch.ts. Without a key in the
@@ -20,6 +21,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import {
   checkCheckIn,
+  isUntold,
   SERVER_PUBLIC_KEY,
   silenceRef,
 } from '@/lib/admin/server-watch'
@@ -61,6 +63,7 @@ export async function POST(req: NextRequest) {
       ok: true,
       watched,
       alarm: silence?.told ? silenceRef(silence.seen) : null,
+      unsent: isUntold(silence),
     })
   } catch (err) {
     // The server counts this as a check-in that failed and tries again.

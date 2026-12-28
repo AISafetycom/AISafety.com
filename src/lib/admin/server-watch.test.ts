@@ -14,6 +14,10 @@ const PUBLIC = pair.publicKey
   .export({ format: 'der', type: 'spki' })
   .toString('base64')
 const NOW = new Date('2026-12-28T10:00:00Z')
+const VECTOR_KEY =
+  'MCowBQYDK2VwAyEAA6EHv/POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg='
+const VECTOR_SIG =
+  'bweGJKQ5ZLSwFHPtjj9cE51ALq9d+RjoTQHTYd/2rp8eRHjLVK9EX104jUzJh6upUmPwbxR8EnnOCsSmPZNJDw=='
 const at = (minutes: number) => new Date(NOW.getTime() + minutes * 60_000)
 
 function signed(time: string, words = signedText(time)) {
@@ -96,8 +100,18 @@ describe('step', () => {
     expect(run(() => null, 0, 10_000)).toEqual([])
   })
 
+  it('says so afterwards when no email went out in time', () => {
+    const seen = (m: number) =>
+      m < 100 ? last : at(m - (m % 10)).toISOString()
+    expect(run(seen, 5, 400, m => m > 120)).toEqual([125])
+    expect(run(seen, 5, 400)).toEqual([55])
+    // Over before it was worth an email: nothing to say.
+    expect(
+      run(m => (m < 50 ? last : at(m - (m % 10)).toISOString()), 5, 400)
+    ).toEqual([])
+  })
+
   it('says nothing while check-ins are late but come', () => {
-    // Every 43 minutes: a job watch pass that runs a half-hour fix session.
     expect(
       run(m => at(Math.floor(m / 43) * 43).toISOString(), 0, 5000)
     ).toEqual([])
@@ -115,6 +129,18 @@ describe('step', () => {
     const seen = (m: number) => (m < 100 ? last : at(100).toISOString())
     expect(run(seen, 5, 300)).toEqual([55, 155])
   })
+})
+
+it('takes a check-in signed by the server’s own code', () => {
+  // From ~/Server/test_job_watch.py, which holds the same three values: the
+  // Ed25519 key whose seed is the bytes 0 to 31, and what it signs.
+  expect(
+    checkCheckIn(
+      { at: '2026-12-28T10:00:00Z', sig: VECTOR_SIG },
+      VECTOR_KEY,
+      NOW
+    )
+  ).toEqual({ ok: true })
 })
 
 describe('parseSilence', () => {

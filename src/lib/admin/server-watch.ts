@@ -9,10 +9,10 @@
 
   - after 35 minutes of silence, seen on three checks in a row (they run 10
     minutes apart), so about an hour in all. Three, because after an outage
-    of the site itself the first check can run before the server's next
-    check-in, and a pass of the job watch that fixes something can take half
-    an hour;
-  - once per silence, then once a day for as long as it lasts;
+    of the site itself the first checks can run before the server's next
+    check-in;
+  - once per silence, then once a day for as long as it lasts. When no email
+    would go out during a silence, one says so after it;
   - never before the server has checked in for the first time.
 
   A check-in is signed with a private key that never leaves the server. The
@@ -107,9 +107,17 @@ export function parseSilence(v: unknown): Silence | null {
   return { seen, checks, told }
 }
 
+/** True for a silence that was worth an email when none went out. */
+export function isUntold(s: Silence | null): s is Silence {
+  return s !== null && s.checks >= ALERT_AFTER && s.told === null
+}
+
 export interface WatchStep {
-  /** What to remember for the next check; null when the server isn't silent. */
+  /** What to remember for the next check; null when the server isn't silent
+   *  and there is nothing left to tell. */
   state: Silence | null
+  /** The server is checking in: an email now is about a silence that is over. */
+  over: boolean
   /** Email the owner now. The caller sets `told` only once the email has
    *  really gone out, so one that fails is tried again at the next check. */
   alert: boolean
@@ -121,9 +129,11 @@ export function step(
   now: Date
 ): WatchStep {
   // Never checked in: the watch isn't set up yet.
-  if (!seen) return { state: null, alert: false }
+  if (!seen) return { state: null, over: true, alert: false }
   if (now.getTime() - Date.parse(seen) < SILENT_AFTER_MS)
-    return { state: null, alert: false }
+    return isUntold(prev)
+      ? { state: prev, over: true, alert: true }
+      : { state: null, over: true, alert: false }
   // A check-in since the last count means this is a new silence.
   const same = prev?.seen === seen ? prev : null
   const state: Silence = {
@@ -133,6 +143,7 @@ export function step(
   }
   return {
     state,
+    over: false,
     alert:
       state.checks >= ALERT_AFTER &&
       (!state.told ||

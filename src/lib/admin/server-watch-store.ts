@@ -11,13 +11,14 @@ const SEEN_KEY = 'aisafety:server-watch:seen'
 const SILENCE_KEY = 'aisafety:server-watch:silence'
 const RAN_KEY = 'aisafety:server-watch:ran'
 const LOCK_KEY = 'aisafety:server-watch:lock'
-/** Vercel can deliver one cron event twice; the second run stands down. */
-const LOCK_TTL_SECONDS = 110
+/** Vercel can deliver one cron event twice. The lock is left to expire, so a
+ *  second delivery stands down even when the first run has finished: it would
+ *  count one check as two. Shorter than the 10 minutes between two events. */
+const LOCK_TTL_SECONDS = 5 * 60
 
 export interface ServerWatchStore {
-  /** False when another run holds the lock. */
+  /** False when a run started in the last five minutes. */
   lock(): Promise<boolean>
-  unlock(): Promise<void>
   seen(): Promise<string | null>
   setSeen(iso: string): Promise<void>
   silence(): Promise<Silence | null>
@@ -40,9 +41,6 @@ function redisStore(db: Redis): ServerWatchStore {
         nx: true,
         ex: LOCK_TTL_SECONDS,
       })) === 'OK',
-    unlock: async () => {
-      await db.del(LOCK_KEY)
-    },
     // No expiry on these: a long outage must not be forgotten halfway.
     seen: async () => time(await db.get(SEEN_KEY), 'last check-in'),
     setSeen: async iso => {
@@ -83,7 +81,6 @@ function memory(): Memory {
 
 const memoryStore: ServerWatchStore = {
   lock: async () => true,
-  unlock: async () => {},
   seen: async () => memory().seen,
   setSeen: async iso => {
     memory().seen = iso

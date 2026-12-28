@@ -18,6 +18,7 @@ const pair = generateKeyPairSync('ed25519')
 const h = vi.hoisted(() => ({
   publicKey: '',
   db: new Map<string, unknown>(),
+  expires: new Map<string, number>(),
   redisDown: false,
   sent: [] as SentMail[],
   mailWorks: true,
@@ -32,10 +33,17 @@ vi.mock('@upstash/redis', () => ({
       if (h.redisDown) throw new Error('Upstash is down')
       return h.db.get(key) ?? null
     }
-    async set(key: string, value: unknown, opts?: { nx?: boolean }) {
+    async set(
+      key: string,
+      value: unknown,
+      opts?: { nx?: boolean; ex?: number }
+    ) {
       if (h.redisDown) throw new Error('Upstash is down')
+      if ((h.expires.get(key) ?? Infinity) <= Date.now()) h.db.delete(key)
       if (opts?.nx && h.db.has(key)) return null
       h.db.set(key, JSON.parse(JSON.stringify(value)))
+      if (opts?.ex) h.expires.set(key, Date.now() + opts.ex * 1000)
+      else h.expires.delete(key)
       return 'OK'
     }
     async del(key: string) {
@@ -107,6 +115,7 @@ beforeEach(() => {
   vi.stubEnv('KV_REST_API_URL', 'https://fake.upstash.test')
   vi.stubEnv('KV_REST_API_TOKEN', 'token')
   h.db.clear()
+  h.expires.clear()
   h.redisDown = false
   h.sent = []
   h.mailWorks = true
@@ -125,7 +134,7 @@ describe('the live site', () => {
   it('emails the owner once about an outage, and says when it ends', async () => {
     expect(await checkIn()).toEqual({
       status: 200,
-      body: { ok: true, watched: null, alarm: null },
+      body: { ok: true, watched: null, alarm: null, unsent: false },
     })
     for (let m = 5; m <= 105; m += 10) {
       clock(m)
@@ -149,6 +158,7 @@ describe('the live site', () => {
       ok: true,
       watched: new Date(START + 105 * 60_000).toISOString(),
       alarm: 'server-silent-20261228100000',
+      unsent: false,
     })
     clock(115)
     expect((await watch()).body).toMatchObject({ ok: true, checks: 0 })
@@ -179,6 +189,50 @@ describe('the live site', () => {
     h.mailWorks = true
     clock(80)
     expect((await watch()).body.emailed).toBe(true)
+    expect(h.sent).toHaveLength(1)
+  })
+
+  it('tells the server, and later the owner, when no email went out', async () => {
+    await checkIn()
+    h.mailWorks = false
+    for (const m of [40, 50, 60, 70]) {
+      clock(m)
+      await watch()
+    }
+    clock(75)
+    // Nobody was emailed about it, so there is nothing to label.
+    expect((await checkIn()).body).toMatchObject({ alarm: null, unsent: true })
+    clock(80)
+    expect((await watch()).body).toMatchObject({ ok: true, emailed: false })
+    clock(85)
+    expect((await checkIn()).body.unsent).toBe(true)
+    h.mailWorks = true
+    clock(90)
+    await watch()
+    expect(h.sent.map(m => m.subject)).toEqual([
+      'The Fable server was silent, and is back',
+    ])
+    expect(h.sent[0].text).toMatch(/^Nothing for you to do/)
+    clock(95)
+    expect((await checkIn()).body.unsent).toBe(false)
+    clock(100)
+    await watch()
+    clock(110)
+    await watch()
+    expect(h.sent).toHaveLength(1)
+  })
+
+  it('counts a cron event delivered twice once', async () => {
+    await checkIn()
+    for (const m of [40, 50]) {
+      clock(m)
+      await watch()
+      clock(m + 0.5)
+      expect((await watch()).body.skipped).toBeTruthy()
+    }
+    expect(h.sent).toEqual([])
+    clock(60)
+    await watch()
     expect(h.sent).toHaveLength(1)
   })
 

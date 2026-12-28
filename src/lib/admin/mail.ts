@@ -523,27 +523,42 @@ export function chatbotKeyAlertMail(p: {
 
 /** To the owner: the Fable server has stopped checking in (the cron at
  *  /api/admin/server-watch; rules in src/lib/admin/server-watch.ts). Sent
- *  once per silence and then once a day, as kind "digest". */
+ *  once per silence and then once a day, as kind "digest"; when none of
+ *  those would go out, once the server is back. */
 export function serverSilentMail(p: {
   /** ISO time of the last check-in. */
   seen: string
   now: string
-  /** True for the daily reminder. */
-  again: boolean
+  /** The first email, the daily reminder, or the late one. */
+  when: 'first' | 'again' | 'after'
   /** The word the server finds these emails by once it is back. */
   ref: string
 }): Mail {
   const hours = Math.round((Date.parse(p.now) - Date.parse(p.seen)) / 3_600_000)
   const ago = hours <= 1 ? 'about an hour' : `about ${hours} hours`
-  const subject = p.again
-    ? 'The Fable server is still silent'
-    : 'The Fable server has gone silent'
+  if (p.when === 'after') {
+    const lines = [
+      'Nothing for you to do: the server is back.',
+      `The Fable server went silent on ${longDate(p.seen)} and is checking in with the site again. The site tried to tell you at the time, but its email didn’t go out. What the server missed while it was silent may need a look: ask Claude Code.`,
+    ]
+    return {
+      subject: 'The Fable server was silent, and is back',
+      text: lines.join('\n\n'),
+      html: wrap(
+        `<p><strong>${esc(lines[0])}</strong></p><p>${esc(lines[1])}</p>`
+      ),
+    }
+  }
+  const subject =
+    p.when === 'again'
+      ? 'The Fable server is still silent'
+      : 'The Fable server has gone silent'
   const first = 'Start a Claude Code session and paste this email.'
   const lines = [
-    `The server last checked in with the site on ${longDate(p.seen)}, ${ago} ago. It should do so every 10 minutes. If it is down, Comb, Broom, and every other job on it has stopped too.`,
+    `The server last checked in with the site on ${longDate(p.seen)}, ${ago} ago. It should do so every 10 minutes. If it is down, Comb, Broom, and every other job on it have stopped too.`,
     'For the session: try “ssh fable”. If the server answers, only its job watch or its check-in has stopped: look at “systemctl --user status fable-job-watch.timer” and ~/logs/job-watch.log. If it doesn’t answer, see whether it is running at https://console.hetzner.cloud (Bryce signs in). ~/Server/README.md describes the server.',
   ]
-  const footer = `Sent by the site itself, once when the server goes silent and then once a day. When the server is back, this email gets the label “Already fixed”. Reference: ${p.ref}`
+  const footer = `Sent by the site itself, once when the server goes silent and then once a day. Once the server is back, this email should get the label “Already fixed”. Reference: ${p.ref}`
   const text = [first, '', ...lines.flatMap(l => [l, '']), footer].join('\n')
   const html = wrap(
     `<p><strong>${esc(first)}</strong></p>` +

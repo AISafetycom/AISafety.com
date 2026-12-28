@@ -15,11 +15,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { cronAuthorized } from '@/lib/admin/auth'
 import { sendAdminMail, serverSilentMail } from '@/lib/admin/mail'
 import { silenceRef, step } from '@/lib/admin/server-watch'
-import {
-  isLiveSite,
-  serverWatchStore,
-  type ServerWatchStore,
-} from '@/lib/admin/server-watch-store'
+import { isLiveSite, serverWatchStore } from '@/lib/admin/server-watch-store'
 import { ROOT_ADMINS } from '@/lib/admin/users'
 
 export const runtime = 'nodejs'
@@ -34,19 +30,16 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
   const dry = !isLiveSite()
-  let store: ServerWatchStore | null = null
-  let locked = false
   try {
-    store = serverWatchStore()
-    locked = await store.lock()
-    if (!locked)
-      return NextResponse.json({ skipped: 'another run is in progress' })
+    const store = serverWatchStore()
+    if (!(await store.lock()))
+      return NextResponse.json({ skipped: 'a run has just been made' })
 
     const now = new Date()
     const [seen, prev] = await Promise.all([store.seen(), store.silence()])
-    const { state, alert } = step(prev, seen, now)
+    const { state, over, alert } = step(prev, seen, now)
 
-    if (state)
+    if (state && !over)
       console.warn(
         `[server-watch] the server is silent since ${state.seen} (check ${state.checks})`
       )
@@ -62,7 +55,7 @@ export async function GET(req: NextRequest) {
       const mail = serverSilentMail({
         seen: state.seen,
         now: now.toISOString(),
-        again: state.told !== null,
+        when: over ? 'after' : state.told ? 'again' : 'first',
         ref: silenceRef(state.seen),
       })
       if (dry) {
@@ -87,7 +80,7 @@ export async function GET(req: NextRequest) {
     await store.setRan(now.toISOString())
 
     return NextResponse.json({
-      ok: !state,
+      ok: over,
       dry,
       seen,
       checks: next?.checks ?? 0,
@@ -104,14 +97,5 @@ export async function GET(req: NextRequest) {
       { error: 'The check run failed; details are in the server log.' },
       { status: 500 }
     )
-  } finally {
-    if (store && locked) {
-      try {
-        await store.unlock()
-      } catch (err) {
-        // The lock expires by itself well before the next run.
-        console.warn('[server-watch] could not release the lock:', err)
-      }
-    }
   }
 }
