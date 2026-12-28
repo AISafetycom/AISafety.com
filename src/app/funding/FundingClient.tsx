@@ -16,6 +16,7 @@ import ContributeButtons from '@/components/ContributeButtons'
 import { Funder } from '@/lib/data/funding'
 import {
   APPLICATION_STATUSES,
+  FOCUSES,
   GRANT_LABELS,
   GRANT_TOP,
   WHO_CAN_APPLY,
@@ -23,7 +24,9 @@ import {
   grantOverlaps,
   grantRangeActive,
   grantRangeSummary,
+  openToCountry,
 } from '@/lib/funding-meta'
+import { COUNTRIES, COUNTRY_ALIASES } from '@/lib/countries'
 import { filterItems, optionCounts } from '@/lib/filter-counts'
 import { gridListings, placementsById } from '@/lib/placements'
 import { funderCardProps } from './card'
@@ -34,10 +37,13 @@ interface FundingClientProps {
 
 const statusOptions = [...APPLICATION_STATUSES]
 const whoOptions = [...WHO_CAN_APPLY]
+const focusOptions = [...FOCUSES]
 
 export default function FundingClient({ funders }: FundingClientProps) {
   const [statusFilters, setStatusFilters] = useState<string[]>([])
   const [whoFilters, setWhoFilters] = useState<string[]>([])
+  const [countryFilters, setCountryFilters] = useState<string[]>([])
+  const [focusFilters, setFocusFilters] = useState<string[]>([])
   const [grantRange, setGrantRange] = useState<[number, number]>([0, GRANT_TOP])
 
   // Each funder's slot in the full (unfiltered) page order, so a click is
@@ -65,8 +71,17 @@ export default function FundingClient({ funders }: FundingClientProps) {
         matches: (funder: Funder, value: string) =>
           funder.whoCanApply.includes(value),
       },
+      country: {
+        selected: countryFilters,
+        matches: openToCountry,
+      },
+      focus: {
+        selected: focusFilters,
+        matches: (funder: Funder, value: string) =>
+          funder.focus.includes(value),
+      },
     }),
-    [statusFilters, whoFilters]
+    [statusFilters, whoFilters, countryFilters, focusFilters]
   )
 
   const filteredFunders = useMemo(
@@ -85,6 +100,16 @@ export default function FundingClient({ funders }: FundingClientProps) {
         filterItems(funders, grantFilter, groups, 'who'),
         whoOptions,
         groups.who.matches
+      ),
+      country: optionCounts(
+        filterItems(funders, grantFilter, groups, 'country'),
+        COUNTRIES,
+        groups.country.matches
+      ),
+      focus: optionCounts(
+        filterItems(funders, grantFilter, groups, 'focus'),
+        focusOptions,
+        groups.focus.matches
       ),
     }),
     [funders, grantFilter, groups]
@@ -124,7 +149,11 @@ export default function FundingClient({ funders }: FundingClientProps) {
   // Featured funders show in the grid only once a filter is on; unfiltered,
   // the featured row above already has them.
   const filtering =
-    statusFilters.length > 0 || whoFilters.length > 0 || grantActive
+    statusFilters.length > 0 ||
+    whoFilters.length > 0 ||
+    countryFilters.length > 0 ||
+    focusFilters.length > 0 ||
+    grantActive
   const gridFunders = gridListings(filteredFunders, placements, filtering)
 
   return (
@@ -147,6 +176,28 @@ export default function FundingClient({ funders }: FundingClientProps) {
           selected={whoFilters}
           counts={filterCounts.who}
           onToggle={v => toggleFilter(v, setWhoFilters)}
+        />
+        <FilterDropdown
+          trackingPage="Funding"
+          title="Your country"
+          icon="/images/icons/pin.svg"
+          options={COUNTRIES}
+          selected={countryFilters}
+          counts={filterCounts.country}
+          onToggle={v => toggleFilter(v, setCountryFilters)}
+          searchable
+          searchAliases={COUNTRY_ALIASES}
+          // The same height as the Country list on /communities.
+          maxListHeight={386}
+        />
+        <FilterDropdown
+          trackingPage="Funding"
+          title="Focus"
+          icon="/images/icons/target.svg"
+          options={focusOptions}
+          selected={focusFilters}
+          counts={filterCounts.focus}
+          onToggle={v => toggleFilter(v, setFocusFilters)}
         />
         <FilterRange
           trackingPage="Funding"

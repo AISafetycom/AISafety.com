@@ -2,6 +2,8 @@ import type { CardProps, ListingCardMeta } from '@/components/ListingCard'
 import type { Funder } from '@/lib/data/funding'
 import {
   applicationLabel,
+  countriesLabel,
+  focusLabel,
   grantSizeLabel,
   whoCanApplyLabel,
 } from '@/lib/funding-meta'
@@ -13,12 +15,14 @@ export const STATUS_ICONS: Record<string, string> = {
   'Invite only, no applications': '/images/icons/paper-with-x.svg',
 }
 
-// The metadata lines on a funder's card: application status, who can apply and
-// grant size, each left out when the funder has no value for it. Shared by the
-// grid cards and the featured cards.
+// The metadata lines on a funder's card: application status, who can apply,
+// countries, focus and grant size, each left out when the funder has no value
+// for it. Shared by the grid cards and the featured cards.
 export function funderMeta(funder: Funder): ListingCardMeta[] {
   const status = applicationLabel(funder.applicationStatus, funder.deadline)
   const who = whoCanApplyLabel(funder.whoCanApply)
+  const countries = countriesLabel(funder)
+  const focus = focusLabel(funder.focus)
   const grant = grantSizeLabel(funder.grantSize)
   return [
     ...(status
@@ -32,6 +36,12 @@ export function funderMeta(funder: Funder): ListingCardMeta[] {
       : []),
     ...(who
       ? [{ icon: '/images/icons/team.svg', label: null, value: who }]
+      : []),
+    ...(countries
+      ? [{ icon: '/images/icons/pin.svg', label: null, value: countries }]
+      : []),
+    ...(focus
+      ? [{ icon: '/images/icons/target.svg', label: null, value: focus }]
       : []),
     ...(grant
       ? [{ icon: '/images/icons/grant-size.svg', label: null, value: grant }]

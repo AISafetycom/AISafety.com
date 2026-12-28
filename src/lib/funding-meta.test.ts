@@ -3,11 +3,14 @@ import {
   GRANT_LABELS,
   GRANT_TOP,
   applicationLabel,
+  countriesLabel,
+  focusLabel,
   grantBars,
   grantOverlaps,
   grantRangeActive,
   grantRangeSummary,
   grantSizeLabel,
+  openToCountry,
   resolveApplicationStatus,
   whoCanApplyLabel,
 } from './funding-meta'
@@ -86,9 +89,51 @@ describe('card lines', () => {
     expect(whoCanApplyLabel([])).toBeNull()
   })
 
+  it('lists the focus in lowercase, in the order given', () => {
+    expect(focusLabel(['Technical', 'Field-building'])).toBe(
+      'Focus: technical, field-building'
+    )
+    expect(focusLabel([])).toBeNull()
+  })
+
   it("puts the funder's own wording after the label, or hides the line", () => {
     expect(grantSizeLabel('Up to £1m')).toBe('Grant size: Up to £1m')
     expect(grantSizeLabel('')).toBeNull()
+  })
+})
+
+describe('countries', () => {
+  const rules = (countries: string[], excludedCountries: string[] = []) => ({
+    countries,
+    excludedCountries,
+  })
+  const many = ['Chad', 'China', 'Cuba', 'India', 'Iran']
+
+  it('keeps a funder that says nothing about countries for everyone', () => {
+    expect(openToCountry(rules([]), 'Kenya')).toBe(true)
+  })
+
+  it('keeps a funder only for the countries it names, or for any', () => {
+    expect(openToCountry(rules(['USA', 'UK']), 'UK')).toBe(true)
+    expect(openToCountry(rules(['USA', 'UK']), 'Kenya')).toBe(false)
+    expect(openToCountry(rules(['Any']), 'Kenya')).toBe(true)
+  })
+
+  it("hides a funder for the countries it can't fund", () => {
+    expect(openToCountry(rules([], ['India', 'Russia']), 'India')).toBe(false)
+    expect(openToCountry(rules(['Any'], ['India']), 'India')).toBe(false)
+    expect(openToCountry(rules([], ['India', 'Russia']), 'Kenya')).toBe(true)
+  })
+
+  it('names up to three countries on the card, and sums up more', () => {
+    expect(countriesLabel(rules(['USA', 'UK']))).toBe('Countries: USA & UK')
+    expect(countriesLabel(rules(many))).toBe('Countries: 5 only')
+    expect(countriesLabel(rules(['Any'], ['India', 'Russia']))).toBe(
+      'Countries: any except India & Russia'
+    )
+    expect(countriesLabel(rules([], many))).toBe('Countries: most')
+    expect(countriesLabel(rules(['Any']))).toBe('Countries: any')
+    expect(countriesLabel(rules([]))).toBeNull()
   })
 })
 
