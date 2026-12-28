@@ -16,7 +16,13 @@ import {
   type Dispatch,
   type SetStateAction,
 } from 'react'
+import type { DeliveryByTurn } from '@/lib/admin/airtable'
 import { parseLog, parseNotes, stampToDate } from '@/lib/admin/annotation-log'
+import {
+  deliveryBadge,
+  describeDelivery,
+  signOfReturn,
+} from '@/lib/admin/delivery-notes'
 import styles from '../admin.module.css'
 import { Collapse } from '../Collapse'
 import { holdOnScreen } from '../motion'
@@ -165,22 +171,6 @@ interface ConversationData {
   status?: 'abandoned' | 'error'
 }
 
-/** What the visitor's browser reported about one reply (see TurnDelivery in
- *  lib/admin/airtable.ts). All durations are ms from the visitor's send. */
-interface TurnDelivery {
-  received?: number
-  stopped?: number
-  error?: number
-  /** What the error was, as the browser saw it (set alongside `error`). */
-  errorText?: string
-  left?: number
-  panelClosed?: number
-  tabHidden?: number
-  panelOpen?: boolean
-  tabVisible?: boolean
-  seen?: number
-}
-
 /** The label the chat endpoint puts on our own test chats. Must match
  *  INTERNAL_TAG in src/lib/assistant/conversation-store.ts (not imported:
  *  that module pulls in the server-side Airtable client). */
@@ -213,7 +203,7 @@ interface Conversation {
   ratings: Record<string, 'up' | 'down'>
   /** What the visitor's browser reported about each reply (turn index →
    *  TurnDelivery), from the row's Delivery field. */
-  delivery: Record<string, TurnDelivery>
+  delivery: DeliveryByTurn
 }
 
 /** "United States" for an ISO-3166 alpha-2 code, US English spelling. */
@@ -291,197 +281,12 @@ function formatLatency(ms: number): string {
   return ms < 1000 ? `${ms}ms` : `${(ms / 1000).toFixed(1)}s`
 }
 
-/** "8s", "1m 12s" — a time-since-send for the delivery notes, coarser than
- *  formatLatency because these mark moments a person did something. */
-function formatElapsed(ms: number): string {
-  const s = Math.round(ms / 1000)
-  if (s < 60) return `${s}s`
-  const m = Math.floor(s / 60)
-  return `${m}m ${s - m * 60}s`
-}
-
-/** A reply that failed and then arrived in full on a retry (Try again, or the
- *  same message sent again) carries both outcomes, because every report for
- *  one reply position merges into the same entry. Only a re-send at that
- *  position can follow a failure, so `received` next to an error, stop or
- *  page-leave means the retry worked. Returns a note on the failed try, or
- *  undefined when the reply wasn't retried. */
-function failedTryBeforeRetry(d: TurnDelivery): string | undefined {
-  if (d.received == null) return undefined
-  if (d.error != null) {
-    const hidden =
-      d.tabHidden != null && d.tabHidden < d.error
-        ? `, after the tab was hidden at ${formatElapsed(d.tabHidden)}`
-        : ''
-    const what = d.errorText ? ` — ${d.errorText}` : ''
-    return `an earlier try failed at ${formatElapsed(d.error)}${hidden}${what}`
-  }
-  if (d.left != null) {
-    return `an earlier try was cut off when the page was left at ${formatElapsed(d.left)}`
-  }
-  if (d.stopped != null) {
-    return `an earlier try was stopped at ${formatElapsed(d.stopped)}`
-  }
-  return undefined
-}
-
-/** The visitor-side story of one reply, for the transcript and row badge:
- *  a short label, whether it deserves attention (`warn`), and a longer
- *  tooltip. Undefined when the browser reported nothing for the turn (older
- *  rows, excluded browsers, or a report that never arrived). */
-function describeDelivery(
-  d: TurnDelivery | undefined
-): { label: string; warn: boolean; title: string } | undefined {
-  if (!d) return undefined
-  const failedTry = failedTryBeforeRetry(d)
-  if (failedTry) {
-    const base = `received in ${formatElapsed(d.received!)} on a retry · ${failedTry}`
-    if ((d.panelOpen === false || d.tabVisible === false) && d.seen == null) {
-      return {
-        label: `${base} · not seen`,
-        warn: true,
-        title:
-          'An earlier try failed and the visitor tried again. The retry arrived in full, but while the chat panel was closed or the tab was in the background, and they had not come back to it as of their last report',
-      }
-    }
-    return {
-      label: base,
-      warn: false,
-      title:
-        'An earlier try failed (the visitor saw an error, pressed Stop, or left the page) and they tried again. The retry arrived in full — its time is measured from when they re-sent the message' +
-        (d.errorText
-          ? `\n\nWhat the browser reported on the failed try: ${d.errorText}`
-          : ''),
-    }
-  }
-  if (d.left != null) {
-    return {
-      label: `left the page at ${formatElapsed(d.left)}`,
-      warn: true,
-      title:
-        'The visitor closed the tab or navigated away while the reply was still streaming — they did not get the whole answer',
-    }
-  }
-  if (d.stopped != null) {
-    return {
-      label: `stopped at ${formatElapsed(d.stopped)}`,
-      warn: false,
-      title: 'The visitor pressed Stop (or cleared the chat) mid-reply',
-    }
-  }
-  if (d.error != null) {
-    const at = `failed in the browser at ${formatElapsed(d.error)}`
-    return {
-      label: d.errorText ? `${at} — ${d.errorText}` : at,
-      warn: true,
-      title:
-        "The visitor's browser hit an error before the reply finished (network drop, or the server sent an error) — they saw an error message" +
-        (d.errorText ? `\n\nWhat the browser reported: ${d.errorText}` : ''),
-    }
-  }
-  if (d.received != null) {
-    const base = `received in ${formatElapsed(d.received)}`
-    // Out of view when it arrived?
-    const outOfView =
-      d.panelOpen === false
-        ? 'panel closed'
-        : d.tabVisible === false
-          ? 'tab in background'
-          : undefined
-    if (!outOfView) {
-      const detail =
-        d.panelClosed != null
-          ? ` (panel closed at ${formatElapsed(d.panelClosed)}, reopened before it finished)`
-          : d.tabHidden != null
-            ? ` (tab hidden at ${formatElapsed(d.tabHidden)}, back before it finished)`
-            : ''
-      return {
-        label: base + detail,
-        warn: false,
-        title:
-          'The whole reply arrived in the visitor’s browser with the chat panel open and the tab visible — measured from when they sent the message',
-      }
-    }
-    const when =
-      outOfView === 'panel closed'
-        ? d.panelClosed
-        : (d.tabHidden ?? d.panelClosed)
-    const whenNote = when != null ? ` at ${formatElapsed(when)}` : ''
-    if (d.seen != null) {
-      return {
-        label: `${base} · ${outOfView}${whenNote} · seen at ${formatElapsed(d.seen)}`,
-        warn: false,
-        title: `The reply arrived while the ${outOfView === 'panel closed' ? 'chat panel was closed' : 'tab was in the background'}; the visitor came back to it ${formatElapsed(d.seen)} after sending`,
-      }
-    }
-    return {
-      label: `${base} · ${outOfView}${whenNote} · not seen`,
-      warn: true,
-      title: `The reply arrived while the ${outOfView === 'panel closed' ? 'chat panel was closed' : 'tab was in the background'}, and the visitor had not come back to it as of their last report`,
-    }
-  }
-  if (d.seen != null) {
-    // A 'seen' without its outcome — the outcome report was lost. Say what
-    // we know rather than nothing.
-    return {
-      label: `seen at ${formatElapsed(d.seen)}`,
-      warn: false,
-      title:
-        'The visitor brought this reply into view (the browser’s earlier report on how it arrived did not reach us)',
-    }
-  }
-  return undefined
-}
-
 /** Tooltip for the row-header thumb badge. */
 function ratingTitle(value: 'up' | 'down', count: number): string {
   const which = value === 'up' ? 'thumbs up' : 'thumbs down'
   return count === 1
     ? `The visitor rated a reply ${which}`
     : `The visitor rated ${count} replies ${which}`
-}
-
-/** Row-header badge for the latest turn: only the cases worth flagging when
- *  skimming (the transcript carries the full note per reply). */
-function deliveryBadge(
-  d: TurnDelivery | undefined
-): { text: string; title: string } | undefined {
-  if (!d) return undefined
-  // A failed try the visitor retried successfully isn't worth a badge: they
-  // got the reply. Only an unseen retry (the check further down) still is.
-  const retried = failedTryBeforeRetry(d) != null
-  if (d.left != null && !retried) {
-    return {
-      text: 'LEFT MID-REPLY',
-      title:
-        'The visitor closed the tab or navigated away while the reply was still streaming',
-    }
-  }
-  if (d.stopped != null && !retried) {
-    return { text: 'STOPPED', title: 'The visitor pressed Stop mid-reply' }
-  }
-  if (d.error != null && !retried) {
-    return {
-      text: 'NOT DELIVERED',
-      title:
-        "The visitor's browser hit an error before the reply finished — they saw an error message" +
-        (d.errorText ? `\n\nWhat the browser reported: ${d.errorText}` : ''),
-    }
-  }
-  if (
-    d.received != null &&
-    (d.panelOpen === false || d.tabVisible === false) &&
-    d.seen == null
-  ) {
-    return {
-      text: 'UNSEEN',
-      title:
-        d.panelOpen === false
-          ? 'The reply arrived after the visitor closed the chat panel, and they had not reopened it as of their last report'
-          : 'The reply arrived while the tab was in the background, and the visitor had not come back to it as of their last report',
-    }
-  }
-  return undefined
 }
 
 /** When the user message at history index msgIdx was sent, e.g. "14:03" — or
@@ -1031,20 +836,34 @@ function ConversationRow({
     )
     return alternating ? (i: number) => i : null
   }, [data, missingTurns])
+  // What the rest of the row says about the visitor having a reply in front of
+  // them, for replies the browser never reported seen. The positions cover
+  // later messages whose own delivery report never arrived.
+  const signFor = useMemo(() => {
+    const row = {
+      delivery: conv.delivery,
+      clicked: conv.clickedCitations,
+      ratings: conv.ratings,
+      positions: [
+        ...(data?.turnIndices ?? []),
+        ...(clientIndexOf
+          ? (data?.history ?? []).map((_, i) => clientIndexOf(i))
+          : []),
+      ],
+    }
+    return (turnIndex: number) => signOfReturn(turnIndex, row)
+  }, [data, conv.delivery, conv.clickedCitations, conv.ratings, clientIndexOf])
   // What the visitor's browser reported about the latest reply, and the badge
   // (if any) it earns in the collapsed row. Delivery is keyed by the reply's
   // position in the VISITOR's message list, so translate the stored index.
-  const latestDelivery = useMemo(() => {
+  const latestBadge = useMemo(() => {
     const history = data?.history ?? []
     const last = history.length - 1
     if (last < 0 || history[last].role !== 'assistant') return undefined
     if (!clientIndexOf) return undefined
-    return conv.delivery[String(clientIndexOf(last))]
-  }, [data, conv.delivery, clientIndexOf])
-  const latestBadge = useMemo(
-    () => deliveryBadge(latestDelivery),
-    [latestDelivery]
-  )
+    const turnIndex = clientIndexOf(last)
+    return deliveryBadge(conv.delivery[String(turnIndex)], signFor(turnIndex))
+  }, [data, conv.delivery, clientIndexOf, signFor])
   // An abandoned turn now keeps whatever had streamed before the connection
   // dropped. Distinguish "nothing the visitor could read" from "cut off
   // part-way through the answer", and let the browser's own report name the
@@ -1418,7 +1237,8 @@ function ConversationRow({
                               {clientIdx != null &&
                                 (() => {
                                   const note = describeDelivery(
-                                    conv.delivery[String(clientIdx)]
+                                    conv.delivery[String(clientIdx)],
+                                    signFor(clientIdx)
                                   )
                                   return note ? (
                                     <span
