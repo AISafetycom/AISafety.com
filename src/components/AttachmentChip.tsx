@@ -11,7 +11,7 @@ interface Props {
 
 /** An attached document: a small pill with the file's name. In the chatbot it
  *  shows above the message box while the message is being written and above the
- *  sent message afterwards; on /funding, above "Describe your project". Renders
+ *  sent message afterwards; on /funding, below "Describe your project". Renders
  *  an <li>, so its parent is a <ul role="list">. */
 export default function AttachmentChip({ name, onRemove }: Props) {
   return (

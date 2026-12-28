@@ -9,6 +9,7 @@ import Select from '@/components/Select'
 import TextField from '@/components/TextField'
 import { CORRECTIONS_FORM, FEEDBACK_FORM } from '@/lib/selection-feedback'
 import ListingLogo from '@/components/ListingLogo'
+import AttachmentChipDemo from './AttachmentChipDemo'
 import BannerDemo from './BannerDemo'
 import PopoverDemo from './PopoverDemo'
 import SemanticColors from './SemanticColors'
@@ -391,6 +392,13 @@ export default function DesignSystemPage() {
         right that removes the tag.
       </p>
       <TagDemo />
+
+      <h2 className="padding-top-40px padding-bottom-12px">Attachment chip</h2>
+      <p className="paragraph-small color-teal-grey-300 padding-bottom-24px">
+        An attached document, by its file name. While it can still be taken off,
+        it has a ×.
+      </p>
+      <AttachmentChipDemo />
 
       <h2 className="padding-top-40px padding-bottom-12px">Checkbox</h2>
       <p className="paragraph-small color-teal-grey-300 padding-bottom-24px">
