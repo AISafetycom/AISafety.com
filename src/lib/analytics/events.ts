@@ -4060,8 +4060,7 @@ function mapSearchPanels(
   }
 }
 
-/** The source of a click on a funder in the "Describe your project" results,
- *  and on the AISafety.fund link under its box. */
+/** The source of a click on a funder in the "Describe your project" results. */
 const PROJECT_SEARCH_SOURCE = 'project-search'
 
 /** /funding's "Describe your project" panel. The funnel always counts unique
@@ -4076,10 +4075,7 @@ export function projectSearchPanel(
   const opens = events.filter(e => e.source === 'open')
   const searches = events.filter(e => e.source !== 'open')
   const clicks = inRange.filter(
-    e =>
-      e.type === 'listing_click' &&
-      e.source === PROJECT_SEARCH_SOURCE &&
-      e.listingId
+    e => e.type === 'listing_click' && e.source === PROJECT_SEARCH_SOURCE
   )
   return {
     funnel: {

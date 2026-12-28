@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import FeedbackFormLink from '@/components/FeedbackFormLink'
 import AnalyticsOptOut from './AnalyticsOptOut'
+import { withUtm } from '@/lib/utm'
 
 export const metadata = {
   title: 'Privacy – AISafety.com',
@@ -116,7 +117,17 @@ export default function PrivacyPage() {
             is powered by Claude too. What you type is sent to Anthropic to find
             the funders that fit, and Anthropic doesn&apos;t train its models on
             it. We don&apos;t save it – our analytics only counts that a search
-            was made and how many funders it found.
+            was made and how many funders it found. The similar grants it shows
+            come from{' '}
+            <a
+              href={withUtm('https://aisafety.fund', 'Privacy')}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="link"
+            >
+              AISafety.fund
+            </a>{' '}
+            (CC BY-NC-SA 4.0).
           </p>
 
           <h3 className="padding-bottom-16px">Newsletters</h3>

@@ -3,7 +3,6 @@
 import { useEffect, useRef, useState } from 'react'
 import Button from '@/components/Button'
 import TextField from '@/components/TextField'
-import TrackedLink from '@/components/TrackedLink'
 import { trackProjectSearch } from '@/lib/analytics'
 import {
   PROJECT_LIMIT,
@@ -114,29 +113,11 @@ export default function ProjectSearch({ onMatches }: ProjectSearchProps) {
         }}
         error={ERRORS[state]}
         helper={
-          state === 'searching' ? (
-            'Finding the funders that fit. This takes a few seconds.'
-          ) : state === 'none' ? (
-            'No funders found for this. Try saying what you’d do, where, and how much you need.'
-          ) : state !== 'found' ? (
-            'Read by Claude, an AI model, and not saved by this site.'
-          ) : (
-            <>
-              Similar grants come from{' '}
-              <TrackedLink
-                className="link"
-                href="https://aisafety.fund"
-                target="_blank"
-                rel="noopener noreferrer"
-                trackingPage="Funding"
-                trackingName="AISafety.fund"
-                trackingSource="project-search"
-              >
-                AISafety.fund
-              </TrackedLink>
-              .
-            </>
-          )
+          state === 'searching'
+            ? 'Finding the funders that fit. This takes a few seconds.'
+            : state === 'none'
+              ? 'No funders found for this. Try saying what you’d do, where, and how much you need.'
+              : 'Read by Claude, an AI model, and not saved by this site.'
         }
         clear={{ label: 'Clear', onClick: clear }}
         actions={

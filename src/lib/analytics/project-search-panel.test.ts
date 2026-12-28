@@ -23,10 +23,9 @@ const EVENTS = [
   ev('a', 'searched', { results: 3 }),
   click('a', 'project-search', 'rec1'),
   click('a', 'project-search', 'rec2'),
-  // b finds nothing and follows the AISafety.fund link, which isn't a funder.
+  // b finds nothing.
   ev('b', 'open'),
   ev('b', 'searched', { results: 0 }),
-  click('b', 'project-search'),
   // c only clicks into the box, then clicks a card in the full list.
   ev('c', 'open'),
   click('c', 'cards', 'rec1'),
