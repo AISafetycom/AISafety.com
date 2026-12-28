@@ -66,6 +66,13 @@ import {
   type RuleEdit,
   type RuleMark,
 } from './queue-rule-edits'
+import {
+  FORM_TABLES,
+  isFresh,
+  itemAnswering,
+  itemNaming,
+  type FromRow,
+} from './queue-from'
 import { shownOf, shownOfRecord } from './queue-shown'
 import { heldRuleOf, neededRuleOf, type NeededRule } from './queue-rule-held'
 import { queueOwners } from './queue-owner-only'
@@ -1447,6 +1454,64 @@ export async function getQueueItem(id: string): Promise<QueueItem | null> {
   return {
     ...rowToItem(row, undefined, await filedNotes()),
     print: printOfRow(row.fields),
+  }
+}
+
+/** The Queue item a row saved by one of the site's forms became, for the
+ *  "Open in Queue" link in the team's email about it (queue-from.ts),. `item` is
+ *  null when there is none, `fresh` says one may still be on the way, and
+ *  the whole answer is null when there is no such row. */
+export async function itemFrom(
+  table: string,
+  record: string
+): Promise<{ item: string | null; fresh: boolean } | null> {
+  if (!TABLE_ID_RE.test(table) || !isRecordId(record)) return null
+  const rowsWhere = async (formula: string): Promise<FromRow[]> => {
+    const params = new URLSearchParams()
+    params.set('returnFieldsByFieldId', 'true')
+    params.set('filterByFormula', formula)
+    for (const f of [F.dedupKey, F.targetRecord, F.proposal]) {
+      params.append('fields[]', f)
+    }
+    const rows = await listAll<RawFields>(QUEUE_TABLE_ID, params)
+    return rows.map(r => ({
+      id: r.id,
+      createdTime: r.createdTime,
+      dedupKey: r.fields[F.dedupKey],
+      targetRecord: r.fields[F.targetRecord],
+      proposal: r.fields[F.proposal],
+    }))
+  }
+  const [res, naming] = await Promise.all([
+    airtableRequest(`${table}/${record}?returnFieldsByFieldId=true`),
+    // isRecordId has checked the id is letters and digits only.
+    rowsWhere(
+      `OR({${F.dedupKey}}='correction:${record}',{${F.targetRecord}}='${record}',FIND('${record}',{${F.proposal}}))`
+    ),
+  ])
+  if (res.status === 404 || res.status === 403) return null
+  if (!res.ok) {
+    throw new QueueError(
+      `Airtable read failed: ${res.status} ${await res.text()}`,
+      502
+    )
+  }
+  const row = (await res.json()) as { createdTime: string; fields: RawFields }
+  const sentAt = row.createdTime
+  const fresh = isFresh(sentAt)
+  const named = itemNaming(naming, record)
+  if (named) return { item: named, fresh }
+
+  const form = FORM_TABLES[table]
+  const email = form ? str(row.fields[form.email]) : null
+  if (!form || !email) return { item: null, fresh }
+  const quoted = email.toLowerCase().replace(/[\\']/g, '\\$&')
+  return {
+    item: itemAnswering(
+      await rowsWhere(`FIND('${quoted}',LOWER({${F.proposal}}))`),
+      { email, subject: form.subject, sentAt }
+    ),
+    fresh,
   }
 }
 
