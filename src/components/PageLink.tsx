@@ -22,7 +22,10 @@ export default function PageLink({ href, onClick, ...rest }: PageLinkProps) {
         onClick?.(e)
         if (e.defaultPrevented || href !== pathname || !isPlainClick(e)) return
         e.preventDefault()
-        window.scrollTo({ top: 0, behavior: 'smooth' })
+        const lessMotion = window.matchMedia(
+          '(prefers-reduced-motion: reduce)'
+        ).matches
+        window.scrollTo({ top: 0, behavior: lessMotion ? 'auto' : 'smooth' })
       }}
       {...rest}
     />
