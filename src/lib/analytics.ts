@@ -35,8 +35,8 @@ interface TrackPayload {
   area?: string
   /** Site-search and map-search events: the query text as typed. */
   query?: string
-  /** search_query / map_search_query only: how many results the query
-   *  returned. */
+  /** search_query / map_search_query: how many results the query returned.
+   *  project_search: how many funders fit. */
   results?: number
 }
 
@@ -621,6 +621,28 @@ export function trackMapSearchPick(
     listingId,
     position,
     area,
+  })
+}
+
+/** /funding's "Describe your project" search: the cursor first put in its box
+ *  ('open'), a search answered ('searched'), or one that ended in the day's
+ *  limit or an error. */
+export type ProjectSearchStage = 'open' | 'searched' | 'limit' | 'error'
+
+/**
+ * Track the "Describe your project" search on /funding. `results` is how many
+ * funders fit (0 = none did). Never carries the description itself.
+ */
+export function trackProjectSearch(
+  stage: ProjectSearchStage,
+  results?: number
+): void {
+  if (typeof window === 'undefined') return
+  sendTrackEvent({
+    type: 'project_search',
+    page: 'Funding',
+    source: stage,
+    results,
   })
 }
 

@@ -1678,6 +1678,45 @@ async function AnalyticsView({
                   linkFor={name => pickUrlByName.get(name)}
                 />
               )}
+              {data.selectedPage === 'Funding' && (
+                <div className={styles.grid}>
+                  <Panel title="Describe your project · funnel">
+                    <Funnel
+                      stages={[
+                        {
+                          label: 'Clicked into the box',
+                          value: data.projectSearch.funnel.opened,
+                        },
+                        {
+                          label: 'Searched',
+                          value: data.projectSearch.funnel.searched,
+                        },
+                        {
+                          label: 'Clicked a funder it found',
+                          value: data.projectSearch.funnel.clicked,
+                        },
+                      ]}
+                    />
+                    <p className={styles.caption}>
+                      Unique users at each step;{' '}
+                      {shareCell(data.projectSearch.openShare ?? undefined)} of
+                      the page&apos;s visitors clicked into the box at all. What
+                      they type is never recorded.
+                    </p>
+                  </Panel>
+                  <Panel title="Describe your project · results">
+                    <CountTable
+                      rows={data.projectSearch.outcomes}
+                      labelHead="Result"
+                      countHead={unique ? 'Users' : 'Searches'}
+                      total={data.projectSearch.outcomes.reduce(
+                        (s, r) => s + r.count,
+                        0
+                      )}
+                    />
+                  </Panel>
+                </div>
+              )}
               {data.viewSwitches.length > 0 && (
                 <div className={styles.grid}>
                   <Panel title="Tab switches">
