@@ -78,7 +78,7 @@ interface FieldButton {
   loading?: boolean
 }
 
-/** The × at the right end of a text box, there once it holds something. */
+/** The × at the right end of a box, there once it holds something. */
 interface FieldClear {
   /** Read out for it, and its tooltip. */
   label: string
@@ -131,6 +131,8 @@ type TextAreaField = FieldProps & {
    *  starts one line tall, in the pill, and scrolls once it's a few lines
    *  (the chatbot's message box). */
   actions?: ReactNode
+  /** With `actions`: a × before them. */
+  clear?: FieldClear
   /** The most characters it takes, counted under the box ("16 / 2000"). */
   characterLimit?: number
 } & Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'className'>
@@ -207,7 +209,7 @@ export default function TextField(props: TextFieldProps) {
 
   let box: ReactNode
   if (props.as === 'textarea') {
-    const { onInput, actions } = props
+    const { onInput, actions, clear } = props
     const areaAttributes: ComponentPropsWithRef<'textarea'> = {
       ...attributes,
       ref: areaRef,
@@ -218,7 +220,12 @@ export default function TextField(props: TextFieldProps) {
       },
     }
     box = actions ? (
-      <InputBox className={boxClasses} actions={actions}>
+      <InputBox
+        className={boxClasses}
+        actions={actions}
+        clear={length > 0 ? clear : undefined}
+        disabled={props.disabled}
+      >
         <textarea
           rows={1}
           {...areaAttributes}
@@ -326,6 +333,19 @@ function InputBox({
   const iconEl = beside(
     icon && <Icon src={icon} className="color-teal-grey-300" />
   )
+  const clearEl = clear && (
+    <Button
+      variant="clear"
+      size="xs"
+      icon="/images/icons/x.svg"
+      iconPosition="only"
+      aria-label={clear.label}
+      // Leaves the cursor where it is.
+      onMouseDown={e => e.preventDefault()}
+      onClick={clear.onClick}
+      disabled={disabled}
+    />
+  )
   return (
     <div
       className={join(
@@ -368,23 +388,10 @@ function InputBox({
         children
       )}
       {iconPosition === 'right' && iconEl}
-      {beside(
-        clear && (
-          <Button
-            variant="clear"
-            size="xs"
-            icon="/images/icons/x.svg"
-            iconPosition="only"
-            aria-label={clear.label}
-            // Leaves the cursor where it is.
-            onMouseDown={e => e.preventDefault()}
-            onClick={clear.onClick}
-            disabled={disabled}
-          />
-        )
-      )}
+      {!actions && beside(clearEl)}
       {actions && (
         <div className={`flex items-center gap-4px ${styles.actions}`}>
+          {clearEl}
           {actions}
         </div>
       )}

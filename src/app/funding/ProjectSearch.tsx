@@ -47,6 +47,7 @@ export default function ProjectSearch({ onMatches }: ProjectSearchProps) {
         signal: controller.signal,
       })
       if (response.status === 429) {
+        onMatches(null)
         setState('limit')
         trackProjectSearch('limit')
         return
@@ -60,6 +61,8 @@ export default function ProjectSearch({ onMatches }: ProjectSearchProps) {
       // Cleared or left while it was on its way.
       if (controller.signal.aborted) return
       console.error('[project-search]', err)
+      // What an earlier search found isn't for this description.
+      onMatches(null)
       setState('failed')
       trackProjectSearch('error')
     }
@@ -129,29 +132,18 @@ export default function ProjectSearch({ onMatches }: ProjectSearchProps) {
             </>
           )
         }
+        clear={{ label: 'Clear', onClick: clear }}
         actions={
-          <>
-            {project && (
-              <Button
-                variant="clear"
-                size="xs"
-                icon="/images/icons/x.svg"
-                iconPosition="only"
-                aria-label="Clear"
-                onClick={clear}
-              />
-            )}
-            <Button
-              type="submit"
-              variant="teal-alt"
-              size="fill"
-              icon="/images/icons/arrow-right-large.svg"
-              iconPosition="only"
-              aria-label="Find funders"
-              loading={state === 'searching'}
-              disabled={!project.trim()}
-            />
-          </>
+          <Button
+            type="submit"
+            variant="teal-alt"
+            size="fill"
+            icon="/images/icons/arrow-right-large.svg"
+            iconPosition="only"
+            aria-label="Find funders"
+            loading={state === 'searching'}
+            disabled={!project.trim()}
+          />
         }
       />
       {/* The list changes further down the page, so say so out loud. */}

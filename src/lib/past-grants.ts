@@ -1,12 +1,12 @@
 /*
   Grants that funders on /funding have already made, from AISafety.fund's
   public data, and the search that finds the ones most like a project someone
-  describes ("Your project" on /funding).
+  describes ("Describe your project" on /funding).
 
   The data is AISafety.fund's own compact file, about 8,000 rows, read once a
   day by src/lib/data/past-grants.ts. It asks its readers not to work out who
   the people shown as "Individual #123" are: those labels are dropped here, and
-  the page never shows who a grant went to.
+  the page never names a person who got a grant.
 
   Pure module: no DOM, no next.
 */
