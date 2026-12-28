@@ -80,7 +80,7 @@ Each page adds its own bar, and seriousness is a separate gate: on topic isn't t
 - A community's first meetup can be listed. After that, its next in-person meetup can go on the site, but not in our newsletter, if it's open to anyone.
 - An event only for a group's existing members isn't listed, whatever its topic. Approval-required sign-up is fine.
 - A regular reading group is listed once, and it doesn't have to be its first session. Later sessions are covered by that listing, even when a week's reading is about x-risk. A community's reading group gets this one listing on top of its first meetup.
-- We also look at the care in an event's own materials – wrong or inconsistent details count against it, and an informal event from a group we don't already list has more to prove.
+- We also look at the care in an event's own materials – wrong or inconsistent details count against it. An informal event from a group we don't already list has more to prove. This doesn't apply to a local group's meetup that's open to anyone, or to a local chapter's own protest.
 - Beyond the rules above, small size alone doesn't hold back an on-topic event. It only counts alongside another problem, such as careless materials.
 
 **/training** – fellowships, courses, bootcamps, immersive workshops.
