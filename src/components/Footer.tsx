@@ -48,7 +48,7 @@ export default function Footer() {
                 role="list"
                 className="paragraph-small flex flex-col gap-8px link-group"
               >
-                <li className="flex">
+                <li className="flex flex-col">
                   <FooterLink
                     href="https://airtable.com/appF8XfZUGXtfi40E/pagndDvdya1DSqoxN/form"
                     section="Help us out"
@@ -56,7 +56,7 @@ export default function Footer() {
                     form="correction"
                   />
                 </li>
-                <li className="flex">
+                <li className="flex flex-col">
                   <FooterLink
                     href="https://airtable.com/appF8XfZUGXtfi40E/pageXZp18w3Sqm1Z7/form"
                     section="Help us out"
@@ -65,7 +65,7 @@ export default function Footer() {
                     form="feedback"
                   />
                 </li>
-                <li className="flex">
+                <li className="flex flex-col">
                   <FooterLink
                     href="https://www.every.org/aisafetycom?donateTo=aisafetycom#/donate/card"
                     section="Help us out"
@@ -91,28 +91,28 @@ export default function Footer() {
                 {/* Each newsletter has a page of its own (signup box, past
                     issues, feed: /newsletter/<key>); Updates' too since it
                     moved from Substack in November 2026. */}
-                <li className="flex">
+                <li className="flex flex-col">
                   <FooterLink
                     href="/newsletter/events"
                     section="Newsletters"
                     label="AI Safety Events"
                   />
                 </li>
-                <li className="flex">
+                <li className="flex flex-col">
                   <FooterLink
                     href="/newsletter/training"
                     section="Newsletters"
                     label="AI Safety Training"
                   />
                 </li>
-                <li className="flex">
+                <li className="flex flex-col">
                   <FooterLink
                     href="/newsletter/funding"
                     section="Newsletters"
                     label="AI Safety Funding"
                   />
                 </li>
-                <li className="flex">
+                <li className="flex flex-col">
                   <FooterLink
                     href="/newsletter/updates"
                     section="Newsletters"
@@ -123,7 +123,7 @@ export default function Footer() {
                     not "Manage", because a visitor from here sees the signup
                     form; a reader's own settings open only from the link in
                     an email. */}
-                <li className="flex">
+                <li className="flex flex-col">
                   <FooterLink
                     href="/newsletter"
                     section="Newsletters"
@@ -144,14 +144,14 @@ export default function Footer() {
                 role="list"
                 className="paragraph-small flex flex-col gap-8px link-group"
               >
-                <li className="flex">
+                <li className="flex flex-col">
                   <FooterLink
                     href="/media"
                     section="For press and developers"
                     label="Press and media"
                   />
                 </li>
-                <li className="flex">
+                <li className="flex flex-col">
                   <FooterLink
                     href="/developers"
                     section="For press and developers"
@@ -170,7 +170,7 @@ export default function Footer() {
                 role="list"
                 className="paragraph-small flex flex-col gap-8px link-group"
               >
-                <li className="flex">
+                <li className="flex flex-col">
                   <FooterLink
                     href="https://aisafety.info"
                     section="Partner projects"
@@ -178,7 +178,7 @@ export default function Footer() {
                     utm
                   />
                 </li>
-                <li className="flex">
+                <li className="flex flex-col">
                   <FooterLink
                     href="https://aisafety.fund"
                     section="Partner projects"
