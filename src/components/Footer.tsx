@@ -1,6 +1,6 @@
-import Link from 'next/link'
 import Image from 'next/image'
 import FooterLink from './FooterLink'
+import PageLink from './PageLink'
 import UpButton from './UpButton'
 import Button from '@/components/Button'
 
@@ -9,12 +9,12 @@ export default function Footer() {
     <footer className="margin-top-192px padding-bottom-24px">
       <div className="container-default">
         <div className="flex flex-col-mobile justify-between gap-56px margin-bottom-128px">
-          {/* First footer column. The text inside is 4 grid columns wide, so
-              the column itself is 4 wide too. The link columns sit at the
+          {/* First footer column. The text inside is 3 grid columns wide, so
+              the column itself is 3 wide too. The link columns sit at the
               right edge at their natural width, so whatever the grid has left
               over becomes air between this text and "Help us out". */}
-          <div className="width-4-col">
-            <div className="width-4-col">
+          <div className="width-3-col">
+            <div className="width-3-col">
               <Image
                 src="/images/logo.svg"
                 alt="AI Safety logo"
@@ -28,7 +28,7 @@ export default function Footer() {
                 efforts through a centralized, comprehensive, and up-to-date
                 resource hub.
               </p>
-              <Button as={Link} variant="clear-border" href="/about">
+              <Button as={PageLink} variant="clear-border" href="/about">
                 Learn more about us
               </Button>
             </div>
@@ -38,7 +38,7 @@ export default function Footer() {
               sections of their own, not as sub-points of the last heading on
               the page (issue #749). Their look comes from the
               paragraph-small-bold class, not the h2 default. */}
-          <div className="flex flex-col-mobile gap-56px">
+          <div className="flex flex-col-mobile gap-32px">
             {/* Second footer column */}
             <div>
               <h2 className="paragraph-small-bold padding-bottom-16px">
@@ -131,6 +131,27 @@ export default function Footer() {
                 />
               </div>
             </div>
+
+            {/* Fifth footer column: partner projects, each on a site of its own. */}
+            <div>
+              <h2 className="paragraph-small-bold padding-bottom-16px">
+                Partner projects
+              </h2>
+              <div className="paragraph-small flex flex-col gap-8px link-group">
+                <FooterLink
+                  href="https://aisafety.info"
+                  section="Partner projects"
+                  label="AISafety.info"
+                  utm
+                />
+                <FooterLink
+                  href="https://aisafety.fund"
+                  section="Partner projects"
+                  label="AISafety.fund"
+                  utm
+                />
+              </div>
+            </div>
           </div>
         </div>
         <div className="divider margin-bottom-24px"></div>
@@ -149,7 +170,7 @@ export default function Footer() {
           </div>
           <p className="paragraph-xs color-teal-grey-300 link-group">
             (ɔ) 2026 · This site is released under a CC BY-SA license ·{' '}
-            <Link href="/privacy">Privacy</Link>
+            <PageLink href="/privacy">Privacy</PageLink>
           </p>
         </div>
       </div>

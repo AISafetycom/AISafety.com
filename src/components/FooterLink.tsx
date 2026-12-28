@@ -1,9 +1,10 @@
 'use client'
 
-import Link from 'next/link'
 import { usePathname } from 'next/navigation'
+import PageLink from './PageLink'
 import { trackFooterClick, trackedPath } from '@/lib/analytics'
 import { isPlainClick, openFeedbackForm } from '@/lib/feedback-form'
+import { withUtm } from '@/lib/utm'
 
 /** A footer link that records its clicks — the outbound ones especially,
  *  which nothing else would. The tiny client wrapper keeps Footer itself
@@ -14,6 +15,7 @@ export default function FooterLink({
   label,
   airtablePrefillField,
   form,
+  utm,
 }: {
   href: string
   /** The footer column's heading, e.g. 'Help us out'. */
@@ -28,6 +30,9 @@ export default function FooterLink({
    *  the link instead of following it. A Cmd-click or middle click still
    *  opens href, the Airtable form, in a new tab. */
   form?: 'correction' | 'feedback'
+  /** Adds the site's UTM tags to a link to another site. The click is still
+   *  recorded with the plain address. */
+  utm?: boolean
 }) {
   // Internal links (e.g. /hackathon) navigate in place; external ones open a
   // new tab as before.
@@ -42,8 +47,8 @@ export default function FooterLink({
     : href
 
   return (
-    <Link
-      href={finalHref}
+    <PageLink
+      href={utm ? withUtm(finalHref, 'Footer') : finalHref}
       target={external ? '_blank' : undefined}
       rel={external ? 'noopener noreferrer' : undefined}
       aria-haspopup={form ? 'dialog' : undefined}
@@ -60,6 +65,6 @@ export default function FooterLink({
       }}
     >
       {label}
-    </Link>
+    </PageLink>
   )
 }
