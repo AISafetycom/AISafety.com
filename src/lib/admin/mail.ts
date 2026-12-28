@@ -43,6 +43,9 @@ export interface Mail {
   html: string
   /** "AISafety.com Admin" when left out. */
   fromName?: MailFromName
+  /** Who a reply goes to, when that isn't the sender: the visitor who filled
+   *  in the site's form. The script uses it on "team" mail only. */
+  replyTo?: string
 }
 
 export function mailConfigured(): boolean {
@@ -78,6 +81,7 @@ export async function sendAdminMail(
         text: mail.text,
         html: mail.html,
         name: mail.fromName,
+        replyTo: mail.replyTo,
       }),
       signal: AbortSignal.timeout(20_000),
       cache: 'no-store',
