@@ -26,7 +26,8 @@ import { createPublicKey, verify } from 'node:crypto'
 /** The public half of the server's check-in key (Ed25519, SPKI DER in
  *  base64). `python3 ~/Server/job_watch.py --make-site-key` on the server
  *  makes a pair and prints this half. Empty: the watch isn't set up. */
-export const SERVER_PUBLIC_KEY = ''
+export const SERVER_PUBLIC_KEY =
+  'MCowBQYDK2VwAyEAjfRek+V5y6mXSAvFCqJDSTfg+IOon51ccKXUyIG9o0U='
 
 /** How far the server's clock may be from the site's. */
 export const MAX_CLOCK_GAP_MS = 10 * 60 * 1000
