@@ -14,7 +14,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { cronAuthorized } from '@/lib/admin/auth'
 import { sendAdminMail, serverSilentMail } from '@/lib/admin/mail'
-import { silenceRef, step } from '@/lib/admin/server-watch'
+import { afterMail, silenceRef, step } from '@/lib/admin/server-watch'
 import { isLiveSite, serverWatchStore } from '@/lib/admin/server-watch-store'
 import { ROOT_ADMINS } from '@/lib/admin/users'
 
@@ -60,7 +60,7 @@ export async function GET(req: NextRequest) {
       })
       if (dry) {
         wouldEmail = { subject: mail.subject, text: mail.text }
-        next = { ...state, told: now.toISOString() }
+        next = afterMail(state, true, now)
       } else {
         // "digest" mail can only ever reach the owner's own address; the
         // mail script enforces it.
@@ -68,10 +68,10 @@ export async function GET(req: NextRequest) {
           ROOT_ADMINS.map(owner => sendAdminMail('digest', owner.email, mail))
         )
         emailed = sent.some(Boolean)
-        if (emailed) next = { ...state, told: now.toISOString() }
-        else
+        next = afterMail(state, emailed, now)
+        if (!emailed)
           console.error(
-            `[server-watch] "${mail.subject}" did not go out; the next run tries again`
+            `[server-watch] "${mail.subject}" did not go out (try ${next.failed}); a later run tries again`
           )
       }
     }

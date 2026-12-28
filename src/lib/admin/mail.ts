@@ -539,7 +539,7 @@ export function serverSilentMail(p: {
   if (p.when === 'after') {
     const lines = [
       'Nothing for you to do: the server is back.',
-      `The Fable server went silent on ${longDate(p.seen)} and is checking in with the site again. The site tried to tell you at the time, but its email didn’t go out. What the server missed while it was silent may need a look: ask Claude Code.`,
+      `The Fable server went silent on ${longDate(p.seen)} and is checking in with the site again. The site tried to tell you at the time, but its email didn’t go out.`,
     ]
     return {
       subject: 'The Fable server was silent, and is back',

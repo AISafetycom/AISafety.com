@@ -34,6 +34,8 @@ export const MAX_CLOCK_GAP_MS = 10 * 60 * 1000
 export const SILENT_AFTER_MS = 35 * 60 * 1000
 /** Checks in a row that find it silent before the owner is emailed. */
 export const ALERT_AFTER = 3
+const QUICK_TRIES = 6
+const RETRY_AFTER_MS = 3 * 60 * 60 * 1000
 export const REMIND_AFTER_MS = 24 * 60 * 60 * 1000
 
 /** The exact words the server signs. */
@@ -82,6 +84,9 @@ export interface Silence {
   checks: number
   /** When the owner was last emailed about this silence (ISO). */
   told: string | null
+  /** Tries in a row whose email didn't go out, and the last of them (ISO). */
+  failed: number
+  tried: string | null
 }
 
 function isTime(v: unknown): v is string {
@@ -91,25 +96,44 @@ function isTime(v: unknown): v is string {
 /** The stored silence, or null when the value isn't one (the caller logs
  *  that, and the count starts again). */
 export function parseSilence(v: unknown): Silence | null {
-  const { seen, checks, told } = (v && typeof v === 'object' ? v : {}) as {
-    seen?: unknown
-    checks?: unknown
-    told?: unknown
-  }
+  const { seen, checks, told, failed, tried } = (
+    v && typeof v === 'object' ? v : {}
+  ) as Partial<Record<keyof Silence, unknown>>
   if (
     !isTime(seen) ||
     typeof checks !== 'number' ||
     !Number.isInteger(checks) ||
     checks < 1 ||
-    !(told === null || isTime(told))
+    !(told === null || isTime(told)) ||
+    typeof failed !== 'number' ||
+    !(tried === null || isTime(tried))
   )
     return null
-  return { seen, checks, told }
+  return { seen, checks, told, failed, tried }
 }
 
 /** True for a silence that was worth an email when none went out. */
 export function isUntold(s: Silence | null): s is Silence {
   return s !== null && s.checks >= ALERT_AFTER && s.told === null
+}
+
+/** What to remember once an email has been tried. */
+export function afterMail(s: Silence, sent: boolean, now: Date): Silence {
+  const at = now.toISOString()
+  return sent
+    ? { ...s, told: at, failed: 0, tried: null }
+    : { ...s, failed: s.failed + 1, tried: at }
+}
+
+/** An email that didn't go out is tried again at every check for an hour, then
+ *  every three hours: one that arrives although it looks failed must not turn
+ *  into an email every ten minutes. */
+function mayTry(s: Silence, now: Date): boolean {
+  return (
+    s.failed < QUICK_TRIES ||
+    !s.tried ||
+    now.getTime() - Date.parse(s.tried) >= RETRY_AFTER_MS
+  )
 }
 
 export interface WatchStep {
@@ -118,8 +142,7 @@ export interface WatchStep {
   state: Silence | null
   /** The server is checking in: an email now is about a silence that is over. */
   over: boolean
-  /** Email the owner now. The caller sets `told` only once the email has
-   *  really gone out, so one that fails is tried again at the next check. */
+  /** Email the owner now; the caller then keeps what `afterMail` returns. */
   alert: boolean
 }
 
@@ -132,7 +155,7 @@ export function step(
   if (!seen) return { state: null, over: true, alert: false }
   if (now.getTime() - Date.parse(seen) < SILENT_AFTER_MS)
     return isUntold(prev)
-      ? { state: prev, over: true, alert: true }
+      ? { state: prev, over: true, alert: mayTry(prev, now) }
       : { state: null, over: true, alert: false }
   // A check-in since the last count means this is a new silence.
   const same = prev?.seen === seen ? prev : null
@@ -140,12 +163,15 @@ export function step(
     seen,
     checks: (same?.checks ?? 0) + 1,
     told: same?.told ?? null,
+    failed: same?.failed ?? 0,
+    tried: same?.tried ?? null,
   }
   return {
     state,
     over: false,
     alert:
       state.checks >= ALERT_AFTER &&
+      mayTry(state, now) &&
       (!state.told ||
         now.getTime() - Date.parse(state.told) >= REMIND_AFTER_MS),
   }

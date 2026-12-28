@@ -1,6 +1,7 @@
 import { generateKeyPairSync, sign } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import {
+  afterMail,
   checkCheckIn,
   parseSilence,
   signedText,
@@ -63,16 +64,19 @@ function run(
   seen: (minute: number) => string | null,
   from: number,
   to: number,
-  mailWorks: (minute: number) => boolean = () => true
+  mailWorks: (minute: number) => boolean = () => true,
+  tries: number[] = []
 ) {
   let state: Silence | null = null
   const emails: number[] = []
   for (let m = from; m <= to; m += 10) {
     const s = step(state, seen(m), at(m))
     state = s.state
-    if (s.alert && state && mailWorks(m)) {
-      emails.push(m)
-      state = { ...state, told: at(m).toISOString() }
+    if (s.alert && state) {
+      const sent = mailWorks(m)
+      if (sent) emails.push(m)
+      else tries.push(m)
+      state = afterMail(state, sent, at(m))
     }
   }
   return emails
@@ -103,12 +107,22 @@ describe('step', () => {
   it('says so afterwards when no email went out in time', () => {
     const seen = (m: number) =>
       m < 100 ? last : at(m - (m % 10)).toISOString()
-    expect(run(seen, 5, 400, m => m > 120)).toEqual([125])
+    expect(run(seen, 5, 400, m => m > 100)).toEqual([105])
     expect(run(seen, 5, 400)).toEqual([55])
     // Over before it was worth an email: nothing to say.
     expect(
       run(m => (m < 50 ? last : at(m - (m % 10)).toISOString()), 5, 400)
     ).toEqual([])
+  })
+
+  it('stops trying every ten minutes when an email keeps failing', () => {
+    const back = (m: number) =>
+      m < 100 ? last : at(m - (m % 10)).toISOString()
+    for (const seen of [() => last, back]) {
+      const tries: number[] = []
+      run(seen, 5, 605, () => false, tries)
+      expect(tries).toEqual([55, 65, 75, 85, 95, 105, 285, 465])
+    }
   })
 
   it('says nothing while check-ins are late but come', () => {
@@ -145,7 +159,13 @@ it('takes a check-in signed by the server’s own code', () => {
 
 describe('parseSilence', () => {
   it('takes only what the watch writes', () => {
-    const good = { seen: at(0).toISOString(), checks: 2, told: null }
+    const good = {
+      seen: at(0).toISOString(),
+      checks: 2,
+      told: null,
+      failed: 0,
+      tried: null,
+    }
     expect(parseSilence(good)).toEqual(good)
     for (const bad of [
       null,
@@ -154,6 +174,8 @@ describe('parseSilence', () => {
       { ...good, checks: 0 },
       { ...good, seen: 'x' },
       { ...good, told: 1 },
+      { ...good, failed: '1' },
+      { ...good, tried: 'x' },
     ])
       expect(parseSilence(bad)).toBeNull()
   })
