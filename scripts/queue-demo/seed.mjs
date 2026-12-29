@@ -33,6 +33,7 @@ export const F = {
   appliedAt: 'fldML8YnyaDYaAmTb',
   history: 'fldjRsqYJAwR6CXpA',
   forBryce: 'fldWFnmC0u06GNC6B',
+  preparedLogo: 'fldDL9JaohN0Kx4CL',
 }
 
 const text = (name, id) => ({ id, name, type: 'singleLineText' })
@@ -40,6 +41,7 @@ const long = (name, id) => ({ id, name, type: 'multilineText' })
 const date = (name, id) => ({ id, name, type: 'date' })
 const box = (name, id) => ({ id, name, type: 'checkbox' })
 const link = (name, id) => ({ id, name, type: 'url' })
+const files = (name, id) => ({ id, name, type: 'multipleAttachments' })
 const num = (name, id, precision = 0) => ({
   id,
   name,
@@ -67,6 +69,7 @@ export const SCHEMA = [
       text('Host name', 'fldDemoEvHost0001'),
       date('Start date', 'fldDemoEvStart001'),
       date('End date', 'fldDemoEvEnd00001'),
+      files('Logo', 'fldDemoEvLogo0001'),
       box('Publish?', 'fldDemoEvPub00001'),
       box('Hide?', 'fldDemoEvHide0001'),
     ],
@@ -141,9 +144,26 @@ const CHIPS = [
   'Too small for the site',
 ]
 
-/** A fresh demo: six items waiting (one of them a change a teammate
- *  proposed in the Fable chat, one a rule from that chat) and one
- *  published earlier today. */
+/** One local group's events, all needing the same two changes: what "Apply
+ *  all" is tried on. */
+const NORTHGATE = [
+  'Northgate Winter Social',
+  'Northgate Evals Night',
+  'Northgate Policy Talk',
+  'Northgate Writing Day',
+  'Northgate Careers Fair',
+  'Northgate Book Club',
+]
+// Two of the site's own pictures, from this very server (start.sh says on
+// which port): Apply takes a web link only.
+const picture = name =>
+  `http://localhost:${process.env.QUEUE_DEMO_PORT || 3471}/images/${name}`
+const NORTHGATE_OLD = picture('favicon.png')
+const NORTHGATE_NEW = picture('pin.svg')
+
+/** A fresh demo: some items waiting (among them changes a teammate
+ *  proposed in the Fable chat, six of them the same one, and a rule from
+ *  that chat) and one published earlier today. */
 export function seed(now = Date.now()) {
   const iso = ms => new Date(ms).toISOString()
   const day = ms => iso(ms).slice(0, 10)
@@ -152,6 +172,37 @@ export function seed(now = Date.now()) {
     id,
     { createdTime: iso(now - hoursAgo * 3_600_000), fields },
   ]
+  /** One of the Northgate events' rows: a change from the Fable chat, as
+   *  recDEMOQUEUE00006 below. */
+  const sameChange = (id, i, name, { what, verdict, why, change, file }) =>
+    row(id, 5, {
+      [F.title]: `Demo: ${name}: ${what}`,
+      [F.type]: 'Change',
+      [F.source]: 'Queue chat',
+      [F.status]: 'Pending',
+      [F.page]: '/events',
+      [F.targetTable]: EVENTS,
+      [F.targetRecord]: `recDEMONORTHGT00${i + 1}`,
+      [F.verdict]: verdict,
+      [F.reasons]: `- ${why}`,
+      [F.rejectChips]: 'It is fine as it is',
+      [F.sourceExcerpt]: `${why}.`,
+      ...(file ? { [F.preparedLogo]: [file] } : {}),
+      [F.proposal]: JSON.stringify({
+        kind: 'change',
+        table: EVENTS,
+        record: `recDEMONORTHGT00${i + 1}`,
+        page: '/events',
+        name: `Demo: ${name}`,
+        changes: [change],
+        chat: {
+          by: 'Rob Demo',
+          email: 'rob.demo@example.org',
+          row: 'recDEMOQUEUE00001',
+          at: iso(now - 5 * 3_600_000),
+        },
+      }),
+    })
   const unconference = {
     Name: 'Demo: Harbor City AI Safety Unconference',
     URL: 'https://example.org/unconference',
@@ -326,6 +377,51 @@ export function seed(now = Date.now()) {
         },
       }),
     }),
+    // One change asked for on several listings at once ("and the same on all
+    // their other events"): a row each, which "Apply all" takes together
+    // (src/lib/admin/queue-same-change.ts). Six get one new logo, each its
+    // own file; Fable is not sure of the last one, so it stays behind. Three
+    // get one new host name.
+    ...NORTHGATE.map((name, i) =>
+      sameChange(`recDEMOQUEUE0004${i + 1}`, i, name, {
+        what: 'logo',
+        verdict: i === NORTHGATE.length - 1 ? 'Unsure' : 'Fix',
+        why: "The host's site has a new logo",
+        change: {
+          field: 'Logo',
+          from: ['northgate-old.png'],
+          // The row's own file, which the page reads fresh from the row.
+          to: [
+            {
+              url: 'https://example.org/northgate-new.svg',
+              filename: `northgate-${i + 1}.svg`,
+            },
+          ],
+          copy_from: { table: QUEUE, record: `recDEMOQUEUE0004${i + 1}` },
+        },
+        file: {
+          id: `attDEMONORTHG0${i + 1}`,
+          url: NORTHGATE_NEW,
+          filename: `northgate-${i + 1}.svg`,
+          size: 2846,
+          width: 128,
+          height: 140,
+          type: 'image/svg+xml',
+        },
+      })
+    ),
+    ...NORTHGATE.slice(0, 3).map((name, i) =>
+      sameChange(`recDEMOQUEUE0005${i + 1}`, i, name, {
+        what: 'host name',
+        verdict: 'Fix',
+        why: 'The host now goes by its full name',
+        change: {
+          field: 'Host name',
+          from: 'Northgate (demo)',
+          to: 'Northgate AI Safety (demo)',
+        },
+      })
+    ),
     // A rule proposed in a teammate's Fable chat. It carries the mark that
     // only the owner's own Apply, or that teammate's, puts it in
     // (`bryce_applies`; Rob Demo's page offers him Apply rule), so its card
@@ -633,6 +729,28 @@ export function seed(now = Date.now()) {
         'End date': inDays(5),
         'Publish?': true,
       },
+      ...Object.fromEntries(
+        NORTHGATE.map((name, i) => [
+          `recDEMONORTHGT00${i + 1}`,
+          {
+            Name: `Demo: ${name}`,
+            URL: `https://example.org/northgate-${i + 1}`,
+            Description:
+              'An evening on AI safety, run by the same local group.',
+            'Host name': 'Northgate (demo)',
+            'Start date': inDays(20 + i * 7),
+            'End date': inDays(20 + i * 7),
+            Logo: [
+              {
+                id: `attDEMONORTHO0${i + 1}`,
+                url: NORTHGATE_OLD,
+                filename: 'northgate-old.png',
+              },
+            ],
+            'Publish?': true,
+          },
+        ])
+      ),
     },
     [COMMUNITIES]: {
       recDEMOCOMMUNITY1: {

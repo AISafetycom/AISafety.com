@@ -267,6 +267,16 @@ with the "Mac" dot at the top right.
     Rob: …". Fix a published item from Done today before Rob reads it, and
     the change is added under "Changed after it went live".
 
+15. One change on several listings: as Rob, open "Demo: Northgate Winter
+    Social" (its logo) on Changes. Under the change is "Same change on 5
+    other listings", with **Suggest apply 5 of 6**: Fable is unsure about
+    the Book Club's, so that one stays behind. Press it, then Take back all
+    in the notice, or leave them. As Bryce, open any of the five and press
+    **Apply 5 of 6**; Undo all (or U) puts every logo back, and Done today
+    still undoes each by itself. The host name on three of the same events
+    is a second group. To see one fail, change its proposal in
+    `.admin-dev/queue-demo.json` by hand after the page has loaded.
+
 /admin/users shows Rob's card with "Bryce checks first" ticked; unticking it
 or ticking it again writes the change to the log with the old and new value.
 
