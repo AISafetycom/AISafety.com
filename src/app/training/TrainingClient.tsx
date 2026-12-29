@@ -42,6 +42,7 @@ import type {
   RecurringProgram,
   TrainingProgram,
 } from '@/lib/data/training'
+import { suggestHref } from '@/lib/suggest-listing'
 import {
   bottomMetaFor,
   recurringProgramCardProps,
@@ -49,11 +50,11 @@ import {
   trainingCardProps,
 } from './card'
 
-// Each tab links to its own add form and share view; the correction form is
-// the sitewide one.
+// Each tab has its own choice in the suggestion form and its own share view; the
+// correction form is the sitewide one.
 const ADD_PROGRAM_URLS: Record<Mode, string> = {
-  upcoming: 'https://airtable.com/appF8XfZUGXtfi40E/pagSB4ucUn38CvXFD/form',
-  recurring: 'https://airtable.com/appF8XfZUGXtfi40E/pagMXYNesOJse9Ga0/form',
+  upcoming: suggestHref('Training programs'),
+  recurring: suggestHref('Recurring training programs'),
 }
 const SUGGEST_CORRECTION_URL =
   'https://airtable.com/appF8XfZUGXtfi40E/pagndDvdya1DSqoxN/form'
