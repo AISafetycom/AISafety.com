@@ -104,6 +104,8 @@ import { noteListingEdit } from './listing-edits'
 import { HOUSEKEEPING } from './queue-fields'
 import { isSpent, keepPictures } from './queue-before-picture'
 import {
+  categoryField,
+  categoryText,
   keepsOrder,
   NO_PLACE,
   roomFor,
@@ -1810,6 +1812,7 @@ export async function getPageOrder(table: string): Promise<Placed[] | null> {
   if (!keepsOrder(schema)) return null
   const name = primaryNames.get(table) ?? 'Name'
   const featured = schema.some(f => f.name === 'Featured')
+  const category = categoryField(table, schema)
   const params = new URLSearchParams({
     filterByFormula: 'AND({Publish?}, NOT({Hide?}))',
     'sort[0][field]': SORT_FIELD,
@@ -1818,6 +1821,7 @@ export async function getPageOrder(table: string): Promise<Placed[] | null> {
   params.append('fields[]', name)
   params.append('fields[]', SORT_FIELD)
   if (featured) params.append('fields[]', 'Featured')
+  if (category) params.append('fields[]', category)
   let rows: AirtableRow<RawFields>[]
   try {
     rows = await listAll<RawFields>(table, params)
@@ -1833,6 +1837,7 @@ export async function getPageOrder(table: string): Promise<Placed[] | null> {
     sort:
       typeof r.fields[SORT_FIELD] === 'number' ? r.fields[SORT_FIELD] : null,
     featured: Boolean(str(r.fields.Featured)),
+    category: category ? categoryText(r.fields[category]) : null,
   }))
 }
 

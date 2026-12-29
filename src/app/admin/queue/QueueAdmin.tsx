@@ -319,6 +319,7 @@ import {
 import type { Spot } from '@/lib/admin/map-spot'
 import Fireworks from './Fireworks'
 import {
+  categoryOf,
   keepsOrder,
   needsPlace,
   NO_PLACE,
@@ -10723,6 +10724,10 @@ function ListingFound({
             table={listing.table}
             record={listing.record}
             name={listing.name}
+            category={categoryOf(listing.table, listing.schema, {
+              ...shownFields,
+              ...typed,
+            })}
             value={
               SORT_FIELD in typed ? typed[SORT_FIELD] : shownFields[SORT_FIELD]
             }
@@ -12903,6 +12908,21 @@ function ItemDetail({
   // picker, which stands in for its Sort field.
   const placeable = item.type === 'Add' && keepsOrder(live?.schema ?? [])
   const sortWas = shownFields[SORT_FIELD]
+  // What kind of listing it is, for its own row in the Position list, as
+  // it would go out: a proposed value or an edit goes before the record's.
+  const ownCategory = categoryOf(item.targetTable, live?.schema ?? [], {
+    ...shownFields,
+    ...(draftable
+      ? {
+          ...Object.fromEntries(
+            item.changes
+              .filter(c => !leftOut.includes(c.field))
+              .map(c => [c.field, c.to])
+          ),
+          ...activeEdits(d),
+        }
+      : {}),
+  })
   // Why a passed addition can't be published; null on a change, which can.
   const tooLate = passedBlock(item)
   const unplaced = unplacedAdd(item, live, activeEdits(d))
@@ -13919,6 +13939,7 @@ function ItemDetail({
                 table={item.targetTable}
                 record={item.targetRecord}
                 name={splitTitle(item).name ?? item.title}
+                category={ownCategory}
                 value={SORT_FIELD in d.edits ? d.edits[SORT_FIELD] : sortWas}
                 edited={SORT_FIELD in d.edits}
                 canEdit={(!revising && draftable) || canFix}
@@ -14211,6 +14232,7 @@ function ItemDetail({
             table={item.targetTable}
             record={item.targetRecord}
             name={splitTitle(item).name ?? item.title}
+            category={ownCategory}
             value={
               SORT_FIELD in extraEdits
                 ? extraEdits[SORT_FIELD]
