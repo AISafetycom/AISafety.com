@@ -249,7 +249,7 @@ export default function SuggestForm({
     <Column>
       <h1 className="padding-bottom-16px">Suggest a listing</h1>
       <p className="color-teal-grey-300 padding-bottom-40px">
-        Check our{' '}
+        See our{' '}
         <a
           href="/listing-policy"
           target="_blank"
