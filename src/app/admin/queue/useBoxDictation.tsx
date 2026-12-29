@@ -157,6 +157,11 @@ export function useBoxDictation({
         console.warn('Queue: the Mac did not get dictation ready', e)
       )
     },
+    onMic: (on, dictation) => {
+      post({ mic: on ? 'on' : 'off', dictation }).catch(e =>
+        console.warn('Queue: the Mac did not change its sound', e)
+      )
+    },
     onLive: words => {
       const at = liveAt.current
       if (!at) return

@@ -44,6 +44,12 @@ import {
 // day: nothing changed, but a pause mid-sentence gave worse words, so it
 // was dropped.)
 
+//
+// Since 29 Dec 2026 the page tells the Mac when the mic goes on and off
+// (`onMic`), and the Mac mutes its sound in between, whatever is playing
+// (Bryce: "when I'm playing music, it gets distracted by the lyrics"): in a
+// pause the singer was the only voice the mic heard, so the lyrics went in.
+
 export type DictationState = 'off' | 'starting' | 'listening' | 'transcribing'
 
 /** The longest recording; past it the words go in by themselves. */
@@ -67,6 +73,9 @@ const PAUSE_SHARE = 0.15
 const NEW_SPEECH_S = 0.25
 /** After a call that failed, wait this long before the next. */
 const BACKOFF_MS = 3000
+/** While it listens, the Mac is told so again this often: it turns its sound
+ *  back on by itself ~15 s after the last time (a closed tab). */
+const MIC_AGAIN_MS = 4000
 /** ⌘ still down this long after ⌘D started it = hold-to-talk. */
 const HOLD_MS = 400
 
@@ -135,6 +144,8 @@ interface Live {
   nextAsk: number
   heardTo: number
   how: How | null
+  /** When the Mac was last told the mic is on. */
+  toldMic: number
 }
 
 function wav(samples: Float32Array): Blob {
@@ -234,6 +245,7 @@ function pump(l: Live, cbRef: { current: Callbacks }) {
 export function useDictation({
   transcribe,
   warm,
+  onMic,
   onLive,
   onWords,
   onProblem,
@@ -245,6 +257,9 @@ export function useDictation({
   transcribe: Callbacks['transcribe']
   /** Gets the Mac's model ready as the mic starts. */
   warm?: () => void
+  /** The mic went on (said again every few seconds while it is) or off.
+   *  `dictation` names this recording. */
+  onMic?: (on: boolean, dictation: string) => void
   /** The words so far that have stopped changing, as he speaks; '' when
    *  they come out again (thrown away, or nothing was heard). */
   onLive?: (words: string) => void
@@ -261,11 +276,40 @@ export function useDictation({
 }) {
   const [state, setState] = useState<DictationState>('off')
   const stateRef = useRef<DictationState>('off')
+  const cb = useRef({
+    transcribe,
+    warm,
+    onMic,
+    onLive,
+    onWords,
+    onProblem,
+    leave,
+  })
+  useEffect(() => {
+    cb.current = {
+      transcribe,
+      warm,
+      onMic,
+      onLive,
+      onWords,
+      onProblem,
+      leave,
+    }
+  })
+  // This recording's name, while the mic is on.
+  const micId = useRef<string | null>(null)
   // This one, as `running` knows it.
   const self = useRef<{ stop: () => void }>({ stop: () => {} })
   const set = useCallback((s: DictationState) => {
     stateRef.current = s
     const mic = s === 'starting' || s === 'listening'
+    if (mic && !micId.current) {
+      micId.current = crypto.randomUUID()
+      cb.current.onMic?.(true, micId.current)
+    } else if (!mic && micId.current) {
+      cb.current.onMic?.(false, micId.current)
+      micId.current = null
+    }
     if (mic) running = self.current
     else if (running === self.current) running = null
     setState(s)
@@ -279,10 +323,6 @@ export function useDictation({
   const held = useRef<number | null>(null)
   const [holding, setHolding] = useState(false)
   const holdTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  const cb = useRef({ transcribe, warm, onLive, onWords, onProblem, leave })
-  useEffect(() => {
-    cb.current = { transcribe, warm, onLive, onWords, onProblem, leave }
-  })
 
   const letGoOfHold = useCallback(() => {
     held.current = null
@@ -490,10 +530,15 @@ export function useDictation({
       nextAsk: 0,
       heardTo: 0,
       how: null,
+      toldMic: performance.now(),
     }
     live.current = l
     node.port.onmessage = (e: MessageEvent<Float32Array>) => {
       if (l.how) return
+      if (micId.current && performance.now() - l.toldMic > MIC_AGAIN_MS) {
+        l.toldMic = performance.now()
+        cb.current.onMic?.(true, micId.current)
+      }
       const input = e.data
       let sum = 0
       for (const v of input) sum += v * v
