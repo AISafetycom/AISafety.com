@@ -307,7 +307,6 @@ function UserMessageView({
       className={styles.editButton}
       onClick={onEdit}
       aria-label="Edit message"
-      tooltipPosition="above"
     />
   )
   const bubble = message.content ? (
@@ -1384,6 +1383,7 @@ const ChatBody = forwardRef<ChatBodyHandle, Props>(function ChatBody(
                       onClick={() => handleRate(m.id, 'up')}
                       aria-label="Good response"
                       tooltipPosition="above"
+                      tooltipAlign="start"
                       aria-pressed={m.rating === 'up'}
                     />
                     <Button
@@ -1399,6 +1399,7 @@ const ChatBody = forwardRef<ChatBodyHandle, Props>(function ChatBody(
                       onClick={() => handleRate(m.id, 'down')}
                       aria-label="Bad response"
                       tooltipPosition="above"
+                      tooltipAlign="start"
                       aria-pressed={m.rating === 'down'}
                     />
                   </div>
