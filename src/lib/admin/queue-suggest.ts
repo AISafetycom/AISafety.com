@@ -1,7 +1,7 @@
 /*
   "Bryce checks first" (27 November 2026): a new teammate works the Queue
   with the 'suggest' grant (access.ts). Their Publish or Apply, Reject,
-  Delete and Review again in a week change nothing live: each saves a
+  Delete and Review again change nothing live: each saves a
   suggestion on the row, and someone with full Queue edit confirms it with
   the usual key or button, changes it first, or decides differently. They
   can also ask a question on any item ("Ask Bryce"), decided ones included,
@@ -16,19 +16,23 @@
   clears the field in the same write, and the History line keeps both names
   (queue-history.ts, `suggested`).
 
-  A suggestion keeps a fingerprint of what it was made on (`print`): the
-  verdict, the proposed changes, the target, the row's Edits and its Reply
-  draft. A decision is refused (412) once any of those differ, so the person
-  deciding sees the item as it is now first. The refusal says what changed
-  and carries the row's fingerprint now; the page reads the item again and
-  sends that fingerprint back with the next press, which then goes unless
-  the item changed once more (unseenParts). So a Mac duty rewriting the
-  reply draft stops one press, never the item for good. A copied
-  picture's link, which the Mac renews every two hours or so, is no part
-  of it at all (11 Dec 2026: every logo fix Rob suggested was refused
-  once with "The proposed changes changed after Rob suggested Apply").
-  The Proposal's other keys are left out on purpose: the Mac's duties
-  rewrite them all day.
+  A change to the item after the suggestion stops nobody deciding it. Until
+  22 Dec 2026 a decision was refused once when the verdict, the proposed
+  changes, the edits or the reply draft were not as the suggester had left
+  them, even when the page already showed them as they were now (Bryce, on
+  "Reject failed · The reply draft changed after Rob suggested Reject":
+  "Surely the listing should be just updated, meaning that when I get to
+  it, it's up to date, and so no failure ever happens"). The page now reads
+  an item again as it is opened and while it is open (queue-fresh.ts), and
+  only what would go live unseen is held back: a Publish or Apply on a
+  listing, changes or edits the page had not shown (queue-shown.ts), or on
+  an item whose suggestion the page had not shown yet, whose edits the
+  press would write over (requireSuggestionSeen).
+
+  A suggestion keeps a fingerprint of what it was made on (`print`), which
+  tells whether the row's edits and reply draft are still the suggester's
+  own (theirEdits and theirReply in queue.ts). A copied picture's link,
+  which the Mac renews every two hours or so, is no part of it.
 
   When someone with full edit decides an item that carries a teammate's
   suggestion or question, the field is not simply cleared: it takes a
@@ -67,6 +71,13 @@
   A decision on it before they act clears it, with no record for them:
   there was no suggestion of theirs to tell them about.
 
+  Fable hands one back the same way (`sentBy` "Fable", 22 Dec 2026), once
+  the rule an item waited on is in or was turned down (the Mac's
+  rule_followup.py; Bryce, on Rob having to notice it himself: "This seems
+  not ideal"). A logo the item proposes is redone before the note arrives.
+  Where only the chat can do the rest, the note carries the message that
+  asks for it (`ask`), which a button on the card sends.
+
   A question asked on a sent-back item is a reply to the note, and one
   asked on an answered question is a follow-up (Rob, 11 Dec 2026: "I
   cannot respond to his message … can we make it so we can continue the
@@ -77,6 +88,12 @@
   Bryce" with no Got it, taking the question back puts the send-back in
   its place again, and the suggestion that ends it keeps the note.
 
+  Got it on an answer clears the field, and so does taking back a
+  suggestion, so the next suggestion or question starts with none of this
+  on it. The card then reads what was said from the item's History
+  (exchangeIn, queue-history.ts; Bryce, 22 Dec 2026, on an answer of his
+  that Rob had read before suggesting: "the note should be still visible").
+
   Screenshots pasted into a note, a question or an answer (15 Dec 2026)
   ride on the same records as links, `pictures` beside the words and
   `answerPictures` beside an answer (queue-note-pictures.ts). Each is left
@@ -86,11 +103,15 @@
 */
 
 import { CHECKER_NAME } from './access'
+import { keptWeeks, weeksWord } from './queue-later'
 import { LEFT_OUT_KEY } from './queue-left-out'
 import { withPictures } from './queue-note-pictures'
 import { copiedPicture } from './queue-prepared'
 
 export { CHECKER_NAME }
+
+/** Who a note from the Mac's bots is from (rule_followup.py, FROM). */
+export const FABLE = 'Fable'
 
 /** What a suggestion would do once confirmed: the decision it stands for. */
 export type SuggestDid = 'accept' | 'reject' | 'delete' | 'later'
@@ -124,6 +145,8 @@ export interface Suggestion {
   /** When, ISO. The page sends it back with Confirm. */
   at: string
   did: SuggestDid
+  /** Review again: in how many weeks. Absent = one (queue-later.ts). */
+  weeks?: number
   /** Why: the reject reason, or a note with another call. */
   reason: string | null
   /** Reject: the decline text as their page showed it. */
@@ -225,8 +248,12 @@ export interface Decided {
   at: string
   decidedBy: string | null
   did: SuggestDid
+  /** Set aside: for how many weeks. Absent = one (queue-later.ts). */
+  weeks?: number
   /** What they suggested, or 'ask' for a question. */
   suggested: SuggestDid | 'ask'
+  /** A suggested Review again: in how many weeks. Absent = one. */
+  suggestedWeeks?: number
   /** Their question, and its answer if it had one. */
   question: string | null
   answer: string | null
@@ -252,9 +279,14 @@ export interface SentBack {
   /** Their suggestion as it was: its call and their reason. Null on a
    *  note handed to them (handedNote). */
   suggested: SuggestDid | null
+  /** A suggested Review again: in how many weeks. Absent = one. */
+  weeks?: number
   reason: string | null
   /** Screenshots that came with the note (queue-note-pictures.ts). */
   pictures?: string[]
+  /** On a note from Fable (the rule the item waited on is in): what the
+   *  card's "Ask Fable to carry on" button sends to the chat. */
+  ask?: string
 }
 
 /** A note handed to a teammate on an item they had not suggested on
@@ -347,6 +379,7 @@ export function forBryceOf(raw: unknown): ForBryce | null {
       by,
       at,
       did,
+      ...(did === 'later' ? keptWeeks(r.weeks) : {}),
       reason: text(r.reason),
       rejectReply: text(r.rejectReply),
       keep: names(r.keep),
@@ -386,13 +419,16 @@ export function forBryceOf(raw: unknown): ForBryce | null {
     const suggested = r.suggested as SuggestDid | 'ask'
     if (!SUGGEST_DIDS.includes(did)) return null
     if (suggested !== 'ask' && !SUGGEST_DIDS.includes(suggested)) return null
+    const theirs = keptWeeks(r.suggestedWeeks).weeks
     return {
       kind: 'decided',
       by,
       at,
       decidedBy: text(r.decidedBy, MAX_NAME),
       did,
+      ...(did === 'later' ? keptWeeks(r.weeks) : {}),
       suggested,
+      ...(suggested === 'later' && theirs ? { suggestedWeeks: theirs } : {}),
       question: text(r.question),
       answer: text(r.answer),
       note: text(r.note),
@@ -442,8 +478,10 @@ function backOf(
     sentBy: text(r.sentBy, MAX_NAME),
     note,
     suggested,
+    ...(suggested === 'later' ? keptWeeks(r.weeks) : {}),
     reason: text(r.reason),
     ...withPictures('pictures', r.pictures),
+    ...(text(r.ask) ? { ask: text(r.ask) as string } : {}),
   }
 }
 
@@ -480,7 +518,7 @@ function earlierOf(v: unknown): QuestionTurn[] {
 }
 
 /** The newest turns that fit the limits. */
-function trimEarlier(turns: QuestionTurn[]): QuestionTurn[] {
+export function trimEarlier(turns: QuestionTurn[]): QuestionTurn[] {
   let kept = turns.slice(-MAX_EARLIER)
   const size = (t: QuestionTurn[]) =>
     t.reduce((n, x) => n + x.question.length + x.answer.length, 0)
@@ -527,6 +565,17 @@ export function standingBack(fb: ForBryce | null | undefined): SentBack | null {
   if (fb?.kind === 'back') return fb
   if (fb?.kind === 'ask') return fb.back ?? null
   return null
+}
+
+/** A send-back as the suggestion that answers it keeps it. */
+export function sentBackNote(back: SentBack | null): SentBackNote | null {
+  if (!back) return null
+  return {
+    note: back.note,
+    by: back.sentBy,
+    ...(back.suggested === null ? { handed: true as const } : {}),
+    ...withPictures('pictures', back.pictures),
+  }
 }
 
 /** A suggestion's `sentBack` as stored; null when it is not one. */
@@ -673,42 +722,14 @@ export function printDiff(a: Print, b: Print): (keyof Print)[] {
   return PRINT_KEYS.filter(k => a[k] !== b[k])
 }
 
-/** The parts of the row as it is now (`now`) that the person deciding has
- *  not seen: changed since the suggestion was made (`made`), and not as
- *  their page last read them either (`seen`, the fingerprint an earlier
- *  refusal gave it, or null). Empty means the decision may go. */
-export function unseenParts(
-  made: Print,
-  now: Print,
-  seen: Print | null
-): (keyof Print)[] {
-  return PRINT_KEYS.filter(
-    k => now[k] !== made[k] && (seen === null || now[k] !== seen[k])
-  )
-}
-
-const PART_WORD: Record<keyof Print, string> = {
-  verdict: 'its verdict',
-  changes: 'the proposed changes',
-  target: 'the listing it is about',
-  edits: 'the edits',
-  reply: 'the reply draft',
-}
-
-/** "the edits", "its verdict and the reply draft", … */
-export function partWords(parts: (keyof Print)[]): string {
-  const words = parts.map(p => PART_WORD[p])
-  if (words.length <= 1) return words[0] ?? 'the item'
-  return `${words.slice(0, -1).join(', ')}${words.length > 2 ? ',' : ''} and ${words[words.length - 1]}`
-}
-
 // ─── Words for the page ─────────────────────────────────────────────────────
 
 /** A suggestion's call in the page's button words: Publish, Apply, Reject,
- *  Delete, Review again in a week. */
+ *  Delete, Review again in a week (or in as many as `weeks`). */
 export function suggestWord(
   did: SuggestDid,
-  type: 'Add' | 'Change' | 'Rule'
+  type: 'Add' | 'Change' | 'Rule',
+  weeks?: number
 ): string {
   switch (did) {
     case 'accept':
@@ -718,12 +739,12 @@ export function suggestWord(
     case 'delete':
       return 'Delete'
     case 'later':
-      return 'Review again in a week'
+      return `Review again in ${weeksWord(weeks)}`
   }
 }
 
 /** A suggestion's colour, as a Fable verdict's: go (Publish, Apply), no
- *  (Reject, Delete), or later (Review again in a week). So a suggested
+ *  (Reject, Delete), or later (Review again). So a suggested
  *  Reject never looks like a suggested Apply (Bryce, 9 Dec 2026). */
 export function suggestTone(did: SuggestDid): 'go' | 'no' | 'later' {
   if (did === 'accept') return 'go'
@@ -759,9 +780,21 @@ export function withLabel(by: (string | null)[]): string {
   return fromLabel(by, 'With')
 }
 
+/** The section of what came back to a teammate, by who sent it: Bryce, or
+ *  Fable with a note of its own ("From Bryce and Fable"). */
+export function backLabel(fbs: (ForBryce | null | undefined)[]): string {
+  const fable = (fb: ForBryce | null | undefined) =>
+    fb?.kind === 'back' && fb.sentBy === FABLE
+  const from = [
+    ...(fbs.every(fable) && fbs.length ? [] : [CHECKER_NAME]),
+    ...(fbs.some(fable) ? [FABLE] : []),
+  ]
+  return fromLabel(from)
+}
+
 /** Where an item sits inside its page in From Rob, lowest first: a
- *  suggested Publish (or Apply), then a question, then Review again in a
- *  week, Reject, and Delete (Bryce, 9 Dec 2026: "order secondarily by
+ *  suggested Publish (or Apply), then a question, then Review again,
+ *  Reject, and Delete (Bryce, 9 Dec 2026: "order secondarily by
  *  whether it's suggest publish, ask, or reject"). Nothing waiting goes
  *  last. */
 const FROM_RANK: Record<SuggestDid | 'ask', number> = {
@@ -787,7 +820,7 @@ export function fromAsked(fb: ForBryce | null | undefined): boolean {
  *  "Bryce answered", "Bryce sent it back", "Note from Bryce". */
 export function rowNote(fb: ForBryce, type: 'Add' | 'Change' | 'Rule'): string {
   if (fb.kind === 'suggest') {
-    return `${firstName(fb.by)} suggests ${suggestWord(fb.did, type)}`
+    return `${firstName(fb.by)} suggests ${suggestWord(fb.did, type, fb.weeks)}`
   }
   if (fb.kind === 'decided') return decidedNote(fb, type)
   if (fb.kind === 'back') {
@@ -812,6 +845,13 @@ export function rejectSeed(
   return { chip, other: chip ? '' : reason, decline: s.rejectReply }
 }
 
+/** Where a confirmed Review again starts: the weeks suggested, or null when
+ *  that is not what was suggested. */
+export function weeksSeed(fb: ForBryce | null | undefined): number | null {
+  const s = openSuggestion(fb)
+  return s?.did === 'later' ? (s.weeks ?? 1) : null
+}
+
 /** Where a confirmed Apply of a rule starts on its public listing policy
  *  wording: as the suggester chose (true = it stays internal), or null to
  *  leave it as the row has it. */
@@ -824,10 +864,11 @@ export function publicSeed(fb: ForBryce | null | undefined): boolean | null {
 // ─── A decision, back to whoever suggested it ───────────────────────────────
 
 /** What was decided, in the past tense: "published", "applied", "rejected",
- *  "deleted", "set aside for a week". */
+ *  "deleted", "set aside for a week" (or for as many as `weeks`). */
 export function decidedWord(
   did: SuggestDid,
-  type: 'Add' | 'Change' | 'Rule'
+  type: 'Add' | 'Change' | 'Rule',
+  weeks?: number
 ): string {
   switch (did) {
     case 'accept':
@@ -837,7 +878,7 @@ export function decidedWord(
     case 'delete':
       return 'deleted'
     case 'later':
-      return 'set aside for a week'
+      return `set aside for ${weeksWord(weeks)}`
   }
 }
 
@@ -863,7 +904,7 @@ export function decidedNote(
   type: 'Add' | 'Change' | 'Rule'
 ): string {
   const who = firstName(d.decidedBy)
-  const base = `${who} ${decidedWord(d.did, type)}`
+  const base = `${who} ${decidedWord(d.did, type, d.weeks)}`
   const how = overrode(d)
     ? `${base} instead`
     : d.changes.length > 0

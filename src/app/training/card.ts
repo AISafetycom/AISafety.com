@@ -162,9 +162,9 @@ export function trainingCardProps(program: TrainingProgram): CardProps {
     name: program.name,
     description: program.description,
     logo: program.logo,
-    pills: program.type.map(t => ({
+    tags: program.type.map(t => ({
       label: t,
-      colorClass: trainingTypeColor(t),
+      color: trainingTypeColor(t),
     })),
     titleMeta: titleMetaFor(program, program),
     meta: bottomMetaFor(program, program),
@@ -181,9 +181,9 @@ export function recurringProgramCardProps(
     name: program.name,
     description: program.description,
     logo: program.logo,
-    pills: program.type.map(t => ({
+    tags: program.type.map(t => ({
       label: t,
-      colorClass: trainingTypeColor(t),
+      color: trainingTypeColor(t),
     })),
     titleMeta: titleMetaFor(program),
     meta: bottomMetaFor(program),

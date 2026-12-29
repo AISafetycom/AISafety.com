@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import TextField from '@/components/TextField'
 
-// The design system page's example of a text box with suggestions, as
+// The design system page's example of a text box with a dropdown, as
 // "Which listing?" in the correction form: type "a" to see the list, and
 // something no suggestion has for the line that says so.
 const SUGGESTIONS = [
@@ -20,7 +20,7 @@ export default function SuggestionsDemo() {
   const [value, setValue] = useState('')
   return (
     <TextField
-      label="Text box with suggestions"
+      label="Text box with a dropdown"
       placeholder="Start typing a name"
       suggestions={SUGGESTIONS}
       onSuggestion={setValue}

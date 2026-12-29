@@ -52,7 +52,7 @@ export default function HackathonPage() {
               href={withUtm('https://www.ceealar.org', 'Hackathon')}
               target="_blank"
               rel="noopener noreferrer"
-              className="color-teal-300"
+              className="link"
             >
               CEEALAR
             </a>{' '}
@@ -141,7 +141,7 @@ export default function HackathonPage() {
               href="https://app.notion.com/p/15aaef8c3f9640018d6b256d39b4ee8a?pvs=21"
               target="_blank"
               rel="noopener noreferrer"
-              className="color-teal-300"
+              className="link"
             >
               project
             </a>
@@ -176,22 +176,21 @@ export default function HackathonPage() {
               href="https://discord.gg/WQG8FAGqun"
               target="_blank"
               rel="noopener noreferrer"
-              className="color-teal-300"
+              className="link"
             >
               AISafety.com Discord server
             </a>{' '}
             at @bryceerobertson, or email{' '}
-            <a
-              href="mailto:bryceerobertson@gmail.com"
-              className="color-teal-300"
-            >
+            <a href="mailto:bryceerobertson@gmail.com" className="link">
               bryceerobertson@gmail.com
             </a>
             .
           </p>
         </div>
 
-        <div className={styles.sticky}>
+        {/* The side padding leaves room for the fields' 2px ring, which the
+            column would otherwise cut off where it scrolls (on desktop). */}
+        <div className={`padding-left-4px padding-right-4px ${styles.sticky}`}>
           <ApplicationForm />
         </div>
       </div>

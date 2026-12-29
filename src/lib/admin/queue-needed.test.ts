@@ -26,9 +26,17 @@ const EVENT = {
 
 describe('missingFields', () => {
   it('names the needed field an event leaves empty', () => {
-    expect(missingFields('/events', { ...EVENT, Cost: null })).toEqual(['Cost'])
-    expect(missingFields('/events', { ...EVENT, Cost: '  ' })).toEqual(['Cost'])
+    for (const empty of [null, '  ']) {
+      expect(
+        missingFields('/events', { ...EVENT, 'Host name': empty })
+      ).toEqual(['Host name'])
+    }
     expect(missingFields('/events', EVENT)).toEqual([])
+  })
+
+  it('never asks for an event’s cost, which may not be settled yet', () => {
+    expect(missingFields('/events', { ...EVENT, Cost: null })).toEqual([])
+    expect(neededLeft('/events', null, EVENT, { Cost: '' }, [])).toEqual([])
   })
 
   it('never asks for housekeeping or an unknown page', () => {
@@ -99,6 +107,63 @@ describe('missingFields', () => {
     ).toEqual(['Deadline'])
   })
 
+  it('wants no deadline beside rough dates alone, open or not (24 Dec 2026)', () => {
+    const rough = {
+      ...EVENT,
+      'Start date': null,
+      'End date': null,
+      'Dates (approximate)': 'June 2027',
+      'Deadline type': 'Register',
+    }
+    expect(missingFields('/events', rough)).toEqual([])
+    // Once it has a Start date there is a day for sign-up to close on.
+    expect(
+      missingFields('/events', { ...rough, 'Start date': '2027-06-04' })
+    ).toEqual(['Deadline'])
+  })
+
+  it('wants no place for an event whose sign-up has not opened', () => {
+    const stub = { ...EVENT, Mode: 'In person', Location: '' }
+    expect(missingFields('/events', stub)).toEqual(['Location'])
+    expect(
+      missingFields('/events', {
+        ...stub,
+        'Applications/registrations not yet open?': true,
+      })
+    ).toEqual([])
+  })
+
+  it('wants a program’s details once its applications open', () => {
+    const stub = {
+      Name: 'x',
+      URL: 'https://x.org',
+      Description: 'y',
+      Type: ['Fellowship'],
+      Mode: 'In person',
+      Focus: ['Technical'],
+      Logo: ['https://example.com/logo.png'],
+      'Start date (approximate)': 'June 2027',
+    }
+    expect(missingFields('/training', stub)).toEqual([
+      'Entry bar',
+      'Time commitment',
+      'Stipend',
+      'Location',
+    ])
+    const waiting = { ...stub, 'Applications not yet open?': true }
+    expect(missingFields('/training', waiting)).toEqual([])
+    // What the listing is about is known from the start.
+    expect(missingFields('/training', { ...waiting, Focus: [] })).toEqual([
+      'Focus',
+    ])
+  })
+
+  it('never asks for the Newsletter hold, empty on most listings', () => {
+    expect(
+      missingFields('/events', { ...EVENT, 'Newsletter hold': null })
+    ).toEqual([])
+  })
+
   it('lists every gap in the page’s order, matching names loosely', () => {
     expect(
       missingFields('/events', {
@@ -112,10 +177,48 @@ describe('missingFields', () => {
       'Start date',
       'End date',
       'Host name',
-      'Cost',
       'Logo',
       'Location',
     ])
+  })
+
+  it('takes rough dates in place of an event’s start and end date', () => {
+    const undated = { ...EVENT, 'Start date': null, 'End date': null }
+    expect(missingFields('/events', undated)).toEqual([
+      'Start date',
+      'End date',
+    ])
+    const rough = (text: string) =>
+      missingFields('/events', { ...undated, 'Dates (approximate)': text })
+    expect(rough('May 2027')).toEqual([])
+    expect(rough('spring 2027')).toEqual([])
+    expect(rough('   ')).toEqual(['Start date', 'End date'])
+    // Typed in the Queue, not yet saved.
+    expect(
+      neededLeft(
+        '/events',
+        null,
+        undated,
+        { 'Dates (approximate)': 'May 2027' },
+        []
+      )
+    ).toEqual([])
+  })
+
+  it('wants the year in an event’s rough dates', () => {
+    const undated = { ...EVENT, 'Start date': null, 'End date': null }
+    const missing = missingFields('/events', {
+      ...undated,
+      'Host name': '',
+      'Dates (approximate)': 'May',
+    })
+    expect(missing).toEqual(['Dates (approximate)', 'Host name'])
+    expect(fillFirst(missing)).toBe(
+      'Fill in Host name. Add the year to Dates (approximate) first'
+    )
+    expect(fillFirst(['Dates (approximate)'])).toBe(
+      'Add the year to Dates (approximate) first'
+    )
   })
 
   it('takes an approximate start date for a training program', () => {
@@ -314,21 +417,27 @@ describe('missingFields', () => {
 
 describe('neededLeft', () => {
   const columns = Object.keys(EVENT).map(name => ({ name }))
-  const noCostNoLogo: Record<string, unknown> = { ...EVENT }
-  delete noCostNoLogo.Cost
-  delete noCostNoLogo.Logo
+  const noHostNoLogo: Record<string, unknown> = { ...EVENT }
+  delete noHostNoLogo['Host name']
+  delete noHostNoLogo.Logo
 
   it('goes by the record with the edits in', () => {
-    expect(neededLeft('/events', null, noCostNoLogo, {}, columns)).toEqual([
-      'Cost',
+    expect(neededLeft('/events', null, noHostNoLogo, {}, columns)).toEqual([
+      'Host name',
       'Logo',
     ])
     expect(
-      neededLeft('/events', null, noCostNoLogo, { Cost: 'Free' }, columns)
+      neededLeft(
+        '/events',
+        null,
+        noHostNoLogo,
+        { 'Host name': 'XLab' },
+        columns
+      )
     ).toEqual(['Logo'])
-    expect(neededLeft('/events', null, EVENT, { Cost: '' }, columns)).toEqual([
-      'Cost',
-    ])
+    expect(
+      neededLeft('/events', null, EVENT, { 'Host name': '' }, columns)
+    ).toEqual(['Host name'])
   })
 
   it('reads an edit of "false" as an unticked box', () => {
@@ -344,15 +453,15 @@ describe('neededLeft', () => {
   })
 
   it('never asks for a field the table does not have', () => {
-    const noCost = columns.filter(c => c.name !== 'Cost')
-    expect(neededLeft('/events', null, noCostNoLogo, {}, noCost)).toEqual([
+    const noHost = columns.filter(c => c.name !== 'Host name')
+    expect(neededLeft('/events', null, noHostNoLogo, {}, noHost)).toEqual([
       'Logo',
     ])
   })
 
   it('counts every needed field until the field list is known', () => {
-    expect(neededLeft('/events', null, noCostNoLogo, {}, [])).toEqual([
-      'Cost',
+    expect(neededLeft('/events', null, noHostNoLogo, {}, [])).toEqual([
+      'Host name',
       'Logo',
     ])
   })

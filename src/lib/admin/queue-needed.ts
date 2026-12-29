@@ -5,18 +5,26 @@
  *  and PauseAI South Korea went out with no Cost, "I had missed that"), and
  *  an addition cannot be published until none is (29 Oct 2026).
  *
- *  Housekeeping (Publish?, Hide?, Featured, Sort, Newsletter, Internal
- *  notes) is never needed. A field the site draws only in some cases is
- *  needed only in those: Location once the Mode is in person, a deadline's
+ *  Housekeeping (Publish?, Hide?, Featured, Sort, Newsletter, Newsletter
+ *  hold, Internal notes) is never needed. Nor is an event's Cost (since 24
+ *  Dec 2026): an event can be announced before its price is settled, and its
+ *  card then leaves the Cost row out. A field the site draws only in some
+ *  cases is needed only in those: Location once the Mode is in person, a deadline's
  *  type once there is a deadline, a Location once a community meets in person
  *  and coordinates once it meets in person or has a Location (either puts
  *  it on the map), a
  *  Featured tagline once the record is Featured. An event whose sign-up is
- *  not open yet has a deadline type and no deadline, and needs none. A
- *  dated training program needs a start date, exact or approximate; a recurring one has no dates
+ *  not open yet, or that has only rough dates, has a deadline type and no
+ *  deadline, and needs none. While sign-up is not open yet, an event or a
+ *  program needs no Location either, and a program no entry bar, time
+ *  commitment or stipend (onceOpen, below). An event needs a start and an
+ *  end date, unless Dates (approximate) holds
+ *  rough ones (24 Dec 2026), which must name a year for the site to know when
+ *  they are over. A dated training program needs a start date, exact or approximate; a recurring one has no dates
  *  and needs its typical length instead. Field names are Airtable's own,
  *  matched without regard to case. */
 
+import { roughPeriod } from '../event-dates'
 import { listed } from './queue-fable'
 
 type Fields = Record<string, unknown>
@@ -28,6 +36,8 @@ type Need =
   | { any: string[] }
   /** Only when the record says so. */
   | { field: string; when: (f: Fields) => boolean }
+  /** Never when empty, only when what it holds is no use. */
+  | { field: string; unusable: (value: string) => boolean }
 
 /** Nothing there: no value, blank text, an empty list or an unticked box.
  *  A number is a value, zero included (the map's x and y). */
@@ -68,8 +78,8 @@ function meetsInPerson(f: Fields): boolean {
 /** A community tied to a place, in person or online: on the map. */
 const onMap = (f: Fields) => meetsInPerson(f) || filled('Location')(f)
 
-/** Sign-up that has not opened: the event's "not yet open" box is ticked,
- *  under either name the column has had. */
+/** Sign-up that has not opened: the "not yet open" box is ticked, under
+ *  either name the column has (Events' and Training's differ). */
 const NOT_YET_OPEN = [
   'Applications/registrations not yet open?',
   'Applications not yet open?',
@@ -80,6 +90,23 @@ function notYetOpen(f: Fields): boolean {
     return v === true || String(v).trim().toLowerCase() === 'true'
   })
 }
+
+/** An event's rough dates, in the organizer's words ("May 2027"). */
+const ROUGH_DATES = 'Dates (approximate)'
+const noRoughDates = (f: Fields) => !filled(ROUGH_DATES)(f)
+const onlyRoughDates = (f: Fields) =>
+  filled(ROUGH_DATES)(f) && !filled('Start date')(f)
+
+/** Needed once sign-up has opened. Before that the organizer may not have
+ *  said it yet (Bryce, 24 Dec 2026, on save-the-dates), and the card leaves
+ *  its row out. */
+const onceOpen = (
+  field: string,
+  when: (f: Fields) => boolean = () => true
+) => ({
+  field,
+  when: (f: Fields) => when(f) && !notYetOpen(f),
+})
 
 const FEATURED_TAGLINE: Need = {
   field: 'Featured tagline',
@@ -93,19 +120,19 @@ const NEEDED: Record<string, Need[]> = {
     'Description',
     'Type',
     'Mode',
-    'Start date',
-    'End date',
+    { field: 'Start date', when: noRoughDates },
+    { field: 'End date', when: noRoughDates },
+    { field: ROUGH_DATES, unusable: v => roughPeriod(v) === null },
     'Host name',
-    'Cost',
     'Logo',
-    { field: 'Location', when: inPerson },
+    onceOpen('Location', inPerson),
     // A deadline type with no date is right while sign-up has not opened:
     // there is no closing date yet, and the site's card says so (Bryce, 12
-    // Nov 2026, on AI Safety Forum 2027).
-    {
-      field: 'Deadline',
-      when: f => filled('Deadline type')(f) && !notYetOpen(f),
-    },
+    // Nov 2026, on AI Safety Forum 2027). It is right beside rough dates
+    // too: with no Start date to close on, a date made up to get past this
+    // would send the event out in the newsletter as if the organizer had
+    // set a deadline (24 Dec 2026).
+    onceOpen('Deadline', f => filled('Deadline type')(f) && !onlyRoughDates(f)),
     { field: 'Deadline type', when: filled('Deadline') },
   ],
   '/training': [
@@ -115,12 +142,12 @@ const NEEDED: Record<string, Need[]> = {
     'Type',
     'Mode',
     'Focus',
-    'Entry bar',
-    'Time commitment',
-    'Stipend',
+    onceOpen('Entry bar'),
+    onceOpen('Time commitment'),
+    onceOpen('Stipend'),
     'Logo',
     { any: ['Start date', 'Start date (approximate)'] },
-    { field: 'Location', when: inPerson },
+    onceOpen('Location', inPerson),
   ],
   '/communities': [
     'Name',
@@ -235,6 +262,11 @@ export function missingFields(
       if (need.any.every(n => isEmptyValue(valueOf(fields, n)))) {
         out.push(need.any[0])
       }
+    } else if ('unusable' in need) {
+      const value = valueOf(fields, need.field)
+      if (!isEmptyValue(value) && need.unusable(String(value))) {
+        out.push(need.field)
+      }
     } else if (need.when(fields) && isEmptyValue(valueOf(fields, need.field))) {
       out.push(need.field)
     }
@@ -268,5 +300,9 @@ export function neededLeft(
 
 /** What Accept says while an addition lacks `missing`. */
 export function fillFirst(missing: string[]): string {
-  return `Fill in ${listed(missing)} first`
+  const empty = missing.filter(k => k !== ROUGH_DATES)
+  const todo = empty.length > 0 ? [`Fill in ${listed(empty)}`] : []
+  // All that rough dates can lack is their year.
+  if (empty.length < missing.length) todo.push(`Add the year to ${ROUGH_DATES}`)
+  return `${todo.join('. ')} first`
 }

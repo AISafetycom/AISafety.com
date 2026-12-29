@@ -318,11 +318,12 @@ export default function MapSearch({
   return (
     <div
       ref={rootRef}
-      className={className}
+      className={`${className} ${styles['map-search-open']}`}
       onKeyDownCapture={handleKeyDownCapture}
     >
-      <span className={styles['map-search-icon']} aria-hidden="true" />
       <SearchBar
+        size="small"
+        icon="/images/icons/magnifying-glass.svg"
         value={query}
         onChange={handleChange}
         inputRef={inputRef}

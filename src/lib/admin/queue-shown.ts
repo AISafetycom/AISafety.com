@@ -4,9 +4,11 @@
 // while they wait (the chat, a Mac duty, anyone who can write the row). So
 // that what is applied is what the person deciding saw, every item carries
 // a fingerprint of them (`shown`), the page sends back the one of the item
-// it showed with each decision, and the site refuses the decision (412) and
-// reads the item again when the row no longer matches. The fingerprint that
-// passed is kept on the decision's History entry (`shown`), so the Mac's
+// it showed with each decision, and the site refuses an Apply or a Delete
+// (412) and reads the item again when the row no longer matches. A Reject or
+// a week's wait applies nothing, so it goes through either way. The page
+// keeps the item it shows up to date (queue-fresh.ts), so that is left for a
+// change in the seconds before the press. The fingerprint that passed is kept on the decision's History entry (`shown`), so the Mac's
 // worker, which writes an applied rule into its file minutes later, can
 // refuse one whose edits changed after the decision.
 //

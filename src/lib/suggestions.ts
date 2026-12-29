@@ -1,6 +1,8 @@
 // Which suggestions a text box shows for what's typed in it (<TextField
 // suggestions>). Pure, so it can be tested without a browser.
 
+import { foldForSearch } from './search'
+
 export interface Suggestion {
   /** What picking it puts in the box. */
   value: string
@@ -9,29 +11,34 @@ export interface Suggestion {
   /** A listing's logo before it (<ListingLogo>): its image, or null for
    *  its initials. Left out, the row has none. */
   logo?: string | null
+  /** A 16px shape in /images/icons/ before it, e.g. the pin by a city. */
+  icon?: string
 }
 
-/** The suggestions that contain what's typed, ignoring case: those that
- *  start with it first, then those with a word that does, then the rest,
- *  each group in the list's own order. At most `max`. Nothing for an empty
- *  box. */
+const MOST_SHOWN = 8
+
+/** The suggestions that contain what's typed, ignoring case, accents and dots
+ *  as the site search does: those that start with it first, then those with a
+ *  word that does, then the rest, each group in the list's own order. The
+ *  first 8, and nothing for an empty box, unless `showAll`. */
 export function matchSuggestions(
   suggestions: readonly Suggestion[],
   typed: string,
-  max = 8
+  showAll = false
 ): Suggestion[] {
-  const q = typed.trim().toLowerCase()
-  if (!q) return []
+  const q = foldForSearch(typed.trim())
+  if (!q) return showAll ? [...suggestions] : []
   const starts: Suggestion[] = []
   const wordStarts: Suggestion[] = []
   const contains: Suggestion[] = []
   for (const s of suggestions) {
-    const v = s.value.toLowerCase()
+    const v = foldForSearch(s.value)
     const at = v.indexOf(q)
     if (at < 0) continue
     if (at === 0) starts.push(s)
     else if (/[\s(:/-]/.test(v[at - 1])) wordStarts.push(s)
     else contains.push(s)
   }
-  return [...starts, ...wordStarts, ...contains].slice(0, max)
+  const matches = [...starts, ...wordStarts, ...contains]
+  return showAll ? matches : matches.slice(0, MOST_SHOWN)
 }

@@ -3,8 +3,8 @@
   person about to decide items: "Stamp each change with who made it … a name
   and an undo on each record").
 
-  Every decision made on the page (Publish or Apply, Reject, Review again in
-  a week, Delete, Reopen, Undo, and a field fixed after the decision) adds
+  Every decision made on the page (Publish or Apply, Reject, Review again,
+  Delete, Reopen, Undo, and a field fixed after the decision) adds
   one entry to the row's History field in Airtable: a JSON list, oldest
   first, written in the same write as the decision itself. The name is the
   signed-in admin's, as their Google sign-in gives it.
@@ -46,6 +46,13 @@
   keeps the links of the screenshots pasted with it as `pictures`
   (queue-note-pictures.ts).
 
+  What a person wrote stays here for good, whole (Bryce, 22 Dec 2026, on a
+  note for Rob: "Will we be able to see this Note forever? We should"). The
+  card's own copy, on For Bryce, goes once the item is decided or read, so
+  `note` also holds a question's words on `ask`, the answer's on `answer`
+  (each with its `pictures`), and why on `suggest`. Entries from before
+  that day have none of the three.
+
   The team's chat server writes two kinds itself, for the writes it
   carries out (its Airtable gateway, ~/Queue airtable_wall.py): `wait` and
   `fable`, each with `email` beside `by`. In a `fable` entry's `fields` two
@@ -70,11 +77,16 @@
   Dependency-free, so the page and the server share it.
 */
 
-import { notePicturesOf } from './queue-note-pictures'
+import { keptWeeks, weeksWord } from './queue-later'
+import { notePicturesOf, withPictures } from './queue-note-pictures'
 import {
   firstName,
+  MAX_TEXT as MAX_WRITTEN,
   suggestWord,
   SUGGEST_DIDS,
+  trimEarlier,
+  type QuestionTurn,
+  type SentBack,
   type SuggestDid,
 } from './queue-suggest'
 
@@ -136,6 +148,8 @@ const DID: readonly string[] = [
 export interface Suggested {
   by: string | null
   did: SuggestDid | 'ask'
+  /** A suggested Review again: in how many weeks. Absent = one. */
+  weeks?: number
 }
 
 /** What an Undo took back. */
@@ -152,6 +166,8 @@ export interface HistoryEntry {
   /** accept of a change: the fields written · fix: the fields edited ·
    *  fable: the fields Fable changed. */
   fields?: string[]
+  /** later: for how many weeks. Absent = one (queue-later.ts). */
+  weeks?: number
   /** undo: what it took back. */
   undid?: Undid
   /** accept of a /map policy org: Publish held it for the week's notice
@@ -161,24 +177,33 @@ export interface HistoryEntry {
   suggested?: Suggested
   /** A decision on someone's suggestion or question: the decider's note to
    *  them (queue-suggest.ts, Decided). On `back`, what to change. On
-   *  `note`, the note. */
+   *  `note`, the note. On `ask`, the question; on `answer`, the answer; on
+   *  `suggest`, why. */
   note?: string
   /** On `note`: who the note was for. None on a note kept on the item. */
   to?: string
-  /** On `note`: the screenshots that came with it. */
+  /** On `note`, `ask` and `answer`: the screenshots that came with it. */
   pictures?: string[]
   /** A decision on a change or a rule: the fingerprint of what the person
    *  decided on (queue-shown.ts). Kept for the Mac; never shown. */
   shown?: string
 }
 
-// Airtable holds 100,000 characters in a long text field; this keeps the
-// list far below that however often an item is decided and undone.
+// Airtable holds 100,000 characters in a long text field, and refuses a
+// longer one, the decision in the same write with it. MAX_ENTRIES keeps the
+// list far below that however often an item is decided and undone; MAX_CHARS
+// is for one with many long notes, with room left for the Mac's own lines.
 const MAX_ENTRIES = 100
+const MAX_CHARS = 90_000
 const MAX_FIELDS = 30
 const MAX_TEXT = 100
-/** The longest note an entry keeps. */
-export const MAX_NOTE = 1000
+/** The longest note an entry keeps: as long as one can be on the card, so
+ *  none is cut here. */
+export const MAX_NOTE = MAX_WRITTEN
+/** The kinds that carry something a person wrote without a `suggested`. */
+const WRITTEN: readonly HistoryDid[] = ['note', 'ask']
+/** The kinds that keep the screenshots pasted with it. */
+const PICTURED: readonly HistoryDid[] = ['note', 'ask', 'answer']
 
 function clean(text: unknown): string | null {
   if (typeof text !== 'string') return null
@@ -209,6 +234,7 @@ function asEntry(x: unknown): HistoryEntry | null {
   const entry: HistoryEntry = { at, by: clean(o.by), did: did as HistoryDid }
   const fields = cleanFields(o.fields)
   if (fields.length > 0) entry.fields = fields
+  if (did === 'later') Object.assign(entry, keptWeeks(o.weeks))
   const undid = clean(o.undid)
   if (did === 'undo' && undid && UNDID.includes(undid)) {
     entry.undid = undid as Undid
@@ -222,16 +248,25 @@ function asEntry(x: unknown): HistoryEntry | null {
       what &&
       (what === 'ask' || (SUGGEST_DIDS as readonly string[]).includes(what))
     ) {
-      entry.suggested = { by: clean(s.by), did: what as Suggested['did'] }
+      entry.suggested = {
+        by: clean(s.by),
+        did: what as Suggested['did'],
+        ...(what === 'later' ? keptWeeks(s.weeks) : {}),
+      }
     }
   }
   if (did === 'note') {
     const to = clean(o.to)
     if (to) entry.to = to
+  }
+  if (PICTURED.includes(entry.did)) {
     const pictures = notePicturesOf(o.pictures)
     if (pictures.length) entry.pictures = pictures
   }
-  if ((entry.suggested || did === 'note') && typeof o.note === 'string') {
+  if (
+    (entry.suggested || WRITTEN.includes(entry.did)) &&
+    typeof o.note === 'string'
+  ) {
     const note = o.note.trim().slice(0, MAX_NOTE)
     if (note) entry.note = note
   }
@@ -271,6 +306,32 @@ export function historyOf(raw: unknown): HistoryEntry[] {
   return out
 }
 
+/** An entry's length in the field. A screenshot kept as a data: link (the
+ *  local demo only, which has no such limit) is left out. */
+function sizeOf(entry: unknown): number {
+  return (
+    JSON.stringify(entry, (_, v: unknown) =>
+      typeof v === 'string' && v.startsWith('data:') ? '' : v
+    ) ?? ''
+  ).length
+}
+
+/** The list inside its limits. What goes first is the oldest entry with
+ *  nothing written on it; a note goes only when there is none left. The
+ *  newest entry always stays. */
+function withinLimits(entries: unknown[]): unknown[] {
+  const kept = [...entries]
+  let size = kept.reduce<number>((n, e) => n + sizeOf(e) + 1, 0)
+  while (kept.length > 1 && (kept.length > MAX_ENTRIES || size > MAX_CHARS)) {
+    const bare = kept
+      .slice(0, -1)
+      .findIndex(e => !(e as { note?: unknown } | null)?.note)
+    const [gone] = kept.splice(Math.max(bare, 0), 1)
+    size -= sizeOf(gone) + 1
+  }
+  return kept
+}
+
 /** The History field's new value: what the row holds plus one entry.
  *  `history` is the list historyOf read from the row: the entries go back
  *  as the row held them (see the top of this file). `email` is the address
@@ -282,6 +343,7 @@ export function withEntry(
     by: string | null
     did: HistoryDid
     fields?: string[]
+    weeks?: number
     undid?: Undid | null
     held?: boolean
     suggested?: Suggested | null
@@ -294,12 +356,12 @@ export function withEntry(
 ): string {
   const held: unknown[] = AS_HELD.get(history) ?? history
   const next = asEntry(entry)
-  if (!next) return JSON.stringify(held.slice(-MAX_ENTRIES))
+  if (!next) return JSON.stringify(withinLimits(held))
   const email = cleanEmail(entry.email)
   // The address sits beside the name, as the Mac writes its own.
   const { at, by, ...rest } = next
   const stored = { at, by, ...(email ? { email } : {}), ...rest }
-  return JSON.stringify([...held, stored].slice(-MAX_ENTRIES))
+  return JSON.stringify(withinLimits([...held, stored]))
 }
 
 // ─── Reading it back, for the page ──────────────────────────────────────────
@@ -313,7 +375,7 @@ export interface HistoryRow {
   decidedAt: string | null
   /** The decision was a Reject of an addition (queue-reopen.ts). */
   declined: boolean
-  /** Set aside with "Review again in a week". */
+  /** Set aside with "Review again". */
   reviewAgainOn: string | null
   history: HistoryEntry[]
   /** A change: the proposed fields its Apply wrote, for a decision made
@@ -348,7 +410,7 @@ function isOpenStatus(status: string): boolean {
 }
 
 /** The entry of the decision that stands on the row now: the Publish, Apply
- *  or Reject its Decided at belongs to, or the "Review again in a week" an
+ *  or Reject its Decided at belongs to, or the "Review again" an
  *  item set aside is waiting out. Null when the row is open, or when its
  *  decision has no entry. */
 export function standing(row: HistoryRow): HistoryEntry | null {
@@ -407,6 +469,24 @@ export function rowLines(row: HistoryRow): HistoryLine[] {
   return lines.sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
 }
 
+/** How close together one person's edits to the same fields count as one. */
+const SAME_EDIT_MS = 10 * 60 * 1000
+
+/** One person editing the same fields again within minutes, as in dragging a
+ *  logo about the map until it sits right: one line, the latest. */
+function sameEdit(newer: HistoryLine, older: HistoryLine): boolean {
+  return (
+    newer.did === 'fix' &&
+    older.did === 'fix' &&
+    newer.row === older.row &&
+    newer.by === older.by &&
+    !newer.note &&
+    !older.note &&
+    (newer.fields ?? []).join() === (older.fields ?? []).join() &&
+    Date.parse(newer.at) - Date.parse(older.at) < SAME_EDIT_MS
+  )
+}
+
 /** Every line on a listing, newest first, from all the Queue rows about
  *  it (each row counted once). */
 export function listingLines(rows: HistoryRow[]): HistoryLine[] {
@@ -417,7 +497,8 @@ export function listingLines(rows: HistoryRow[]): HistoryLine[] {
     seen.add(row.id)
     lines.push(...rowLines(row))
   }
-  return lines.sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
+  lines.sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
+  return lines.filter((l, i) => i === 0 || !sameEdit(lines[i - 1], l))
 }
 
 /** "Deadline", "Deadline and Location", "Deadline, Location, and URL",
@@ -454,9 +535,134 @@ export function keptNote(history: HistoryEntry[]): HistoryEntry | null {
   return null
 }
 
+/** What was said to a teammate about an item before what is on it now. */
+export interface Exchange {
+  /** The latest note that went to them: a suggestion sent back, or an item
+   *  handed to them. */
+  back: SentBack | null
+  /** Their questions with the answers, oldest first. */
+  turns: QuestionTurn[]
+}
+
+/** The entries since the last decision that still stands: one undone since
+ *  does not count, nor does Review again, after which the item
+ *  comes back as it was. */
+function thisRound(history: HistoryEntry[]): HistoryEntry[] {
+  let undone = 0
+  for (let i = history.length - 1; i >= 0; i--) {
+    const { did } = history[i]
+    if (did === 'undo') undone++
+    else if (DECIDES.includes(did)) {
+      if (undone > 0) undone--
+      else if (did !== 'later') return history.slice(i + 1)
+    }
+  }
+  return history
+}
+
+/** What was said to `who` on the item, from its History: the card's own
+ *  copy goes when they press Got it or take a suggestion back
+ *  (queue-suggest.ts). `before` is the time of the suggestion or question
+ *  now on the item, which is no part of what came before it. */
+export function exchangeIn(
+  history: HistoryEntry[],
+  who: string | null,
+  before: string | null = null
+): Exchange {
+  let back: SentBack | null = null
+  let asked: HistoryEntry | null = null
+  const turns: QuestionTurn[] = []
+  if (who === null) return { back, turns }
+  const end = before === null ? Infinity : Date.parse(before)
+  for (const e of thisRound(history)) {
+    if (Date.parse(e.at) >= end) break
+    const s = e.suggested
+    if (e.did === 'ask') {
+      if (e.by === who) asked = e
+    } else if (e.did === 'note') {
+      if (e.to === who && e.note) back = backFrom(e, who, null)
+    } else if (s?.by !== who) {
+      continue
+    } else if (e.did === 'withdraw') {
+      if (s.did === 'ask') asked = null
+    } else if (e.did === 'answer') {
+      if (asked?.note && e.note) {
+        turns.push({
+          question: asked.note,
+          answer: e.note,
+          by: e.by,
+          ...withPictures('pictures', asked.pictures),
+          ...withPictures('answerPictures', e.pictures),
+        })
+      }
+      asked = null
+    } else if (e.did === 'back') {
+      if (e.note)
+        back = backFrom(e, who, s.did === 'ask' ? null : s.did, s.weeks)
+    }
+  }
+  return { back, turns: trimEarlier(turns) }
+}
+
+function backFrom(
+  e: HistoryEntry,
+  who: string,
+  suggested: SuggestDid | null,
+  weeks?: number
+): SentBack {
+  return {
+    kind: 'back',
+    by: who,
+    at: e.at,
+    sentBy: e.by,
+    note: e.note ?? '',
+    suggested,
+    ...keptWeeks(weeks),
+    reason: null,
+    ...withPictures('pictures', e.pictures),
+  }
+}
+
+/** See lastSaid: one of `back` and `turn` is set. */
+export interface LastSaid {
+  to: string
+  at: string
+  back: SentBack | null
+  turn: QuestionTurn | null
+}
+
+/** The latest thing said to a teammate on an item nothing is on now, and
+ *  to whom: an answer they have read, or a note whose suggestion they took
+ *  back. Null when there is none. */
+export function lastSaid(history: HistoryEntry[]): LastSaid | null {
+  const round = thisRound(history)
+  for (let i = round.length - 1; i >= 0; i--) {
+    const e = round[i]
+    if (!e.note) continue
+    const to = e.did === 'note' ? e.to : e.suggested?.by
+    if (!to || !SAID.includes(e.did)) continue
+    const { back, turns } = exchangeIn(round.slice(0, i + 1), to)
+    if (e.did !== 'answer') return { to, at: e.at, back, turn: null }
+    // An answer whose question was never kept has no turn: nothing to show.
+    const turn = turns.at(-1)
+    if (turn?.answer === e.note) return { to, at: e.at, back: null, turn }
+  }
+  return null
+}
+const SAID: readonly HistoryDid[] = ['answer', 'back', 'note']
+
+/** What goes before the words a person wrote on a line. Nothing before a
+ *  question or an answer: the line above says which it is. */
+export function noteLabel(line: HistoryEntry): string {
+  if (line.did === 'ask' || line.did === 'answer') return ''
+  if (line.did === 'suggest') return 'Why: '
+  const to = line.suggested?.by ?? line.to
+  return line.suggested || to ? `Note to ${firstName(to)}: ` : 'Note: '
+}
+
 /** What a suggestion asked for, in a line's words. */
 function suggestedWord(s: Suggested, type: HistoryRow['type']): string {
-  return s.did === 'ask' ? 'question' : suggestWord(s.did, type)
+  return s.did === 'ask' ? 'question' : suggestWord(s.did, type, s.weeks)
 }
 
 /** What a line says happened, in the words the page uses for a decision. */
@@ -468,7 +674,7 @@ export function lineText(line: HistoryLine): string {
   if (s.did === 'ask') return `${base} · ${firstName(s.by)} had asked`
   return s.did === line.did
     ? `${base} · suggested by ${firstName(s.by)}`
-    : `${base} · ${firstName(s.by)} suggested ${suggestWord(s.did, line.type)}`
+    : `${base} · ${firstName(s.by)} suggested ${suggestWord(s.did, line.type, s.weeks)}`
 }
 
 const DECIDES: readonly HistoryDid[] = ['accept', 'reject', 'later', 'delete']
@@ -515,8 +721,9 @@ function decisionText(line: HistoryLine): string {
         ? `Rejected a change to ${nameList(fields)}`
         : 'Rejected'
     case 'later':
-      return 'Set aside for a week'
+      return `Set aside for ${weeksWord(line.weeks)}`
     case 'fix':
+      if ([...fields].sort().join() === 'x,y') return 'Moved on the map'
       return fields.length > 0 ? `Edited ${nameList(fields)}` : 'Edited'
     case 'fable':
       return fableText(fields)
@@ -541,7 +748,7 @@ function decisionText(line: HistoryLine): string {
       return 'Undid the decision'
     case 'suggest':
       return line.suggested && line.suggested.did !== 'ask'
-        ? `${firstName(line.by)} suggested ${suggestWord(line.suggested.did, line.type)}`
+        ? `${firstName(line.by)} suggested ${suggestWord(line.suggested.did, line.type, line.suggested.weeks)}`
         : `${firstName(line.by)} made a suggestion`
     case 'ask':
       return `${firstName(line.by)} asked a question`
@@ -559,7 +766,7 @@ function decisionText(line: HistoryLine): string {
         : 'Left a note'
     case 'back':
       return line.suggested && line.suggested.did !== 'ask'
-        ? `Sent ${firstName(line.suggested.by)}'s suggestion (${suggestWord(line.suggested.did, line.type)}) back`
+        ? `Sent ${firstName(line.suggested.by)}'s suggestion (${suggestWord(line.suggested.did, line.type, line.suggested.weeks)}) back`
         : 'Sent the suggestion back'
     case 'withdraw': {
       const s = line.suggested

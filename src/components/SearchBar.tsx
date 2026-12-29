@@ -2,13 +2,7 @@
 
 import type { ComponentPropsWithoutRef, KeyboardEvent, RefObject } from 'react'
 import { useRef } from 'react'
-import Icon from '@/components/Icon'
-import styles from './SearchBar.module.css'
-
-type NativeInputProps = Omit<
-  ComponentPropsWithoutRef<'input'>,
-  'value' | 'onChange'
->
+import TextField from '@/components/TextField'
 
 // Touch devices show an on-screen keyboard; we use this to adjust focus
 // behavior so we don't summon or trap that keyboard. Desktop is left as-is.
@@ -16,31 +10,36 @@ const isTouchDevice = () =>
   typeof window !== 'undefined' &&
   window.matchMedia('(pointer: coarse)').matches
 
-interface SearchBarProps extends NativeInputProps {
+interface SearchBarProps extends Omit<
+  ComponentPropsWithoutRef<'input'>,
+  'value' | 'onChange' | 'size'
+> {
   value: string
   onChange: (value: string) => void
+  /** Also its name for screen readers, unless there's an aria-label. */
+  placeholder: string
   inputRef?: RefObject<HTMLInputElement | null>
-  wrapperClassName?: string
+  /** As on <TextField>. */
+  variant?: 'teal' | 'teal-alt'
+  size?: 'default' | 'small'
+  icon?: string
+  /** Classes on the field's wrapper. */
   className?: string
-  clearButtonClassName?: string
-  showClearButton?: boolean
 }
 
+/* A <TextField> that searches as it's typed in: a × clears it, and so does
+   ESC. */
 export default function SearchBar({
   value,
   onChange,
   placeholder,
   maxLength = 256,
   inputRef,
-  wrapperClassName,
-  className,
-  clearButtonClassName,
-  showClearButton = true,
-  ...inputProps
+  'aria-label': ariaLabel = placeholder,
+  ...fieldProps
 }: SearchBarProps) {
   const fallbackInputRef = useRef<HTMLInputElement>(null)
   const resolvedInputRef = inputRef ?? fallbackInputRef
-  const showClear = showClearButton && value.length > 0
 
   const clearSearch = () => {
     onChange('')
@@ -48,8 +47,8 @@ export default function SearchBar({
     // touch devices we skip refocusing: the clear button stays visible after
     // the field has blurred, so refocusing would pop the on-screen keyboard
     // back up when the user is just clearing to browse. (A field still focused
-    // mid-typing stays focused either way, via the button's onMouseDown
-    // preventDefault.)
+    // mid-typing stays focused either way: <TextField>'s clear button never
+    // takes the focus.)
     if (!isTouchDevice()) {
       resolvedInputRef.current?.focus()
     }
@@ -69,31 +68,16 @@ export default function SearchBar({
   }
 
   return (
-    <div
-      className={`${styles.wrapper}${wrapperClassName ? ` ${wrapperClassName}` : ''}`}
-    >
-      <input
-        ref={resolvedInputRef}
-        type="text"
-        {...inputProps}
-        className={`text-field ${styles.input}${className ? ` ${className}` : ''}`}
-        placeholder={placeholder}
-        maxLength={maxLength}
-        value={value}
-        onChange={event => onChange(event.target.value)}
-        onKeyDown={handleKeyDown}
-      />
-      {showClear ? (
-        <button
-          type="button"
-          className={`${styles.clearButton} flex items-center justify-center cursor-pointer color-teal-grey-300${clearButtonClassName ? ` ${clearButtonClassName}` : ''}`}
-          aria-label="Clear search"
-          onMouseDown={event => event.preventDefault()}
-          onClick={clearSearch}
-        >
-          <Icon src="/images/icons/x.svg" size={16} />
-        </button>
-      ) : null}
-    </div>
+    <TextField
+      {...fieldProps}
+      aria-label={ariaLabel}
+      inputRef={resolvedInputRef}
+      placeholder={placeholder}
+      maxLength={maxLength}
+      value={value}
+      onChange={event => onChange(event.target.value)}
+      onKeyDown={handleKeyDown}
+      clear={{ label: 'Clear search', onClick: clearSearch }}
+    />
   )
 }

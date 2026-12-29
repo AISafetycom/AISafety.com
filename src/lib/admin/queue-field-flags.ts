@@ -36,6 +36,7 @@
   skips such a flag: its `from` and `to` are not values.
 */
 
+import { notesLast } from './queue-fields'
 import { preparedNamed, type PreparedFile } from './queue-prepared'
 
 /** The verdicts whose additions show the field check's flags. The Mac checks
@@ -353,7 +354,7 @@ export function withoutFlag(
 }
 
 /** Pure: the flags to show – not overtaken, and on a field the page can
- *  edit – each with where it stands. */
+ *  edit – each with where it stands, Internal notes last. */
 export function shownFlags(
   flags: FieldFlag[],
   live: Record<string, unknown>,
@@ -366,7 +367,7 @@ export function shownFlags(
     const state = flagState(flag, live[flag.field], edits[flag.field])
     if (state !== 'gone') out.push({ flag, state })
   }
-  return out
+  return notesLast(out, x => x.flag.field)
 }
 
 export interface DiffPart {

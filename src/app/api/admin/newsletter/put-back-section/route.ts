@@ -130,6 +130,7 @@ export async function POST(req: NextRequest) {
     removed: back.removed,
     removedSections: back.removedSections,
     subject: back.subject,
+    version: back.version,
     ticks,
   })
 }

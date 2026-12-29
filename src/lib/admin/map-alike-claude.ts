@@ -41,6 +41,11 @@ export async function askAlike(
   if (response.stop_reason === 'refusal') {
     throw new Error('Claude declined to compare the listings')
   }
+  // Any other early stop (the token limit, or an answer that never matched
+  // the schema, which Opus 5.6 reports as its own stop reason) is no answer.
+  if (response.stop_reason !== 'end_turn') {
+    throw new Error(`Claude stopped early (${response.stop_reason})`)
+  }
   const text = response.content
     .filter(b => b.type === 'text')
     .map(b => b.text)

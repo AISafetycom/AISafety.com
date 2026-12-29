@@ -1,5 +1,5 @@
 /*
-  POST /api/admin/newsletter/remove   body { campaign, group, key, message? }
+  POST /api/admin/newsletter/remove   body { campaign, group, key, message?, never? }
 
   Takes one card out of a pipeline draft in ActiveCampaign (Bryce, 9 Oct
   2026: "put a delete button in the UI so I can remove them myself"): its
@@ -10,12 +10,15 @@
   back (put-back/route.ts) can bring it back; when it can't be stored, the
   card stays in. Then the listing's Newsletter tick in Airtable is cleared —
   Pen's rule for an item dropped during review — so Pen can put it in a later
-  issue. The last card of a section can't be removed. `message` (the id the
-  page listed) lets the draft's message be read alongside the checks.
+  issue. `never: true` (the dialog's "Never put it in a newsletter", 24 Dec
+  2026) also sets the listing's Newsletter hold: which field and which value
+  is decided here (untickNewsletter), and the record is the card that was
+  just taken out. The last card of a section can't be removed. `message` (the
+  id the page listed) lets the draft's message be read alongside the checks.
   Approvers only (canSendNewsletter) — it edits the email but sends nothing,
   so no fresh-session requirement.
-  → { cards, removed, tick: { status: 'unticked' } | { status: 'none', why } |
-      { status: 'failed', reason } }
+  → { cards, removed, tick: { status: 'unticked', hold? } |
+      { status: 'none', why } | { status: 'failed', reason } }
     409 with { problems } when the draft fails verification (or sits on a
     real list, 6/7/8/9, and this isn't production, or waves of the issue are on
     their way), 400 for a bad body or a card that can't be removed, 502 when
@@ -66,7 +69,7 @@ export async function POST(req: NextRequest) {
   } catch {
     return json({ error: 'body must be JSON' }, 400)
   }
-  const { campaign, group, key, message } = (body ?? {}) as Record<
+  const { campaign, group, key, message, never } = (body ?? {}) as Record<
     string,
     unknown
   >
@@ -78,10 +81,14 @@ export async function POST(req: NextRequest) {
     typeof key === 'string' &&
     /^[A-Za-z0-9_-]+$/.test(key) &&
     (message === undefined ||
-      (typeof message === 'string' && /^\d+$/.test(message)))
+      (typeof message === 'string' && /^\d+$/.test(message))) &&
+    (never === undefined || typeof never === 'boolean')
   if (!valid) {
     return json(
-      { error: 'body must be { campaign: id, group: gN, key, message?: id }' },
+      {
+        error:
+          'body must be { campaign: id, group: gN, key, message?: id, never?: boolean }',
+      },
       400
     )
   }
@@ -113,8 +120,9 @@ export async function POST(req: NextRequest) {
   }
   // The card is out of the email now; the tick is reported beside that.
   const [tick] = await Promise.all([
-    untickNewsletter(key as string),
+    untickNewsletter(key as string, { never: never === true }),
     countCardEdit('remove'),
+    never === true ? countCardEdit('remove-never') : null,
   ])
   if (tick.status === 'failed')
     console.error(`[newsletter] untick ${key} failed: ${tick.reason}`)
@@ -122,6 +130,7 @@ export async function POST(req: NextRequest) {
     cards: removed.cards,
     removed: removed.removed,
     subject: removed.subject,
+    version: removed.version,
     tick,
   })
 }

@@ -20,7 +20,8 @@ import {
 // recording, Cmd+D again stops it, the Mac turns it into words. Enter while
 // it listens stops it and sends the message once the words are in; Esc
 // throws the recording away. The reject panel's "Other reason…" box uses it
-// too (16 Nov 2026), with Enter there rejecting instead of sending.
+// too (16 Nov 2026), with Enter there rejecting instead of sending, and so
+// does every other big text box in the Queue (22 Dec 2026, DictatedBox.tsx).
 //
 // Since 17 Nov 2026 (Bryce: "show the text as I'm speaking, just like Claude
 // Code does") the words show as he talks: about once a second what he has
@@ -70,6 +71,16 @@ const BACKOFF_MS = 3000
 const HOLD_MS = 400
 
 type How = 'stop' | 'send' | 'cancel'
+
+/** The dictation using the microphone now. The page has several boxes with a
+ *  mic (22 Dec 2026), and starting one puts the words of another in first:
+ *  two at once would both hear him. */
+let running: { stop: () => void } | null = null
+
+/** Whether some box on the page is listening. */
+export function dictatingNow(): boolean {
+  return running !== null
+}
 
 /** Runs on the audio thread: hands the mic's samples over in batches of
  *  2048 (~43 ms). */
@@ -250,8 +261,13 @@ export function useDictation({
 }) {
   const [state, setState] = useState<DictationState>('off')
   const stateRef = useRef<DictationState>('off')
+  // This one, as `running` knows it.
+  const self = useRef<{ stop: () => void }>({ stop: () => {} })
   const set = useCallback((s: DictationState) => {
     stateRef.current = s
+    const mic = s === 'starting' || s === 'listening'
+    if (mic) running = self.current
+    else if (running === self.current) running = null
     setState(s)
   }, [])
   const live = useRef<Live | null>(null)
@@ -390,8 +406,13 @@ export function useDictation({
     [letGoOfHold, wrapUp]
   )
 
+  useEffect(() => {
+    self.current.stop = () => void finish('stop')
+  }, [finish])
+
   const start = useCallback(async () => {
     if (stateRef.current !== 'off') return
+    running?.stop()
     set('starting')
     early.current = null
     sendAfter.current = false

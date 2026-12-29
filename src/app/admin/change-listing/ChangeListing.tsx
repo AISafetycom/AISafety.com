@@ -508,6 +508,7 @@ function ChangeForm({
 
         <TextField
           as="textarea"
+          variant="teal-alt"
           label="What should change?"
           value={text}
           onChange={e => {

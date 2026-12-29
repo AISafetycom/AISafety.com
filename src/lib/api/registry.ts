@@ -94,6 +94,7 @@ export const ENDPOINTS: EndpointDef[] = [
       'cost',
       'startDate',
       'endDate',
+      'datesApprox',
       'startTime',
       'endTime',
       'applicationStatus',

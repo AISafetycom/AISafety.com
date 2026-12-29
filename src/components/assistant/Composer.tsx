@@ -2,6 +2,7 @@
 
 import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react'
 import Button from '@/components/Button'
+import TextField from '@/components/TextField'
 import {
   ACCEPTED_FILE_TYPES,
   type Attachment,
@@ -13,8 +14,6 @@ import {
 import AttachmentChip from './AttachmentChip'
 import { useDictation } from './useDictation'
 import styles from './Assistant.module.css'
-
-const MAX_TEXTAREA_HEIGHT_PX = 120
 
 interface Props {
   value: string
@@ -79,13 +78,6 @@ const Composer = forwardRef<HTMLTextAreaElement, Props>(function Composer(
     () => ref.current as HTMLTextAreaElement,
     []
   )
-
-  useEffect(() => {
-    const el = ref.current
-    if (!el) return
-    el.style.height = 'auto'
-    el.style.height = `${Math.min(el.scrollHeight, MAX_TEXTAREA_HEIGHT_PX)}px`
-  }, [value])
 
   useEffect(() => {
     if (!visible) cancelDictation()
@@ -178,30 +170,26 @@ const Composer = forwardRef<HTMLTextAreaElement, Props>(function Composer(
           )}
         </div>
       )}
-      <div className={styles.composerField}>
-        <textarea
-          ref={ref}
-          className={styles.composerInput}
-          value={value}
-          onChange={e => {
-            // Typing takes over from dictation: what is typed stays as typed.
-            cancelDictation()
-            onChange(e.target.value)
-          }}
-          onKeyDown={handleKey}
-          placeholder={
-            dictation.listening
-              ? 'Listening'
-              : (placeholder ?? 'Ask in any language…')
-          }
-          rows={1}
-          maxLength={4000}
-          aria-label="Message"
-        />
-        {(onAttachFiles || dictation.supported) && (
-          // The two small buttons, lifted 4px so they share a center line
-          // with the taller Send button while the box is one line high.
-          <div className="flex gap-4px margin-bottom-4px margin-right-4px">
+      <TextField
+        as="textarea"
+        variant="teal-alt"
+        inputRef={ref}
+        value={value}
+        onChange={e => {
+          // Typing takes over from dictation: what is typed stays as typed.
+          cancelDictation()
+          onChange(e.target.value)
+        }}
+        onKeyDown={handleKey}
+        placeholder={
+          dictation.listening
+            ? 'Listening'
+            : (placeholder ?? 'Ask in any language…')
+        }
+        maxLength={4000}
+        aria-label="Message"
+        actions={
+          <>
             {onAttachFiles && (
               <>
                 <input
@@ -230,7 +218,7 @@ const Composer = forwardRef<HTMLTextAreaElement, Props>(function Composer(
             )}
             {dictation.supported && (
               <Button
-                variant={dictation.listening ? 'teal-alt' : 'clear'}
+                variant={dictation.listening ? 'teal' : 'clear'}
                 size="xs"
                 icon="/images/icons/microphone.svg"
                 iconPosition="only"
@@ -246,32 +234,30 @@ const Composer = forwardRef<HTMLTextAreaElement, Props>(function Composer(
                 tooltipPosition="above"
               />
             )}
-          </div>
-        )}
-        {isStreaming ? (
-          <Button
-            variant="teal-alt"
-            size="small"
-            icon="/images/icons/stop-large.svg"
-            iconPosition="only"
-            className={styles.composerButton}
-            onClick={onStop}
-            aria-label="Stop"
-            tooltipPosition="above"
-          />
-        ) : (
-          <Button
-            size="small"
-            icon="/images/icons/arrow-up-large.svg"
-            iconPosition="only"
-            className={styles.composerButton}
-            disabled={!canSend}
-            onClick={submit}
-            aria-label="Send"
-            tooltipPosition="above"
-          />
-        )}
-      </div>
+            {isStreaming ? (
+              <Button
+                variant="teal"
+                size="fill"
+                icon="/images/icons/stop-large.svg"
+                iconPosition="only"
+                onClick={onStop}
+                aria-label="Stop"
+                tooltipPosition="above"
+              />
+            ) : (
+              <Button
+                size="fill"
+                icon="/images/icons/arrow-up-large.svg"
+                iconPosition="only"
+                disabled={!canSend}
+                onClick={submit}
+                aria-label="Send"
+                tooltipPosition="above"
+              />
+            )}
+          </>
+        }
+      />
       {notice && (
         <p className="paragraph-xs color-red-300 padding-top-8px" role="alert">
           {notice}

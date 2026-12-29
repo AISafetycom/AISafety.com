@@ -1,5 +1,6 @@
 'use client'
 
+import Checkbox from './Checkbox'
 import FilterPopover from './FilterPopover'
 import SearchBar from './SearchBar'
 import { useState } from 'react'
@@ -89,7 +90,9 @@ export default function FilterDropdown({
           onChange={setQuery}
           placeholder="Search"
           aria-label={`Search ${title.toLowerCase()} options`}
-          wrapperClassName="margin-bottom-16px"
+          // The popover is teal itself.
+          variant="teal-alt"
+          className="margin-bottom-16px"
           // <Popover> focuses it once the list is in place, mouse only.
           data-autofocus
         />
@@ -104,13 +107,11 @@ export default function FilterDropdown({
         {visibleOptions.map(option => (
           <label
             key={option}
-            className={`flex items-center cursor-pointer ${styles.option}`}
+            className={`flex items-center gap-8px cursor-pointer ${styles.option}`}
           >
-            <input
-              type="checkbox"
+            <Checkbox
               checked={selected.includes(option)}
               onChange={() => toggle(option)}
-              className="checkbox"
             />
             <span className="paragraph-small color-white">
               {option}

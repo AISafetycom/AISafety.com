@@ -1,0 +1,48 @@
+/* <Checkbox> — the box's shape, border and tick. Its fill and cursor come
+   from global classes in Checkbox.tsx. Values follow the Figma "check box"
+   component set (node 11862:21775). */
+
+.checkbox {
+  appearance: none;
+  position: relative;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--teal-750);
+  border-radius: 4px;
+  transition: border-color var(--hover-transition);
+}
+
+/* Hover only where there's a pointer, so a tap on a phone doesn't leave the
+   box looking hovered, and not on a disabled box. */
+@media (hover: hover) {
+  .checkbox:enabled:hover {
+    border-color: var(--teal-650);
+  }
+}
+
+.checkbox:checked {
+  border-color: var(--teal-650);
+}
+
+/* Checked: a white 16px square, 4px in from the box's outer edge (3px inside
+   its 1px border), with the check icon on it in teal-650. The icon is masked
+   from the icon library, as <Icon> does. */
+.checkbox:checked::before,
+.checkbox:checked::after {
+  content: '';
+  position: absolute;
+  inset: 3px;
+}
+
+.checkbox:checked::before {
+  background-color: var(--white);
+  border-radius: 1px;
+  box-shadow: var(--shadow);
+}
+
+.checkbox:checked::after {
+  background-color: var(--teal-650);
+  -webkit-mask: url('/images/icons/check.svg') no-repeat center / 16px;
+  mask: url('/images/icons/check.svg') no-repeat center / 16px;
+}

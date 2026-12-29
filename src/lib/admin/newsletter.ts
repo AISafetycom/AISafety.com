@@ -164,6 +164,11 @@ import {
 } from '@/lib/newsletter-cards-store'
 import { siteRowOf, type SiteRow } from '@/lib/admin/newsletter-site-rows'
 import { LinkError, newCardHref } from '@/lib/admin/newsletter-card-link'
+import {
+  EditBusyError,
+  inTurn,
+  noteDraftVersion,
+} from '@/lib/admin/newsletter-live'
 
 /** Re-exported for callers that already import them from here. */
 export {
@@ -656,6 +661,9 @@ export interface DraftSummary {
   fromName: string
   createdAt: string | null
   messageId: string | null
+  /** The checksum of its email: another one means the email has changed (what
+   *  an open page goes by, newsletter-live.ts). */
+  version: string
   listId: string | null
   listName: string | null
   /** Active contacts on the list right now (who would receive the send). */
@@ -2385,6 +2393,7 @@ export async function listDrafts(): Promise<DraftSummary[]> {
       fromName: msg.fromname,
       createdAt: c.cdate,
       messageId: msg.id,
+      version: contentDigest(msg.html ?? ''),
       listId,
       listName: listId ? (names.get(listId) ?? null) : null,
       activeContacts,
@@ -2577,7 +2586,7 @@ function stripHtml(fragment: string): string {
   let text = fragment
   for (let prev = ''; prev !== text; ) {
     prev = text
-    text = text.replace(/<[^>]*>/g, '')
+    text = dropTags(text)
   }
   return text
     .replace(/&nbsp;|&zwnj;|&#8204;|\u00a0|\u200c/g, ' ')
@@ -2596,6 +2605,22 @@ function stripHtml(fragment: string): string {
     .replace(/&amp;/g, '&')
     .replace(/\s+/g, ' ')
     .trim()
+}
+
+/** One pass of tag removal: everything from each "<" to the next ">" goes.
+ *  The same result as replacing /<[^>]*>/g, read once from left to right so
+ *  the time stays in step with the length whatever the text holds. */
+function dropTags(text: string): string {
+  let out = ''
+  let at = 0
+  for (;;) {
+    const open = text.indexOf('<', at)
+    const close = open === -1 ? -1 : text.indexOf('>', open + 1)
+    if (close === -1) break
+    out += text.slice(at, open)
+    at = close + 1
+  }
+  return out + text.slice(at)
 }
 
 function escapeHtml(s: string): string {
@@ -2710,7 +2735,8 @@ function instantMs(stamp: string | null, offset: string): number {
 
 /* ─── Reorderable cards ─────────────────────────────────────────────── */
 
-const CARD_RE = /<!--card:(g\d+):([^>]+?)-->([\s\S]*?)<!--\/card-->/g
+const CARD_OPEN = '<!--card:g'
+const CARD_CLOSE = '<!--/card-->'
 const MANIFEST_RE = /<!--aisafety-cards:([A-Za-z0-9+/=]+)-->/
 
 export interface CardInfo {
@@ -2885,16 +2911,43 @@ interface Block {
   raw: string
 }
 
-function cardBlocks(html: string): Block[] {
+/** Pure: every `<!--card:gN:KEY-->…<!--/card-->` block, in document order.
+ *  N is digits, KEY at least one character with no `>` in it, and a block
+ *  ends at the first closing marker after its opening one. Read in a single
+ *  pass with indexOf, so the time it takes grows in step with the email's
+ *  length whatever the email holds. */
+export function cardBlocks(html: string): Block[] {
   const out: Block[] = []
-  for (const m of html.matchAll(CARD_RE)) {
+  let from = 0
+  for (;;) {
+    const start = html.indexOf(CARD_OPEN, from)
+    if (start < 0) break
+    from = start + 1
+    // N: digits (char codes 48–57), then a colon.
+    const digits = start + CARD_OPEN.length
+    let i = digits
+    while (html.charCodeAt(i) >= 48 && html.charCodeAt(i) <= 57) i++
+    if (i === digits || html[i] !== ':') continue
+    // KEY: up to the `-->` that the first `>` after it closes.
+    const keyStart = i + 1
+    const gt = html.indexOf('>', keyStart)
+    if (gt < 0) break
+    if (gt < keyStart + 3 || !html.startsWith('--', gt - 2)) {
+      // An opening marker beginning before this `>` would end at it too.
+      from = gt + 1
+      continue
+    }
+    const close = html.indexOf(CARD_CLOSE, gt + 1)
+    if (close < 0) break
+    const end = close + CARD_CLOSE.length
     out.push({
-      gid: m[1],
-      key: m[2],
-      start: m.index ?? 0,
-      end: (m.index ?? 0) + m[0].length,
-      raw: m[0],
+      gid: html.slice(digits - 1, i),
+      key: html.slice(keyStart, gt - 2),
+      start,
+      end,
+      raw: html.slice(start, end),
     })
+    from = end
   }
   return out
 }
@@ -3200,7 +3253,7 @@ export function restoreCardHtml(
   const one = ONE_CARD_RE.exec(copy.block ?? '')
   if (
     !one ||
-    [...copy.block.matchAll(CARD_RE)].length !== 1 ||
+    cardBlocks(copy.block).length !== 1 ||
     one[1] !== gid ||
     one[2] !== key
   )
@@ -4728,7 +4781,7 @@ export async function editDraftCard(
   values: Record<string, string>,
   fit?: string,
   knownMessageId?: string
-): Promise<{ cards: CardGroup[] }> {
+): Promise<DraftCards> {
   if (Object.keys(values).length === 0 && fit === undefined)
     throw new FieldError('nothing to change')
   return rewriteDraft(
@@ -4759,7 +4812,7 @@ export async function editDraftCardLink(
   key: string,
   url: string,
   knownMessageId?: string
-): Promise<{ cards: CardGroup[] }> {
+): Promise<DraftCards> {
   return rewriteDraft(
     draftId,
     async body => {
@@ -4789,7 +4842,7 @@ export async function editDraftHeading(
   gid: string,
   heading: string,
   knownMessageId?: string
-): Promise<{ cards: CardGroup[] }> {
+): Promise<DraftCards> {
   return rewriteDraft(
     draftId,
     body => setHeadingHtml(body, gid, heading),
@@ -4807,7 +4860,7 @@ export async function editDraftSubject(
   draftId: string,
   subject: string | null,
   knownMessageId?: string
-): Promise<{ subject: string; subjectEdit: SubjectEdit }> {
+): Promise<{ subject: string; subjectEdit: SubjectEdit; version: string }> {
   if (subject !== null) {
     const why = subjectEditRefusal(subject)
     if (why) throw new FieldError(why)
@@ -4830,11 +4883,22 @@ export async function editDraftSubject(
   )
   if (!made.edit)
     throw new Error('the subject marker is missing after the edit')
-  return { subject: out.subject, subjectEdit: made.edit }
+  return {
+    subject: out.subject,
+    subjectEdit: made.edit,
+    version: out.version,
+  }
 }
 
-/** Move the cards of a draft into `order` ({ groupId: keys }) inside
- *  ActiveCampaign: verify the draft first (same checks as approval), rewrite
+/** The email's cards as they are ordered now: { groupId: keys }. */
+function orderOf(html: string): Record<string, string[]> {
+  const order: Record<string, string[]> = {}
+  for (const b of cardBlocks(html)) (order[b.gid] ??= []).push(b.key)
+  return order
+}
+
+/** Move the cards of a draft into `order` ({ groupId: keys }; a section left
+ *  out stays as it is) inside ActiveCampaign: verify the draft first (same checks as approval), rewrite
  *  the message HTML + text, re-stamp the content marker, write it back, and
  *  re-check the live message. Returns the new card order, and the subject
  *  (a highlights line names its listings in the email's order). */
@@ -4842,10 +4906,12 @@ export async function reorderDraft(
   draftId: string,
   order: Record<string, string[]>,
   knownMessageId?: string
-): Promise<{ cards: CardGroup[]; subject: string }> {
+): Promise<DraftCards> {
   return rewriteDraft(
     draftId,
-    body => reorderHtml(body, order),
+    // The sections `order` leaves out keep the order they are in: the text
+    // is rebuilt from the order of every section.
+    body => reorderHtml(body, { ...orderOf(body), ...order }),
     `reordered: ${Object.entries(order)
       .map(([g, k]) => `${g}=${k.join(',')}`)
       .join(' ')}`,
@@ -4861,6 +4927,8 @@ export interface DraftCards {
   removed: RemovedCard[]
   removedSections: RemovedSection[]
   subject: string
+  /** The email's checksum now (DraftSummary.version). */
+  version: string
 }
 
 /** Take one card out of a draft, the same way as a reorder: verify, rewrite
@@ -4977,7 +5045,7 @@ export async function editDraftFit(
   gid: string,
   key: string,
   fit: string
-): Promise<{ cards: CardGroup[] }> {
+): Promise<DraftCards> {
   return rewriteDraft(
     draftId,
     body => setFitHtml(body, gid, key, fit),
@@ -4985,11 +5053,32 @@ export async function editDraftFit(
   )
 }
 
-/** The write path shared by every edit: verify the draft (same checks as
- *  approval), apply `change` to the message body, re-stamp the content
- *  marker, write it back through the v3 API and check the stored message AC
- *  answers with. Two round trips when the page passes the message id. */
+/** The write path shared by every edit, one edit of a draft at a time: two
+ *  people may have the page open (newsletter-live.ts). */
 async function rewriteDraft(
+  ...edit: Parameters<typeof rewriteDraftNow>
+): Promise<DraftCards> {
+  const [draftId] = edit
+  try {
+    return await inTurn(draftId, async () => {
+      const out = await rewriteDraftNow(...edit)
+      await noteDraftVersion(draftId, out.version)
+      return out
+    })
+  } catch (err) {
+    if (err instanceof EditBusyError)
+      throw new DraftProblemError([
+        'another change to this issue is still being saved – try again in a moment',
+      ])
+    throw err
+  }
+}
+
+/** Verify the draft (same checks as approval), apply `change` to the message
+ *  body, re-stamp the content marker, write it back through the v3 API and
+ *  check the stored message AC answers with. Two round trips when the page
+ *  passes the message id. */
+async function rewriteDraftNow(
   draftId: string,
   /** `text` null: the plain-text version stays as it is. */
   change: (
@@ -5077,6 +5166,36 @@ async function rewriteDraft(
     removed: removedCards(shown),
     removedSections: removedSections(shown),
     subject: subject ?? msg.subject ?? '',
+    version: m[1],
+  }
+}
+
+/** What an open page shows of a draft's email and an edit can change. */
+export interface DraftContent extends DraftCards {
+  preview: string | null
+  subjectEdit: SubjectEdit | null
+}
+
+/** A draft's email as it reads now, for a page whose copy is out of date
+ *  (someone else edited it): one read, with the message id the page listed.
+ *  Null when that isn't a pipeline email with cards. */
+export async function draftContent(
+  messageId: string
+): Promise<DraftContent | null> {
+  const msg = await message(messageId)
+  const html = msg.html ?? ''
+  if (!MARKER_RE.test(html)) return null
+  const shown = await cardsHtml(html)
+  const cards = cardGroups(shown)
+  if (!cards) return null
+  return {
+    cards,
+    removed: removedCards(shown),
+    removedSections: removedSections(shown),
+    subject: msg.subject ?? '',
+    version: contentDigest(html),
+    preview: previewText(html),
+    subjectEdit: subjectEditOf(html),
   }
 }
 

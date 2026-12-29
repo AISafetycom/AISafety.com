@@ -7,7 +7,8 @@
 // until that rough period is over instead: "October 2026" through 31
 // October, "week of 14 September" through 20 September, "2027" through the
 // end of 2027. Broom's training sweep (~/Broom/training/sweep.py) mirrors
-// this rule to pick the records it checks; change both together.
+// this rule to pick the records it checks; change both together. Events with
+// rough dates read their period through here too (event-dates.ts).
 
 const MONTH_RE =
   /\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b\.?/gi
@@ -47,7 +48,9 @@ function lastDayOfMonth(y: number, m: number): string {
 
 /** Each month the wording names, in order, with where it sits. "may" only
  *  counts written as "May": lowercase it is the verb ("dates may change"). */
-function monthsIn(text: string): { month: number; at: number; end: number }[] {
+export function monthsIn(
+  text: string
+): { month: number; at: number; end: number }[] {
   const found: { month: number; at: number; end: number }[] = []
   for (const m of text.matchAll(MONTH_RE)) {
     if (m[1].toLowerCase() === 'may' && m[1] !== 'May') continue
@@ -60,7 +63,7 @@ function monthsIn(text: string): { month: number; at: number; end: number }[] {
   return found
 }
 
-function yearsIn(text: string): { year: number; at: number }[] {
+export function yearsIn(text: string): { year: number; at: number }[] {
   return [...text.matchAll(YEAR_RE)].map(m => ({
     year: Number(m[1]),
     at: m.index,

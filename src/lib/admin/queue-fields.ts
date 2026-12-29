@@ -31,3 +31,19 @@ export const COMPUTED_TYPES = new Set([
 export function pageShowsField(name: string, type?: string | null): boolean {
   return !HOUSEKEEPING.test(name) && !COMPUTED_TYPES.has(type ?? '')
 }
+
+/** Our own notes on a listing: the column has this name in every table. */
+const NOTES = /^internal notes$/i
+
+/** Fields in the order they came, with Internal notes after all the others
+ *  (Bryce, 24 Dec 2026: "Internal notes should always be the last field to
+ *  be shown, including when we add a new field"). Airtable lists a new
+ *  column last, so by the table's own order each one would land under the
+ *  notes. Everything on the page that lists fields goes through this. */
+export function notesLast<T>(
+  items: readonly T[],
+  nameOf: (item: T) => string
+): T[] {
+  const isNotes = (item: T) => NOTES.test(nameOf(item).trim())
+  return [...items.filter(i => !isNotes(i)), ...items.filter(isNotes)]
+}

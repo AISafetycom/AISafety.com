@@ -1542,6 +1542,7 @@ describe('highlights as the subject', () => {
     expect(out).toEqual({
       subject: MINE,
       subjectEdit: { edited: true, automatic: LINE },
+      version: digest(ac.msgs.get('300')!.html ?? ''),
     })
     // One save: the email (its marker) and the subject together.
     expect(ac.calls.filter(c => c.method === 'PUT')).toHaveLength(1)
@@ -1575,6 +1576,7 @@ describe('highlights as the subject', () => {
     expect(back).toEqual({
       subject: 'Big Tent and 1 more',
       subjectEdit: { edited: false, automatic: 'Big Tent and 1 more' },
+      version: digest(ac.msgs.get('300')!.html ?? ''),
     })
     expect(ac.msgs.get('300')!.subject).toBe('Big Tent and 1 more')
   })

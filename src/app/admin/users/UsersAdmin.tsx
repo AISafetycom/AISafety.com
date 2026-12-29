@@ -121,7 +121,7 @@ function action(
  *  writes through. Ticking "can edit" on a closed tab opens it too; unticking
  *  the tab takes "can edit" with it. The Queue has a third, "Bryce checks
  *  first" (the 'suggest' grant): their Publish, Reject, Delete and Review
- *  again in a week wait as suggestions until someone who can edit confirms
+ *  again wait as suggestions until someone who can edit confirms
  *  them. Ticking it ticks the other two; unticking "can edit" takes it
  *  too. */
 function AccessPicker({
@@ -188,7 +188,7 @@ function AccessPicker({
             {area.key === 'queue' && (
               <label
                 className={`${styles.pickEdit} ${styles.pickCheck}`}
-                title={`Publish, Reject, Delete and Review again in a week become suggestions that wait for ${CHECKER_NAME} (or anyone who can edit the Queue) to confirm. Everything else on the Queue works as with can edit.`}
+                title={`Publish, Reject, Delete and Review again become suggestions that wait for ${CHECKER_NAME} (or anyone who can edit the Queue) to confirm. Everything else on the Queue works as with can edit.`}
               >
                 <input
                   type="checkbox"

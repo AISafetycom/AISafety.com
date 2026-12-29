@@ -1028,7 +1028,7 @@ export function checkTsx(text, ds, ts, file = '') {
     // it counts as one; other components are left out, since what they
     // render is their own business.
     // <input>, <select> and <textarea> are one kind here: a form field's
-    // class belongs on all three, as .text-field is.
+    // class belongs on all three, as <TextField>'s .box is.
     const htmlTag =
       tag === 'Link'
         ? 'a'

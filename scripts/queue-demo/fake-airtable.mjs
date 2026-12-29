@@ -105,13 +105,34 @@ function answer(url, method, body) {
   const state = load()
   const isQueue = table === QUEUE
   const store = isQueue ? state.queue : (state.records[table] ??= {})
+  const columns = SCHEMA.find(t => t.id === table)?.fields ?? []
+  // The site asks for a listing's fields by their ids to tell which table
+  // it sits in (findListing).
+  const ids =
+    !isQueue &&
+    (url.searchParams.get('returnFieldsByFieldId') === 'true' ||
+      body?.returnFieldsByFieldId === true)
+      ? new Map(columns.map(f => [f.name, f.id]))
+      : null
+  // A write may name a listing's fields by id (the map editor's does).
+  const names = new Map(columns.map(f => [f.id, f.name]))
+  const named = fields =>
+    Object.fromEntries(
+      Object.entries(fields ?? {}).map(([k, v]) => [names.get(k) ?? k, v])
+    )
+  const keyed = fields =>
+    ids
+      ? Object.fromEntries(
+          Object.entries(fields).map(([k, v]) => [ids.get(k) ?? k, v])
+        )
+      : fields
   const read = id => {
     if (isQueue) return state.queue[id] && { id, ...state.queue[id] }
     return (
       store[id] && {
         id,
         createdTime: '2026-11-01T00:00:00.000Z',
-        fields: store[id],
+        fields: keyed(store[id]),
       }
     )
   }
@@ -126,12 +147,17 @@ function answer(url, method, body) {
             .filter(
               r =>
                 !formula.includes('Publish?') ||
-                (r.fields['Publish?'] && !r.fields['Hide?'])
+                (store[r.id]['Publish?'] && !store[r.id]['Hide?'])
+            )
+            // The map editor's read: everything not hidden, by field id.
+            .filter(
+              r =>
+                !formula.includes('fldKwedEOWPFuWSe7') || !store[r.id]['Hide?']
             )
       // One sort field, ascending, empty first, as the Position list asks.
       const by = url.searchParams.get('sort[0][field]')
       if (by && !isQueue) {
-        const at = r => r.fields[by] ?? -Infinity
+        const at = r => store[r.id][by] ?? -Infinity
         records.sort((a, b) => (at(a) < at(b) ? -1 : at(a) > at(b) ? 1 : 0))
       }
       return json({ records })
@@ -147,7 +173,7 @@ function answer(url, method, body) {
         }
         merge(state.queue[id].fields, r.fields)
       } else {
-        store[id] = merge(store[id] ?? {}, r.fields)
+        store[id] = merge(store[id] ?? {}, named(r.fields))
       }
       out.push(read(id))
     }
@@ -167,7 +193,7 @@ function answer(url, method, body) {
   if (method === 'PATCH' || method === 'PUT') {
     if (!read(record)) return notFound()
     if (isQueue) merge(state.queue[record].fields, body?.fields)
-    else merge(store[record], body?.fields)
+    else merge(store[record], named(body?.fields))
     save(state)
     console.log(
       `[queue-demo] PATCH ${isQueue ? 'Queue' : table}/${record}: ${Object.keys(body?.fields ?? {}).join(', ')}`

@@ -91,3 +91,9 @@
   top: 50%;
   transform: translateY(-50%);
 }
+
+/* On the × of a <Tag>, which is always below: the same distance from the
+   tag's edge, which is 4px outside the ×, so it clears the tag's focus ring. */
+.inTag.below {
+  top: calc(100% + 12px);
+}

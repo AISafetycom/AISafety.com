@@ -35,7 +35,10 @@
   .sticky {
     position: static;
     max-height: none;
+    /* Nothing scrolls or clips here, so the fields' ring needs no room. */
     overflow: visible;
+    padding-left: 0;
+    padding-right: 0;
   }
 }
 

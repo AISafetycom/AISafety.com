@@ -114,7 +114,10 @@ export function heldIds(panels: Replying, answering: Answering): Set<string> {
   return out
 }
 
-/** Said under the buttons while a reply is under way. */
+/** Said beside the buttons while a reply is under way. */
+export const REPLY_HOLDS_SHORT = 'Fable is still replying'
+
+/** The same in full, as that note's tooltip. */
 export const REPLY_HOLDS =
   'Fable is still replying. A decision now goes through when the reply is done, unless the reply changes this item.'
 

@@ -14,8 +14,8 @@
                       rejected suggestion 24 hours later, so there is an undo)
     revise          → mark Revising with a note; the worker asks Claude to
                       rewrite the proposal and puts it back as Pending
-    later           → set Review again on a week ahead: the page sets the
-                      item aside until then, and the Mac worker has Fable
+    later           → set Review again on as many weeks ahead as he picked:
+                      the page sets the item aside until then, and the Mac worker has Fable
                       review it again when it is due (queue-later.ts)
     undo            → reverse an accept or reject made in the last day, or
                       bring back an item set aside
@@ -66,8 +66,15 @@ import {
   type RuleEdit,
   type RuleMark,
 } from './queue-rule-edits'
+import {
+  FORM_TABLES,
+  isFresh,
+  itemAnswering,
+  itemNaming,
+  type FromRow,
+} from './queue-from'
 import { shownOf, shownOfRecord } from './queue-shown'
-import { heldRuleOf } from './queue-rule-held'
+import { heldRuleOf, neededRuleOf, type NeededRule } from './queue-rule-held'
 import { queueOwners } from './queue-owner-only'
 import { parseRejectDrafts } from './queue-decline'
 import {
@@ -91,6 +98,8 @@ import {
   type SearchQuery,
 } from './queue-search'
 import { isExpiredAttachment } from './attachment-url'
+import { noteListingEdit } from './listing-edits'
+import { HOUSEKEEPING } from './queue-fields'
 import { isSpent, keepPictures } from './queue-before-picture'
 import {
   keepsOrder,
@@ -102,7 +111,7 @@ import {
 } from './queue-place'
 import { fillFirst, neededLeft } from './queue-needed'
 import { addedDates, type ListingDates } from './queue-urgent'
-import { reviewAgainAt } from './queue-later'
+import { keptWeeks, reviewAgainAt, weeksWord } from './queue-later'
 import { reviewedAtOf } from './queue-reviewed'
 import {
   passedBlock,
@@ -111,6 +120,7 @@ import {
   type Passed,
 } from './queue-passed'
 import { ruleTestOf, type RuleTest } from './queue-rule-test'
+import { ruleTestingOf, type RuleTesting } from './queue-rule-tested'
 import { CHECKED_KEY, checkedOf, type CheckedClaim } from './queue-checked'
 import {
   FIELD_FLAGS_KEY,
@@ -154,6 +164,7 @@ import {
 } from './queue-notice'
 import { reasonsText, type FlagUpdate } from './queue-flag'
 import { LEFT_OUT_KEY, leftOutOf, withLeftOut } from './queue-left-out'
+import { holdOf, isHoldField, SITE_ONLY } from './newsletter-hold'
 import {
   GONE_KEY,
   goneFields,
@@ -199,12 +210,11 @@ import {
   MAX_SENT_EDITS,
   MAX_TEXT as FOR_BRYCE_MAX_TEXT,
   openSuggestion,
-  partWords,
   replyPrint,
+  sentBackNote,
   standingBack,
   suggestWord,
   textChange,
-  unseenParts,
   withAfter,
   type Decided,
   type DecidedChange,
@@ -252,7 +262,7 @@ const F = {
   // Mac saves exactly that (Bryce, 5 Oct 2026).
   rejectDrafts: 'fldPusDzL9nnzibyt',
   rejectReply: 'fldUQqwJn7btv6EBP',
-  // "Review again in a week": when the item comes back (queue-later.ts).
+  // "Review again": when the item comes back (queue-later.ts).
   reviewAgainOn: 'fldm9eFBj0iWuN23P',
   // When it came back: the date it was due, written by the Mac worker as it
   // clears Review again on, so the page can say it is back (queue-later.ts).
@@ -355,8 +365,12 @@ export interface QueueItem {
   ruleWording: string | null
   ruleWas: string | null
   /** Rule: the Mac's test of the rule on the owner's past decisions
-   *  (proposal `replay`, ~/Queue/replay.py); null until it has run. */
+   *  (proposal `replay`, ~/Queue/replay.py); null until it is over. */
   ruleTest: RuleTest | null
+  /** Rule: its test isn't over, or went against him and the Mac is
+   *  rewriting it (queue-rule-tested.ts). `hidden` reaches only the page of
+   *  the teammate whose chat proposed it. */
+  ruleTesting?: RuleTesting
   /** Rule: it only changes the public listing policy page (the Mac's
    *  policy check, proposal `public_policy`), which no bot reads, so it is
    *  never tested on past decisions. */
@@ -386,6 +400,9 @@ export interface QueueItem {
    *  the decision on that item (queue-rule-held.ts). Only that teammate's
    *  page gets it, and nobody applies it until the Mac lets it out. */
   ruleHeld?: boolean
+  /** Rule: the item it came from can't be decided until it is in, so it is
+   *  shown ahead of that decision (queue-rule-held.ts). Open rules only. */
+  ruleNeeded?: NeededRule
   /** Rule: the edits the worker writes on Apply, to the rulebook (any
    *  rule: the card's boxes for typing its wording start from them) and,
    *  on a marked rule, to the public listing policy. Null when they cannot
@@ -465,7 +482,7 @@ export interface QueueItem {
   decidedAt: string | null
   appliedAt: string | null
   error: string | null
-  /** Set aside with "Review again in a week": when it comes back. The Mac
+  /** Set aside with "Review again": when it comes back. The Mac
    *  worker clears it once Fable has looked again. */
   reviewAgainOn: string | null
   /** It came back from being set aside: the date it was due. */
@@ -495,8 +512,9 @@ export interface QueueItem {
   /** Brought back with no word from them since: the decline they already
    *  have, so Reject saves no second one. */
   declinedBefore: DeclinedBefore | null
-  /** Its date went by while someone waits for a reply (the Mac's daily
-   *  check, queue-passed.ts): Publish is off, Reject drafts the reply. */
+  /** Its date went by while someone waits for a reply, or for Bryce (the
+   *  Mac's daily check, queue-passed.ts): an addition's Publish is off; a
+   *  change still applies. */
   passed: Passed | null
   /** A /map policy org held for a week's notice before it goes live
    *  (queue-notice.ts): where that stands. Null for every other item, and
@@ -552,18 +570,10 @@ type RawFields = Record<string, unknown>
 export class QueueError extends Error {
   status: number
   detail: string
-  /** More for the page to act on, answered beside `error` (the check on a
-   *  suggestion: what the item is now, requireSuggestionSeen). */
-  extra: Record<string, unknown> | null
-  constructor(
-    message: string,
-    status = 400,
-    extra: Record<string, unknown> | null = null
-  ) {
+  constructor(message: string, status = 400) {
     super(message)
     this.status = status
     this.detail = message
-    this.extra = extra
   }
 }
 
@@ -1103,6 +1113,18 @@ function rowToItem(
         ? { text: chosenReject, state: 'writing', error: null }
         : { ...rejectReply, text: rejectReply.text ?? chosenReject }
   }
+  const status = str(f[F.status])
+  const ruleNeeded =
+    kind === 'Rule' && (status === 'Pending' || status === 'Revising')
+      ? neededRuleOf(proposal)
+      : null
+  const forBryce = kind === 'Rule' ? forBryceOf(f[F.forBryce]) : null
+  const ruleTesting = ruleTestingOf(
+    { type: kind, status },
+    proposal,
+    forBryce?.kind === 'suggest' ||
+      (forBryce?.kind === 'ask' && !forBryce.answer)
+  )
   return {
     id: row.id,
     createdAt: row.createdTime,
@@ -1137,7 +1159,8 @@ function rowToItem(
     appliesTo,
     ruleWording,
     ruleWas,
-    ruleTest,
+    // A result that is about to change is not shown as if it stood.
+    ruleTest: ruleTesting ? null : ruleTest,
     rulePublicPolicy,
     ruleInstant,
     rulePublic,
@@ -1153,10 +1176,13 @@ function rowToItem(
     heldRuleOf(
       { id: row.id, type: kind, status: str(f[F.status]) },
       proposal,
-      queueOwners()
+      queueOwners(),
+      forBryce?.kind === 'ask'
     )
       ? { ruleHeld: true }
       : {}),
+    ...(ruleTesting ? { ruleTesting } : {}),
+    ...(ruleNeeded ? { ruleNeeded } : {}),
     ...(ruleMark
       ? {
           [RULE_CHAT_BY]: isRecord(proposal)
@@ -1431,6 +1457,64 @@ export async function getQueueItem(id: string): Promise<QueueItem | null> {
   }
 }
 
+/** The Queue item a row saved by one of the site's forms became, for the
+ *  "Open in Queue" link in the team's email about it (queue-from.ts),. `item` is
+ *  null when there is none, `fresh` says one may still be on the way, and
+ *  the whole answer is null when there is no such row. */
+export async function itemFrom(
+  table: string,
+  record: string
+): Promise<{ item: string | null; fresh: boolean } | null> {
+  if (!TABLE_ID_RE.test(table) || !isRecordId(record)) return null
+  const rowsWhere = async (formula: string): Promise<FromRow[]> => {
+    const params = new URLSearchParams()
+    params.set('returnFieldsByFieldId', 'true')
+    params.set('filterByFormula', formula)
+    for (const f of [F.dedupKey, F.targetRecord, F.proposal]) {
+      params.append('fields[]', f)
+    }
+    const rows = await listAll<RawFields>(QUEUE_TABLE_ID, params)
+    return rows.map(r => ({
+      id: r.id,
+      createdTime: r.createdTime,
+      dedupKey: r.fields[F.dedupKey],
+      targetRecord: r.fields[F.targetRecord],
+      proposal: r.fields[F.proposal],
+    }))
+  }
+  const [res, naming] = await Promise.all([
+    airtableRequest(`${table}/${record}?returnFieldsByFieldId=true`),
+    // isRecordId has checked the id is letters and digits only.
+    rowsWhere(
+      `OR({${F.dedupKey}}='correction:${record}',{${F.targetRecord}}='${record}',FIND('${record}',{${F.proposal}}))`
+    ),
+  ])
+  if (res.status === 404 || res.status === 403) return null
+  if (!res.ok) {
+    throw new QueueError(
+      `Airtable read failed: ${res.status} ${await res.text()}`,
+      502
+    )
+  }
+  const row = (await res.json()) as { createdTime: string; fields: RawFields }
+  const sentAt = row.createdTime
+  const fresh = isFresh(sentAt)
+  const named = itemNaming(naming, record)
+  if (named) return { item: named, fresh }
+
+  const form = FORM_TABLES[table]
+  const email = form ? str(row.fields[form.email]) : null
+  if (!form || !email) return { item: null, fresh }
+  const quoted = email.toLowerCase().replace(/[\\']/g, '\\$&')
+  return {
+    item: itemAnswering(
+      await rowsWhere(`FIND('${quoted}',LOWER({${F.proposal}}))`),
+      { email, subject: form.subject, sentAt }
+    ),
+    fresh,
+  }
+}
+
 // ─── The target record, live ────────────────────────────────────────────────
 
 export interface FieldInfo {
@@ -1567,6 +1651,15 @@ export interface TargetRead {
   fields: Record<string, unknown>
   /** The pictures behind each attachment field, by field name. */
   attachments: Record<string, AttachmentInfo[]>
+}
+
+/** A read that waits the second Airtable asks for, once, when it is over
+ *  its five requests a second: one search reads every table. */
+async function airtableRead(path: string): Promise<Response> {
+  const res = await airtableRequest(path)
+  if (res.status !== 429) return res
+  await new Promise(r => setTimeout(r, 1000))
+  return airtableRequest(path)
 }
 
 /** One record's fields as Airtable holds them, keyed by field name; null
@@ -1818,17 +1911,27 @@ export interface PreviewListing {
 /** The record as the site would show it: read with fields keyed by id (the
  *  shape the page mappers take), the admin's edits laid over it by field
  *  name, then mapped by that table's own record-to-listing function. Null
- *  when the mapper skips the record. */
+ *  when the mapper skips the record, or it is gone. A read that failed
+ *  throws: taken for a skipped record, it told the page that a published
+ *  listing had no name (22 Dec 2026, ISPA Inspection Prize). */
 export async function getPreviewListing(
   table: string,
   record: string,
   edits: Record<string, unknown>
 ): Promise<PreviewListing | null> {
   if (!TABLE_ID_RE.test(table) || !isRecordId(record)) return null
-  const res = await airtableRequest(
+  const res = await airtableRead(
     `${table}/${record}?returnFieldsByFieldId=true`
   )
-  if (!res.ok) return null
+  if (res.status === 404 || res.status === 403) return null
+  if (!res.ok) {
+    throw new QueueError(
+      res.status === 429
+        ? 'Airtable is rate-limiting right now. Try again in a few seconds.'
+        : `Airtable read failed: ${res.status}`,
+      502
+    )
+  }
   const raw = (await res.json()) as AirtableRow<Record<string, unknown>>
   const schema = Object.keys(edits).length ? await getTableSchema(table) : []
   return mapPreview(table, raw, edits, schema)
@@ -2099,6 +2202,11 @@ export async function uploadImage(
   const token = process.env.AIRTABLE_TOKEN
   const base = process.env.AIRTABLE_BASE_ID
   if (!token || !base) throw new QueueError('Airtable is not configured.', 500)
+  // checkImageField has already refused anything but a record id; the shape
+  // is checked again here, right where the id becomes part of the URL.
+  if (!/^rec[A-Za-z0-9]{14}$/.test(record)) {
+    throw new QueueError('This item has no valid target record.', 400)
+  }
   const res = await fetch(
     `https://content.airtable.com/v0/${base}/${record}/${encodeURIComponent(field)}/uploadAttachment`,
     {
@@ -2455,6 +2563,7 @@ function stamped(
   at: string,
   more: {
     fields?: string[]
+    weeks?: number
     undid?: Undid | null
     decided?: Decided | null
     held?: boolean
@@ -2466,9 +2575,7 @@ function stamped(
   // as the suggestion it replaced went with the decision.
   const undone = did === 'undo' && item.forBryce?.kind === 'decided'
   const suggested: Suggested | null =
-    fb && isWaiting(fb)
-      ? { by: fb.by, did: fb.kind === 'suggest' ? fb.did : 'ask' }
-      : null
+    fb && isWaiting(fb) ? suggestedIn(fb) : null
   return {
     [F.history]: historyWith(item, {
       at,
@@ -2485,6 +2592,14 @@ function stamped(
   }
 }
 
+/** What a decision, a withdrawal or a send-back was about, for its History
+ *  line: the suggestion as it was, or the question. */
+function suggestedIn(fb: ForBryce): Suggested {
+  return fb.kind === 'suggest'
+    ? { by: fb.by, did: fb.did, ...keptWeeks(fb.weeks) }
+    : { by: fb.by, did: 'ask' }
+}
+
 /** What a decision went with, for the `decided` record (decidedFor). */
 interface DecidedWith {
   /** The decider's word for whoever suggested it or asked. */
@@ -2498,6 +2613,8 @@ interface DecidedWith {
   /** A Reject's reason and decline text. */
   reason?: string | null
   decline?: string | null
+  /** Set aside: for how many weeks. */
+  weeks?: number
 }
 
 /** The edits a suggestion was made with: as its author sent them, or, on
@@ -2522,8 +2639,8 @@ function theirReply(s: Suggestion, item: QueueItem): string | null | undefined {
 /** The record a decision leaves for whoever's suggestion or question it
  *  settles (queue-suggest.ts, Decided): null when there is nobody else to
  *  tell (nothing waiting, or the decider's own). A decided record still
- *  unread is brought up to this decision instead (a "Review again in a
- *  week" followed by a Publish), keeping what it said before.
+ *  unread is brought up to this decision instead (a "Review again"
+ *  followed by a Publish), keeping what it said before.
  *
  *  The fields are compared only where both sides are known; a field one
  *  side leaves alone is read from the listing, or for a change taken from
@@ -2544,14 +2661,23 @@ async function decidedFor(
   // suggestion of theirs to tell them about, so it simply goes.
   if (handedNote(fb)) return null
   if (fb.kind === 'decided') {
-    return { ...fb, at, decidedBy: by, did, note: note ?? fb.note }
+    return {
+      ...fb,
+      at,
+      decidedBy: by,
+      did,
+      weeks: keptWeeks(dw.weeks).weeks,
+      note: note ?? fb.note,
+    }
   }
+  const theirWeeks = fb.kind === 'ask' ? undefined : keptWeeks(fb.weeks).weeks
   const base: Decided = {
     kind: 'decided',
     by: fb.by,
     at,
     decidedBy: by,
     did,
+    ...keptWeeks(dw.weeks),
     // A suggestion sent back and decided before its author suggested
     // again: what they had suggested.
     // (A note handed to them has no suggestion, but it went above.)
@@ -2561,6 +2687,7 @@ async function decidedFor(
         : fb.kind === 'back'
           ? (fb.suggested ?? 'ask')
           : 'ask',
+    ...(theirWeeks ? { suggestedWeeks: theirWeeks } : {}),
     question: fb.kind === 'ask' ? fb.question : null,
     answer: fb.kind === 'ask' ? fb.answer : null,
     note,
@@ -2613,6 +2740,14 @@ async function decidedFor(
         : textChange('Reply draft', theirsReply, dw.reply)
     if (c) changes.push(c)
   }
+  if (fb.did === 'later' && did === 'later') {
+    const c = textChange(
+      'Review again in',
+      weeksWord(fb.weeks),
+      weeksWord(dw.weeks)
+    )
+    if (c) changes.push(c)
+  }
   if (fb.did === 'reject' && did === 'reject') {
     for (const c of [
       textChange('Reject reason', fb.reason, dw.reason),
@@ -2635,18 +2770,18 @@ function historyWith(
   return withEntry(item.history ?? [], { ...entry, email: actorEmail() })
 }
 
-/** A decision on a change or a rule is made on what the page showed: the
- *  page sends the fingerprint of the item it had on screen (`shown`,
- *  queue-shown.ts), and a row whose changes or edits read differently by
- *  now is refused, 412, so the page reads it again. One that sent none (a
- *  tab from before this check) is refused the same way. */
+/** Applying (or deleting) a change or a rule is made on what the page
+ *  showed: the page sends the fingerprint of the item it had on screen
+ *  (`shown`, queue-shown.ts), and a row whose changes or edits read
+ *  differently by now is refused, 412, so the page reads it again. One that
+ *  sent none (a tab from before this check) is refused the same way. */
 export function requireShown(item: QueueItem, sent: unknown): void {
   if (item.type !== 'Change' && item.type !== 'Rule') return
   if (typeof sent === 'string' && sent === item.shown) return
   const what = item.type === 'Rule' ? 'This rule’s edits' : 'The changes'
   throw new QueueError(
     typeof sent === 'string'
-      ? `${what} are not what your page showed: they changed after it read them. Here is the item as it is now. Look again, then decide.`
+      ? `${what} were updated just before you pressed. Have another look.`
       : 'Your page has not said what it showed for this item. Reload the page, then decide.',
     412
   )
@@ -2689,8 +2824,8 @@ export async function requireRecordShown(
   }
   throw new QueueError(
     typeof sent === 'string'
-      ? 'This listing’s record is not what your page showed: it changed after your page read it. Here it is as it is now. Look again, then decide.'
-      : 'Your page had not read this listing’s record yet. It is reading it now: look at it, then decide.',
+      ? 'The listing was updated just before you pressed. Have another look.'
+      : 'Your page was still loading the listing. Have another look.',
     412
   )
 }
@@ -2765,7 +2900,7 @@ export async function findListing(
   if (!isRecordId(record)) return null
   const pages = new Map(LISTING_TABLES)
   for (const [asked] of LISTING_TABLES) {
-    const res = await airtableRequest(
+    const res = await airtableRead(
       `${asked}/${record}?returnFieldsByFieldId=true`
     )
     if (res.status === 404 || res.status === 403) {
@@ -2896,12 +3031,7 @@ async function searchListingTable(
     params.append('fields[]', name)
   }
   const path = `${table}?${params.toString()}`
-  let res = await airtableRequest(path)
-  // Over Airtable's five a second: wait the second it asks for, once.
-  if (res.status === 429) {
-    await new Promise(r => setTimeout(r, 1000))
-    res = await airtableRequest(path)
-  }
+  const res = await airtableRead(path)
   if (!res.ok) {
     throw new QueueError(
       `Airtable search of ${page} failed: ${res.status} ${await res.text()}`,
@@ -3114,6 +3244,28 @@ async function currentValues(
   return out
 }
 
+/** The change's Newsletter hold field, when the listing has been set to
+ *  "Site only" since the change was proposed (24 Dec 2026): that is a
+ *  person's word, which a release proposed before it never undoes. Null
+ *  otherwise, for a change that names "Site only" itself, and for a field
+ *  in `settled` (edited, kept or left out already). */
+async function siteOnlySince(
+  item: QueueItem,
+  t: { table: string; record: string },
+  settled: string[]
+): Promise<string | null> {
+  const c = item.changes.find(
+    c =>
+      isHoldField(c.field) &&
+      !settled.includes(c.field) &&
+      holdOf(c.from) !== SITE_ONLY &&
+      holdOf(c.to) !== SITE_ONLY
+  )
+  if (!c) return null
+  const now = await currentValues(t.table, t.record, [c.field])
+  return holdOf(now[c.field]) === SITE_ONLY ? c.field : null
+}
+
 /** A rule that brings wording for the public listing policy goes in only
  *  with a choice for it, made on the wording the page showed. */
 function requirePublicSeen(
@@ -3182,9 +3334,10 @@ export async function acceptItem(
       : null
   const draftFields: Record<string, unknown> =
     draft !== null && draft !== item.replyDraft ? { [F.replyDraft]: draft } : {}
-  // Before the try: a passed item (its date went by while someone waits
-  // for a reply) stays open for the Reject that drafts it, not Failed.
-  if (item.passed) throw new QueueError(passedBlock(item.passed), 422)
+  // Before the try: a passed addition stays open for its Reject, not
+  // Failed. A passed change goes through (queue-passed.ts).
+  const tooLate = passedBlock(item)
+  if (tooLate) throw new QueueError(tooLate, 422)
   // Before the try: an addition with no place or an empty needed field
   // stays open, not Failed.
   if (
@@ -3260,6 +3413,16 @@ export async function acceptItem(
         .map(c => c.field)
         .filter(k => keep.includes(k) && !(k in edits))
       if (kept.length > 0) saved[KEPT_KEY] = kept
+      // As if it had been crossed out, so the row shows it and Undo leaves
+      // it alone. A hold picked on the row itself goes in as picked.
+      const siteOnly =
+        t &&
+        (await siteOnlySince(item, t, [
+          ...Object.keys(edits),
+          ...kept,
+          ...leftOut,
+        ]))
+      if (siteOnly) leftOut.push(siteOnly)
       // A proposed field the admin left out is not written at all: the
       // listing keeps what it holds there (Bryce, 15 Oct 2026: "I want to
       // be able to delete a suggested field change"). The row keeps which,
@@ -3456,14 +3619,15 @@ export async function rejectItem(
   await patchQueueRow(item.id, fields)
 }
 
-/** "Review again in a week": the item leaves the list until then, and the
- *  Mac worker has Fable review it again when it is due. Nothing else on the
+/** "Review again" in `weeks` weeks: the item leaves the list until then, and
+ *  the Mac worker has Fable review it again when it is due. Nothing else on the
  *  row changes, so its edits and chat are there when it comes back. */
 export async function laterItem(
   item: QueueItem,
   by: string | null = null,
   /** Their word for whoever suggested it (queue-suggest.ts, Decided). */
-  note: string | null = null
+  note: string | null = null,
+  weeks = 1
 ): Promise<void> {
   requireOpen(item)
   const at = now()
@@ -3471,13 +3635,14 @@ export async function laterItem(
   // decision leaves, so they are what is compared.
   const decided = await decidedFor(item, by, 'later', at, {
     note,
+    weeks,
     ...(item.type === 'Rule'
       ? {}
       : { edits: withLeftOut(item.edits ?? {}, item.leftOut ?? []) }),
   })
   await patchQueueRow(item.id, {
-    [F.reviewAgainOn]: reviewAgainAt(Date.now()),
-    ...stamped(item, by, 'later', at, { decided }),
+    [F.reviewAgainOn]: reviewAgainAt(Date.parse(at), weeks),
+    ...stamped(item, by, 'later', at, { decided, weeks }),
   })
 }
 
@@ -3802,7 +3967,7 @@ export async function saveRuleWording(
   }
   const open = openSuggestion(item.forBryce)
   if (open && who.checkFirst) {
-    const what = suggestWord(open.did, item.type)
+    const what = suggestWord(open.did, item.type, open.weeks)
     throw new QueueError(
       open.by === who.by
         ? `You suggested ${what} on this. Take it back first to change anything.`
@@ -3881,7 +4046,7 @@ export async function saveEdits(
   requireOpen(item)
   const open = openSuggestion(item.forBryce)
   if (open && who?.checkFirst) {
-    const what = suggestWord(open.did, item.type)
+    const what = suggestWord(open.did, item.type, open.weeks)
     throw new QueueError(
       open.by === who.by
         ? `You suggested ${what} on this. Take it back first to change anything.`
@@ -3906,10 +4071,8 @@ export async function saveEdits(
     fields[F.replyDraft] = replyDraft.trim().slice(0, 5000)
   }
   // Someone with full edit changing a suggested item before deciding it:
-  // the suggestion follows their own edits, so their Confirm still goes.
-  // Each part only while it is as the suggestion left it: a change from
-  // anywhere else since still stops the next press once
-  // (requireSuggestionSeen), and their page sends what it has read.
+  // the suggestion's fingerprint follows their own edits (queue-suggest.ts).
+  // Each part only while it is as the suggestion left it.
   if (open && who && !who.checkFirst && item.print) {
     const print: Print = { ...open.print }
     if (open.print.edits === item.print.edits) {
@@ -4104,6 +4267,133 @@ export async function forgetRowEdit(
   })
 }
 
+/** A value as a listing read hands it over, for telling whether a field
+ *  still holds what the page showed: every way of being empty is one. */
+function heldValue(v: unknown): string {
+  const empty =
+    v === undefined ||
+    v === null ||
+    v === '' ||
+    v === false ||
+    (Array.isArray(v) && v.length === 0)
+  return empty ? '' : JSON.stringify(v)
+}
+
+/** What a field holds, as a sentence can say it. */
+function heldText(v: unknown): string {
+  if (heldValue(v) === '') return ''
+  if (v === true) return 'Yes'
+  const text = Array.isArray(v) ? v.join(', ') : String(v)
+  return text.length > 200 ? `${text.slice(0, 200).trimEnd()}…` : text
+}
+
+/** The addition that published a listing, when the Queue has it: an edit
+ *  to the listing goes on that row, as one made from Done today does. The
+ *  latest one, if it was published more than once. */
+async function publishedBy(
+  record: string,
+  sees: (item: QueueItem) => boolean
+): Promise<QueueItem | null> {
+  const rows = (await listForListing(record)).filter(
+    r => r.type === 'Add' && isFixable(r) && sees(r)
+  )
+  rows.sort((a, b) => ((a.decidedAt ?? '') < (b.decidedAt ?? '') ? 1 : -1))
+  return rows[0] ?? null
+}
+
+/** Fields edited on a listing the search found (Bryce, 22 Dec 2026: "make
+ *  it so that we can edit records in queue so that we don't have to go into
+ *  Airtable"), whatever its table and state, written straight onto it.
+ *  Publish? and Hide? are never written, nor is a column Airtable fills
+ *  itself, a picture (the upload route's) or a link to other records.
+ *
+ *  `seen` holds what the page showed in each of those fields: one that
+ *  reads differently by now is refused, 409, so nobody's change is written
+ *  over unseen.
+ *
+ *  A published listing whose addition is in the Queue is edited through
+ *  that row (fixItem), which keeps the line of history and tells whoever
+ *  suggested it. Any other has its line kept by listing-edits.ts. Answers
+ *  with the listing as it is now, and that row. */
+export async function editListing(
+  record: string,
+  edits: Record<string, unknown>,
+  seen: Record<string, unknown>,
+  by: string | null,
+  /** Which Queue rows this person may see (queue-owner-only.ts). */
+  sees: (item: QueueItem) => boolean = () => true
+): Promise<{ listing: FoundListing; row: string | null }> {
+  const keys = Object.keys(edits)
+  if (keys.length === 0) throw new QueueError('Nothing to save.', 400)
+  const listing = await findListing(record)
+  if (!listing) {
+    throw new QueueError('That listing is no longer in Airtable.', 404)
+  }
+  for (const k of keys) {
+    const type = listing.schema.find(f => f.name === k)?.type
+    if (!type || UNWRITABLE_TYPES.has(type) || HOUSEKEEPING.test(k)) {
+      throw new QueueError(`"${k}" can't be edited here.`, 400)
+    }
+    if (heldValue(listing.fields[k]) !== heldValue(seen[k])) {
+      const now = heldText(listing.fields[k])
+      throw new QueueError(
+        `${k} was changed since you opened this${now ? `. It now says “${now}”` : ' and is now empty.'}`,
+        409
+      )
+    }
+  }
+  const live = listing.state === 'published'
+  const row = live ? await publishedBy(record, sees) : null
+  if (row) {
+    await fixItem(row, edits, by)
+  } else {
+    // A new place on the page moves the listings after it down one.
+    const sort = edits[SORT_FIELD]
+    if (live && typeof sort === 'number') {
+      await makeRoom(listing.table, record, sort)
+    }
+    await patchRecord(listing.table, record, edits)
+    refreshCache()
+    await keepEditLine(record, by, keys)
+  }
+  listingSearchCache.clear()
+  const after = await findListing(record)
+  if (!after) {
+    throw new QueueError('Saved, but the listing could not be read back.', 502)
+  }
+  return { listing: after, row: row?.id ?? null }
+}
+
+/** A picture dropped on a listing the search found (the upload route wrote
+ *  it): its line of history, and the row that published it no longer shows
+ *  the picture its decision wrote (forgetRowEdit). */
+export async function afterListingPicture(
+  record: string,
+  field: string,
+  by: string | null
+): Promise<void> {
+  const row = await publishedBy(record, () => true)
+  if (row) await forgetRowEdit(row, field)
+  refreshCache()
+  await keepEditLine(record, by, [field])
+}
+
+/** The edit is already on the listing, so a line that could not be kept is
+ *  logged, never reported as a failed save. */
+async function keepEditLine(
+  record: string,
+  by: string | null,
+  fields: string[]
+): Promise<void> {
+  try {
+    await noteListingEdit(record, by, fields)
+  } catch (e) {
+    console.warn(
+      `[admin-queue] ${record}: edit of ${fields.join(', ')} not on its history – ${e instanceof Error ? e.message : e}`
+    )
+  }
+}
+
 /** Reopen a declined addition, however old (queue-reopen.ts): the row gets
  *  the marker and stays decided until the Mac has the record back – the
  *  same one when it still exists, else one rebuilt from the row's saved
@@ -4204,11 +4494,20 @@ export async function undoItem(
       return []
     }
     const t = target(item)
+    // "Site only" chosen after Accept (a card removed from a newsletter
+    // draft for good) stands, unless this row's own edit had set it.
+    const siteOnly = await siteOnlySince(item, t, [
+      ...Object.keys(item.edits ?? {}),
+      ...(item.keptByFable ?? []),
+      ...(item.leftOut ?? []),
+      ...(item.gone ?? []),
+    ])
     const fields: Record<string, unknown> = {}
     for (const c of item.changes) {
       // Accept did not write it (Fable had changed it, it was left out,
       // or its column was no longer in Airtable), so it stays.
       if (
+        c.field === siteOnly ||
         item.keptByFable?.includes(c.field) ||
         item.leftOut?.includes(c.field) ||
         item.gone?.includes(c.field)
@@ -4298,52 +4597,23 @@ export async function undoItem(
 
 // ─── Bryce checks first (queue-suggest.ts) ──────────────────────────────────
 
-/** A decision by someone with full edit on an item that carries a
- *  suggestion goes only on what their page has shown: this suggestion
- *  (`seen`, its time), on the row's verdict, proposed changes, target,
- *  Edits and Reply draft as they were when it was made. A part that has
- *  changed since passes once their page has read it as it is now
- *  (`seenPrint`, the fingerprint an earlier refusal gave the page, which
- *  then read the item again). Otherwise 412, with `recheck` = { at, print }
- *  so the page can say it has seen the item as it is now on the next
- *  press; a Mac duty rewriting the reply draft or a picture link so stops
- *  one press, never the item for good. */
+/** A Publish, Apply or Delete by someone with full edit on an item that
+ *  carries a suggestion goes only when their page has shown that suggestion
+ *  (`seen`, its time): it came with edits of its author's, which the press
+ *  would write over unread. Otherwise 412, and the page reads the item
+ *  again. What has changed on the item since the suggestion is no matter
+ *  here (queue-suggest.ts): the page shows the item as it is now, and
+ *  requireShown and requireRecordShown hold what goes live to it. */
 export function requireSuggestionSeen(
   item: QueueItem,
-  seen: string | null,
-  seenPrint: Print | null = null
+  seen: string | null
 ): void {
   const s = openSuggestion(item.forBryce)
-  if (!s) return
-  const who = firstName(s.by)
-  const what = suggestWord(s.did, item.type)
-  if (seen !== s.at) {
-    // No fingerprint here: the next press is checked against the
-    // suggestion's own, so a change since it was made is still said.
-    throw new QueueError(
-      `${who} suggested ${what} on this after your page loaded it. Here it is now. Look again, then decide.`,
-      412,
-      { recheck: { at: s.at } }
-    )
-  }
-  if (!item.print) {
-    throw new QueueError(
-      'The item could not be checked against the suggestion. Reload the page.',
-      412
-    )
-  }
-  const moved = unseenParts(s.print, item.print, seenPrint)
-  if (moved.length > 0) {
-    const words = partWords(moved)
-    const Words = `${words[0].toUpperCase()}${words.slice(1)}`
-    throw new QueueError(
-      seenPrint
-        ? `${Words} changed again since your page read it. Here is the item as it is now. Look again, then decide.`
-        : `${Words} changed after ${who} suggested ${what}. Here is the item as it is now. Look again, then decide.`,
-      412,
-      { recheck: { at: s.at, print: item.print, moved } }
-    )
-  }
+  if (!s || seen === s.at) return
+  throw new QueueError(
+    `${firstName(s.by)} suggested ${suggestWord(s.did, item.type, s.weeks)} just before you pressed. Have another look.`,
+    412
+  )
 }
 
 /** What a "Suggest …" press sends: the decision it stands for, with what
@@ -4351,6 +4621,8 @@ export function requireSuggestionSeen(
  *  and decline text, a change's kept fields, a rule's public wording). */
 export interface SuggestInput {
   did: SuggestDid
+  /** Review again: in how many weeks; none is one (queue-later.ts). */
+  weeks?: number
   /** The page's edits, as Accept would send them; null keeps the row's. */
   edits: Record<string, unknown> | null
   replyDraft: string | null
@@ -4375,7 +4647,7 @@ export async function suggestItem(
   const fb = item.forBryce ?? null
   const open = openSuggestion(fb)
   if (open) {
-    const what = suggestWord(open.did, item.type)
+    const what = suggestWord(open.did, item.type, open.weeks)
     throw new QueueError(
       open.by === by
         ? `You suggested ${what} on this already. Take it back first to suggest something else.`
@@ -4395,7 +4667,8 @@ export async function suggestItem(
   // The same checks as the decision.
   if (input.did === 'accept') {
     requirePublicSeen(item, input.publicWording)
-    if (item.passed) throw new QueueError(passedBlock(item.passed), 422)
+    const tooLate = passedBlock(item)
+    if (tooLate) throw new QueueError(tooLate, 422)
     if (
       item.type === 'Add' &&
       item.targetTable &&
@@ -4445,6 +4718,7 @@ export async function suggestItem(
     by,
     at,
     did: input.did,
+    ...(input.did === 'later' ? keptWeeks(input.weeks) : {}),
     reason: text(input.reason),
     rejectReply: input.did === 'reject' ? text(input.rejectReply) : null,
     keep: input.did === 'accept' ? input.keep.slice(0, 50) : [],
@@ -4470,14 +4744,7 @@ export async function suggestItem(
     sentReply: sentReply ?? null,
     // The send-back it answers, so whoever decides it sees what they had
     // asked for. A question about the send-back came between, maybe.
-    sentBack: stood
-      ? {
-          note: stood.note,
-          by: stood.sentBy,
-          ...(stood.suggested === null ? { handed: true as const } : {}),
-          ...withPictures('pictures', stood.pictures),
-        }
-      : null,
+    sentBack: sentBackNote(stood),
   }
   await patchQueueRow(item.id, {
     ...fields,
@@ -4486,7 +4753,8 @@ export async function suggestItem(
       at,
       by,
       did: 'suggest',
-      suggested: { by, did: input.did },
+      suggested: suggestedIn(suggestion),
+      note: suggestion.reason,
     }),
   })
 }
@@ -4526,7 +4794,7 @@ export async function withdrawItem(
       at: now(),
       by,
       did: 'withdraw',
-      suggested: { by: fb.by, did: fb.kind === 'suggest' ? fb.did : 'ask' },
+      suggested: suggestedIn(fb),
     })
   }
   await patchQueueRow(item.id, fields)
@@ -4579,6 +4847,7 @@ export async function sendBackItem(
     sentBy: by,
     note: n,
     suggested: s.did,
+    ...keptWeeks(s.weeks),
     reason: s.reason,
   }
   await patchQueueRow(item.id, {
@@ -4587,7 +4856,7 @@ export async function sendBackItem(
       at,
       by,
       did: 'back',
-      suggested: { by: s.by, did: s.did },
+      suggested: suggestedIn(s),
       note: n,
     }),
   })
@@ -4744,7 +5013,13 @@ export async function askItem(
   }
   await patchQueueRow(item.id, {
     [F.forBryce]: JSON.stringify(asked),
-    [F.history]: historyWith(item, { at, by, did: 'ask' }),
+    [F.history]: historyWith(item, {
+      at,
+      by,
+      did: 'ask',
+      note: q,
+      pictures: links,
+    }),
   })
 }
 
@@ -4781,6 +5056,8 @@ export async function answerItem(
       by,
       did: 'answer',
       suggested: { by: fb.by, did: 'ask' },
+      note: a,
+      pictures: links,
     }),
   })
 }

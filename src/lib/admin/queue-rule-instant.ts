@@ -3,17 +3,18 @@
 // created, because then I have the specific listing in mind already"). The
 // Mac asks Fable for a rule as soon as he overrules it, rejects in his own
 // words or edits a value (~/Queue/teach.py --instant), tests it on his past
-// decisions, and stamps the Rule row's proposal `instant.ready`. The page
-// then shows that rule once as a small card over whatever he is on.
+// decisions, and stamps the Rule row's proposal `instant.ready` once it goes
+// against none of them. The page then shows that rule once as a small card
+// over whatever he is on.
 //
 // Since 17 Nov 2026 that is the only way a rule is suggested (Bryce, on 17
 // waiting rules: "We really need all rule suggestions to be happening at the
 // time of the decision which created it"). The page tells the Mac the moment
 // a decision lands (agent /rule/draft) instead of waiting for its five-minute
-// run, asks every few seconds whether the rule is written (/rule/status), and
-// the Mac marks it ready as it is written: the card comes up while its test
-// is still running, and the test fills in. A rule he doesn't answer there
-// still waits on the Rules tab.
+// run, and asks every few seconds whether the rule is out (/rule/status). A
+// rule he doesn't answer there still waits on the Rules tab. From then until
+// 24 Dec 2026 the card came up as the rule was written, its test still
+// running; now it waits for the test (queue-rule-tested.ts).
 //
 // A rule that changes what the site lists carries the sentence for the
 // public listing policy in the same proposal (`public`), so one Apply covers
@@ -23,6 +24,7 @@
 // sentence on the card before he applies it (queue-rule-public.ts).
 
 import { policyEditsOf, publicBoxText } from './queue-rule-public'
+import type { RuleTesting } from './queue-rule-tested'
 
 /** Where an instantly drafted rule came from. */
 export interface RuleInstant {
@@ -31,8 +33,8 @@ export interface RuleInstant {
   /** That row's listing, as he saw it. */
   listing: string | null
   page: string | null
-  /** When the Mac marked the rule ready to show (tested, or the test is
-   *  overdue); null until then. */
+  /** When the Mac marked the rule ready to pop up (it has passed its
+   *  test); null until then. */
   ready: string | null
 }
 
@@ -106,6 +108,8 @@ export interface PopUpCandidate {
   type: string
   status: string
   ruleInstant: RuleInstant | null
+  /** Being tested again (queue-rule-tested.ts): no pop-up meanwhile. */
+  ruleTesting?: RuleTesting
 }
 
 /** The rule to pop up now, or null: a waiting rule the Mac marked ready
@@ -132,7 +136,7 @@ export function ruleToPopUp<T extends PopUpCandidate>(
   for (const item of items) {
     if (item.type !== 'Rule' || item.status !== 'Pending') continue
     const ready = item.ruleInstant?.ready
-    if (!ready || closed.has(item.id)) continue
+    if (!ready || item.ruleTesting || closed.has(item.id)) continue
     const at = Date.parse(ready)
     if (Number.isNaN(at) || at > now || now - at > POP_UP_FOR_MS) continue
     if (open.has(item.ruleInstant?.from ?? '')) continue
@@ -157,17 +161,17 @@ export function rememberClosed(
 /** What the Mac says of a decision it was asked to look for a rule in. */
 export type RuleDraftState = 'drafting' | 'rule' | 'nothing' | 'error'
 
-/** How long the page keeps asking about one decision. A draft takes one to
- *  four minutes; past this the Mac's own run has it, and the card still
+/** How long the page keeps asking about one decision. A draft and its test
+ *  take two to ten minutes; past this the Mac's own run has it, and the card still
  *  comes up on the page's next minute refresh. */
 export const RULE_WATCH_MS = 15 * 60 * 1000
 
 /** How often the page asks the Mac while a rule is being drafted. */
 export const RULE_STATUS_MS = 4000
 
-/** While a popped-up rule's test runs, how often the page reads the list
- *  again so the result fills in on the card. */
-export const RULE_TEST_REFRESH_MS = 15000
+/** While the Mac has yet to write how a popped-up rule came about, how often
+ *  the page reads the list again so it fills in on the card. */
+export const RULE_STORY_REFRESH_MS = 15000
 
 /** The Mac's word on a decision, read loosely: anything unknown is still
  *  being drafted. */

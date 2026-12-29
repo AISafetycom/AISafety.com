@@ -400,7 +400,7 @@ describe('TSX rules', () => {
 
   it('<input>, <select> and <textarea> count as one kind', () => {
     const found = tsx(
-      `import styles from './Form.module.css'\nexport default function A() {\n  return (\n    <>\n      <input className={\`text-field \${styles.field}\`} />\n      <textarea className={\`text-field \${styles.field}\`} />\n      <select className={\`text-field \${styles.field}\`} />\n      <label className={styles.field}>Name</label>\n    </>\n  )\n}`
+      `import styles from './Form.module.css'\nexport default function A() {\n  return (\n    <>\n      <input className={\`border-plus-fill \${styles.field}\`} />\n      <textarea className={\`border-plus-fill \${styles.field}\`} />\n      <select className={\`border-plus-fill \${styles.field}\`} />\n      <label className={styles.field}>Name</label>\n    </>\n  )\n}`
     )
     expect(rulesIn(found)).toEqual(['class-on-two-tags'])
     expect(found[0].what).toBe(

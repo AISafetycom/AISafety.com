@@ -29,9 +29,6 @@ export default async function CommunitiesPage({
     <div>
       <div className={styles.mapWrapper}>
         <CommunitiesMap communities={communities} />
-        <h2 className={`${styles.mapTitleOverlay} shadow-text`}>
-          Local AI safety communities
-        </h2>
       </div>
       <div className="container-default">
         <CardsViewTracker page="Communities" />

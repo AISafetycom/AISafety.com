@@ -29,6 +29,10 @@ const INITIAL_CENTER: [number, number] = [0, 30]
 const INITIAL_ZOOM = 1.5
 // The invisible layer that picks up hover and taps on pins (see pinHitArea).
 const PIN_HIT_LAYER = 'community-pin-hits'
+// The invisible box that keeps place names off the title (see
+// keepNamesOffTitle), and the clear space it leaves around the title, in px.
+const TITLE_BOX = 'title-box'
+const TITLE_GAP = 8
 
 // Basemap layers left off the map: the ocean and sea names ("North Atlantic
 // Ocean"), the seafloor shading, so the sea is one flat color, and the pale
@@ -144,6 +148,56 @@ function applySiteLook(map: any) {
   })
 }
 
+// Keeps place names out from under the map's title. Which names land there
+// depends on the window's size (Greenland on a tall one, Iceland and Sweden on
+// a laptop) and changes as the visitor moves the map, so no name is hidden for
+// good. Instead an invisible box stays under the title: Mapbox leaves out any
+// name that would touch something already on the map, and shows it again once
+// there is room. Pins ignore the box, since they are allowed to overlap.
+function keepNamesOffTitle(map: any, title: HTMLElement) {
+  let boxSize = ''
+  // Mapbox can only pin things to a place, not to the screen, so the box moves
+  // to whichever place is under the title now.
+  function boxUnderTitle() {
+    const titleRect = title.getBoundingClientRect()
+    const mapRect = map.getCanvas().getBoundingClientRect()
+    const width = Math.ceil(titleRect.width) + TITLE_GAP * 2
+    const height = Math.ceil(titleRect.height) + TITLE_GAP * 2
+    // The title is smaller on mobile, so the box is redrawn when it changes.
+    if (boxSize !== `${width}x${height}`) {
+      boxSize = `${width}x${height}`
+      if (map.hasImage(TITLE_BOX)) map.removeImage(TITLE_BOX)
+      map.addImage(TITLE_BOX, {
+        width,
+        height,
+        data: new Uint8Array(width * height * 4),
+      })
+    }
+    return {
+      type: 'Feature' as const,
+      properties: {},
+      geometry: {
+        type: 'Point' as const,
+        coordinates: map
+          .unproject([
+            titleRect.left + titleRect.width / 2 - mapRect.left,
+            titleRect.top + titleRect.height / 2 - mapRect.top,
+          ])
+          .toArray(),
+      },
+    }
+  }
+  map.addSource(TITLE_BOX, { type: 'geojson', data: boxUnderTitle() })
+  map.addLayer({
+    id: TITLE_BOX,
+    type: 'symbol',
+    source: TITLE_BOX,
+    layout: { 'icon-image': TITLE_BOX, 'icon-allow-overlap': true },
+  })
+  // Also fires when the map changes size.
+  map.on('move', () => map.getSource(TITLE_BOX).setData(boxUnderTitle()))
+}
+
 // The communities that get a pin: local ones (tied to a place, whether they
 // meet in person or online) with coordinates.
 function toMapPins(communities: Community[]) {
@@ -236,6 +290,7 @@ export default function CommunitiesMap({
 
   const mapContainerRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<any>(null)
+  const titleRef = useRef<HTMLHeadingElement>(null)
   const tooltipRef = useRef<HTMLDivElement>(null)
   const cleanupRef = useRef<(() => void) | null>(null)
   // Keeps preloaded logo images alive after their bytes + decoded bitmaps are
@@ -253,12 +308,18 @@ export default function CommunitiesMap({
   const [mapFailed, setMapFailed] = useState(false)
 
   function initMap() {
-    if (!mapContainerRef.current || !tooltipRef.current || !window.mapboxgl)
+    if (
+      !mapContainerRef.current ||
+      !titleRef.current ||
+      !tooltipRef.current ||
+      !window.mapboxgl
+    )
       return
     if (mapRef.current) return
 
     const mapboxgl = window.mapboxgl
     const mapContainer = mapContainerRef.current
+    const mapTitle = titleRef.current
     const tooltip = tooltipRef.current
 
     mapboxgl.accessToken =
@@ -333,6 +394,7 @@ export default function CommunitiesMap({
     // Recolored on its own, not in the chain the pins wait on: a failure here
     // is logged as an error and leaves Studio's colors, but the pins still load.
     styleLoadPromise.then(() => applySiteLook(map))
+    styleLoadPromise.then(() => keepNamesOffTitle(map, mapTitle))
 
     Promise.all([pinImagePromise, styleLoadPromise]).then(([pinImage]) => {
       // Mapbox rasterizes an added image once and then scales that bitmap on
@@ -1073,6 +1135,9 @@ export default function CommunitiesMap({
           />
         )}
       </div>
+      <h2 ref={titleRef} className={`${styles.mapTitleOverlay} shadow-text`}>
+        Local AI safety communities
+      </h2>
       <div
         ref={tooltipRef}
         id="mapbox-tooltip"

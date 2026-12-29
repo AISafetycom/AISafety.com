@@ -4,6 +4,7 @@ import {
   markdownOf,
   parseInline,
   parseMarkdown,
+  plainReason,
   plainText,
   webAddress,
   type Block,
@@ -684,5 +685,22 @@ describe('markdownOf', () => {
     expect(
       markdownOf(el('A', ['click'], { href: 'javascript:alert(1)' }))
     ).toBe('click')
+  })
+})
+
+describe('plainReason', () => {
+  it('reads a reason without the addresses behind its links', () => {
+    expect(
+      plainReason(
+        'The ten [AI Principles for Leaders](https://theelders.org/a_(b)) (21 September 2026) say AI "must never control humans".'
+      )
+    ).toBe(
+      'The ten AI Principles for Leaders (21 September 2026) say AI "must never control humans".'
+    )
+  })
+
+  it('leaves a reason with no links as it is', () => {
+    const r = 'LessWrong: nothing about this listing; no posts mention it.'
+    expect(plainReason(r)).toBe(r)
   })
 })

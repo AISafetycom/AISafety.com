@@ -1,3 +1,5 @@
+import type { TagColor } from './tag-colors'
+
 export const EVENT_TYPES = [
   'Competition',
   'Conference',
@@ -11,17 +13,17 @@ export const EVENT_TYPES = [
 
 export type EventType = (typeof EVENT_TYPES)[number]
 
-const EVENT_TYPE_COLOR: Record<string, string> = {
-  Conference: 'color-orange-300',
-  Talk: 'color-pink-300',
-  Workshop: 'color-green-300',
-  Meetup: 'color-blue-300',
-  Hackathon: 'color-purple-300',
-  Competition: 'color-yellow-300',
-  Protest: 'color-cornflower-300',
-  Other: 'color-teal-grey-300',
+const EVENT_TYPE_COLOR: Record<string, TagColor> = {
+  Conference: 'orange',
+  Talk: 'pink',
+  Workshop: 'green',
+  Meetup: 'blue',
+  Hackathon: 'purple',
+  Competition: 'yellow',
+  Protest: 'cornflower',
+  Other: 'grey',
 }
 
-export function eventTypeColor(type: string): string {
-  return EVENT_TYPE_COLOR[type] ?? 'color-teal-400'
+export function eventTypeColor(type: string): TagColor {
+  return EVENT_TYPE_COLOR[type] ?? 'teal'
 }

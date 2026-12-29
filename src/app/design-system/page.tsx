@@ -1,13 +1,20 @@
 import Link from 'next/link'
+import FieldDemos from './FieldDemos'
 import Button from '@/components/Button'
 import CallBanner from '@/components/CallBanner'
+import Checkbox from '@/components/Checkbox'
 import FeedbackFormLink from '@/components/FeedbackFormLink'
+import PageLink from '@/components/PageLink'
+import Select from '@/components/Select'
 import TextField from '@/components/TextField'
 import { CORRECTIONS_FORM, FEEDBACK_FORM } from '@/lib/selection-feedback'
 import ListingLogo from '@/components/ListingLogo'
 import BannerDemo from './BannerDemo'
+import ImageUploadDemo from './ImageUploadDemo'
 import PopoverDemo from './PopoverDemo'
+import SemanticColors from './SemanticColors'
 import SuggestionsDemo from './SuggestionsDemo'
+import TagDemo from './TagDemo'
 
 /* The design system, in public: every shared component in every variant,
    matching the Figma components. Add a section here for each new shared
@@ -24,13 +31,22 @@ const VARIANTS = ['white', 'teal', 'teal-alt', 'clear', 'clear-border'] as const
 const SIZES = ['default', 'small'] as const
 const ARROW = '/images/icons/arrow-right.svg'
 const PERSON = '/images/icons/person.svg'
+const MAIL = '/images/icons/mail.svg'
+const FIELD_VARIANTS = ['teal', 'teal-alt'] as const
+const CHOICES = ['First choice', 'Second choice']
 const TOOLTIP_POSITIONS = ['below', 'above', 'left', 'right'] as const
 
 export default function DesignSystemPage() {
   return (
     <main className="container-default padding-top-40px padding-bottom-40px">
       <h1 className="padding-bottom-40px">Design system</h1>
-      <h2 className="padding-bottom-12px">Buttons</h2>
+      <h2 className="padding-bottom-12px">Semantic colors</h2>
+      <p className="paragraph-small color-teal-grey-300 padding-bottom-24px">
+        Which color does which job. Pick by job, not by look.
+      </p>
+      <SemanticColors />
+
+      <h2 className="padding-top-40px padding-bottom-12px">Buttons</h2>
       <p className="paragraph-small color-teal-grey-300 padding-bottom-24px">
         Columns: default, disabled. Hover and tab to see the other states.
       </p>
@@ -65,7 +81,8 @@ export default function DesignSystemPage() {
                     >
                       Button
                     </Button>
-                    {/* Icon-only buttons come in small and xs only. */}
+                    {/* No 48px icon-only button. xs is below; fill is the one
+                        inside a text field. */}
                     {size === 'small' && (
                       <Button
                         variant={variant}
@@ -81,7 +98,7 @@ export default function DesignSystemPage() {
               </div>
             ))}
             {variant === 'white' && (
-              <div className="flex items-center gap-24px">
+              <div className="flex flex-wrap items-center gap-24px">
                 {/* White only: iconColor="teal-400". */}
                 <Button size="small" icon={ARROW} iconColor="teal-400">
                   Teal-400 icon
@@ -183,25 +200,227 @@ export default function DesignSystemPage() {
 
       <h2 className="padding-top-40px padding-bottom-12px">Text fields</h2>
       <p className="paragraph-small color-teal-grey-300 padding-bottom-24px">
-        The label, the box and an error message. Click into one to see its focus
-        state. A text area grows as you type.
+        For typing: text boxes and text areas. Hover and click into one to see
+        its other states. A text area grows as you type, and a text box can open
+        a dropdown of matches. Teal-alt is for cards and popovers, which are
+        teal themselves.
       </p>
-      <div className="flex flex-col gap-24px width-6-col">
-        <TextField label="Label" />
-        <TextField label="Label" defaultValue="Input text" />
-        <TextField label="Label" optional />
-        <TextField
-          label="Label"
-          defaultValue="Input text"
-          error="Error message"
-        />
-        <TextField as="textarea" label="Text area" />
-        <TextField
-          as="select"
-          label="Dropdown"
-          options={['First choice', 'Second choice']}
-        />
-        <SuggestionsDemo />
+      <div className="flex flex-col gap-40px">
+        {FIELD_VARIANTS.map(variant => (
+          <section key={variant} className="flex flex-col gap-24px">
+            <h3>{variant}</h3>
+            {SIZES.map(size => (
+              <div key={size} className="flex flex-wrap items-start gap-24px">
+                <TextField
+                  className="width-4-col"
+                  variant={variant}
+                  size={size}
+                  label="No icon"
+                  placeholder="you@example.com"
+                />
+                <TextField
+                  className="width-4-col"
+                  variant={variant}
+                  size={size}
+                  label="Left icon"
+                  icon={MAIL}
+                  placeholder="you@example.com"
+                />
+                <TextField
+                  className="width-4-col"
+                  variant={variant}
+                  size={size}
+                  label="Right icon"
+                  icon={MAIL}
+                  iconPosition="right"
+                  placeholder="you@example.com"
+                />
+                <TextField
+                  className="width-4-col"
+                  variant={variant}
+                  size={size}
+                  label="Left icon and button"
+                  icon={MAIL}
+                  button={{ label: 'Send' }}
+                  placeholder="you@example.com"
+                />
+                <TextField
+                  className="width-4-col"
+                  variant={variant}
+                  size={size}
+                  label="Right icon and button"
+                  icon={MAIL}
+                  iconPosition="right"
+                  button={{ label: 'Send' }}
+                  placeholder="you@example.com"
+                />
+                <TextField
+                  className="width-4-col"
+                  variant={variant}
+                  size={size}
+                  label="Disabled"
+                  icon={MAIL}
+                  button={{ label: 'Send' }}
+                  placeholder="you@example.com"
+                  disabled
+                />
+                <TextField
+                  className="width-4-col"
+                  variant={variant}
+                  size={size}
+                  label="Error"
+                  icon={MAIL}
+                  defaultValue="alex@example.com"
+                  error="Email address is already in use."
+                />
+                <TextField
+                  className="width-4-col"
+                  variant={variant}
+                  size={size}
+                  label="Success"
+                  icon={MAIL}
+                  defaultValue="alex@example.com"
+                  success="Email address looks good."
+                />
+                <TextField
+                  className="width-4-col"
+                  variant={variant}
+                  size={size}
+                  label="Helper text and character limit"
+                  optional
+                  icon={MAIL}
+                  defaultValue="alex@example.com"
+                  helper="Use your work email address"
+                  characterLimit={100}
+                />
+                <TextField
+                  className="width-4-col"
+                  variant={variant}
+                  size={size}
+                  aria-label="Email address"
+                  icon={MAIL}
+                  placeholder="No label"
+                />
+              </div>
+            ))}
+            <div className="flex flex-wrap items-start gap-24px">
+              <TextField
+                as="textarea"
+                className="width-4-col"
+                variant={variant}
+                label="Text area"
+                placeholder="Write your response"
+                helper="Share as much detail as you need."
+                characterLimit={2000}
+              />
+              <TextField
+                as="textarea"
+                className="width-4-col"
+                variant={variant}
+                label="Error"
+                defaultValue="I'd like to share a little more context."
+                error="Please add a little more detail."
+              />
+              <TextField
+                as="textarea"
+                className="width-4-col"
+                variant={variant}
+                label="Success"
+                defaultValue="I'd like to share a little more context."
+                success="Your response is ready."
+              />
+              <TextField
+                as="textarea"
+                className="width-4-col"
+                variant={variant}
+                label="Disabled"
+                placeholder="Write your response"
+                disabled
+              />
+            </div>
+          </section>
+        ))}
+        <section className="width-6-col">
+          <SuggestionsDemo />
+        </section>
+        <FieldDemos />
+      </div>
+
+      <h2 className="padding-top-40px padding-bottom-12px">Select menu</h2>
+      <p className="paragraph-small color-teal-grey-300 padding-bottom-24px">
+        For picking one choice from a short, fixed list, with nothing to type.
+        The list that opens is the browser&apos;s own.
+      </p>
+      <div className="flex flex-col gap-40px">
+        {FIELD_VARIANTS.map(variant => (
+          <section key={variant} className="flex flex-col gap-24px">
+            <h3>{variant}</h3>
+            <div className="flex flex-wrap items-start gap-24px">
+              {SIZES.map(size => (
+                <Select
+                  key={size}
+                  className="width-4-col"
+                  variant={variant}
+                  size={size}
+                  label={size}
+                  options={CHOICES}
+                />
+              ))}
+              <Select
+                className="width-4-col"
+                variant={variant}
+                label="Error"
+                options={CHOICES}
+                error="Choose one to continue."
+              />
+              <Select
+                className="width-4-col"
+                variant={variant}
+                label="Disabled"
+                options={CHOICES}
+                disabled
+              />
+            </div>
+          </section>
+        ))}
+      </div>
+
+      <h2 className="padding-top-40px padding-bottom-12px">Image upload</h2>
+      <p className="paragraph-small color-teal-grey-300 padding-bottom-24px">
+        For a listing&apos;s logo in a form. The square is the size of a logo on
+        a card, and shows the logo as the card will. Hover, tab to it, or drag a
+        file over it to see its other states. The file goes with the form when
+        it&apos;s sent, so nothing uploads here.
+      </p>
+      <div className="flex flex-col gap-40px">
+        {FIELD_VARIANTS.map(variant => (
+          <section key={variant} className="flex flex-col gap-24px">
+            <h3>{variant}</h3>
+            <ImageUploadDemo variant={variant} />
+          </section>
+        ))}
+      </div>
+
+      <h2 className="padding-top-40px padding-bottom-12px">Tags</h2>
+      <p className="paragraph-small color-teal-grey-300 padding-bottom-24px">
+        A small colored label, such as a listing&apos;s type. Columns: no icon,
+        an icon on the left (a dot unless another is named), and a × on the
+        right that removes the tag.
+      </p>
+      <TagDemo />
+
+      <h2 className="padding-top-40px padding-bottom-12px">Checkbox</h2>
+      <p className="paragraph-small color-teal-grey-300 padding-bottom-24px">
+        Unchecked and checked, then one with a label. Hover to see the hover
+        state, or click to check one.
+      </p>
+      <div className="flex items-center gap-24px">
+        <Checkbox aria-label="Starts unchecked" />
+        <Checkbox aria-label="Starts checked" defaultChecked />
+        <label className="flex items-center gap-8px cursor-pointer">
+          <Checkbox />
+          <span className="paragraph-small color-white">Label</span>
+        </label>
       </div>
 
       <h2 className="padding-top-40px padding-bottom-12px">Listing logo</h2>
@@ -250,6 +469,16 @@ export default function DesignSystemPage() {
           Give feedback
         </FeedbackFormLink>
       </div>
+
+      <h2 className="padding-top-40px padding-bottom-12px">Page link</h2>
+      <p className="paragraph-small color-teal-grey-300 padding-bottom-24px">
+        A link to a page on this site. When it&apos;s the page you&apos;re
+        already on, it scrolls back to the top. The footer&apos;s links are
+        PageLinks.
+      </p>
+      <PageLink href="/design-system" className="link">
+        Design system
+      </PageLink>
 
       <h2 className="padding-top-40px padding-bottom-12px">Banner</h2>
       <p className="paragraph-small color-teal-grey-300 padding-bottom-24px">

@@ -4,6 +4,8 @@ import { Fragment, useEffect, useState } from 'react'
 import base from '../page.module.css'
 import { FIELDS, OTHER_MAX, SECTIONS, maxLen, type Field } from './questions'
 import Button from '@/components/Button'
+import Checkbox from '@/components/Checkbox'
+import Select from '@/components/Select'
 import TextField from '@/components/TextField'
 import { withUtm } from '@/lib/utm'
 
@@ -182,8 +184,7 @@ export default function DetailsForm() {
 
       case 'select':
         return (
-          <TextField
-            as="select"
+          <Select
             key={f.key}
             className={width}
             label={label}
@@ -210,18 +211,16 @@ export default function DetailsForm() {
             aria-labelledby={`${f.key}-label`}
             className={`${base.field} ${base.full}`}
           >
-            <p
-              id={`${f.key}-label`}
-              className="paragraph-small color-teal-grey-300"
-            >
+            <p id={`${f.key}-label`} className="paragraph-xs-bold color-white">
               {label}
             </p>
             <div className="flex flex-col gap-8px">
               {f.options.map(o => (
-                <label key={o} className="flex items-center cursor-pointer">
-                  <input
-                    type="checkbox"
-                    className="checkbox"
+                <label
+                  key={o}
+                  className="flex items-center gap-8px cursor-pointer"
+                >
+                  <Checkbox
                     checked={ticked.includes(o)}
                     onChange={() => toggle(f.key, o)}
                   />
@@ -229,10 +228,8 @@ export default function DetailsForm() {
                 </label>
               ))}
               {f.other && (
-                <label className="flex items-center cursor-pointer">
-                  <input
-                    type="checkbox"
-                    className="checkbox"
+                <label className="flex items-center gap-8px cursor-pointer">
+                  <Checkbox
                     checked={otherOpen}
                     onChange={e => {
                       setAgree(openKey, e.target.checked)
@@ -243,9 +240,7 @@ export default function DetailsForm() {
                 </label>
               )}
               {f.other && otherOpen && (
-                <input
-                  type="text"
-                  className="text-field"
+                <TextField
                   aria-label={f.other}
                   value={values.text[otherKey] ?? ''}
                   onChange={e => setText(otherKey, e.target.value)}
@@ -263,11 +258,9 @@ export default function DetailsForm() {
         return (
           <label
             key={f.key}
-            className={`flex items-center cursor-pointer ${base.full}`}
+            className={`flex items-center gap-8px cursor-pointer ${base.full}`}
           >
-            <input
-              type="checkbox"
-              className="checkbox"
+            <Checkbox
               checked={values.agree[f.key] ?? false}
               onChange={e => setAgree(f.key, e.target.checked)}
               required={f.required}

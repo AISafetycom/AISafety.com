@@ -9,6 +9,7 @@ export const QUEUE = 'tblonlKwIFJ7Aa8QN'
 export const EVENTS = 'tblXbN9swwldwq8f7'
 export const COMMUNITIES = 'tbluI5Dll697WiSm8'
 export const FUNDING = 'tblzMTLDZWZKqTxrq'
+export const MAP = 'tblvzbGL9q9dOO9Nc'
 
 // The Queue's field ids (src/lib/admin/queue.ts, F).
 export const F = {
@@ -39,11 +40,17 @@ const long = (name, id) => ({ id, name, type: 'multilineText' })
 const date = (name, id) => ({ id, name, type: 'date' })
 const box = (name, id) => ({ id, name, type: 'checkbox' })
 const link = (name, id) => ({ id, name, type: 'url' })
-const num = (name, id) => ({
+const num = (name, id, precision = 0) => ({
   id,
   name,
   type: 'number',
-  options: { precision: 0 },
+  options: { precision },
+})
+const choice = (name, id, names) => ({
+  id,
+  name,
+  type: 'singleSelect',
+  options: { choices: names.map(n => ({ id: `sel${n}`, name: n })) },
 })
 
 /** The base's tables as the meta API lists them: only the columns the
@@ -91,6 +98,41 @@ export const SCHEMA = [
       box('Hide?', 'fldDemoFuHide0001'),
     ],
   },
+  // The Field map, with its real field ids: the map strip reads and writes
+  // by id (src/lib/admin/map-editor-core.ts, FIELD).
+  {
+    id: MAP,
+    name: 'Map',
+    primaryFieldId: 'fldqYJa5li27kVOUW',
+    fields: [
+      text('Long name', 'fldqYJa5li27kVOUW'),
+      text('Short name', 'fldIL5rLAwlbvdhtg'),
+      link('Link', 'fldDemoMaLink0001'),
+      long('Description', 'fldUZfd5kQQP0DoOS'),
+      { ...text('Category', 'fldhofDtTtJqWXLuf'), type: 'multipleSelects' },
+      choice('Status', 'fld2OFKbXPhO2NQRx', ['Active', 'Inactive']),
+      num('x', 'fld2FlBMPjxhjGuFO', 1),
+      num('y', 'fldkAQPZaibRGawVw', 1),
+      choice('Scale', 'fldw2bKsCY0VdTCN6', ['Small', 'Medium', 'Large']),
+      box('Publish?', 'fldCCQ2OYlQluuarR'),
+      box('Hide?', 'fldKwedEOWPFuWSe7'),
+    ],
+  },
+  // The other tables a search of the listings reads: empty here.
+  ...[
+    'tbli1YSCpIuNY2DvL',
+    'tblEEIbj6dW5oS4cX',
+    'tblRNYJ0m1cmJXKKk',
+    'tblCTOMzyH3vILL5I',
+    'tblf3KKYnmgcjVGhD',
+    'tbl59Ye8oxvPjoVJv',
+    'tblHT29QNgMYKB8iW',
+  ].map((id, i) => ({
+    id,
+    name: `Empty ${i + 1}`,
+    primaryFieldId: `fldDemoEmpty${i}0001`,
+    fields: [text('Name', `fldDemoEmpty${i}0001`)],
+  })),
 ]
 
 const CHIPS = [
@@ -170,7 +212,9 @@ export function seed(now = Date.now()) {
       [F.targetTable]: COMMUNITIES,
       [F.targetRecord]: 'recDEMOCOMMUNITY1',
       [F.verdict]: "Don't publish",
-      [F.reasons]: '- Mostly about crypto trading, not AI safety',
+      // Fable links what a reason names (queue-markdown.ts).
+      [F.reasons]:
+        '- Mostly about crypto trading, not AI safety: its [last ten meetups](https://example.org/meetups) name AI once',
       [F.rejectChips]: ['Not about AI safety', 'Inactive'].join('\n'),
       [F.sourceExcerpt]: 'Source: a made-up community directory',
       [F.proposal]: JSON.stringify({
@@ -331,6 +375,113 @@ export function seed(now = Date.now()) {
           page: '/events',
           at: iso(now - 2 * 3_600_000),
         },
+      }),
+    }),
+    // Two rules from Rob Demo's chat while on an open item. The first is one
+    // that item waits on, so the Mac let it out ahead of the decision
+    // (`instant.held` how "needed", ~/Queue/held_rules.py): it heads From Rob
+    // on Bryce's Rules tab. The second waits for the decision: only Rob sees
+    // it, with Apply off, until he asks Bryce about it.
+    row('recDEMOQUEUE00031', 1, {
+      [F.title]: 'Logo Prep: Keep a cream square behind a logo',
+      [F.type]: 'Rule',
+      [F.source]: 'Teach',
+      [F.status]: 'Pending',
+      [F.rejectChips]: 'Not a lesson worth keeping',
+      [F.proposal]: JSON.stringify({
+        kind: 'rule',
+        file: '~/Queue/chat-lessons.md',
+        title: 'Logo Prep: Keep a cream square behind a logo',
+        summary: 'Keep a cream square that is part of the logo.',
+        edits: [
+          {
+            file: '~/Queue/chat-lessons.md',
+            find: '## Logos\n',
+            replace:
+              '## Logos\n- Keep a cream square that is part of the logo.\n',
+          },
+        ],
+        bryce_applies: {
+          why: 'Proposed in the Queue chat',
+          rows: ['recDEMOQUEUE00008'],
+          chat: 'rob.demo@example.org',
+          name: 'Rob Demo',
+          at: iso(now - 3_600_000),
+        },
+        instant: {
+          from: 'recDEMOQUEUE00008',
+          listing: 'Demo: Open Alignment Fund',
+          page: '/funding',
+          at: iso(now - 3_600_000),
+          decided_at: null,
+          ready: null,
+          held: {
+            how: 'needed',
+            why: 'Its logo loses the cream square until this is in.',
+            at: iso(now - 3_600_000),
+          },
+        },
+      }),
+    }),
+    row('recDEMOQUEUE00032', 1, {
+      [F.title]: 'Queue chat: Read the fund page before a deadline',
+      [F.type]: 'Rule',
+      [F.source]: 'Teach',
+      [F.status]: 'Pending',
+      [F.rejectChips]: 'Not a lesson worth keeping',
+      [F.proposal]: JSON.stringify({
+        kind: 'rule',
+        file: '~/Queue/chat-lessons.md',
+        title: 'Queue chat: Read the fund page before a deadline',
+        summary: 'Read the fund page before proposing a deadline.',
+        edits: [
+          {
+            file: '~/Queue/chat-lessons.md',
+            find: '## Logos\n',
+            replace:
+              '## Logos\n- Read the fund page before proposing a deadline.\n',
+          },
+        ],
+        bryce_applies: {
+          why: 'Proposed in the Queue chat',
+          rows: ['recDEMOQUEUE00008'],
+          chat: 'rob.demo@example.org',
+          name: 'Rob Demo',
+          at: iso(now - 3_600_000),
+        },
+      }),
+    }),
+    // An item back with Rob Demo because the rule it waited on is in
+    // (~/Queue/rule_followup.py): it heads their list under From Fable, and
+    // the button on its note asks the chat to carry on.
+    row('recDEMOQUEUE00033', 2, {
+      [F.title]: 'Demo: Open Alignment Fund: logo',
+      [F.type]: 'Change',
+      [F.source]: 'Broom',
+      [F.status]: 'Pending',
+      [F.page]: '/funding',
+      [F.targetTable]: FUNDING,
+      [F.targetRecord]: 'recDEMOFUNDING001',
+      [F.verdict]: 'Fix',
+      [F.reasons]: '- The logo has lost its cream square',
+      [F.rejectChips]: 'The logo is fine as it is',
+      [F.proposal]: JSON.stringify({
+        kind: 'change',
+        table: FUNDING,
+        record: 'recDEMOFUNDING001',
+        page: '/funding',
+        name: 'Demo: Open Alignment Fund',
+        changes: [],
+      }),
+      [F.forBryce]: JSON.stringify({
+        kind: 'back',
+        by: 'Rob Demo',
+        at: iso(now - 600_000),
+        sentBy: 'Fable',
+        note: 'The rule this waited on is in: “Keep a cream square behind a logo”. Ask Fable to carry on with what waited on it: “Its logo loses the cream square until this is in.”',
+        suggested: null,
+        reason: null,
+        ask: 'The rule “Keep a cream square behind a logo” is in now. Please carry on with what waited on it here: “Its logo loses the cream square until this is in.”',
       }),
     }),
     row('recDEMOQUEUE00008', 3, {
@@ -533,6 +684,28 @@ export function seed(now = Date.now()) {
         'Publish?': true,
       },
     },
+    // On the Field map, one of them hidden before it had a place: for the
+    // map strip under a listing the search finds.
+    [MAP]: Object.fromEntries(
+      [
+        ['Demo: Foundations Lab', 'Conceptual research', 42.6, 7.8],
+        ['Demo: Agent Theory Group', 'Conceptual research', 40.5, 6.4],
+        ['Demo: Policy Workshop', 'Governance', 12.4, 14.2],
+        ['Demo: Retired Theory Circle', 'Conceptual research', null, null],
+      ].map(([name, category, x, y], i) => [
+        `recDEMOMAPORG000${i + 1}`,
+        {
+          'Long name': name,
+          'Short name': name.replace('Demo: ', ''),
+          Link: `https://example.org/map-${i + 1}`,
+          Description: 'A made-up organization for the local demo.',
+          Category: [category],
+          Status: 'Active',
+          Scale: 'Medium',
+          ...(x === null ? { 'Hide?': true } : { x, y, 'Publish?': true }),
+        },
+      ])
+    ),
   }
   return { queue, records }
 }
@@ -543,7 +716,7 @@ export const DEMO_USERS = [
   {
     email: 'bryce.demo@example.org',
     name: 'Bryce Demo',
-    access: { queue: 'edit', manageUsers: 'edit' },
+    access: { queue: 'edit', manageUsers: 'edit', mapEditor: 'edit' },
   },
   {
     email: 'rob.demo@example.org',

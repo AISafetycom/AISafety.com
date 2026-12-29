@@ -46,7 +46,7 @@ describe('takesTyping', () => {
 
 describe('shortcutAllowed', () => {
   const detail: KeyScene = { help: false, view: 'detail', editing: false }
-  const DECIDE = ['a', 'Enter', 'x', 'w', 'g', 'r', 'c', '1', '2', '3']
+  const DECIDE = ['a', 'Enter', 'x', 'w', 'g', 'r', 'c', '1', '2', '3', '9']
   const OPEN = ['f', 'p', 'e', 'z']
   const LINKS = ['s', 'q', 'd']
   const ELSEWHERE = ['Tab', 'ArrowDown', 'ArrowUp', 't', '/', 'u', 'v']
@@ -126,6 +126,14 @@ describe('rulePopKey', () => {
     expect(rulePopKey('0', reasons)).toEqual({ do: 'none' })
   })
 
+  it('Enter confirms the reject only while the reasons show', () => {
+    expect(rulePopKey('Enter', reasons)).toEqual({ do: 'confirm' })
+    expect(rulePopKey('Enter', idle)).toEqual({ do: 'none' })
+    expect(rulePopKey('Enter', { rejecting: true, busy: true })).toEqual({
+      do: 'none',
+    })
+  })
+
   it('A does not apply while the reasons show or a decision is on its way', () => {
     expect(rulePopKey('a', reasons)).toEqual({ do: 'none' })
     expect(rulePopKey('a', { rejecting: false, busy: true })).toEqual({
@@ -136,8 +144,9 @@ describe('rulePopKey', () => {
     })
   })
 
-  it('V views, Esc backs out, U and ? go on as usual', () => {
+  it('V views, C opens where it came from, Esc backs out, U and ? go on as usual', () => {
     expect(rulePopKey('v', idle)).toEqual({ do: 'view' })
+    expect(rulePopKey('c', idle)).toEqual({ do: 'source' })
     expect(rulePopKey('Escape', reasons)).toEqual({ do: 'back' })
     expect(rulePopKey('u', idle)).toEqual({ do: 'pass' })
     expect(rulePopKey('?', idle)).toEqual({ do: 'pass' })

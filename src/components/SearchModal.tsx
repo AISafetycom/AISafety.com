@@ -6,6 +6,7 @@ import Button from '@/components/Button'
 import Icon from '@/components/Icon'
 import ListingLogo from '@/components/ListingLogo'
 import Pill from '@/components/Pill'
+import Tag from '@/components/Tag'
 import { trackSearchClick, trackSearchQuery } from '@/lib/analytics'
 import type { SearchEntry, SearchType } from '@/lib/data/search-index'
 import {
@@ -159,6 +160,8 @@ export default function SearchModal({
         lastKeyNavRef.current = Date.now()
         setActiveIndex(i => Math.max(i - 1, 0))
       } else if (e.key === 'Enter') {
+        // On a button, such as the × on the filter tag, Enter presses it.
+        if ((e.target as Element).closest('button')) return
         // On touch devices the soft keyboard's Go/Return key fires Enter.
         // Dismiss the keyboard instead of opening the active result —
         // mobile users tap to navigate, not Enter.
@@ -252,15 +255,13 @@ export default function SearchModal({
         >
           <SearchIcon />
           {activeType && (
-            <button
-              type="button"
-              className={`${styles['filter-chip']} paragraph-xs-bold color-teal-900 inline-flex items-center gap-8px padding-top-4px padding-bottom-4px padding-left-12px padding-right-8px`}
-              onClick={() => setActiveType(null)}
-              aria-label={`Remove ${TYPE_LABEL[activeType]} filter`}
+            <Tag
+              color="opaque"
+              iconPosition="right"
+              onRemove={() => setActiveType(null)}
             >
-              <span>{TYPE_LABEL[activeType]}</span>
-              <CloseIcon />
-            </button>
+              {TYPE_LABEL[activeType]}
+            </Tag>
           )}
           <input
             ref={inputRef}
@@ -462,8 +463,4 @@ function SearchIcon() {
       className={`${styles['input-icon']} color-teal-grey-300`}
     />
   )
-}
-
-function CloseIcon() {
-  return <Icon src="/images/icons/x-small.svg" size={12} />
 }

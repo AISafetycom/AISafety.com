@@ -20,9 +20,9 @@ export const MODELS: AssistantModel[] = [
     longLabel: 'Sonnet 5.5 — balanced',
   },
   {
-    id: 'claude-opus-5-5',
-    shortLabel: 'Opus 5.5',
-    longLabel: 'Opus 5.5',
+    id: 'claude-opus-5-6',
+    shortLabel: 'Opus 5.6',
+    longLabel: 'Opus 5.6',
   },
   {
     id: 'claude-fable-5-2',
@@ -31,16 +31,16 @@ export const MODELS: AssistantModel[] = [
   },
 ]
 
-export const DEFAULT_MODEL_ID = 'claude-opus-5-5'
+export const DEFAULT_MODEL_ID = 'claude-opus-5-6'
 
-/** Fable-tier models, Opus 5.5 and Sonnet 5.5 can't have thinking switched
+/** Fable-tier models, Opus 5.6 and Sonnet 5.5 can't have thinking switched
  *  off this way: the API rejects `thinking: { type: 'disabled' }` for them
  *  with a 400. (Sonnet 5.5 has its own off switch, `between_tools`, which the
  *  playground doesn't use; it takes the same path as the others.) */
 export function thinkingAlwaysOn(id: string): boolean {
   return (
     /^claude-(fable|mythos)-/.test(id) ||
-    id === 'claude-opus-5-5' ||
+    id === 'claude-opus-5-6' ||
     id === 'claude-sonnet-5-5'
   )
 }
@@ -48,7 +48,7 @@ export function thinkingAlwaysOn(id: string): boolean {
 /** Effort levels the API accepts for the models that take the setting. */
 export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max'
 
-/** The `output_config` request field. Opus 5.5 defaults to medium effort
+/** The `output_config` request field. Opus 5.6 defaults to medium effort
  *  where Opus 5 defaulted to high, so the production model names its level
  *  instead of inheriting whatever the API's default happens to be. The
  *  playground's other models keep their own defaults, and no Haiku is sent

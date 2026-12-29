@@ -8,6 +8,8 @@
        body { id, field, clear: true }                    empty the field
        body { id, field, prepared: filename }             Fable's proposed logo
        → { urls, attachments, previous }
+       A listing the search found takes { listing: <its record id> } in
+       place of `id`, for a dropped picture or `clear`.
 
   Drops one image into an attachment field of the item's target record,
   replacing what was there – or empties the field. `previous` is the picture
@@ -26,7 +28,9 @@
 import { NextRequest } from 'next/server'
 import { canWorkQueue, currentAdmin } from '@/lib/admin/auth'
 import {
+  afterListingPicture,
   clearImage,
+  findListing,
   forgetRowEdit,
   getQueueItem,
   isFixable,
@@ -61,6 +65,7 @@ export async function POST(req: NextRequest) {
     // handled below
   }
   const id = typeof body.id === 'string' ? body.id : ''
+  const listing = typeof body.listing === 'string' ? body.listing : ''
   const field = typeof body.field === 'string' ? body.field : ''
   const filename = typeof body.filename === 'string' ? body.filename : 'image'
   const contentType =
@@ -72,8 +77,27 @@ export async function POST(req: NextRequest) {
     return json({ error: 'No image received.' }, 400)
   }
   try {
-    const item = await getQueueItem(id)
     const me = await currentAdmin()
+    if (listing) {
+      const found = await findListing(listing)
+      if (!found) {
+        return json({ error: 'That listing is no longer in Airtable.' }, 404)
+      }
+      if (!data && !clear) return json({ error: 'No image received.' }, 400)
+      const stored = clear
+        ? await clearImage(found.table, listing, field)
+        : await uploadImage(found.table, listing, field, {
+            filename,
+            contentType,
+            base64: data,
+          })
+      await afterListingPicture(listing, field, me?.name || me?.email || null)
+      console.log(
+        `[admin-queue] image ${field} ${clear ? 'cleared' : 'replaced'} on ${listing} (${found.name}) by ${me?.name ?? '?'}`
+      )
+      return json(stored)
+    }
+    const item = await getQueueItem(id)
     // The owner's Discord items are his alone (queue-owner-only.ts).
     if (!item || (!isQueueOwner(me?.email) && ownerOnly(item))) {
       return json({ error: 'That item no longer exists.' }, 404)

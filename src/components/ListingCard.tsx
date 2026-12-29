@@ -3,8 +3,10 @@
 import { useEffect } from 'react'
 import Image from 'next/image'
 import Icon from './Icon'
+import Tag from './Tag'
 import { trackListingClick } from '@/lib/analytics'
 import { warmUpLogo } from '@/lib/logo-warm-up'
+import type { TagColor } from '@/lib/tag-colors'
 import { withUtm } from '@/lib/utm'
 import styles from './ListingCard.module.css'
 
@@ -18,10 +20,9 @@ export interface ListingCardMeta {
   value: string
 }
 
-export interface ListingCardPill {
+export interface ListingCardTag {
   label: string
-  /** Optional color utility class, e.g. 'color-teal-400'. */
-  colorClass?: string
+  color: TagColor
 }
 
 export interface ListingCardProps {
@@ -34,8 +35,8 @@ export interface ListingCardProps {
   trackingName?: string
   description: string
   logo?: string | null
-  /** Pills shown above the logo (e.g. a category or type). */
-  pills?: ListingCardPill[]
+  /** Tags shown above the logo (e.g. a category or type). */
+  tags?: ListingCardTag[]
   /** Metadata rows shown directly under the title (e.g. event date/time). */
   titleMeta?: ListingCardMeta[]
   /** Metadata rows shown at the bottom of the card. */
@@ -93,7 +94,7 @@ export default function ListingCard({
   trackingName,
   description,
   logo,
-  pills,
+  tags,
   titleMeta,
   meta,
   footnote,
@@ -176,16 +177,13 @@ export default function ListingCard({
       </div>
 
       {/* After the title in the page source, so a screen reader reads the
-          title first; CSS order puts the pills back at the top of the card. */}
-      {pills && pills.length > 0 && (
-        <div className={`flex gap-8px padding-bottom-24px ${styles.pills}`}>
-          {pills.map((pill, i) => (
-            <span
-              key={i}
-              className={`${styles.pill} ${pill.colorClass ?? 'color-teal-400'}`}
-            >
-              {pill.label}
-            </span>
+          title first; CSS order puts the tags back at the top of the card. */}
+      {tags && tags.length > 0 && (
+        <div className={`flex gap-8px padding-bottom-24px ${styles.tags}`}>
+          {tags.map((tag, i) => (
+            <Tag key={i} color={tag.color}>
+              {tag.label}
+            </Tag>
           ))}
         </div>
       )}

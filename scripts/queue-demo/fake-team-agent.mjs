@@ -579,6 +579,17 @@ function macToken(sent) {
   }
 }
 
+/** Dictation without a model: words from a made-up sentence, about two for
+ *  each second of the recording (16 kHz, 16-bit). Any sound will do. */
+const SPOKEN =
+  'I would list the recurring fellowship once and leave the single cohorts off the page because people look for the program and not the round'.split(
+    ' '
+  )
+function madeUpWords(bytes) {
+  const seconds = Math.max(0, bytes - 44) / 32000
+  return SPOKEN.slice(0, Math.max(1, Math.floor(seconds * 2))).join(' ')
+}
+
 function startMac() {
   const chat = chatFor('mac')
   const origins = new Set([SITE, `http://127.0.0.1:${port}`])
@@ -621,7 +632,7 @@ function startMac() {
         secret: true,
         chat: true,
         waits: true,
-        dictate: false,
+        dictate: true,
       })
     }
     let raw = ''
@@ -646,6 +657,12 @@ function startMac() {
         return json(200, { ok: true, detail: 'Demo: nothing is saved' })
       case '/chat/status':
         return json(200, { ok: true, rows: chat.status() })
+      case '/chat/dictate': {
+        if (body.warm === true) return json(200, { ok: true })
+        const audio = Buffer.from(String(body.audio ?? ''), 'base64')
+        await new Promise(done => setTimeout(done, body.partial ? 100 : 700))
+        return json(200, { ok: true, text: madeUpWords(audio.length) })
+      }
       case '/rule/draft':
         return json(200, { ok: true, lesson: false })
       case '/rule/status':

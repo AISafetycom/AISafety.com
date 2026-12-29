@@ -221,6 +221,46 @@ describe('listingValues: events', () => {
     })
   })
 
+  it('takes rough dates, and swaps them for exact ones either way', () => {
+    expect(fields(listingValues('events', 'dates', 'May 2027'))).toEqual({
+      [F.events.datesApprox]: 'May 2027',
+    })
+    expect(
+      fields(
+        listingValues('events', 'dates', 'early June 2027', {
+          [F.events.startDate]: '2027-06-04',
+          [F.events.endDate]: '2027-06-06',
+        })
+      )
+    ).toEqual({
+      [F.events.datesApprox]: 'early June 2027',
+      [F.events.startDate]: null,
+      [F.events.endDate]: null,
+    })
+    expect(
+      fields(
+        listingValues('events', 'dates', '14 – 16 May 2027', {
+          [F.events.datesApprox]: 'May 2027',
+        })
+      )
+    ).toEqual({
+      [F.events.startDate]: '2027-05-14',
+      [F.events.endDate]: '2027-05-16',
+      [F.events.datesApprox]: null,
+    })
+  })
+
+  it('refuses dates it can’t place, and a mistyped exact date', () => {
+    for (const text of [
+      'soon',
+      'May',
+      '2027',
+      '31 Feb 2027',
+      '14 to 16 May 2027',
+    ])
+      expect('error' in listingValues('events', 'dates', text)).toBe(true)
+  })
+
   it('reads the dates, host, cost and deadline lines', () => {
     expect(fields(listingValues('events', 'dates', '4 – 6 Dec 2026'))).toEqual({
       [F.events.startDate]: '2026-12-04',

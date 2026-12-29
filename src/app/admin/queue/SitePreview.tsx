@@ -369,6 +369,7 @@ export default function SitePreview({
   } | null>(null)
   // Bumped by forgetPreviews: the record changed, so look again.
   const gen = useSyncExternalStore(subscribe, generationNow, generationNow)
+  const [attempt, setAttempt] = useState(0)
   const known = ready.get(key)
   const fresh = result?.key === key ? result.preview : known
   const error = result?.key === key ? result.error : undefined
@@ -416,7 +417,7 @@ export default function SitePreview({
       live = false
       clearTimeout(t)
     }
-  }, [table, record, editsKey, key, gen])
+  }, [table, record, editsKey, key, gen, attempt])
 
   return (
     <section ref={sectionRef} className={styles.block}>
@@ -431,12 +432,24 @@ export default function SitePreview({
           />
         </div>
       ) : preview && !preview.kind ? (
-        <p className={styles.note}>
+        <p className={`${styles.note} ${styles.noCard}`}>
           The site would skip this record as it stands (a name or description is
           missing, most likely).
         </p>
       ) : error ? (
-        <p className={styles.error}>Couldn’t build the preview: {error}</p>
+        <p className={`${styles.error} ${styles.noCard}`}>
+          Couldn’t build the preview: {error}{' '}
+          <button
+            type="button"
+            className={styles.linkButton}
+            onClick={() => {
+              setResult(null)
+              setAttempt(n => n + 1)
+            }}
+          >
+            Try again
+          </button>
+        </p>
       ) : (
         <p className={styles.note}>Building the card…</p>
       )}

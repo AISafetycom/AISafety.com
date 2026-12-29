@@ -22,6 +22,26 @@ import {
   queueOnlyText,
   type QueueOnly,
 } from '@/lib/admin/newsletter-queue-only'
+import {
+  cameIn,
+  whileChecking,
+  withoutGone,
+  type CheckState,
+} from '@/lib/admin/newsletter-listing-check'
+import {
+  putBackNote,
+  removedNote,
+  sectionHeldNote,
+} from '@/lib/admin/newsletter-removal-notes'
+import type {
+  NewsletterRetickUpdate,
+  NewsletterTickUpdate,
+} from '@/lib/admin/newsletter-listing'
+import {
+  cleanText,
+  keepTyped,
+  takeInCards,
+} from '@/lib/admin/newsletter-take-in'
 import { webPath } from '@/lib/newsletter-web'
 import adminStyles from '../admin.module.css'
 import { Collapse } from '../Collapse'
@@ -114,12 +134,11 @@ interface ListingAlert {
   /** The card can be rewritten from the listing line by line. */
   updatable: boolean
   note: string | null
+  /** Its Newsletter hold, set since the email was built; null without one. */
+  hold: string | null
 }
 
-type AlertState =
-  | { status: 'loading' }
-  | { status: 'ok'; items: ListingAlert[] }
-  | { status: 'error'; error: string }
+type AlertState = CheckState<ListingAlert>
 
 /** Pen stamps each item with its Airtable record id; only those cards can
  *  pass a title or description on to the site's listing. */
@@ -185,6 +204,9 @@ interface RemovedSection {
  *  in Airtable (Events and Training; Funding listings have none). */
 interface SectionTicks {
   changed: number
+  /** Unticked too, but a Newsletter hold keeps them out all the same (a
+   *  removal's answer only). */
+  held?: number
   failed: string[]
 }
 
@@ -193,6 +215,9 @@ interface Draft {
   /** The draft's message: sent with every save and the preview so the server
    *  can read it alongside its checks (ActiveCampaign is slow per request). */
   messageId: string | null
+  /** The checksum of its email: another one means the email has changed,
+   *  here or on someone else's computer. */
+  version: string
   name: string
   subject: string
   fromEmail: string
@@ -247,6 +272,32 @@ interface Draft {
   removed: RemovedCard[]
   /** Whole sections taken out of it on this page, oldest first. */
   removedSections: RemovedSection[]
+}
+
+/** The parts of a draft that an edit to its email can change. */
+type DraftContent = Pick<
+  Draft,
+  | 'version'
+  | 'cards'
+  | 'removed'
+  | 'removedSections'
+  | 'subject'
+  | 'subjectEdit'
+  | 'preview'
+>
+
+function contentOf(d: Draft): DraftContent {
+  const { version, cards, removed, removedSections } = d
+  const { subject, subjectEdit, preview } = d
+  return {
+    version,
+    cards,
+    removed,
+    removedSections,
+    subject,
+    subjectEdit,
+    preview,
+  }
 }
 
 /** Something to look at before sending: leftover words (TEST, TODO…) or a
@@ -368,11 +419,18 @@ interface Recent {
 type LineupSection =
   | {
       items: Array<{ id: string; name: string }>
-      /** "8 September 2026" (Events, Training) or "Issue #22, 2026"
-       *  (Funding): what "new" is measured from. */
-      since: string
+      /** Funding only: "Issue #22, 2026", which "new" is measured from. */
+      since?: string
       /** Funding only: closing in the next two weeks (not new). */
       closing?: Array<{ id: string; name: string }>
+      /** Events and Training: held until their details are out, with when
+       *  they start; `soon` = within four weeks. Not counted. */
+      held?: Array<{
+        id: string
+        name: string
+        starts: string | null
+        soon: boolean
+      }>
     }
   | { error: string }
 
@@ -389,11 +447,10 @@ interface Payload {
 const LINEUP: Array<{
   key: keyof Payload['lineup']
   label: string
-  since: string
-  /** After the date: Events and Training count only listings Pen hasn't
-   *  put in an issue yet (Newsletter not ticked), so the caption says so
-   *  (Bryce, 22 Oct 2026). */
-  after?: string
+  /** Under the number: Events and Training count the listings Pen hasn't
+   *  put in an issue yet (Bryce, 22 Oct 2026), whenever they were added
+   *  (since 24 Dec 2026); Funding's names its last issue after this. */
+  caption: string
   /** The resource page the listings are on: each name opens its card there
    *  (Bryce, 25 Nov 2026). */
   page: string
@@ -401,18 +458,16 @@ const LINEUP: Array<{
   {
     key: 'events',
     label: 'Events',
-    since: 'added since',
-    after: 'and not yet in an issue',
+    caption: 'not yet in an issue',
     page: '/events',
   },
   {
     key: 'training',
     label: 'Training',
-    since: 'added since',
-    after: 'and not yet in an issue',
+    caption: 'not yet in an issue',
     page: '/training',
   },
-  { key: 'funding', label: 'Funding', since: 'new since', page: '/funding' },
+  { key: 'funding', label: 'Funding', caption: 'new since', page: '/funding' },
 ]
 
 /** How often the page rereads ActiveCampaign on its own, so an approved
@@ -421,6 +476,12 @@ const LINEUP: Array<{
  *  refresh"). A read is several AC calls and takes a few seconds,
  *  so no faster than this; the Refresh button is still there for right now. */
 const POLL_MS = 30_000
+
+/** How often an open preview asks whether its draft was edited on someone
+ *  else's computer (Bryce, 24 Dec 2026: "make it so that the previews stay
+ *  live for when Rob or I make changes"). One small question, not a read of
+ *  ActiveCampaign, so it can be this often. */
+const LIVE_POLL_MS = 3_000
 
 /** Drafts whose listings are checked against the site: still to go out, not
  *  mid-waves, carrying cards, passing the pipeline's checks. */
@@ -679,7 +740,8 @@ export default function NewsletterAdmin({
   const [loadError, setLoadError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [previewId, setPreviewId] = useState<string | null>(null)
-  /** Bumped after a reorder or a text edit so the preview frame reloads. */
+  /** Bumped whenever the open draft's email changes so the preview frame
+   *  reloads. */
   const [previewNonce, setPreviewNonce] = useState(0)
   /** Where the reader is in the preview (the frame posts it as it scrolls),
    *  and the position the frame was last loaded with. Only the second one
@@ -691,10 +753,10 @@ export default function NewsletterAdmin({
   const [busyId, setBusyId] = useState<string | null>(null)
   /** The draft a test copy is on its way for, and how the last copy of each
    *  draft went, so testing one issue leaves the others' ticks alone (Bryce,
-   *  2 Oct 2026). `edited` = the draft has changed since that copy went out. */
+   *  2 Oct 2026). `version` = the draft that copy was of. */
   const [testingId, setTestingId] = useState<string | null>(null)
   const [testResults, setTestResults] = useState<
-    Record<string, { kind: 'ok' | 'error'; text: string; edited?: boolean }>
+    Record<string, { kind: 'ok' | 'error'; text: string; version?: string }>
   >({})
   /** The draft with edits not yet written into it (typed text, a moved card,
    *  a save in flight): a test or an approval now would go without them. */
@@ -733,6 +795,12 @@ export default function NewsletterAdmin({
    *  rereads when its data is older than a tick. */
   const inFlight = useRef(false)
   const lastStarted = useRef(0)
+  /** When each draft's cards here were last brought up to date by a save or
+   *  a live read: a full read that started before then is older. */
+  const contentAt = useRef<Map<string, number>>(new Map())
+  /** The version each draft was last read for because of a note
+   *  (`seen` in /api/admin/newsletter/live). */
+  const liveSeen = useRef<Map<string, string>>(new Map())
   /** How far the server's clock is ahead of this computer's (ms), from the
    *  last read: the confirm dialog times the waves on the server's clock,
    *  the one the approval uses. */
@@ -758,7 +826,8 @@ export default function NewsletterAdmin({
   const load = useCallback(async ({ quiet = false } = {}) => {
     if (quiet && inFlight.current) return
     inFlight.current = true
-    lastStarted.current = Date.now()
+    const started = Date.now()
+    lastStarted.current = started
     if (!quiet) {
       setLoading(true)
       setLoadError(null)
@@ -769,7 +838,20 @@ export default function NewsletterAdmin({
       if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`)
       const at = Date.parse(body.fetchedAt)
       if (!Number.isNaN(at)) skew.current = at - Date.now()
-      setData(body)
+      // ActiveCampaign takes seconds to read, and a draft may have been
+      // edited meanwhile: what the page has is then newer than this read.
+      const newer = new Set(
+        [...contentAt.current]
+          .filter(([, at]) => at > started)
+          .map(([id]) => id)
+      )
+      setData(d => ({
+        ...body,
+        drafts: body.drafts.map(x => {
+          const here = d?.drafts.find(y => y.id === x.id)
+          return here && newer.has(x.id) ? { ...x, ...contentOf(here) } : x
+        }),
+      }))
       setLoadError(null)
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : String(err))
@@ -1022,6 +1104,7 @@ export default function NewsletterAdmin({
         ...rs,
         [draft.id]: {
           kind: 'ok',
+          version: draft.version,
           text: `Test sent to ${body.to} only. It arrives in a minute or two as “TEST: ${draft.subject}”.`,
         },
       }))
@@ -1176,14 +1259,16 @@ export default function NewsletterAdmin({
      "Use the automatic subject" takes the edit out again. Pen is shown
      both lines after the send (learn.py). One box open at a time. */
   const [subjectOpenId, setSubjectOpenId] = useState<string | null>(null)
-  const [subjectText, setSubjectText] = useState('')
+  /** What's typed in the box; null = nothing yet, so it shows the subject as
+   *  it is, a change made elsewhere included. */
+  const [subjectText, setSubjectText] = useState<string | null>(null)
   const [subjectBusy, setSubjectBusy] = useState(false)
   const [subjectError, setSubjectError] = useState<string | null>(null)
 
   function toggleSubject(draft: Draft) {
     if (subjectBusy) return
     setSubjectError(null)
-    setSubjectText(draft.subject)
+    setSubjectText(null)
     setSubjectOpenId(id => (id === draft.id ? null : draft.id))
   }
 
@@ -1207,6 +1292,7 @@ export default function NewsletterAdmin({
         problems?: string[]
         subject?: string
         subjectEdit?: NonNullable<Draft['subjectEdit']>
+        version?: string
       }
       if (!res.ok || !body.subject || !body.subjectEdit) {
         throw new Error(
@@ -1215,24 +1301,12 @@ export default function NewsletterAdmin({
             : (body.error ?? `HTTP ${res.status}`)
         )
       }
-      const saved = { subject: body.subject, subjectEdit: body.subjectEdit }
-      setData(d =>
-        d
-          ? {
-              ...d,
-              drafts: d.drafts.map(x =>
-                x.id === draft.id ? { ...x, ...saved } : x
-              ),
-            }
-          : d
-      )
-      // A test copy sent before this carries the old subject.
-      setTestResults(rs => {
-        const t = rs[draft.id]
-        return t?.kind === 'ok'
-          ? { ...rs, [draft.id]: { ...t, edited: true } }
-          : rs
-      })
+      const saved = {
+        subject: body.subject,
+        subjectEdit: body.subjectEdit,
+        version: body.version ?? draft.version,
+      }
+      setContent(draft.id, saved)
       setSubjectOpenId(null)
       setNotice({
         kind: 'ok',
@@ -1250,8 +1324,32 @@ export default function NewsletterAdmin({
     }
   }
 
-  /** A reorder or a text edit was written into the draft: keep the cards,
-   *  reload the preview where the reader was, say so (an empty `text` = an
+  /** Bring what the page has of a draft up to date. */
+  function setContent(draftId: string, content: Partial<DraftContent>) {
+    contentAt.current.set(draftId, Date.now())
+    // A save's answer may be older than the last live read: look again.
+    liveSeen.current.delete(draftId)
+    setData(d =>
+      d
+        ? {
+            ...d,
+            drafts: d.drafts.map(x =>
+              x.id === draftId ? { ...x, ...content } : x
+            ),
+          }
+        : d
+    )
+    // A warning goes with its card.
+    const { cards } = content
+    if (cards)
+      setAlerts(a => {
+        const left = withoutGone(a[draftId], cards)
+        return left && left !== a[draftId] ? { ...a, [draftId]: left } : a
+      })
+  }
+
+  /** A reorder or a text edit was written into the draft: keep the cards
+   *  (the preview reloads by itself, below), say so (an empty `text` = an
    *  autosave, which reports inside the editor instead). */
   function draftChanged(
     draftId: string,
@@ -1259,52 +1357,156 @@ export default function NewsletterAdmin({
     text: string,
     removed?: RemovedCard[],
     removedSections?: RemovedSection[],
-    subject?: string
+    subject?: string,
+    version?: string | null
   ) {
-    setData(d =>
-      d
-        ? {
-            ...d,
-            drafts: d.drafts.map(x =>
-              x.id === draftId
-                ? {
-                    ...x,
-                    cards,
-                    ...(removed ? { removed } : {}),
-                    ...(removedSections ? { removedSections } : {}),
-                    // A highlights subject follows the cards in the email.
-                    ...(subject ? { subject } : {}),
-                  }
-                : x
-            ),
-          }
-        : d
-    )
-    setPreviewY(previewScroll.current)
-    setPreviewNonce(n => n + 1)
-    setTestResults(rs => {
-      const t = rs[draftId]
-      return t?.kind === 'ok'
-        ? { ...rs, [draftId]: { ...t, edited: true } }
-        : rs
+    setContent(draftId, {
+      cards,
+      ...(removed ? { removed } : {}),
+      ...(removedSections ? { removedSections } : {}),
+      // A highlights subject follows the cards in the email.
+      ...(subject ? { subject } : {}),
+      ...(version ? { version } : {}),
     })
     if (text) setNotice({ kind: 'ok', text })
-    // A saved edit can settle a changed listing (or not): check again.
-    if (text) recheckListings(draftId)
+    // A saved edit can settle a changed listing (or not), and so does a card
+    // removed or put back: check again.
+    if (text || removed) recheckListings(draftId)
   }
+
+  /* ─── The open preview stays live (24 Dec 2026) ───
+     It follows the draft's version, whoever changed it: a save on this page,
+     an edit on someone else's computer (asked for every few seconds), or a
+     rebuild by Pen (seen on the next full read). */
+
+  const previewed = data?.drafts.find(d => d.id === previewId) ?? null
+
+  // Reload the frame where the reader was, once per change.
+  const frameShows = useRef<{ id: string; version: string } | null>(null)
+  const previewedId = previewed?.id ?? null
+  const previewedVersion = previewed?.version ?? null
+  useEffect(() => {
+    const was = frameShows.current
+    frameShows.current =
+      previewedId && previewedVersion
+        ? { id: previewedId, version: previewedVersion }
+        : null
+    if (!was || was.id !== previewedId || was.version === previewedVersion)
+      return
+    setPreviewY(previewScroll.current)
+    setPreviewNonce(n => n + 1)
+  }, [previewedId, previewedVersion])
+
+  // A rebuild replaces the draft with a new one of the same name: the open
+  // preview moves over to it.
+  const previewedIssue = useRef<Pick<Draft, 'name' | 'listId'> | null>(null)
+  useEffect(() => {
+    if (!previewId || !data) return
+    if (previewed) {
+      previewedIssue.current = previewed
+      return
+    }
+    const issue = previewedIssue.current
+    const rebuilt = data.drafts.find(
+      d => d.name === issue?.name && d.listId === issue?.listId
+    )
+    if (!rebuilt) return
+    setPreviewY(previewScroll.current)
+    setPreviewId(rebuilt.id)
+  }, [data, previewId, previewed])
+
+  /** Ask whether the previewed draft was edited elsewhere, and take the
+   *  change in. A question that fails is only logged: the next one is
+   *  seconds away, and the full read says so on the page when
+   *  ActiveCampaign or the sign-in is the problem. */
+  async function checkLive() {
+    if (!previewed?.messageId) return
+    const { id, messageId, version } = previewed
+    const started = Date.now()
+    try {
+      const q = new URLSearchParams({ draft: id, m: messageId, have: version })
+      const seen = liveSeen.current.get(id)
+      if (seen) q.set('seen', seen)
+      const res = await fetch(`/api/admin/newsletter/live?${q}`, {
+        cache: 'no-store',
+      })
+      const body = (await res.json()) as {
+        error?: string
+        changed?: boolean
+        noted?: string
+        content?: DraftContent
+      }
+      if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`)
+      if (!body.changed || !body.content || !body.noted) return
+      // A save here went through meanwhile, which this may be older than:
+      // leave it to the next question.
+      if ((contentAt.current.get(id) ?? 0) > started) return
+      setContent(id, body.content)
+      liveSeen.current.set(id, body.noted)
+      // Someone may have settled a changed listing, or put a card back that
+      // has something to say (a held one).
+      if (
+        alertsFor(id).length > 0 ||
+        cameIn(previewed.cards ?? [], body.content.cards ?? [])
+      )
+        void fetchAlerts(previewed)
+    } catch (err) {
+      console.warn(
+        `[newsletter] checking draft ${id} for changes failed: ${err instanceof Error ? err.message : String(err)}`
+      )
+    }
+  }
+
+  const checkLiveRef = useRef(checkLive)
+  useEffect(() => {
+    checkLiveRef.current = checkLive
+  })
+  useEffect(() => {
+    if (!previewId) return
+    let timer = 0
+    let asking = false
+    let closed = false
+    // Stops while the tab is hidden, and asks at once when it's back.
+    const ask = async () => {
+      if (asking || document.visibilityState !== 'visible') return
+      asking = true
+      window.clearTimeout(timer)
+      await checkLiveRef.current()
+      asking = false
+      if (!closed) timer = window.setTimeout(ask, LIVE_POLL_MS)
+    }
+    void ask()
+    document.addEventListener('visibilitychange', ask)
+    return () => {
+      closed = true
+      window.clearTimeout(timer)
+      document.removeEventListener('visibilitychange', ask)
+    }
+  }, [previewId])
 
   /* ─── Listings that changed since the email was built (9 Oct 2026) ───
      Bryce rarely opens the Queue, so Broom's fixes for listings in a waiting
      email, and any listing edited after the build, show on the draft itself
      with a button each. Read once per draft (an ActiveCampaign read and two
-     Airtable reads), again after a Fix, a saved edit or Refresh. */
+     Airtable reads), again after a Fix, a saved edit, a card removed or put
+     back, or Refresh. */
   const [alerts, setAlerts] = useState<Record<string, AlertState>>({})
   const [fixingKey, setFixingKey] = useState<string | null>(null)
   const alertsAsked = useRef<Set<string>>(new Set())
+  const alertsTurn = useRef<Map<string, number>>(new Map())
 
+  /** The list on the page stays until the answer is in: the approve dialog
+   *  goes by it. Of two checks at once the later one counts, whichever
+   *  answers last. */
   const fetchAlerts = useCallback(async (draft: Draft) => {
     alertsAsked.current.add(draft.id)
-    setAlerts(a => ({ ...a, [draft.id]: { status: 'loading' } }))
+    const turn = (alertsTurn.current.get(draft.id) ?? 0) + 1
+    alertsTurn.current.set(draft.id, turn)
+    const answer = (state: AlertState) => {
+      if (alertsTurn.current.get(draft.id) === turn)
+        setAlerts(a => ({ ...a, [draft.id]: state }))
+    }
+    setAlerts(a => ({ ...a, [draft.id]: whileChecking(a[draft.id]) }))
     try {
       const q = new URLSearchParams({ draft: draft.id })
       if (draft.messageId) q.set('message', draft.messageId)
@@ -1320,18 +1522,12 @@ export default function NewsletterAdmin({
         throw new Error(
           body.problems?.join('; ') ?? body.error ?? `HTTP ${res.status}`
         )
-      setAlerts(a => ({
-        ...a,
-        [draft.id]: { status: 'ok', items: body.alerts ?? [] },
-      }))
+      answer({ status: 'ok', items: body.alerts })
     } catch (err) {
-      setAlerts(a => ({
-        ...a,
-        [draft.id]: {
-          status: 'error',
-          error: err instanceof Error ? err.message : String(err),
-        },
-      }))
+      answer({
+        status: 'error',
+        error: err instanceof Error ? err.message : String(err),
+      })
     }
   }, [])
 
@@ -1382,6 +1578,7 @@ export default function NewsletterAdmin({
         alerts?: ListingAlert[]
         applied?: boolean
         cardUpdated?: boolean
+        version?: string | null
         note?: string | null
         error?: string
         problems?: string[]
@@ -1403,7 +1600,16 @@ export default function NewsletterAdmin({
         ...a,
         [draft.id]: { status: 'ok', items: body.alerts ?? [] },
       }))
-      if (body.cardUpdated) draftChanged(draft.id, body.cards, '')
+      if (body.cardUpdated)
+        draftChanged(
+          draft.id,
+          body.cards,
+          '',
+          undefined,
+          undefined,
+          undefined,
+          body.version
+        )
       setNotice({
         kind: body.note ? 'error' : 'ok',
         text:
@@ -1499,7 +1705,7 @@ export default function NewsletterAdmin({
           already in a draft waiting below aren’t counted.
         </p>
         <div className={styles.lineup}>
-          {LINEUP.map(({ key, label, since, after, page }) => {
+          {LINEUP.map(({ key, label, caption, page }) => {
             const section = data?.lineup[key]
             return (
               <div key={key} className={styles.lineupTile}>
@@ -1511,8 +1717,7 @@ export default function NewsletterAdmin({
                 ) : (
                   <LineupCounts
                     section={section}
-                    since={since}
-                    after={after}
+                    caption={caption}
                     page={page}
                   />
                 )}
@@ -1572,7 +1777,7 @@ export default function NewsletterAdmin({
           const canEditSubject =
             data.canSend && draft.editable && draft.subjectEdit != null
           const subjectOpen = canEditSubject && subjectOpenId === draft.id
-          const subjectClean = subjectText.replace(/\s+/g, ' ').trim()
+          const subjectClean = cleanText(subjectText ?? draft.subject)
           // Typed but not saved: a test copy or an approval now would go
           // out with the old subject, so those wait, as for card edits.
           const subjectPending =
@@ -1585,6 +1790,8 @@ export default function NewsletterAdmin({
               draft.subjectEdit?.edited === true)
           const unsaved = cardsUnsaved || subjectPending
           const result = testResults[draft.id] ?? null
+          const editedSinceTest =
+            result?.kind === 'ok' && result.version !== draft.version
           return (
             <div key={draft.id} className={adminStyles.editorBlock}>
               <div className={adminStyles.editorBlockHeader}>
@@ -1702,7 +1909,7 @@ export default function NewsletterAdmin({
                     <label className={styles.fitLabel}>
                       Subject
                       <GrowingTextarea
-                        value={subjectText}
+                        value={subjectText ?? draft.subject}
                         autoFocus
                         disabled={subjectBusy}
                         onChange={e => setSubjectText(e.target.value)}
@@ -1878,7 +2085,7 @@ export default function NewsletterAdmin({
                         Send test
                         {/* A test of the issue as it is now went out (Bryce,
                             30 Sept 2026); an edit since takes the tick away. */}
-                        {result?.kind === 'ok' && !result.edited && (
+                        {result?.kind === 'ok' && !editedSinceTest && (
                           <span className={styles.sentTick}> ✓</span>
                         )}
                       </>
@@ -1935,8 +2142,8 @@ export default function NewsletterAdmin({
                   aria-live="polite"
                 >
                   {result.text}
-                  {result.edited &&
-                    ' You’ve edited the issue since, so send another test to see the changes.'}
+                  {editedSinceTest &&
+                    ' The issue has been edited since, so send another test to see the changes.'}
                 </p>
               )}
               {/* The preview brings the reorder panel with it (approvers only;
@@ -1948,16 +2155,7 @@ export default function NewsletterAdmin({
                       <ReorderPanel
                         key={draft.id}
                         draft={draft}
-                        onSaved={(cards, text, removed, sections, subject) =>
-                          draftChanged(
-                            draft.id,
-                            cards,
-                            text,
-                            removed,
-                            sections,
-                            subject
-                          )
-                        }
+                        onSaved={(...saved) => draftChanged(draft.id, ...saved)}
                         onUnsavedChange={pending =>
                           setUnsavedId(id =>
                             pending ? draft.id : id === draft.id ? null : id
@@ -2093,6 +2291,29 @@ export default function NewsletterAdmin({
 
 const keysOf = (groups: CardGroup[]) => groups.map(g => g.cards.map(c => c.key))
 
+/** What the "Consider applying if" box and the section heading box are called
+ *  among a card's other boxes (`title`, `m0`, `desc`…). */
+const FIT_BOX = 'fit line'
+const HEADING_BOX = 'heading'
+
+/** The text of a card's boxes as the draft has it, by box. */
+function boxesOf(card: CardInfo): Record<string, string> {
+  return {
+    ...Object.fromEntries(editorFields(card).map(f => [f.name, f.value])),
+    [FIT_BOX]: card.fit ?? '',
+  }
+}
+
+function findCard(
+  groups: CardGroup[],
+  at: { gid: string; key: string } | null
+): CardInfo | null {
+  return (
+    groups.find(g => g.id === at?.gid)?.cards.find(c => c.key === at?.key) ??
+    null
+  )
+}
+
 /** Sets a text box's height to its text. scrollHeight leaves out the
  *  border; offset - client is exactly that. */
 function fitToText(el: HTMLTextAreaElement | null) {
@@ -2146,27 +2367,31 @@ function ReorderPanel({
     removedSections?: RemovedSection[],
     /** The draft's subject after the save, when the route gives it: a
      *  highlights subject changes with the cards. */
-    subject?: string
+    subject?: string,
+    version?: string
   ) => void
   /** True while something here isn't in the draft yet; the page holds Send
    *  test and Approve & send back until it is. */
   onUnsavedChange: (unsaved: boolean) => void
 }) {
-  const original = draft.cards ?? []
-  const [groups, setGroups] = useState<CardGroup[]>(() =>
-    original.map(g => ({ ...g, cards: [...g.cards] }))
-  )
+  /** The draft's cards as this panel last took them in (see "Taking in the
+   *  draft" below), and as they are on screen: the same but for cards moved
+   *  here and not saved yet. */
+  const [taken, setTaken] = useState<CardGroup[]>(draft.cards ?? [])
+  const [groups, setGroups] = useState<CardGroup[]>(taken)
   const [drag, setDrag] = useState<{ gid: string; key: string } | null>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const dirty =
-    JSON.stringify(keysOf(groups)) !== JSON.stringify(keysOf(original))
-  /** The card open in the editor, and the text in its boxes. */
+  const dirty = JSON.stringify(keysOf(groups)) !== JSON.stringify(keysOf(taken))
+  /** The card open in the editor, and the text typed in its boxes: a box
+   *  nobody typed in isn't here, and shows the draft's text. */
   const [editing, setEditing] = useState<{ gid: string; key: string } | null>(
     null
   )
   const [values, setValues] = useState<Record<string, string>>({})
-  const [fitText, setFitText] = useState('')
+  /** The text the last save here wrote, by box, until the draft's answer to
+   *  it is taken in. */
+  const [savedHere, setSavedHere] = useState<Record<string, string>>({})
   const [savingCard, setSavingCard] = useState(false)
   const [cardError, setCardError] = useState<string | null>(null)
   /** At least one save went through since the editor opened. */
@@ -2201,6 +2426,12 @@ function ReorderPanel({
     card: CardInfo
   } | null>(null)
   const [removeShown, removeClosing] = useClosing(removing)
+  /** Whether that card's listing can be kept out of every issue: only a
+   *  listing can, and Funding has no Newsletter hold. */
+  const canNever =
+    removeShown != null &&
+    RECORD_KEY_RE.test(removeShown.card.key) &&
+    ['Events', 'Training'].includes(splitIssueName(draft.name).newsletter ?? '')
   /** The section waiting on its Remove dialog (2 Dec 2026). */
   const [removingSection, setRemovingSection] = useState<CardGroup | null>(null)
   const [sectionShown, sectionClosing] = useClosing(removingSection)
@@ -2216,23 +2447,72 @@ function ReorderPanel({
   const removeBusy = removeNote?.kind === 'busy'
   /** The cards taken out of this draft, oldest first (Put back, 29 Oct
    *  2026: Bryce may change his mind well after removing one). */
-  const [removed, setRemoved] = useState<RemovedCard[]>(
-    () => draft.removed ?? []
-  )
+  const removed = draft.removed ?? []
   /** The sections taken out of this draft, oldest first (2 Dec 2026, Bryce:
    *  "I need to be able to delete an entire section"). */
-  const [removedSecs, setRemovedSecs] = useState<RemovedSection[]>(
-    () => draft.removedSections ?? []
-  )
+  const removedSecs = draft.removedSections ?? []
   /** The section whose heading is open in its editor, and the text in its
    *  box (Bryce, 2 Dec 2026: "we need to be able to edit the header to newly
-   *  announced / newly added"). Saves itself like card text. */
+   *  announced / newly added"). Saves itself like card text. Null text =
+   *  nothing typed, as for a card's boxes. */
   const [headingOpen, setHeadingOpen] = useState<string | null>(null)
-  const [headingText, setHeadingText] = useState('')
+  const [headingText, setHeadingText] = useState<string | null>(null)
   const [savingHeading, setSavingHeading] = useState(false)
   const [headingError, setHeadingError] = useState<string | null>(null)
   /** At least one heading save went through since its editor opened. */
   const [headingSavedOnce, setHeadingSavedOnce] = useState(false)
+
+  /* ─── Taking in the draft (24 Dec 2026) ───
+     The draft changes under this panel when a save here is answered, and
+     when someone else edits it on their computer. Either way the panel takes
+     it in, except what has been done here and isn't saved yet: moved cards
+     and typed text stay (newsletter-take-in.ts). Before this the panel kept
+     its own copy, and took the other person's new order for a card moved
+     here: it saved the old order back over theirs. Waits for a drag or a
+     save to finish; the save's answer carries the other's change too. */
+  const settled =
+    !drag &&
+    !saving &&
+    !savingCard &&
+    !savingHeading &&
+    !removeBusy &&
+    linkStatus !== 'saving'
+  if (settled && draft.cards && draft.cards !== taken) {
+    const now = draft.cards
+    setTaken(now)
+    setGroups(takeInCards(taken, groups, now))
+    setSavedHere({})
+    if (editing) {
+      const before = findCard(taken, editing)
+      const after = findCard(now, editing)
+      if (!after) setEditing(null)
+      else if (before)
+        setValues(
+          keepTyped(
+            values,
+            { ...boxesOf(before), ...savedHere },
+            boxesOf(after)
+          )
+        )
+    }
+    if (headingOpen) {
+      const before = taken.find(g => g.id === headingOpen)?.heading
+      const after = now.find(g => g.id === headingOpen)?.heading
+      if (!after) setHeadingOpen(null)
+      else if (before && headingText !== null) {
+        const kept = keepTyped(
+          { [HEADING_BOX]: headingText },
+          { [HEADING_BOX]: before.value, ...savedHere },
+          { [HEADING_BOX]: after.value }
+        )
+        setHeadingText(kept[HEADING_BOX] ?? null)
+      }
+    }
+    // An order refused because a card had come or gone: try again with the
+    // cards there are.
+    if (error && JSON.stringify(keysOf(taken)) !== JSON.stringify(keysOf(now)))
+      setError(null)
+  }
 
   // Chrome doesn't always fire dragend on a row React moved in the DOM while
   // it was being dragged, which left that row dimmed after the drop (Bryce,
@@ -2261,23 +2541,19 @@ function ReorderPanel({
     }
   }, [drag])
 
-  const editingCard =
-    (editing &&
-      groups
-        .find(g => g.id === editing.gid)
-        ?.cards.find(c => c.key === editing.key)) ||
-    null
+  const editingCard = findCard(groups, editing)
 
-  /** The boxes that differ from the card as saved. */
+  /** The boxes that differ from the card as the draft has it. */
   function changesFor(card: CardInfo) {
     const fields: Record<string, string> = {}
     for (const f of editorFields(card)) {
-      const v = (values[f.name] ?? f.value).replace(/\s+/g, ' ').trim()
+      const v = cleanText(values[f.name] ?? f.value)
       if (v !== f.value) fields[f.name] = v
     }
+    const fitText = values[FIT_BOX]?.trim()
     const fit =
-      card.fit !== null && fitText.trim() !== card.fit.trim()
-        ? fitText.trim()
+      card.fit !== null && fitText !== undefined && fitText !== card.fit.trim()
+        ? fitText
         : undefined
     return { fields, fit }
   }
@@ -2326,6 +2602,7 @@ function ReorderPanel({
           error?: string
           problems?: string[]
           cards?: CardGroup[]
+          version?: string
         }
         if (!res.ok || !body.cards) {
           throw new Error(
@@ -2334,33 +2611,13 @@ function ReorderPanel({
               : (body.error ?? `HTTP ${res.status}`)
           )
         }
-        // The saved text becomes the card's baseline; what's in the boxes
-        // stays (it may already be ahead of this save), and any unsaved drag
-        // order stays too.
-        const saved = new Map(
-          body.cards.flatMap(g => g.cards.map(c => [`${g.id}:${c.key}`, c]))
-        )
-        setGroups(gs =>
-          gs.map(g => ({
-            ...g,
-            cards: g.cards.map(c => {
-              const s = saved.get(`${g.id}:${c.key}`)
-              return s
-                ? {
-                    ...c,
-                    title: s.title,
-                    fit: s.fit,
-                    pipelineFit: s.pipelineFit,
-                    fields: s.fields,
-                    slots: s.slots,
-                    link: s.link,
-                  }
-                : c
-            }),
-          }))
-        )
+        // What's in the boxes stays: it may already be ahead of this save.
+        setSavedHere({
+          ...fields,
+          ...(fit !== undefined ? { [FIT_BOX]: fit } : {}),
+        })
         setSavedOnce(true)
-        onSaved(body.cards, '')
+        onSaved(body.cards, '', undefined, undefined, undefined, body.version)
         return true
       } catch (err) {
         setCardError(err instanceof Error ? err.message : String(err))
@@ -2394,8 +2651,7 @@ function ReorderPanel({
   async function openEditor(gid: string, card: CardInfo) {
     if (!(await saveCard())) return
     setEditing({ gid, key: card.key })
-    setValues(Object.fromEntries(card.fields.map(f => [f.name, f.value])))
-    setFitText(card.fit ?? '')
+    setValues({})
     setCardError(null)
     setSavedOnce(false)
     setListing(null)
@@ -2427,6 +2683,21 @@ function ReorderPanel({
     }
   }
 
+  // The open card's link was changed elsewhere: the box follows, unless an
+  // address typed here is waiting to be saved.
+  const openLink = editingCard?.link ?? null
+  const followLink = useRef<(href: string) => void>(() => {})
+  useEffect(() => {
+    followLink.current = href => {
+      if (linkFor.current === href || linkStatus === 'saving') return
+      if (linkText === (linkUrl ?? '')) void lookUpLink(href)
+      else linkFor.current = href
+    }
+  })
+  useEffect(() => {
+    if (openLink) followLink.current(openLink)
+  }, [openLink])
+
   /** Point the open card at the address in the Link box: a new
    *  click-counter link in the draft (newsletter-card-link.ts). Waits for
    *  any text save, as text saves wait for each other. */
@@ -2453,6 +2724,7 @@ function ReorderPanel({
           error?: string
           problems?: string[]
           cards?: CardGroup[]
+          version?: string
         }
         if (!res.ok || !body.cards)
           throw new Error(
@@ -2463,21 +2735,7 @@ function ReorderPanel({
         const saved = body.cards
           .find(g => g.id === gid)
           ?.cards.find(c => c.key === card.key)
-        setGroups(gs =>
-          gs.map(g =>
-            g.id === gid
-              ? {
-                  ...g,
-                  cards: g.cards.map(c =>
-                    c.key === card.key
-                      ? { ...c, link: saved?.link ?? c.link }
-                      : c
-                  ),
-                }
-              : g
-          )
-        )
-        onSaved(body.cards, '')
+        onSaved(body.cards, '', undefined, undefined, undefined, body.version)
         if (linkFor.current !== startedFor) return true
         if (saved?.link) await lookUpLink(saved.link)
         if (linkFor.current !== (saved?.link ?? startedFor)) return true
@@ -2551,7 +2809,9 @@ function ReorderPanel({
 
   const headingGroup =
     (headingOpen && groups.find(g => g.id === headingOpen)) || null
-  const headingClean = headingText.replace(/\s+/g, ' ').trim()
+  const headingClean = cleanText(
+    headingText ?? headingGroup?.heading?.value ?? ''
+  )
   const pendingHeading =
     headingGroup?.heading && headingClean !== headingGroup.heading.value
       ? headingClean
@@ -2583,6 +2843,7 @@ function ReorderPanel({
           error?: string
           problems?: string[]
           cards?: CardGroup[]
+          version?: string
         }
         if (!res.ok || !body.cards) {
           throw new Error(
@@ -2591,17 +2852,10 @@ function ReorderPanel({
               : (body.error ?? `HTTP ${res.status}`)
           )
         }
-        // The saved headings become the baseline; the box keeps what's in it
-        // and any unsaved card order stays on screen.
-        const saved = new Map(body.cards.map(g => [g.id, g]))
-        setGroups(gs =>
-          gs.map(g => {
-            const s = saved.get(g.id)
-            return s ? { ...g, label: s.label, heading: s.heading } : g
-          })
-        )
+        // The box keeps what's in it: it may already be ahead of this save.
+        setSavedHere({ [HEADING_BOX]: heading })
         setHeadingSavedOnce(true)
-        onSaved(body.cards, '')
+        onSaved(body.cards, '', undefined, undefined, undefined, body.version)
         return true
       } catch (err) {
         setHeadingError(err instanceof Error ? err.message : String(err))
@@ -2632,7 +2886,7 @@ function ReorderPanel({
   async function openHeading(g: CardGroup) {
     if (!(await saveHeading())) return
     setHeadingOpen(g.id)
-    setHeadingText(g.heading?.value ?? g.label)
+    setHeadingText(null)
     setHeadingError(null)
     setHeadingSavedOnce(false)
   }
@@ -2682,8 +2936,19 @@ function ReorderPanel({
    *  moved while this was saving is saved next. */
   async function saveOrder(): Promise<boolean> {
     if (inFlight.current) await inFlight.current
+    const sent = groups
+    // Only the sections moved here: someone else may have moved cards in
+    // another one a moment ago.
     const order = Object.fromEntries(
-      groups.map(g => [g.id, g.cards.map(c => c.key)])
+      sent
+        .map(g => [g.id, g.cards.map(c => c.key)] as const)
+        .filter(
+          ([gid, keys]) =>
+            taken
+              .find(g => g.id === gid)
+              ?.cards.map(c => c.key)
+              .join(' ') !== keys.join(' ')
+        )
     )
     const run = (async () => {
       setSaving(true)
@@ -2703,6 +2968,7 @@ function ReorderPanel({
           problems?: string[]
           cards?: CardGroup[]
           subject?: string
+          version?: string
         }
         if (!res.ok || !body.cards) {
           throw new Error(
@@ -2711,7 +2977,17 @@ function ReorderPanel({
               : (body.error ?? `HTTP ${res.status}`)
           )
         }
-        onSaved(body.cards, '', undefined, undefined, body.subject)
+        // The draft has the order that was sent; a card moved since is ahead
+        // of it and stays where it is.
+        setTaken(sent)
+        onSaved(
+          body.cards,
+          '',
+          undefined,
+          undefined,
+          body.subject,
+          body.version
+        )
         return true
       } catch (err) {
         setError(err instanceof Error ? err.message : String(err))
@@ -2730,7 +3006,7 @@ function ReorderPanel({
    *  draft's answer is the cards left; the panel says what happened to the
    *  listing's Newsletter tick. Waits for a save in flight, and saves wait
    *  for it. */
-  async function removeCard(gid: string, card: CardInfo) {
+  async function removeCard(gid: string, card: CardInfo, never: boolean) {
     setRemoving(null)
     // Its open editor goes with it, unsaved text and all.
     if (editing?.gid === gid && editing.key === card.key) setEditing(null)
@@ -2746,6 +3022,9 @@ function ReorderPanel({
             message: draft.messageId ?? undefined,
             group: gid,
             key: card.key,
+            // Only that it was chosen: the server sets the listing's
+            // Newsletter hold.
+            never: never || undefined,
           }),
         })
         const body = (await res.json()) as {
@@ -2754,10 +3033,8 @@ function ReorderPanel({
           cards?: CardGroup[]
           removed?: RemovedCard[]
           subject?: string
-          tick?:
-            | { status: 'unticked' }
-            | { status: 'none'; why: string }
-            | { status: 'failed'; reason: string }
+          version?: string
+          tick?: NewsletterTickUpdate
         }
         if (!res.ok || !body.cards) {
           throw new Error(
@@ -2766,28 +3043,21 @@ function ReorderPanel({
               : (body.error ?? `HTTP ${res.status}`)
           )
         }
-        setGroups(gs =>
-          gs.map(g =>
-            g.id === gid
-              ? { ...g, cards: g.cards.filter(c => c.key !== card.key) }
-              : g
-          )
+        onSaved(
+          body.cards,
+          '',
+          body.removed,
+          undefined,
+          body.subject,
+          body.version
         )
-        if (body.removed) setRemoved(body.removed)
-        onSaved(body.cards, '', body.removed, undefined, body.subject)
         const tick = body.tick
         const undoable = body.removed?.some(
           r => r.group === gid && r.key === card.key && r.canPutBack
         )
         setRemoveNote({
           kind: 'ok',
-          text: `Removed “${card.title}”.${
-            tick?.status === 'unticked'
-              ? ' Its Newsletter box in Airtable is unticked, so it can go in a later issue.'
-              : tick?.status === 'failed'
-                ? ` Its Newsletter box in Airtable couldn’t be unticked (${tick.reason}): untick it there if it should go in a later issue.`
-                : ''
-          }${subjectNote(body.subject)}`,
+          text: `Removed “${card.title}”.${removedNote(tick, never)}${subjectNote(body.subject)}`,
           undo: undoable
             ? { gid, key: card.key, title: card.title }
             : undefined,
@@ -2837,10 +3107,8 @@ function ReorderPanel({
           cards?: CardGroup[]
           removed?: RemovedCard[]
           subject?: string
-          tick?:
-            | { status: 'ticked' }
-            | { status: 'none'; why: string }
-            | { status: 'failed'; reason: string }
+          version?: string
+          tick?: NewsletterRetickUpdate
         }
         if (!res.ok || !body.cards) {
           throw new Error(
@@ -2849,21 +3117,17 @@ function ReorderPanel({
               : (body.error ?? `HTTP ${res.status}`)
           )
         }
-        // The order on screen is the draft's (Put back waits for a moved
-        // card to save), so the draft's answer replaces it.
-        setGroups(body.cards.map(g => ({ ...g, cards: [...g.cards] })))
-        setRemoved(body.removed ?? [])
-        onSaved(body.cards, '', body.removed ?? [], undefined, body.subject)
-        const tick = body.tick
+        onSaved(
+          body.cards,
+          '',
+          body.removed ?? [],
+          undefined,
+          body.subject,
+          body.version
+        )
         setRemoveNote({
           kind: 'ok',
-          text: `Put back “${card.title}” where it was.${
-            tick?.status === 'ticked'
-              ? ' Its Newsletter box in Airtable is ticked again.'
-              : tick?.status === 'failed'
-                ? ` Its Newsletter box in Airtable couldn’t be ticked again (${tick.reason}): tick it there, or Pen may pick it for a later issue too.`
-                : ''
-          }${subjectNote(body.subject)}`,
+          text: `Put back “${card.title}” where it was.${putBackNote(body.tick)}${subjectNote(body.subject)}`,
         })
         return true
       } catch (err) {
@@ -2923,6 +3187,7 @@ function ReorderPanel({
           removed?: RemovedCard[]
           removedSections?: RemovedSection[]
           subject?: string
+          version?: string
           ticks?: SectionTicks
         }
         if (!res.ok || !body.cards) {
@@ -2932,21 +3197,23 @@ function ReorderPanel({
               : (body.error ?? `HTTP ${res.status}`)
           )
         }
-        setGroups(body.cards.map(g => ({ ...g, cards: [...g.cards] })))
-        setRemoved(body.removed ?? [])
-        setRemovedSecs(body.removedSections ?? [])
         onSaved(
           body.cards,
           '',
           body.removed ?? [],
           body.removedSections ?? [],
-          body.subject
+          body.subject,
+          body.version
         )
         const ticks = body.ticks ?? { changed: 0, failed: [] }
         const n = ticks.changed
-        const boxes =
-          n === 1 ? 'Its card’s Newsletter box' : `${n} Newsletter boxes`
         const failed = ticks.failed.length
+        const boxes =
+          n > 1
+            ? `${n} Newsletter boxes`
+            : ticks.held || failed
+              ? 'One Newsletter box'
+              : 'Its card’s Newsletter box'
         setRemoveNote({
           kind: 'ok',
           text:
@@ -2955,7 +3222,7 @@ function ReorderPanel({
                   n > 0
                     ? ` ${boxes} in Airtable ${n === 1 ? 'is' : 'are'} unticked, so Pen can use ${n === 1 ? 'it' : 'them'} in a later issue.`
                     : ''
-                }${
+                }${sectionHeldNote(ticks.held ?? 0)}${
                   failed > 0
                     ? ` ${failed === 1 ? 'One Newsletter box' : `${failed} Newsletter boxes`} in Airtable couldn’t be unticked (${ticks.failed[0]}): untick ${failed === 1 ? 'it' : 'them'} there if ${failed === 1 ? 'it' : 'they'} should go in a later issue.`
                     : ''
@@ -3088,7 +3355,10 @@ function ReorderPanel({
                   <label className={styles.fitLabel}>
                     Section heading
                     <GrowingTextarea
-                      value={headingOpen === g.id ? headingText : g.label}
+                      value={
+                        (headingOpen === g.id ? headingText : null) ??
+                        g.heading.value
+                      }
                       autoFocus
                       onChange={e => setHeadingText(e.target.value)}
                       onBlur={() => void saveHeading()}
@@ -3139,6 +3409,7 @@ function ReorderPanel({
           <ol className={styles.reorderList}>
             {g.cards.map((c, i) => {
               const open = editing?.gid === g.id && editing.key === c.key
+              const fitText = (open ? values[FIT_BOX] : null) ?? c.fit ?? ''
               const edited =
                 (c.pipelineFit != null && c.fit !== c.pipelineFit) ||
                 c.fields.some(f => f.original !== null)
@@ -3229,8 +3500,8 @@ function ReorderPanel({
                 <Collapse as="li" key={`${c.key}-edit`} open={open}>
                   <div className={styles.fitEditor}>
                     {editorFields(c).map((f, n) => {
-                      const v = values[f.name] ?? f.value
-                      const vPlain = v.replace(/\s+/g, ' ').trim()
+                      const v = (open ? values[f.name] : null) ?? f.value
+                      const vPlain = cleanText(v)
                       const onSite =
                         listing?.key === c.key &&
                         listing.field === f.name &&
@@ -3425,7 +3696,12 @@ function ReorderPanel({
                           <GrowingTextarea
                             value={fitText}
                             autoFocus={c.fields.length === 0}
-                            onChange={e => setFitText(e.target.value)}
+                            onChange={e =>
+                              setValues(vs => ({
+                                ...vs,
+                                [FIT_BOX]: e.target.value,
+                              }))
+                            }
                             onBlur={() => void saveCard()}
                           />
                         </label>
@@ -3439,7 +3715,12 @@ function ReorderPanel({
                                   c.pipelineFit ||
                                   'Pen wrote no line for this card'
                                 }
-                                onClick={() => setFitText(c.pipelineFit ?? '')}
+                                onClick={() =>
+                                  setValues(vs => ({
+                                    ...vs,
+                                    [FIT_BOX]: c.pipelineFit ?? '',
+                                  }))
+                                }
                               >
                                 Pen’s text
                               </button>
@@ -3603,8 +3884,16 @@ function ReorderPanel({
         >
           {removeNote.text}
           {removeNote.kind === 'busy' && slowNote}
+          {/* Not once it's back in, put back from another computer. */}
           {removeNote.kind === 'ok' &&
-            (removeNote.undo || removeNote.undoSection) && (
+            (removed.some(
+              r =>
+                r.group === removeNote.undo?.gid &&
+                r.key === removeNote.undo.key
+            ) ||
+              removedSecs.some(
+                r => r.group === removeNote.undoSection?.gid
+              )) && (
               <>
                 {' '}
                 <button
@@ -3626,12 +3915,16 @@ function ReorderPanel({
       )}
       {removeShown && (
         <ConfirmRemove
-          question={`Remove “${removeShown.card.title}” from this issue?`}
-          note="It comes out of this email now, and a rebuild of the issue leaves it out too. Its Newsletter box in Airtable is unticked, so Pen can put it in a later issue."
+          // Another card starts from the default choice again.
+          key={removeShown.card.key}
+          question={`Remove “${removeShown.card.title}”${canNever ? '' : ' from this issue'}?`}
+          canNever={canNever}
           confirmLabel="Remove card"
           closing={removeClosing}
           onCancel={() => setRemoving(null)}
-          onConfirm={() => void removeCard(removeShown.gid, removeShown.card)}
+          onConfirm={never =>
+            void removeCard(removeShown.gid, removeShown.card, never)
+          }
         />
       )}
       {sectionShown && (
@@ -3641,7 +3934,7 @@ function ReorderPanel({
             sectionShown.cards.length === 1
               ? `its card (${sectionShown.cards[0].title})`
               : `all ${sectionShown.cards.length} of its cards`
-          } come out of this email now, and a rebuild of the issue leaves the section out too. Events and Training cards get their Newsletter box in Airtable unticked, so Pen can put them in a later issue. Put back brings the section back.`}
+          } come out of this email now, and a rebuild of the issue leaves the section out too. Events and Training cards get their Newsletter box in Airtable unticked, so Pen can put them in a later issue unless they have a Newsletter hold. Put back brings the section back.`}
           confirmLabel="Remove section"
           closing={sectionClosing}
           onCancel={() => setRemovingSection(null)}
@@ -3709,7 +4002,7 @@ function ListingChanges({
               <span className={styles.changeName}>{a.title}</span>
               {a.broom.map(b => (
                 <span key={b.id} className={styles.changeLine}>
-                  Broom found:{' '}
+                  Waiting in the Queue:{' '}
                   {b.changes
                     .map(
                       c =>
@@ -3728,6 +4021,12 @@ function ListingChanges({
                     {c.site}”
                   </span>
                 ))}
+              {a.hold && (
+                <span className={styles.changeLine}>
+                  Its Newsletter hold is now “{a.hold}”: remove the card, or
+                  empty the hold in Airtable.
+                </span>
+              )}
               {a.note && (
                 <span className={`${styles.changeLine} ${styles.muted}`}>
                   {a.note}
@@ -3745,7 +4044,7 @@ function ListingChanges({
                       held
                         ? queueOnlyText(held)
                         : fix && !canQueue
-                          ? 'Applying a Broom fix needs Queue access'
+                          ? 'Applying this fix needs Queue access'
                           : undefined
                     }
                     onClick={() => onFix(a, fix?.id ?? null)}
@@ -3954,7 +4253,10 @@ function ConfirmSend({
                 <legend>Listings changed since this email was built</legend>
                 <ul className={styles.warningList}>
                   {changed.map(a => (
-                    <li key={a.key}>{a.title}</li>
+                    <li key={a.key}>
+                      {a.title}
+                      {a.hold && ` (Newsletter hold: ${a.hold})`}
+                    </li>
                   ))}
                 </ul>
                 <label className={styles.checkRow}>
@@ -3963,7 +4265,7 @@ function ConfirmSend({
                     checked={changedOk}
                     onChange={e => setChangedOk(e.target.checked)}
                   />
-                  Send it with the old details anyway
+                  Send it as it is anyway
                 </label>
               </fieldset>
             )}
@@ -4249,23 +4551,29 @@ const STOP_LABELS: Record<StopAction, string> = {
  *  name opens its card on the live page in a new tab: every site card
  *  carries its record id as an anchor, which ScrollToHash finds once the
  *  page has rendered. Funding has a second number: closing in the next two
- *  weeks. */
+ *  weeks. Events and Training name the listings on hold too, uncounted, so
+ *  one that starts soon isn't forgotten (24 Dec 2026). */
 function LineupCounts({
   section,
-  since,
-  after,
+  caption,
   page,
 }: {
   section: Extract<LineupSection, { items: unknown }>
-  since: string
-  after?: string
+  caption: string
   page: string
 }) {
-  const groups = [
+  const groups: Array<{
+    title: string | null
+    items: Array<{
+      id: string
+      name: string
+      starts?: string | null
+      soon?: boolean
+    }>
+  }> = [
     { title: section.closing ? 'New' : null, items: section.items },
-    ...(section.closing
-      ? [{ title: 'Closing in the next two weeks', items: section.closing }]
-      : []),
+    { title: 'Closing in the next two weeks', items: section.closing ?? [] },
+    { title: 'Held until details are out', items: section.held ?? [] },
   ].filter(g => g.items.length > 0)
   return (
     <>
@@ -4273,8 +4581,8 @@ function LineupCounts({
         <div className={styles.lineupStat}>
           <span className={styles.lineupCount}>{section.items.length}</span>
           <span className={styles.lineupSince}>
-            {since} {section.since}
-            {after && ` ${after}`}
+            {caption}
+            {section.since && ` ${section.since}`}
           </span>
         </div>
         {section.closing && (
@@ -4302,6 +4610,10 @@ function LineupCounts({
                     >
                       {item.name}
                     </a>
+                    {item.starts && ` · ${item.starts}`}
+                    {item.soon && (
+                      <span className={styles.lineupSoon}> · starts soon</span>
+                    )}
                   </li>
                 ))}
               </ul>
@@ -4616,24 +4928,30 @@ function ConfirmDelete({
   )
 }
 
-/** Confirmation for Remove on a card row or a section: what removing does,
- *  in plain words. Focus starts on "Go back". */
+/** Confirmation for Remove on a card row or a section. An Events or Training
+ *  card offers to keep its listing out of every issue (24 Dec 2026): left
+ *  unticked, Pen would offer it again each week until it starts. Focus
+ *  starts on "Go back". */
 function ConfirmRemove({
   question,
   note,
+  canNever = false,
   confirmLabel,
   closing = false,
   onCancel,
   onConfirm,
 }: {
   question: string
-  note: string
+  /** What removing does, in plain words, when that isn't plain already. */
+  note?: string
+  canNever?: boolean
   confirmLabel: string
   /** Playing its closing animation: shown, but no longer usable. */
   closing?: boolean
   onCancel: () => void
-  onConfirm: () => void
+  onConfirm: (never: boolean) => void
 }) {
+  const [never, setNever] = useState(false)
   const backRef = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     backRef.current?.focus()
@@ -4659,7 +4977,30 @@ function ConfirmRemove({
         <h2 id="confirm-remove-card-title" className={styles.dialogTitle}>
           {question}
         </h2>
-        <p className={styles.dialogNote}>{note}</p>
+        {note && <p className={styles.dialogNote}>{note}</p>}
+        {canNever && (
+          <fieldset
+            className={styles.dialogChoice}
+            aria-labelledby="confirm-remove-card-title"
+          >
+            {(
+              [
+                [false, 'Leave it out of this issue'],
+                [true, 'Never put it in a newsletter'],
+              ] as const
+            ).map(([value, text]) => (
+              <label key={text} className={styles.checkRow}>
+                <input
+                  type="radio"
+                  name="remove-card-how"
+                  checked={never === value}
+                  onChange={() => setNever(value)}
+                />
+                {text}
+              </label>
+            ))}
+          </fieldset>
+        )}
         <div className={styles.dialogActions}>
           <button
             ref={backRef}
@@ -4672,7 +5013,7 @@ function ConfirmRemove({
           <button
             type="button"
             className={styles.buttonPrimary}
-            onClick={onConfirm}
+            onClick={() => onConfirm(never)}
           >
             {confirmLabel}
           </button>

@@ -8,16 +8,18 @@
   Remove stored on the Blob store (newsletter-removed.ts), it leaves the
   manifest's `removed` list, the text is rebuilt and the content marker
   re-stamped so the draft still verifies. Then the listing's Newsletter tick
-  in Airtable is set again (Events/Training; Funding has none). The same edit
-  locks as every card edit apply: not once waves of the issue are scheduled
-  or going out, nor while it is being approved. `message` (the id the page
+  in Airtable is set again (Events/Training; Funding has none), and the
+  Newsletter hold it had before comes back when the removal had set it to
+  "Site only". A hold the removal didn't set stays. The same edit locks as
+  every card edit apply: not once waves of the issue are scheduled or going
+  out, nor while it is being approved. `message` (the id the page
   listed) lets the draft's message be read alongside the checks; `from` says
   which button was pressed ('undo' = the Undo link in the Removed line,
   'list' = Put back in the list of removed cards), for the count on
   /admin/analytics. Approvers only (canSendNewsletter) — it edits the email
   but sends nothing.
-  → { cards, removed, tick: { status: 'ticked' } | { status: 'none', why } |
-      { status: 'failed', reason } }
+  → { cards, removed, tick: { status: 'ticked', undone?, hold? } |
+      { status: 'none', why } | { status: 'failed', reason } }
     409 with { problems } when the draft fails verification (or sits on a
     real list, 6/7/8/9, and this isn't production, or waves of the issue are on
     their way), 400 for a bad body or a card that can't be put back, 502 when
@@ -125,6 +127,7 @@ export async function POST(req: NextRequest) {
     cards: back.cards,
     removed: back.removed,
     subject: back.subject,
+    version: back.version,
     tick,
   })
 }

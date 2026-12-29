@@ -266,6 +266,37 @@ describe('listingLines', () => {
       ['recAAAAAAAAAAAAAA', 'Rob'],
     ])
   })
+
+  it('shows one person’s edits to the same fields within minutes once', () => {
+    const at = (minute: number) =>
+      new Date(Date.parse(AT) + minute * 60_000).toISOString()
+    const fix = (minute: number, by: string, fields: string[]) => ({
+      at: at(minute),
+      by,
+      did: 'fix' as const,
+      fields,
+    })
+    const lines = listingLines([
+      row({
+        history: [
+          { at: at(0), by: 'Rob', did: 'accept' },
+          fix(1, 'Bryce', ['x', 'y']),
+          fix(2, 'Bryce', ['x', 'y']),
+          fix(3, 'Bryce', ['x', 'y']),
+          fix(4, 'Rob', ['x', 'y']),
+          fix(5, 'Rob', ['Name']),
+          fix(60, 'Rob', ['Name']),
+        ],
+      }),
+    ])
+    expect(lines.map(l => [l.at, l.by, l.did])).toEqual([
+      [at(60), 'Rob', 'fix'],
+      [at(5), 'Rob', 'fix'],
+      [at(4), 'Rob', 'fix'],
+      [at(3), 'Bryce', 'fix'],
+      [at(0), 'Rob', 'accept'],
+    ])
+  })
 })
 
 describe('nameList', () => {
@@ -294,7 +325,13 @@ describe('lineText', () => {
     ).toBe('Accepted')
     expect(lineText(line({ did: 'reject' }))).toBe('Rejected')
     expect(lineText(line({ did: 'later' }))).toBe('Set aside for a week')
+    expect(lineText(line({ did: 'later', weeks: 5 }))).toBe(
+      'Set aside for 5 weeks'
+    )
     expect(lineText(line({ did: 'fix', fields: ['Name'] }))).toBe('Edited Name')
+    expect(lineText(line({ did: 'fix', fields: ['x', 'y'] }))).toBe(
+      'Moved on the map'
+    )
     expect(lineText(line({ did: 'reopen' }))).toBe('Reopened')
     // A /map policy org held for its week's notice (queue-notice.ts)
     expect(lineText(line({ did: 'accept', held: true }))).toBe(

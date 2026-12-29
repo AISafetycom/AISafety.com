@@ -10,8 +10,8 @@
   training/card.ts, funding/card.ts with funding-meta.ts), so the text is read
   back the way those builders write it: "Grant size: $5k – $35k" is the Grant
   size (display) field, "Applications close 31 Dec 2026" is Application status
-  + Deadline, "4 – 6 Dec 2026" is Start date + End date, an option field
-  takes only an option it already has. Text the site couldn't have written
+  + Deadline, "4 – 6 Dec 2026" is Start date + End date, "May 2027" is Dates
+  (approximate), an option field takes only an option it already has. Text the site couldn't have written
   is refused with a line saying what it can say, never guessed at. Two lines
   have no way back: an event's time (no Airtable field) and a training
   program's "9 days · Starts 12 Oct 2026" (the length is worked out from two
@@ -20,6 +20,8 @@
   Field ids are the ones src/lib/data/events.ts, training.ts and funding.ts
   read.
 */
+
+import { roughPeriod } from '../event-dates'
 
 export type ListingTable = 'events' | 'training' | 'funding'
 
@@ -99,6 +101,7 @@ export const LISTING_FIELDS = {
     location: 'fldqvyFLWjImT4n1y', // Location
     startDate: 'fldsDuvoXahPLGYEN', // Start date
     endDate: 'fldAAtwTu3POfROpi', // End date
+    datesApprox: 'fldf4V4N6LJDLPxcb', // Dates (approximate)
     deadline: 'fldRhQqHVTVvGFM3k', // Deadline
     deadlineType: 'fldkz9cW2FkG8xHac', // Deadline type
     notYetOpen: 'fldF96eidqxAMF08c', // Applications/registrations not yet open?
@@ -419,12 +422,31 @@ export function listingValues(
       }
       case 'dates': {
         const d = parseEventDates(t)
-        if (!d)
+        if (d) {
           return {
-            error:
-              'write the dates the way the site shows them, like “4 Dec 2026” or “4 – 6 Dec 2026”',
+            fields: {
+              [ef.startDate]: d.start,
+              [ef.endDate]: d.end,
+              // Left in place, the rough wording would still be what shows.
+              ...(current[ef.datesApprox] ? { [ef.datesApprox]: null } : {}),
+            },
           }
-        return { fields: { [ef.startDate]: d.start, [ef.endDate]: d.end } }
+        }
+        // Rough dates name a month and a year, and no day: a day here is an
+        // exact date the site couldn't read.
+        if (roughPeriod(t)?.month && !/\b\d{1,2}\b/.test(t)) {
+          return {
+            fields: {
+              [ef.datesApprox]: t,
+              ...(current[ef.startDate] ? { [ef.startDate]: null } : {}),
+              ...(current[ef.endDate] ? { [ef.endDate]: null } : {}),
+            },
+          }
+        }
+        return {
+          error:
+            'write the dates the way the site shows them, like “4 Dec 2026”, “4 – 6 Dec 2026” or, when only the month is known, “December 2026”',
+        }
       }
       case 'host': {
         const host = t.replace(/^by\s+/i, '')
