@@ -128,12 +128,13 @@ export default function DescribeProject() {
         dropping={dropping}
         inputRef={box}
         label="Describe your project to find funders that fit"
+        // Examples of what the filters can't ask, so no amount or country.
         placeholder={
           dropping
             ? 'Drop a PDF, a Word document, or a text file'
             : isPhone
-              ? 'e.g. interpretability project, $40k'
-              : 'e.g. six-month interpretability research project in the UK, $40k'
+              ? 'e.g. stipend to study interpretability'
+              : 'e.g. six-month stipend to move from software engineering into interpretability research'
         }
         maxLength={QUESTION_LIMIT}
         value={project}

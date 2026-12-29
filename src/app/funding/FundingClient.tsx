@@ -2,6 +2,7 @@
 
 import {
   useState,
+  useEffect,
   useMemo,
   useRef,
   useLayoutEffect,
@@ -26,6 +27,7 @@ import {
   grantRangeSummary,
   openToCountry,
 } from '@/lib/funding-meta'
+import { setPageContext } from '@/lib/assistant/page-context'
 import { COUNTRIES, COUNTRY_ALIASES } from '@/lib/countries'
 import { filterItems, optionCounts } from '@/lib/filter-counts'
 import { gridListings, placementsById } from '@/lib/placements'
@@ -144,6 +146,30 @@ export default function FundingClient({ funders }: FundingClientProps) {
       savedScrollY.current = null
     }
   }, [filteredFunders])
+
+  // Tell the chatbot which filters are on, so someone who has picked their
+  // country isn't asked for it again.
+  useEffect(() => {
+    const state: Record<string, unknown> = {}
+    if (statusFilters.length) state.applicationStatus = statusFilters
+    if (whoFilters.length) state.whoCanApply = whoFilters
+    if (countryFilters.length) state.yourCountry = countryFilters
+    if (focusFilters.length) state.focus = focusFilters
+    if (grantActive)
+      state.grantSize = grantRangeSummary(grantRange[0], grantRange[1])
+    setPageContext({
+      page: '/funding',
+      filters: Object.keys(state).length > 0 ? state : undefined,
+    })
+    return () => setPageContext(null)
+  }, [
+    statusFilters,
+    whoFilters,
+    countryFilters,
+    focusFilters,
+    grantActive,
+    grantRange,
+  ])
 
   const count = filteredFunders.length
 
