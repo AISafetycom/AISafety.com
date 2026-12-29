@@ -71,6 +71,14 @@ export default function NearYou({
     onPick(place)
   }
 
+  function clear() {
+    latest.current = ''
+    enteredEarly.current = ''
+    setSearchError('')
+    setQuery('')
+    onPick(null)
+  }
+
   return (
     <div
       className={`border-only width-9-col margin-bottom-32px padding-top-24px padding-right-24px padding-bottom-24px padding-left-24px flex flex-col gap-24px ${styles.nearYou}`}
@@ -98,6 +106,12 @@ export default function NearYou({
             if (city) onPick(null)
           }}
           onKeyDown={e => {
+            if (e.key === 'Escape' && query) {
+              // Clears the box, as in the site's search boxes.
+              e.preventDefault()
+              clear()
+              return
+            }
             if (e.key.startsWith('Arrow')) arrowed.current = true
             // The list is still the one for fewer letters, so Enter waits for
             // the right one, unless a row was chosen on purpose.
@@ -118,15 +132,7 @@ export default function NearYou({
               : undefined
           }
           error={searchError}
-          clear={{
-            label: 'Clear city',
-            onClick: () => {
-              latest.current = ''
-              setSearchError('')
-              setQuery('')
-              onPick(null)
-            },
-          }}
+          clear={{ label: 'Clear city', onClick: clear }}
         />
       </div>
       {/* Always there, so screen readers hear the result as it lands. */}

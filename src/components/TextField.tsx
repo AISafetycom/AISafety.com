@@ -438,6 +438,9 @@ function SuggestingInput({
   const listId = useId()
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(-1)
+  // Whether the mouse is what's moving through the list. When it's lying
+  // still, rows that appear or scroll past under it don't light up.
+  const mouseInUse = useRef(false)
   const typed = String(attributes.value ?? '')
   const matches = open ? matchSuggestions(suggestions, typed, showAll) : []
   // Once the box holds exactly the one suggestion left, the list has
@@ -475,9 +478,11 @@ function SuggestingInput({
             attributes.onChange?.(e)
             setOpen(true)
             setActive(-1)
+            mouseInUse.current = false
           }}
           onFocus={e => {
             attributes.onFocus?.(e)
+            mouseInUse.current = false
             setOpen(true)
           }}
           onBlur={e => {
@@ -489,6 +494,7 @@ function SuggestingInput({
             if (e.defaultPrevented) return
             const arrow = e.key === 'ArrowDown' || e.key === 'ArrowUp'
             if (e.key === 'Escape') setOpen(false)
+            if (arrow) mouseInUse.current = false
             if (arrow && !open) {
               e.preventDefault()
               setOpen(true)
@@ -518,6 +524,9 @@ function SuggestingInput({
           id={listId}
           role="listbox"
           className={`border-plus-fill drop-shadow-dark ${styles.suggestions}`}
+          onWheel={() => {
+            mouseInUse.current = true
+          }}
         >
           {shown.map((s, i) => (
             <div
@@ -532,11 +541,13 @@ function SuggestingInput({
               // before the click lands.
               onPointerDown={e => e.preventDefault()}
               onMouseDown={e => e.preventDefault()}
-              // A move, not onMouseEnter: that also fires when the list opens
-              // under a mouse that's lying still, and Enter would then pick
-              // whatever happens to be there.
               onMouseMove={() => {
+                mouseInUse.current = true
                 if (i !== active) setActive(i)
+              }}
+              // Scrolling brings another row under the mouse.
+              onMouseEnter={() => {
+                if (mouseInUse.current) setActive(i)
               }}
               onClick={() => pick(s)}
             >
