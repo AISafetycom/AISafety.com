@@ -8,8 +8,18 @@ describe('notesLast', () => {
   it('puts a column added after Internal notes above it', () => {
     // The Events table as Airtable lists it: the newest column comes last.
     expect(
-      order(['Name', 'Location', 'Internal notes', 'Dates (approximate)'])
-    ).toEqual(['Name', 'Location', 'Dates (approximate)', 'Internal notes'])
+      order([
+        'Name',
+        'Internal notes',
+        'Dates (approximate)',
+        'Newsletter hold',
+      ])
+    ).toEqual([
+      'Name',
+      'Dates (approximate)',
+      'Newsletter hold',
+      'Internal notes',
+    ])
   })
 
   it('leaves every other field in the order it came', () => {

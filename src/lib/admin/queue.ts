@@ -66,6 +66,13 @@ import {
   type RuleEdit,
   type RuleMark,
 } from './queue-rule-edits'
+import {
+  FORM_TABLES,
+  isFresh,
+  itemAnswering,
+  itemNaming,
+  type FromRow,
+} from './queue-from'
 import { shownOf, shownOfRecord } from './queue-shown'
 import { heldRuleOf, neededRuleOf, type NeededRule } from './queue-rule-held'
 import { queueOwners } from './queue-owner-only'
@@ -157,6 +164,7 @@ import {
 } from './queue-notice'
 import { reasonsText, type FlagUpdate } from './queue-flag'
 import { LEFT_OUT_KEY, leftOutOf, withLeftOut } from './queue-left-out'
+import { holdOf, isHoldField, SITE_ONLY } from './newsletter-hold'
 import {
   GONE_KEY,
   goneFields,
@@ -1446,6 +1454,64 @@ export async function getQueueItem(id: string): Promise<QueueItem | null> {
   return {
     ...rowToItem(row, undefined, await filedNotes()),
     print: printOfRow(row.fields),
+  }
+}
+
+/** The Queue item a row saved by one of the site's forms became, for the
+ *  "Open in Queue" link in the team's email about it (queue-from.ts),. `item` is
+ *  null when there is none, `fresh` says one may still be on the way, and
+ *  the whole answer is null when there is no such row. */
+export async function itemFrom(
+  table: string,
+  record: string
+): Promise<{ item: string | null; fresh: boolean } | null> {
+  if (!TABLE_ID_RE.test(table) || !isRecordId(record)) return null
+  const rowsWhere = async (formula: string): Promise<FromRow[]> => {
+    const params = new URLSearchParams()
+    params.set('returnFieldsByFieldId', 'true')
+    params.set('filterByFormula', formula)
+    for (const f of [F.dedupKey, F.targetRecord, F.proposal]) {
+      params.append('fields[]', f)
+    }
+    const rows = await listAll<RawFields>(QUEUE_TABLE_ID, params)
+    return rows.map(r => ({
+      id: r.id,
+      createdTime: r.createdTime,
+      dedupKey: r.fields[F.dedupKey],
+      targetRecord: r.fields[F.targetRecord],
+      proposal: r.fields[F.proposal],
+    }))
+  }
+  const [res, naming] = await Promise.all([
+    airtableRequest(`${table}/${record}?returnFieldsByFieldId=true`),
+    // isRecordId has checked the id is letters and digits only.
+    rowsWhere(
+      `OR({${F.dedupKey}}='correction:${record}',{${F.targetRecord}}='${record}',FIND('${record}',{${F.proposal}}))`
+    ),
+  ])
+  if (res.status === 404 || res.status === 403) return null
+  if (!res.ok) {
+    throw new QueueError(
+      `Airtable read failed: ${res.status} ${await res.text()}`,
+      502
+    )
+  }
+  const row = (await res.json()) as { createdTime: string; fields: RawFields }
+  const sentAt = row.createdTime
+  const fresh = isFresh(sentAt)
+  const named = itemNaming(naming, record)
+  if (named) return { item: named, fresh }
+
+  const form = FORM_TABLES[table]
+  const email = form ? str(row.fields[form.email]) : null
+  if (!form || !email) return { item: null, fresh }
+  const quoted = email.toLowerCase().replace(/[\\']/g, '\\$&')
+  return {
+    item: itemAnswering(
+      await rowsWhere(`FIND('${quoted}',LOWER({${F.proposal}}))`),
+      { email, subject: form.subject, sentAt }
+    ),
+    fresh,
   }
 }
 
@@ -3178,6 +3244,28 @@ async function currentValues(
   return out
 }
 
+/** The change's Newsletter hold field, when the listing has been set to
+ *  "Site only" since the change was proposed (24 Dec 2026): that is a
+ *  person's word, which a release proposed before it never undoes. Null
+ *  otherwise, for a change that names "Site only" itself, and for a field
+ *  in `settled` (edited, kept or left out already). */
+async function siteOnlySince(
+  item: QueueItem,
+  t: { table: string; record: string },
+  settled: string[]
+): Promise<string | null> {
+  const c = item.changes.find(
+    c =>
+      isHoldField(c.field) &&
+      !settled.includes(c.field) &&
+      holdOf(c.from) !== SITE_ONLY &&
+      holdOf(c.to) !== SITE_ONLY
+  )
+  if (!c) return null
+  const now = await currentValues(t.table, t.record, [c.field])
+  return holdOf(now[c.field]) === SITE_ONLY ? c.field : null
+}
+
 /** A rule that brings wording for the public listing policy goes in only
  *  with a choice for it, made on the wording the page showed. */
 function requirePublicSeen(
@@ -3325,6 +3413,16 @@ export async function acceptItem(
         .map(c => c.field)
         .filter(k => keep.includes(k) && !(k in edits))
       if (kept.length > 0) saved[KEPT_KEY] = kept
+      // As if it had been crossed out, so the row shows it and Undo leaves
+      // it alone. A hold picked on the row itself goes in as picked.
+      const siteOnly =
+        t &&
+        (await siteOnlySince(item, t, [
+          ...Object.keys(edits),
+          ...kept,
+          ...leftOut,
+        ]))
+      if (siteOnly) leftOut.push(siteOnly)
       // A proposed field the admin left out is not written at all: the
       // listing keeps what it holds there (Bryce, 15 Oct 2026: "I want to
       // be able to delete a suggested field change"). The row keeps which,
@@ -4396,11 +4494,20 @@ export async function undoItem(
       return []
     }
     const t = target(item)
+    // "Site only" chosen after Accept (a card removed from a newsletter
+    // draft for good) stands, unless this row's own edit had set it.
+    const siteOnly = await siteOnlySince(item, t, [
+      ...Object.keys(item.edits ?? {}),
+      ...(item.keptByFable ?? []),
+      ...(item.leftOut ?? []),
+      ...(item.gone ?? []),
+    ])
     const fields: Record<string, unknown> = {}
     for (const c of item.changes) {
       // Accept did not write it (Fable had changed it, it was left out,
       // or its column was no longer in Airtable), so it stays.
       if (
+        c.field === siteOnly ||
         item.keptByFable?.includes(c.field) ||
         item.leftOut?.includes(c.field) ||
         item.gone?.includes(c.field)

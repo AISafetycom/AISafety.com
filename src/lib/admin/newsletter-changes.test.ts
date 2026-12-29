@@ -395,7 +395,7 @@ describe('compareCard', () => {
 })
 
 describe('openBroomItems', () => {
-  it('keeps open Broom changes for the email’s listings, not Fable’s dismissals', () => {
+  it('keeps open Broom and Comb changes for the email’s listings, not Fable’s dismissals', () => {
     const keys = new Set([TEST_BENCH])
     const rows = [
       broomRow(),
@@ -404,9 +404,12 @@ describe('openBroomItems', () => {
       broomRow({ id: 'r4', targetRecord: 'recAAAAAAAAAAAAAA' }),
       broomRow({ id: 'r5', source: 'Comb' }),
       broomRow({ id: 'r6', status: 'Revising' }),
+      broomRow({ id: 'r7', source: 'Comb', changes: [] }),
+      broomRow({ id: 'r8', source: 'Email' }),
     ]
     expect(openBroomItems(rows, keys).map(r => r.id)).toEqual([
       'rec7yUPueXjt3xMG3',
+      'r5',
       'r6',
     ])
   })
@@ -495,6 +498,34 @@ describe('listingAlerts', () => {
       }
     )
     expect(out).toEqual([])
+  })
+
+  it('names a listing with a Newsletter hold, though its card is up to date', () => {
+    const upToDate = groups(testBenchCard('18 Oct 2026', '18 Oct 2026'))
+    const previews = {
+      [`${EVENTS}/${TEST_BENCH}`]: {
+        kind: 'event' as const,
+        listing: testBenchListing(),
+      },
+    }
+    for (const hold of ['Until details are out', 'Site only', 'Unknown']) {
+      const out = listingAlerts(
+        upToDate,
+        [],
+        previews,
+        new Map([
+          [TEST_BENCH, hold],
+          ['recNOTINTHISEMAIL', hold],
+        ])
+      )
+      expect(out).toHaveLength(1)
+      expect(out[0]).toMatchObject({
+        key: TEST_BENCH,
+        hold,
+        changes: [],
+        broom: [],
+      })
+    }
   })
 
   it('still shows a Broom fix on a card the site doesn’t draw (funding)', () => {

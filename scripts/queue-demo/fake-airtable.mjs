@@ -105,14 +105,21 @@ function answer(url, method, body) {
   const state = load()
   const isQueue = table === QUEUE
   const store = isQueue ? state.queue : (state.records[table] ??= {})
+  const columns = SCHEMA.find(t => t.id === table)?.fields ?? []
   // The site asks for a listing's fields by their ids to tell which table
   // it sits in (findListing).
   const ids =
-    !isQueue && url.searchParams.get('returnFieldsByFieldId') === 'true'
-      ? new Map(
-          SCHEMA.find(t => t.id === table)?.fields.map(f => [f.name, f.id])
-        )
+    !isQueue &&
+    (url.searchParams.get('returnFieldsByFieldId') === 'true' ||
+      body?.returnFieldsByFieldId === true)
+      ? new Map(columns.map(f => [f.name, f.id]))
       : null
+  // A write may name a listing's fields by id (the map editor's does).
+  const names = new Map(columns.map(f => [f.id, f.name]))
+  const named = fields =>
+    Object.fromEntries(
+      Object.entries(fields ?? {}).map(([k, v]) => [names.get(k) ?? k, v])
+    )
   const keyed = fields =>
     ids
       ? Object.fromEntries(
@@ -142,6 +149,11 @@ function answer(url, method, body) {
                 !formula.includes('Publish?') ||
                 (store[r.id]['Publish?'] && !store[r.id]['Hide?'])
             )
+            // The map editor's read: everything not hidden, by field id.
+            .filter(
+              r =>
+                !formula.includes('fldKwedEOWPFuWSe7') || !store[r.id]['Hide?']
+            )
       // One sort field, ascending, empty first, as the Position list asks.
       const by = url.searchParams.get('sort[0][field]')
       if (by && !isQueue) {
@@ -161,7 +173,7 @@ function answer(url, method, body) {
         }
         merge(state.queue[id].fields, r.fields)
       } else {
-        store[id] = merge(store[id] ?? {}, r.fields)
+        store[id] = merge(store[id] ?? {}, named(r.fields))
       }
       out.push(read(id))
     }
@@ -181,7 +193,7 @@ function answer(url, method, body) {
   if (method === 'PATCH' || method === 'PUT') {
     if (!read(record)) return notFound()
     if (isQueue) merge(state.queue[record].fields, body?.fields)
-    else merge(store[record], body?.fields)
+    else merge(store[record], named(body?.fields))
     save(state)
     console.log(
       `[queue-demo] PATCH ${isQueue ? 'Queue' : table}/${record}: ${Object.keys(body?.fields ?? {}).join(', ')}`

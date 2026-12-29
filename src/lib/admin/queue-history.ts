@@ -469,6 +469,24 @@ export function rowLines(row: HistoryRow): HistoryLine[] {
   return lines.sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
 }
 
+/** How close together one person's edits to the same fields count as one. */
+const SAME_EDIT_MS = 10 * 60 * 1000
+
+/** One person editing the same fields again within minutes, as in dragging a
+ *  logo about the map until it sits right: one line, the latest. */
+function sameEdit(newer: HistoryLine, older: HistoryLine): boolean {
+  return (
+    newer.did === 'fix' &&
+    older.did === 'fix' &&
+    newer.row === older.row &&
+    newer.by === older.by &&
+    !newer.note &&
+    !older.note &&
+    (newer.fields ?? []).join() === (older.fields ?? []).join() &&
+    Date.parse(newer.at) - Date.parse(older.at) < SAME_EDIT_MS
+  )
+}
+
 /** Every line on a listing, newest first, from all the Queue rows about
  *  it (each row counted once). */
 export function listingLines(rows: HistoryRow[]): HistoryLine[] {
@@ -479,7 +497,8 @@ export function listingLines(rows: HistoryRow[]): HistoryLine[] {
     seen.add(row.id)
     lines.push(...rowLines(row))
   }
-  return lines.sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
+  lines.sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
+  return lines.filter((l, i) => i === 0 || !sameEdit(lines[i - 1], l))
 }
 
 /** "Deadline", "Deadline and Location", "Deadline, Location, and URL",
@@ -704,6 +723,7 @@ function decisionText(line: HistoryLine): string {
     case 'later':
       return `Set aside for ${weeksWord(line.weeks)}`
     case 'fix':
+      if ([...fields].sort().join() === 'x,y') return 'Moved on the map'
       return fields.length > 0 ? `Edited ${nameList(fields)}` : 'Edited'
     case 'fable':
       return fableText(fields)

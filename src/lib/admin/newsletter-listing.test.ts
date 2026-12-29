@@ -1,5 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+vi.hoisted(() => {
+  // The Vercel build has Upstash set, and newsletter-never.ts would then
+  // write its notes to the real one; without it they stay in this process.
+  for (const key of [
+    'KV_REST_API_URL',
+    'KV_REST_API_TOKEN',
+    'UPSTASH_REDIS_REST_URL',
+    'UPSTASH_REDIS_REST_TOKEN',
+  ])
+    delete process.env[key]
+})
+
 /** A stand-in for the base: records by id, each in one table, with only its
  *  filled fields (as Airtable answers with returnFieldsByFieldId). */
 interface FakeRecord {
@@ -34,7 +46,7 @@ vi.mock('@/lib/admin/airtable', async importOriginal => ({
     if (rest === 'comments') record.comments.push(body.text ?? '')
     else
       for (const [k, v] of Object.entries(body.fields ?? {}))
-        if (v === false || v === '') delete record.fields[k]
+        if (v === false || v === '' || v === null) delete record.fields[k]
         else record.fields[k] = v
     return Response.json({ id })
   },
@@ -157,6 +169,118 @@ describe('retickNewsletter (a removed card put back into a draft)', () => {
     expect(
       base.get('recTrainingClear1')!.fields.fldirVkgSCVk726Di
     ).toBeUndefined()
+  })
+})
+
+describe('the Newsletter hold (24 Dec 2026)', () => {
+  const HOLD = { events: 'fldXBpUPTKDrPWBkc', training: 'fld2GM0Ka6CtwipVb' }
+  const event = () => base.get('recEventTicked001')!
+  const training = () => base.get('recTrainingClear1')!
+
+  it('is left alone by a plain removal, which says what still holds it', async () => {
+    event().fields[HOLD.events] = 'Until details are out'
+    expect(await untickNewsletter('recEventTicked001')).toEqual({
+      status: 'unticked',
+      hold: 'Until details are out',
+    })
+    expect(event().fields).toEqual({
+      fldHDwWtiBFYN9fgf: 'Spillover Prediction Challenge',
+      [HOLD.events]: 'Until details are out',
+    })
+  })
+  it('becomes Site only with Never, in one write with the tick', async () => {
+    expect(
+      await untickNewsletter('recEventTicked001', { never: true })
+    ).toEqual({ status: 'unticked', hold: 'Site only' })
+    expect(event().fields).toEqual({
+      fldHDwWtiBFYN9fgf: 'Spillover Prediction Challenge',
+      [HOLD.events]: 'Site only',
+    })
+    expect(event().comments).toEqual([
+      'Newsletter unticked and Newsletter hold set to Site only: its card was removed from a newsletter draft',
+    ])
+    expect(writes).toHaveLength(2)
+  })
+  it('is set on a listing that wasn’t ticked, and written once only', async () => {
+    const never = () => untickNewsletter('recTrainingClear1', { never: true })
+    expect(await never()).toEqual({ status: 'unticked', hold: 'Site only' })
+    expect(training().fields[HOLD.training]).toBe('Site only')
+    writes.length = 0
+    expect(await never()).toEqual({ status: 'unticked', hold: 'Site only' })
+    expect(writes).toEqual([])
+  })
+  it('is never set on a record that has none, and a refused write is reported', async () => {
+    for (const id of ['recFundingRecord1', 'recMapOrganizat01', 'u1a2b3c4d5e'])
+      expect((await untickNewsletter(id, { never: true })).status).toBe('none')
+    expect(writes).toEqual([])
+    refuseWrites = 422
+    expect(
+      (await untickNewsletter('recEventTicked001', { never: true })).status
+    ).toBe('failed')
+    expect(event().fields[HOLD.events]).toBeUndefined()
+  })
+  it('is as it was once the card is put back, whatever it was', async () => {
+    const was = [undefined, 'Until details are out', 'Not before May']
+    for (const hold of was) {
+      if (hold) event().fields[HOLD.events] = hold
+      const before = { ...event().fields }
+      await untickNewsletter('recEventTicked001', { never: true })
+      expect(event().fields[HOLD.events]).toBe('Site only')
+      expect(await retickNewsletter('recEventTicked001')).toEqual({
+        status: 'ticked',
+        undone: 'Site only',
+        ...(hold ? { hold } : {}),
+      })
+      expect(event().fields).toEqual(before)
+    }
+    expect(event().comments.filter((_, i) => i % 2)).toEqual([
+      'Newsletter ticked again and Newsletter hold emptied (it was Site only): its card was put back into a newsletter draft',
+      ...was
+        .slice(1)
+        .map(
+          h =>
+            `Newsletter ticked again and Newsletter hold back to ${h} (it was Site only): its card was put back into a newsletter draft`
+        ),
+    ])
+  })
+  it('stays on Put back when that removal didn’t set it, a Never too', async () => {
+    for (const hold of ['Site only', 'Until details are out'])
+      for (const never of [false, true]) {
+        if (never && hold !== 'Site only') continue
+        event().fields[HOLD.events] = hold
+        const before = { ...event().fields }
+        await untickNewsletter('recEventTicked001', { never })
+        expect(await retickNewsletter('recEventTicked001')).toEqual({
+          status: 'ticked',
+          hold,
+        })
+        expect(event().fields).toEqual(before)
+      }
+  })
+  it('goes by the latest removal: an older Never isn’t undone by it', async () => {
+    await untickNewsletter('recEventTicked001', { never: true })
+    // In a later issue all the same, and only left out of that one.
+    event().fields.fldRdDbcWhCsoLrQj = true
+    await untickNewsletter('recEventTicked001')
+    await retickNewsletter('recEventTicked001')
+    expect(event().fields[HOLD.events]).toBe('Site only')
+  })
+  it('is somebody else’s once they changed it after the removal', async () => {
+    await untickNewsletter('recEventTicked001', { never: true })
+    event().fields[HOLD.events] = 'Until details are out'
+    expect(await retickNewsletter('recEventTicked001')).toEqual({
+      status: 'ticked',
+      hold: 'Until details are out',
+    })
+    expect(event().fields[HOLD.events]).toBe('Until details are out')
+  })
+  it('is undone once: a later Site only stays', async () => {
+    await untickNewsletter('recEventTicked001', { never: true })
+    await retickNewsletter('recEventTicked001')
+    event().fields[HOLD.events] = 'Site only'
+    delete event().fields.fldRdDbcWhCsoLrQj
+    await retickNewsletter('recEventTicked001')
+    expect(event().fields[HOLD.events]).toBe('Site only')
   })
 })
 

@@ -8,6 +8,7 @@ import { suggestFormUrl } from '@/lib/assistant/constants'
 import { trackEvent, trackedPath, isTrackingOptedOut } from '@/lib/analytics'
 import { openFeedbackForm } from '@/lib/feedback-form'
 import type { CitationRef } from '@/lib/assistant/types'
+import { loadUnseenReply, storeUnseenReply } from '@/lib/assistant/unseen-reply'
 import ChatBody, {
   type ChatBodyHandle,
   type TurnLifecycleEvent,
@@ -365,13 +366,6 @@ export default function Assistant() {
   // Delivery field for the admin log.
   const isOpenRef = useRef(isOpen)
   const liveTurnRef = useRef<LiveTurn | null>(null)
-  // A reply that arrived while the panel was closed or the tab hidden, not
-  // yet brought into view.
-  const unseenRef = useRef<{
-    turnIndex: number
-    sentAt: number
-    sessionId: string
-  } | null>(null)
 
   const reportDelivery = useCallback(
     (
@@ -398,11 +392,13 @@ export default function Assistant() {
   )
 
   // If an out-of-view reply is now in view (panel open AND tab visible),
-  // report it seen. Called whenever either of those flips back on.
+  // report it seen. Called whenever either of those flips back on. The reply
+  // may have arrived on an earlier page (see unseen-reply.ts).
   const reportSeenIfVisible = useCallback(() => {
-    const unseen = unseenRef.current
-    if (!unseen || !isOpenRef.current || !tabIsVisible()) return
-    unseenRef.current = null
+    if (!isOpenRef.current || !tabIsVisible()) return
+    const unseen = loadUnseenReply()
+    if (!unseen) return
+    storeUnseenReply(null)
     void fireLog({
       kind: 'delivery',
       outcome: 'seen',
@@ -423,7 +419,7 @@ export default function Assistant() {
         }
         // Sending a new message means the panel is open and in use — any
         // earlier out-of-view reply has been superseded.
-        unseenRef.current = null
+        storeUnseenReply(null)
         return
       }
       const live = liveTurnRef.current
@@ -431,11 +427,11 @@ export default function Assistant() {
       liveTurnRef.current = null
       reportDelivery(e.phase, live, e.ms, e.error)
       if (e.phase === 'received' && (!isOpenRef.current || !tabIsVisible())) {
-        unseenRef.current = {
+        storeUnseenReply({
           turnIndex: live.turnIndex,
           sentAt: live.sentAt,
           sessionId: live.sessionId,
-        }
+        })
       }
     },
     [reportDelivery]

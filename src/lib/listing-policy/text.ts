@@ -75,20 +75,20 @@ Each page adds its own bar, and seriousness is a separate gate: on topic isn't t
 - Side events of an already-listed conference are generally out.
 - A local hub of a hackathon that runs across many sites isn't listed on its own. The main hackathon's listing covers it.
 - An event needs a date, or at least the month it runs. A season or a year on its own is too early.
-- Save-the-dates are fine. The page can still be missing its program or speakers, as long as the host, the series, or the title already makes the x-risk link clear. If that depends on a program nobody has seen yet, we wait for it. A save-the-date goes in our newsletter once the details are out, or straight away if it has a deadline.
-- Protests: a movement's major or coordinated protests are listed, not a local chapter's own small protest.
-- A community's first meetup can be listed. Its later meetups and socials are covered by the community's own listing.
+- Save-the-dates are fine. The page can still be missing its program or speakers, as long as the host, the series, or the title already makes the x-risk link clear. If that depends on a program nobody has seen yet, we wait for it. A save-the-date goes in our newsletter once the details are out, or straight away if it has a deadline or people can already sign up to be notified about it.
+- Protests are listed, including a local chapter's own. A local one goes on the site but not in our newsletter.
+- A community's first meetup can be listed. After that, its next in-person meetup can go on the site, but not in our newsletter, if it's open to anyone.
 - An event only for a group's existing members isn't listed, whatever its topic. Approval-required sign-up is fine.
 - A regular reading group is listed once, and it doesn't have to be its first session. Later sessions are covered by that listing, even when a week's reading is about x-risk. A community's reading group gets this one listing on top of its first meetup.
-- We also look at the care in an event's own materials – wrong or inconsistent details count against it, and an informal event from a group we don't already list has more to prove.
+- We also look at the care in an event's own materials – wrong or inconsistent details count against it. An informal event from a group we don't already list has more to prove. This doesn't apply to a local group's meetup that's open to anyone, or to a local chapter's own protest.
 - Beyond the rules above, small size alone doesn't hold back an on-topic event. It only counts alongside another problem, such as careless materials.
 
 **/training** – fellowships, courses, bootcamps, immersive workshops.
 - If it's really a job (a manager, an open-ended role, or a single position on a careers page), it belongs on /jobs, not here.
 - A salary alone doesn't make it a job. A research residency people apply to in intake rounds, where residents pursue their own research for a fixed term, is listed here even when paid.
 - A volunteer drive for a campaign isn't listed here, even when it starts with a short training. A program that teaches advocacy or organizing skills is judged normally.
-- Expression-of-interest programs are too early.
-- So is a program with no dates yet. A confirmed cohort whose applications open later can be listed, but only once we know when it starts or when applications close. If the program already has a Recurring listing, that listing covers the next round until it has exact dates, a deadline, or open applications.
+- A program that's only gathering expressions of interest, with no round confirmed yet, is too early.
+- So is a program with no dates yet. A confirmed cohort whose applications open later can be listed, even if all it has so far is an interest form, but only once we know when it starts or when applications close. If the program already has a Recurring listing, that listing covers the next round until it has exact dates, a deadline, or open applications.
 - A call for mentors isn't a listing on its own. If the program's participant round has dates, we list that round instead, even before its applications open. The round has to be announced to participants – dates that appear only in the mentor call are too early.
 - Individual projects or streams within a larger program aren't listed, only the round itself.
 - Rationalist or effective altruism programs that aren't labeled AI safety can be listed if the link to the field is real.
@@ -165,5 +165,5 @@ An existing listing isn't a guarantee, and we review and remove listings often.
 - **Tell us if we misread you.** If we missed x-risk work on your site or picked the wrong page, show us where. Reply to our email or use the "Send us a message" button.
 - **Suggest a correction.** If you think another listing shouldn't be there, use "Suggest correction" on that page and say why.
 
-Last updated: 24 December 2026
+Last updated: 28 December 2026
 `

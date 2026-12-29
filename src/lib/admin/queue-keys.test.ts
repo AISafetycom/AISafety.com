@@ -126,6 +126,14 @@ describe('rulePopKey', () => {
     expect(rulePopKey('0', reasons)).toEqual({ do: 'none' })
   })
 
+  it('Enter confirms the reject only while the reasons show', () => {
+    expect(rulePopKey('Enter', reasons)).toEqual({ do: 'confirm' })
+    expect(rulePopKey('Enter', idle)).toEqual({ do: 'none' })
+    expect(rulePopKey('Enter', { rejecting: true, busy: true })).toEqual({
+      do: 'none',
+    })
+  })
+
   it('A does not apply while the reasons show or a decision is on its way', () => {
     expect(rulePopKey('a', reasons)).toEqual({ do: 'none' })
     expect(rulePopKey('a', { rejecting: false, busy: true })).toEqual({

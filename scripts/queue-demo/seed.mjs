@@ -9,6 +9,7 @@ export const QUEUE = 'tblonlKwIFJ7Aa8QN'
 export const EVENTS = 'tblXbN9swwldwq8f7'
 export const COMMUNITIES = 'tbluI5Dll697WiSm8'
 export const FUNDING = 'tblzMTLDZWZKqTxrq'
+export const MAP = 'tblvzbGL9q9dOO9Nc'
 
 // The Queue's field ids (src/lib/admin/queue.ts, F).
 export const F = {
@@ -39,11 +40,17 @@ const long = (name, id) => ({ id, name, type: 'multilineText' })
 const date = (name, id) => ({ id, name, type: 'date' })
 const box = (name, id) => ({ id, name, type: 'checkbox' })
 const link = (name, id) => ({ id, name, type: 'url' })
-const num = (name, id) => ({
+const num = (name, id, precision = 0) => ({
   id,
   name,
   type: 'number',
-  options: { precision: 0 },
+  options: { precision },
+})
+const choice = (name, id, names) => ({
+  id,
+  name,
+  type: 'singleSelect',
+  options: { choices: names.map(n => ({ id: `sel${n}`, name: n })) },
 })
 
 /** The base's tables as the meta API lists them: only the columns the
@@ -91,11 +98,30 @@ export const SCHEMA = [
       box('Hide?', 'fldDemoFuHide0001'),
     ],
   },
+  // The Field map, with its real field ids: the map strip reads and writes
+  // by id (src/lib/admin/map-editor-core.ts, FIELD).
+  {
+    id: MAP,
+    name: 'Map',
+    primaryFieldId: 'fldqYJa5li27kVOUW',
+    fields: [
+      text('Long name', 'fldqYJa5li27kVOUW'),
+      text('Short name', 'fldIL5rLAwlbvdhtg'),
+      link('Link', 'fldDemoMaLink0001'),
+      long('Description', 'fldUZfd5kQQP0DoOS'),
+      { ...text('Category', 'fldhofDtTtJqWXLuf'), type: 'multipleSelects' },
+      choice('Status', 'fld2OFKbXPhO2NQRx', ['Active', 'Inactive']),
+      num('x', 'fld2FlBMPjxhjGuFO', 1),
+      num('y', 'fldkAQPZaibRGawVw', 1),
+      choice('Scale', 'fldw2bKsCY0VdTCN6', ['Small', 'Medium', 'Large']),
+      box('Publish?', 'fldCCQ2OYlQluuarR'),
+      box('Hide?', 'fldKwedEOWPFuWSe7'),
+    ],
+  },
   // The other tables a search of the listings reads: empty here.
   ...[
     'tbli1YSCpIuNY2DvL',
     'tblEEIbj6dW5oS4cX',
-    'tblvzbGL9q9dOO9Nc',
     'tblRNYJ0m1cmJXKKk',
     'tblCTOMzyH3vILL5I',
     'tblf3KKYnmgcjVGhD',
@@ -658,6 +684,28 @@ export function seed(now = Date.now()) {
         'Publish?': true,
       },
     },
+    // On the Field map, one of them hidden before it had a place: for the
+    // map strip under a listing the search finds.
+    [MAP]: Object.fromEntries(
+      [
+        ['Demo: Foundations Lab', 'Conceptual research', 42.6, 7.8],
+        ['Demo: Agent Theory Group', 'Conceptual research', 40.5, 6.4],
+        ['Demo: Policy Workshop', 'Governance', 12.4, 14.2],
+        ['Demo: Retired Theory Circle', 'Conceptual research', null, null],
+      ].map(([name, category, x, y], i) => [
+        `recDEMOMAPORG000${i + 1}`,
+        {
+          'Long name': name,
+          'Short name': name.replace('Demo: ', ''),
+          Link: `https://example.org/map-${i + 1}`,
+          Description: 'A made-up organization for the local demo.',
+          Category: [category],
+          Status: 'Active',
+          Scale: 'Medium',
+          ...(x === null ? { 'Hide?': true } : { x, y, 'Publish?': true }),
+        },
+      ])
+    ),
   }
   return { queue, records }
 }
@@ -668,7 +716,7 @@ export const DEMO_USERS = [
   {
     email: 'bryce.demo@example.org',
     name: 'Bryce Demo',
-    access: { queue: 'edit', manageUsers: 'edit' },
+    access: { queue: 'edit', manageUsers: 'edit', mapEditor: 'edit' },
   },
   {
     email: 'rob.demo@example.org',
