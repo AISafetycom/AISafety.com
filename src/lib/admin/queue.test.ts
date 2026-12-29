@@ -112,6 +112,7 @@ function item(over: Partial<QueueItem>): QueueItem {
     rejectChips: [],
     replyDraft: null,
     replyStatus: null,
+    replyBox: 'bryce',
     saidBy: null,
     replyTo: null,
     replyAlso: [],
@@ -1459,7 +1460,18 @@ describe('rejectReplyOf', () => {
         { since: decided, text: 'Thanks – not this one.', draft: 'r-1' },
         decided
       )
-    ).toEqual({ text: 'Thanks – not this one.', state: 'saved', error: null })
+    ).toEqual({
+      text: 'Thanks – not this one.',
+      state: 'saved',
+      error: null,
+      box: 'bryce',
+    })
+  })
+  it('says when the draft is in Rob’s Gmail', () => {
+    expect(
+      rejectReplyOf({ since: decided, draft: 'r-1', mailbox: 'rob' }, decided)
+        ?.box
+    ).toBe('rob')
   })
   it('reads a Discord decline kept to copy', () => {
     expect(
@@ -1471,6 +1483,7 @@ describe('rejectReplyOf', () => {
       text: 'From Fable:\n>>> Thanks',
       state: 'ready',
       error: null,
+      box: 'bryce',
     })
   })
   it('reports one being written, or one that failed', () => {
@@ -1479,7 +1492,12 @@ describe('rejectReplyOf', () => {
     ).toBe('writing')
     expect(
       rejectReplyOf({ since: decided, failed: 'Gmail said no' }, decided)
-    ).toEqual({ text: null, state: 'failed', error: 'Gmail said no' })
+    ).toEqual({
+      text: null,
+      state: 'failed',
+      error: 'Gmail said no',
+      box: 'bryce',
+    })
   })
   it('ignores a reply from an earlier rejection (Undo, then Reject again)', () => {
     expect(

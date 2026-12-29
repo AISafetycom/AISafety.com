@@ -25,6 +25,7 @@ function asked(over: Partial<Asked> = {}): Asked {
     sentAt: null,
     sentLink: null,
     answer: null,
+    box: 'bryce',
     elsewhere: false,
     ...over,
   }
@@ -333,6 +334,7 @@ describe('elsewhereOf', () => {
       sentAt: LUMA,
       sentLink: null,
       answer: null,
+      box: 'bryce',
       elsewhere: true,
     })
   })

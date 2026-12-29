@@ -14,6 +14,7 @@
 
 import { useState } from 'react'
 import Icon from '@/components/Icon'
+import { NO_KEY_PRESS } from './keys'
 import styles from './queue.module.css'
 
 export interface SameChangeRow {
@@ -80,6 +81,7 @@ export default function SameChange({
         </h3>
         <button
           className={styles.button}
+          {...NO_KEY_PRESS}
           disabled={disabled}
           title={title}
           onClick={onAll}

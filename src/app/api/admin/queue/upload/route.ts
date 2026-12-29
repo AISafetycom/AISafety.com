@@ -6,6 +6,7 @@
   POST /api/admin/queue/upload
        body { id, field, filename, contentType, data }   data = base64
        body { id, field, clear: true }                    empty the field
+       body { …, undo: true }                             it is an Undo
        body { id, field, prepared: filename }             Fable's proposed logo
        → { urls, attachments, previous }
        A listing the search found takes { listing: <its record id> } in
@@ -34,6 +35,7 @@ import {
   forgetRowEdit,
   getQueueItem,
   isFixable,
+  notePicture,
   QueueError,
   uploadImage,
   applyPreparedLogo,
@@ -115,6 +117,18 @@ export async function POST(req: NextRequest) {
             base64: data,
           })
     if (isFixable(item)) await forgetRowEdit(item, field)
+    else if (!('unchanged' in stored && stored.unchanged)) {
+      // The picture is on the listing by now, so a failure here is only said
+      // in the log.
+      await notePicture(
+        item.id,
+        field,
+        body.undo === true ? 'undone' : clear ? 'removed' : 'new',
+        me?.name || me?.email || null
+      ).catch((e: unknown) =>
+        console.error('[admin-queue] upload, its History line', e)
+      )
+    }
     console.log(
       `[admin-queue] image ${field} ${prepared ? "replaced with Fable's prepared logo" : clear ? 'cleared' : 'replaced'} on ${item.targetRecord} (${item.title}) by ${me?.name ?? '?'}`
     )

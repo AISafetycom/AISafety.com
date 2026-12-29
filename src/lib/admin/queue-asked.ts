@@ -44,6 +44,7 @@
 */
 
 import type { Verdict } from './queue'
+import { draftBoxOf, type DraftBox } from './queue-drafts'
 import { ADD_URGENT_DAYS, type ListingDates } from './queue-urgent'
 
 /** How long an item waits for an answer before it comes back anyway. The
@@ -90,6 +91,8 @@ export interface Asked {
   /** The sent question in Gmail. */
   sentLink: string | null
   answer: Answer | null
+  /** Whose Gmail its draft is in (queue-drafts.ts). */
+  box: DraftBox
   /** Asked outside email (`waiting_on`): no Gmail thread to follow, so
    *  their answer comes only when he pastes it into the chat. */
   elsewhere: boolean
@@ -169,6 +172,7 @@ export function askedOf(v: unknown): Asked | null {
           review: reviewPairOf(a.review),
         }
       : null,
+    box: draftBoxOf(v),
     elsewhere: false,
   }
 }
@@ -204,6 +208,7 @@ export function elsewhereOf(v: unknown): Asked | null {
             review: null,
           }
         : null,
+    box: 'bryce',
     elsewhere: true,
   }
 }

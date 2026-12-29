@@ -148,6 +148,8 @@ import {
 } from './queue-rule-instant'
 import { ruleOriginOf, type RuleOrigin } from './queue-rule-story'
 import { rewritePublic } from './queue-rule-public'
+import { spotOf, wantsSpot } from './queue-spot'
+import { draftBoxOf, type DraftBox } from './queue-drafts'
 import { alreadyRepliedOf, type AlreadyReplied } from './queue-already'
 import {
   askedOf,
@@ -193,9 +195,11 @@ import { withPictures } from './queue-note-pictures'
 import {
   historyOf,
   MAX_NOTE as HISTORY_MAX_NOTE,
+  pictureLabel,
   withEntry,
   type HistoryDid,
   type HistoryEntry,
+  type PictureEdit,
   type Suggested,
   type Undid,
 } from './queue-history'
@@ -429,6 +433,8 @@ export interface QueueItem {
   rejectChips: string[]
   replyDraft: string | null
   replyStatus: string | null
+  /** Whose Gmail that draft is in once it is saved (queue-drafts.ts). */
+  replyBox: DraftBox
   /** Who wrote a Discord request, laid out like a chat message on the
    *  page: name, handle, when (ISO), how it reached the owner (DM, reply
    *  to you, mentions you), where (a channel and server, DMs excepted) and
@@ -567,6 +573,8 @@ export interface RejectReply {
   /** saved = a Gmail draft · ready = a Discord reply to copy and send by hand */
   state: 'saved' | 'ready' | 'writing' | 'failed'
   error: string | null
+  /** saved: whose Gmail the draft is in. */
+  box: DraftBox
 }
 
 type RawFields = Record<string, unknown>
@@ -864,10 +872,11 @@ export function rejectReplyOf(
 ): RejectReply | null {
   if (!isRecord(v) || !rejectIsCurrent(v, decidedAt)) return null
   const text = str(v.text)
-  if (str(v.draft)) return { text, state: 'saved', error: null }
-  if (str(v.ready) && text) return { text, state: 'ready', error: null }
-  if (str(v.failed)) return { text, state: 'failed', error: str(v.failed) }
-  if (str(v.writing)) return { text, state: 'writing', error: null }
+  const box = draftBoxOf(v)
+  if (str(v.draft)) return { text, state: 'saved', error: null, box }
+  if (str(v.ready) && text) return { text, state: 'ready', error: null, box }
+  if (str(v.failed)) return { text, state: 'failed', error: str(v.failed), box }
+  if (str(v.writing)) return { text, state: 'writing', error: null, box }
   return null
 }
 
@@ -976,6 +985,7 @@ function rowToItem(
   let alreadyReplied: AlreadyReplied | null = null
   let asked: Asked | null = null
   let rejectReply: RejectReply | null = null
+  let replyBox: DraftBox = 'bryce'
   let saidBy: SaidBy | null = null
   let rejectReplied = false
   let reopening: Reopening | null = null
@@ -1033,6 +1043,14 @@ function rowToItem(
       replyTo = to ? (who ? `${who} <${to}>` : to) : null
       replyAlso = replyAlsoOf(proposal.also_reply)
       rejectReply = rejectReplyOf(proposal.reply.reject, str(f[F.decidedAt]))
+      // Written only when it went to Rob's mailbox, and only this decision's:
+      // one from before an Undo says nothing about the draft made since.
+      // An item someone was asked about keeps its reply as `outcome`.
+      for (const draft of [proposal.reply.saved, proposal.reply.outcome]) {
+        if (rejectIsCurrent(draft, str(f[F.decidedAt]))) {
+          replyBox = draftBoxOf(draft)
+        }
+      }
       alreadyReplied = alreadyRepliedOf(proposal.reply.already)
       asked = latestAsked(askedOf(proposal.reply.asked), asked)
       if (proposal.reply.platform === 'discord' && who) {
@@ -1118,7 +1136,7 @@ function rowToItem(
   if (chosenReject && str(f[F.status]) === 'Rejected') {
     rejectReply =
       rejectReply === null
-        ? { text: chosenReject, state: 'writing', error: null }
+        ? { text: chosenReject, state: 'writing', error: null, box: 'bryce' }
         : { ...rejectReply, text: rejectReply.text ?? chosenReject }
   }
   const sameAs = sameChangeText({
@@ -1225,6 +1243,7 @@ function rowToItem(
     rejectChips: lines(f[F.rejectChips]),
     replyDraft: str(f[F.replyDraft]),
     replyStatus: str(f[F.replyStatus]),
+    replyBox,
     replyTo,
     replyAlso,
     noReply,
@@ -4278,6 +4297,27 @@ async function afterFix(
   return withAfter(d, fixes)
 }
 
+/** Who changed a picture on an open item, on its History: the file goes
+ *  straight onto the unpublished listing, which says nothing of who put it
+ *  there. The row is read again, the upload having taken its time. */
+export async function notePicture(
+  id: string,
+  field: string,
+  how: PictureEdit,
+  by: string | null
+): Promise<void> {
+  const item = await getQueueItem(id)
+  if (!item || (item.status !== 'Pending' && item.status !== 'Failed')) return
+  await patchQueueRow(id, {
+    [F.history]: historyWith(item, {
+      at: now(),
+      by,
+      did: 'fix',
+      fields: [pictureLabel(field, how)],
+    }),
+  })
+}
+
 /** A picture dropped on a published addition: from then on the Done view
  *  shows the listing's own, not the one the decision wrote over it (an
  *  attachment link expires within hours, so the new one is not kept). */
@@ -4656,7 +4696,16 @@ export interface SuggestInput {
   keep: string[]
   publicWording: { choice: PublicChoice; seen: string | null } | null
   reason: string
+  /** Reject: their note for whoever decides, beside the reason. */
+  note?: string | null
+  /** Publish of a /map addition: the page filled in its suggested spot. */
+  spotFilled?: boolean
   rejectReply: string | null
+}
+
+/** A suggestion's reason and, on a Reject, the note beside it, as one. */
+function whyOf(s: Suggestion): string | null {
+  return [s.reason, s.note].filter(Boolean).join(' · ') || null
 }
 
 /** A suggested decision: nothing changes on the listing and the row stays
@@ -4740,6 +4789,30 @@ export async function suggestItem(
   const text = (v: string | null) =>
     (v ?? '').trim().slice(0, FOR_BRYCE_MAX_TEXT) || null
   const stood = fb?.by === by ? standingBack(fb) : null
+  // Every other call carries the note as its reason.
+  const note = input.did === 'reject' ? text(input.note ?? null) : null
+  // Whether its spot on the map is the site's own suggestion. One filled in
+  // by an earlier suggestion of theirs is on the row since (a send-back
+  // keeps the edits), and is still that.
+  const mapSpot =
+    input.did === 'accept' && wantsSpot(item) ? spotOf({}, sent) : null
+  const filled =
+    mapSpot !== null &&
+    (input.spotFilled === true ||
+      (item.history ?? []).some(
+        e => e.spot && e.spot.x === mapSpot.x && e.spot.y === mapSpot.y
+      ))
+  // Not known from a page loaded before it said so, nor for a spot already
+  // on the row when they suggested Publish once before with nothing noted.
+  const onRow = spotOf({}, item.edits ?? {})
+  const unsure =
+    input.spotFilled === undefined ||
+    (mapSpot !== null &&
+      onRow?.x === mapSpot.x &&
+      onRow.y === mapSpot.y &&
+      (item.history ?? []).some(
+        e => e.did === 'suggest' && e.suggested?.did === 'accept' && !e.spot
+      ))
   const suggestion: Suggestion = {
     kind: 'suggest',
     by,
@@ -4747,6 +4820,7 @@ export async function suggestItem(
     did: input.did,
     ...(input.did === 'later' ? keptWeeks(input.weeks) : {}),
     reason: text(input.reason),
+    ...(note ? { note } : {}),
     rejectReply: input.did === 'reject' ? text(input.rejectReply) : null,
     keep: input.did === 'accept' ? input.keep.slice(0, 50) : [],
     publicChoice:
@@ -4768,6 +4842,11 @@ export async function suggestItem(
           }
         : null,
     sentEdits,
+    ...(mapSpot && filled
+      ? { spot: 'suggested' as const }
+      : mapSpot && !unsure
+        ? { spot: 'picked' as const }
+        : {}),
     sentReply: sentReply ?? null,
     // The send-back it answers, so whoever decides it sees what they had
     // asked for. A question about the send-back came between, maybe.
@@ -4781,7 +4860,8 @@ export async function suggestItem(
       by,
       did: 'suggest',
       suggested: suggestedIn(suggestion),
-      note: suggestion.reason,
+      note: whyOf(suggestion),
+      spot: filled ? mapSpot : null,
     }),
   })
 }
@@ -4875,7 +4955,7 @@ export async function sendBackItem(
     note: n,
     suggested: s.did,
     ...keptWeeks(s.weeks),
-    reason: s.reason,
+    reason: whyOf(s),
   }
   await patchQueueRow(item.id, {
     [F.forBryce]: JSON.stringify(back),
