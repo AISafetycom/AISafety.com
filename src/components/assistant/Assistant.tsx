@@ -152,6 +152,9 @@ export default function Assistant() {
   const pathname = usePathname()
   const [isOpen, setIsOpen] = useState(false)
   const [isExpanded, setIsExpanded] = useState(false)
+  // The expand button was used since it opened: only then does the panel glide
+  // between its two sizes.
+  const [isResizing, setIsResizing] = useState(false)
   const [hasMessages, setHasMessages] = useState(false)
   const chatRef = useRef<ChatBodyHandle>(null)
 
@@ -179,6 +182,13 @@ export default function Assistant() {
   const handleOpen = useCallback(
     (trigger: 'pill' | 'chip' | 'keyboard' | 'page') => {
       setIsOpen(true)
+      setIsResizing(false)
+      // From a box on the page it opens expanded, so the answer appears where
+      // the question was typed instead of in the corner. Not on a phone, where
+      // there is only one size.
+      setIsExpanded(
+        trigger === 'page' && window.matchMedia('(min-width: 992px)').matches
+      )
       void fireLog({ kind: 'open', trigger, currentPage })
       // First-party funnel: unique users who open the chatbot. The page and
       // trigger feed the admin dashboard's "where/how it's opened" panels.
@@ -236,34 +246,27 @@ export default function Assistant() {
     [currentPage]
   )
 
+  // It keeps its size, so it fades out where it is; handleOpen sets the next.
+  const handleClose = useCallback(() => {
+    setIsOpen(false)
+    setIsResizing(false)
+  }, [])
+
   const handleTogglePill = useCallback(() => {
-    if (isOpen) {
-      setIsOpen(false)
-      setIsExpanded(false)
-    } else {
-      handleOpen('pill')
-    }
-  }, [isOpen, handleOpen])
+    if (isOpen) handleClose()
+    else handleOpen('pill')
+  }, [isOpen, handleOpen, handleClose])
 
   // A question asked in a box on the page (ask-chatbot.ts): open, and send it.
-  // On desktop it opens expanded, so the answer appears where the question was
-  // typed instead of in the corner. A chat that's already open keeps its size.
+  // A chat that's already open keeps its size.
   useEffect(() => {
     const onAsk = (e: Event) => {
-      if (!isOpen) {
-        handleOpen('page')
-        setIsExpanded(window.matchMedia('(min-width: 992px)').matches)
-      }
+      if (!isOpen) handleOpen('page')
       chatRef.current?.ask((e as CustomEvent<ChatbotQuestion>).detail)
     }
     window.addEventListener(ASK_CHATBOT_EVENT, onAsk)
     return () => window.removeEventListener(ASK_CHATBOT_EVENT, onAsk)
   }, [isOpen, handleOpen])
-
-  const handleClose = useCallback(() => {
-    setIsOpen(false)
-    setIsExpanded(false)
-  }, [])
 
   const handleSuggest = useCallback(
     (
@@ -566,9 +569,9 @@ export default function Assistant() {
       />
 
       <aside
-        className={`${styles.panel} border-plus-fill ${isOpen ? styles.panelOpen : ''} ${isExpanded ? styles.panelExpanded : ''}`}
+        className={`${styles.panel} border-plus-fill ${isOpen ? styles.panelOpen : ''} ${isExpanded ? styles.panelExpanded : ''} ${isResizing ? styles.panelResizing : ''}`}
         role="dialog"
-        aria-modal={isExpanded}
+        aria-modal={isOpen && isExpanded}
         aria-label="AISafety.com directory assistant"
         aria-hidden={!isOpen}
       >
@@ -602,7 +605,10 @@ export default function Assistant() {
               }
               iconPosition="only"
               className={styles.expandButton}
-              onClick={() => setIsExpanded(v => !v)}
+              onClick={() => {
+                setIsResizing(true)
+                setIsExpanded(v => !v)
+              }}
               aria-label={isExpanded ? 'Shrink chatbot' : 'Expand chatbot'}
             />
             <Button

@@ -73,38 +73,33 @@
   opacity: 0;
   pointer-events: none;
   transition:
-    top 0.22s cubic-bezier(0.32, 0.72, 0.3, 1),
-    right 0.22s cubic-bezier(0.32, 0.72, 0.3, 1),
-    bottom 0.22s cubic-bezier(0.32, 0.72, 0.3, 1),
-    left 0.22s cubic-bezier(0.32, 0.72, 0.3, 1),
-    width 0.22s cubic-bezier(0.32, 0.72, 0.3, 1),
-    height 0.22s cubic-bezier(0.32, 0.72, 0.3, 1),
     transform 0.22s cubic-bezier(0.32, 0.72, 0.3, 1),
     opacity 0.18s ease-out;
   overflow: hidden;
 }
 
+/* Expanded — desktop only: centered, larger, taller. Placed from the same
+   edges as the corner state, so the browser can glide between the two. */
+
+.panelExpanded {
+  right: calc(50% - min(380px, 50vw - 24px));
+  bottom: 5vh;
+  width: min(760px, 100vw - 48px);
+  height: calc(95vh - 104px);
+  transform-origin: center;
+}
+
 .panelOpen {
-  transform: translateY(0) scale(1);
+  transform: none;
   opacity: 1;
   pointer-events: auto;
 }
 
-/* Expanded — desktop only: centered, larger, taller */
+/* Only while the expand button moves it between the two. Otherwise it opens
+   and closes in place, whichever size it is. */
 
-.panelExpanded {
-  top: 104px;
-  bottom: 5vh;
-  left: 50%;
-  right: auto;
-  width: min(760px, calc(100vw - 48px));
-  height: auto;
-  transform: translate(-50%, 8px) scale(0.98);
-  transform-origin: center;
-}
-
-.panelExpanded.panelOpen {
-  transform: translate(-50%, 0) scale(1);
+.panelResizing {
+  transition: all 0.22s cubic-bezier(0.32, 0.72, 0.3, 1);
 }
 
 /* Header — slim, with label on left and controls right */
@@ -957,11 +952,6 @@
     left: 12px;
     width: auto;
     height: auto;
-    transform: translateY(12px) scale(0.98);
-  }
-
-  .panelExpanded.panelOpen {
-    transform: translateY(0) scale(1);
   }
 
   /* Two classes, so this beats the <Button>'s own display rule. */
