@@ -17,6 +17,8 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
+  /* As tall as its buttons, also when the logo is alone (logoOnly). */
+  min-height: 40px;
 }
 
 .nav-menu {
@@ -183,6 +185,10 @@
 @media (max-width: 991px) {
   .nav {
     padding: 24px 6.4vw;
+  }
+
+  .nav-container {
+    min-height: 42px;
   }
 
   .nav-menu {

@@ -16,6 +16,7 @@ import ContributeButtons from '@/components/ContributeButtons'
 import { MediaChannel } from '@/lib/data/media-channels'
 import { filterItems, optionCounts } from '@/lib/filter-counts'
 import { gridListings, placementsById } from '@/lib/placements'
+import { suggestHref } from '@/lib/suggest-listing'
 
 interface MediaChannelsClientProps {
   channels: MediaChannel[]
@@ -143,7 +144,7 @@ export default function MediaChannelsClient({
         <div className="hide-mobile width-3-col">
           <ContributeButtons
             trackingPage="Media channels"
-            suggestEntryUrl="https://airtable.com/appF8XfZUGXtfi40E/pagSZ7vJj9MHyYmtS/form"
+            suggestEntryUrl={suggestHref('Media channels')}
             suggestCorrectionUrl="https://airtable.com/appF8XfZUGXtfi40E/pagndDvdya1DSqoxN/form"
             noun="media source"
             airtableUrl="https://airtable.com/appF8XfZUGXtfi40E/shrK0YGL591cGcAE1"

@@ -59,13 +59,40 @@ const MAX_VISIBLE = 6
 // Must match the transition on .nav-dropdown-closing in the CSS.
 const DROPDOWN_EXIT_MS = 100
 
-export default function Navigation({
-  counts,
-  preview = false,
-}: {
+interface MenuProps {
   counts: Partial<Record<string, number>>
   preview?: boolean
-}) {
+}
+
+/** The menu at the top of every page. `logoOnly` leaves just its logo, in the
+ *  same spot, for a page that stands alone, such as a form (Melissa, 29
+ *  December 2026). */
+export default function Navigation(props: MenuProps | { logoOnly: true }) {
+  if (!('logoOnly' in props)) return <Menu {...props} />
+  return (
+    <header className={styles.nav}>
+      <div className={styles['nav-container']}>
+        <HomeLogo />
+      </div>
+    </header>
+  )
+}
+
+function HomeLogo({ className }: { className?: string }) {
+  return (
+    <Link href="/" className={className}>
+      <Image
+        src="/images/logo.svg"
+        alt="AI Safety logo"
+        width={139}
+        height={24}
+        className="block"
+      />
+    </Link>
+  )
+}
+
+function Menu({ counts, preview = false }: MenuProps) {
   const [isMenuOpen, setIsMenuOpen] = useState(false)
   const [isDropdownOpen, setIsDropdownOpen] = useState(false)
   const [visibleCount, setVisibleCount] = useState(MAX_VISIBLE)
@@ -342,15 +369,7 @@ export default function Navigation({
         className={`${styles.nav} ${styles['nav-fixed']}`}
       >
         <div className={styles['nav-container']}>
-          <Link href="/" className="padding-right-24px">
-            <Image
-              src="/images/logo.svg"
-              alt="AI Safety logo"
-              width={139}
-              height={24}
-              className="block"
-            />
-          </Link>
+          <HomeLogo className="padding-right-24px" />
 
           <nav ref={navRef} className={styles['nav-menu']}>
             {visibleItems.map((item, i) => (
@@ -462,15 +481,7 @@ export default function Navigation({
         className={`${styles['mobile-menu']} ${isMenuOpen ? styles['mobile-menu-visible'] : ''}`}
       >
         <div className={styles['mobile-menu-header']}>
-          <Link href="/">
-            <Image
-              src="/images/logo.svg"
-              alt="AI Safety logo"
-              width={139}
-              height={24}
-              className="block"
-            />
-          </Link>
+          <HomeLogo />
           <button
             className={styles['menu-button']}
             onClick={() => setIsMenuOpen(false)}

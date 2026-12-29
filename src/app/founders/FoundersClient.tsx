@@ -16,6 +16,7 @@ import ContributeButtons from '@/components/ContributeButtons'
 import { FounderResource } from '@/lib/data/founders'
 import { filterItems, optionCounts } from '@/lib/filter-counts'
 import { gridListings, placementsById } from '@/lib/placements'
+import { suggestHref } from '@/lib/suggest-listing'
 
 interface FoundersClientProps {
   resources: FounderResource[]
@@ -137,7 +138,7 @@ export default function FoundersClient({ resources }: FoundersClientProps) {
         <div className="hide-mobile width-3-col">
           <ContributeButtons
             trackingPage="Founders"
-            suggestEntryUrl="https://airtable.com/appF8XfZUGXtfi40E/pag1OO5TrQkO96W7R/form"
+            suggestEntryUrl={suggestHref('Founder toolkit')}
             suggestCorrectionUrl="https://airtable.com/appF8XfZUGXtfi40E/pagndDvdya1DSqoxN/form"
             noun="resource"
             airtableUrl="https://airtable.com/appF8XfZUGXtfi40E/shr63cQohkMqyzOZv"
