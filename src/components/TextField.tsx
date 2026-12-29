@@ -119,8 +119,8 @@ type InputField = FieldProps &
     showAllSuggestions?: boolean
     /** Called with a suggestion's value when one is picked. */
     onSuggestion?: (value: string) => void
-    /** Enter picks the first match when none is chosen with the arrow keys,
-     *  for a box where someone types the whole name (a city). */
+    /** The first match starts out highlighted, so Enter picks it, for a box
+     *  where someone types the whole name (a city). */
     enterPicksFirst?: boolean
     /** Shown in the dropdown when something is typed and nothing matches. */
     noSuggestions?: string
@@ -448,6 +448,8 @@ function SuggestingInput({
     matches[0].value.toLowerCase() === typed.trim().toLowerCase()
       ? []
       : matches
+  // The highlighted row, which is the one Enter picks.
+  const current = active < 0 && enterPicksFirst ? 0 : active
   const none = open && !!noSuggestions && !!typed.trim() && matches.length === 0
 
   function pick(s: Suggestion) {
@@ -466,7 +468,7 @@ function SuggestingInput({
           aria-expanded={shown.length > 0}
           aria-controls={listId}
           aria-activedescendant={
-            shown[active] ? `${listId}-${active}` : undefined
+            shown[current] ? `${listId}-${current}` : undefined
           }
           autoComplete="off"
           onChange={e => {
@@ -484,6 +486,7 @@ function SuggestingInput({
           }}
           onKeyDown={e => {
             attributes.onKeyDown?.(e)
+            if (e.defaultPrevented) return
             const arrow = e.key === 'ArrowDown' || e.key === 'ArrowUp'
             if (e.key === 'Escape') setOpen(false)
             if (arrow && !open) {
@@ -496,18 +499,16 @@ function SuggestingInput({
               e.preventDefault()
               const step = e.key === 'ArrowDown' ? 1 : -1
               // From none, up goes to the last one.
-              const from = active < 0 && step < 0 ? 0 : active
+              const from = current < 0 && step < 0 ? 0 : current
               const next = (from + step + shown.length) % shown.length
               setActive(next)
               document
                 .getElementById(`${listId}-${next}`)
                 ?.scrollIntoView({ block: 'nearest' })
-            } else if (e.key === 'Enter') {
-              const chosen = shown[active] ?? (enterPicksFirst && shown[0])
-              if (!chosen) return
+            } else if (e.key === 'Enter' && shown[current]) {
               // Picks the suggestion instead of sending the form.
               e.preventDefault()
-              pick(chosen)
+              pick(shown[current])
             }
           }}
         />
@@ -523,9 +524,9 @@ function SuggestingInput({
               key={`${s.value}\n${s.detail ?? ''}`}
               id={`${listId}-${i}`}
               role="option"
-              aria-selected={i === active}
+              aria-selected={i === current}
               className={`flex items-center ${s.icon ? 'gap-8px' : 'gap-12px'} cursor-pointer ${styles.suggestion}${
-                i === active ? ` ${styles.suggestionActive}` : ''
+                i === current ? ` ${styles.suggestionActive}` : ''
               }`}
               // Keeps the focus in the box, so it doesn't close the list
               // before the click lands.

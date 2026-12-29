@@ -33,6 +33,8 @@ export default function NearYou({
   const latest = useRef('')
   // What was typed when Enter came before the answer for it did.
   const enteredEarly = useRef('')
+  // Whether the arrow keys have moved through the list since the last letter.
+  const arrowed = useRef(false)
 
   async function search(typed: string) {
     latest.current = typed
@@ -44,6 +46,11 @@ export default function NearYou({
       // An answer to earlier letters can come in late.
       if (latest.current !== typed) return
       setSearchError('')
+      // Typed in full ("Wellsford, New Zealand"), it's picked already.
+      const whole = found.find(
+        p => p.value.toLowerCase() === typed.trim().toLowerCase()
+      )
+      if (whole) return choose(whole)
       if (enteredEarly.current === typed && found[0]) return choose(found[0])
       setPlaces(found)
       setAnswered(typed)
@@ -86,20 +93,25 @@ export default function NearYou({
           onChange={e => {
             setQuery(e.target.value)
             enteredEarly.current = ''
+            arrowed.current = false
             void search(e.target.value)
             if (city) onPick(null)
           }}
           onKeyDown={e => {
-            if (e.key === 'Enter' && answered !== query)
+            if (e.key.startsWith('Arrow')) arrowed.current = true
+            // The list is still the one for fewer letters, so Enter waits for
+            // the right one, unless a row was chosen on purpose.
+            if (e.key === 'Enter' && answered !== query && !arrowed.current) {
+              e.preventDefault()
               enteredEarly.current = query
+            }
           }}
           suggestions={places.map(p => ({ value: p.value, icon: PIN }))}
           onSuggestion={value => {
             const place = places.find(p => p.value === value)
             if (place) choose(place)
           }}
-          // Not while the list is still the one for fewer letters.
-          enterPicksFirst={answered === query}
+          enterPicksFirst
           noSuggestions={
             answered === query
               ? 'No match. Try the nearest bigger town.'
