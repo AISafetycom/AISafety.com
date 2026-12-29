@@ -38,6 +38,7 @@ export default function NearYou({
 
   async function search(typed: string) {
     latest.current = typed
+    setSearchError('')
     if (!typed.trim()) return
     try {
       const res = await fetch(`/api/places?q=${encodeURIComponent(typed)}`)
@@ -45,7 +46,6 @@ export default function NearYou({
       const found = (await res.json()) as City[]
       // An answer to earlier letters can come in late.
       if (latest.current !== typed) return
-      setSearchError('')
       // Typed in full ("Wellsford, New Zealand"), it's picked already.
       const whole = found.find(
         p => p.value.toLowerCase() === typed.trim().toLowerCase()
@@ -122,6 +122,7 @@ export default function NearYou({
             label: 'Clear city',
             onClick: () => {
               latest.current = ''
+              setSearchError('')
               setQuery('')
               onPick(null)
             },
