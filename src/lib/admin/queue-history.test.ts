@@ -158,6 +158,25 @@ describe('standing and decidedBy', () => {
     })
     expect(decidedBy(r)).toBe('Rob')
   })
+  it('keeps who set an item aside once a note or a picture follows', () => {
+    const later = { at: AT, by: 'Bryce', did: 'later' as const }
+    const aside = (...after: HistoryEntry[]) =>
+      decidedBy(
+        row({
+          status: 'Pending',
+          decidedAt: null,
+          reviewAgainOn: LATER,
+          history: [later, ...after],
+        })
+      )
+    expect(aside({ at: LATER, by: 'Rob', did: 'fix', fields: ['Logo'] })).toBe(
+      'Bryce'
+    )
+    expect(aside({ at: LATER, by: 'Rob', did: 'note' })).toBe('Bryce')
+    expect(
+      aside({ at: LATER, by: 'Rob', did: 'undo', undid: 'later' })
+    ).toBeNull()
+  })
   it('names nobody for a decision with no entry of its own', () => {
     // Published, undone, then published again outside the page.
     const r = row({

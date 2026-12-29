@@ -283,6 +283,7 @@ import {
   suggestedChanges,
   type SuggestedChange,
 } from '@/lib/admin/queue-changed-by'
+import { inTurn, turnsDone } from '@/lib/admin/queue-in-turn'
 import FieldPicker from './FieldPicker'
 import { ModKey, NO_KEY_PRESS } from './keys'
 import SameChange, { type SameChangeRow } from './SameChange'
@@ -1431,7 +1432,13 @@ function stashImage(key: string, stash: ImageStash): void {
  *  stashed for the next Undo, by item and field, so the slot's Undo and a
  *  logo flag's Undo are the same move. Resolves to the field's new links;
  *  rejects with the reason it failed. */
-async function writePicture(
+function writePicture(
+  ...args: Parameters<typeof sendPicture>
+): Promise<string[]> {
+  return inTurn(args[0], () => sendPicture(...args))
+}
+
+async function sendPicture(
   itemId: string,
   field: string,
   body: Record<string, unknown>,
@@ -5576,6 +5583,7 @@ function QueueInbox({
         : shownFor(itemsRef.current, liveRef.current, item, did)
       let status = 0
       try {
+        await turnsDone(item.id)
         const res = await fetch(API, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -5680,6 +5688,7 @@ function QueueInbox({
     ): Promise<string | null> => {
       if (!canEdit) return 'View only: nothing changed.'
       try {
+        await turnsDone(item.id)
         const res = await fetch(API, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -7036,6 +7045,7 @@ function QueueInbox({
           : null
       let status = 0
       try {
+        await turnsDone(item.id)
         const res = await fetch(API, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -7472,6 +7482,7 @@ function QueueInbox({
         const { item } = p
         let status = 0
         try {
+          await turnsDone(item.id)
           const res = await fetch(API, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -11523,9 +11534,7 @@ function ForBryceCard({
           <SuggestedChanges item={item} changes={changed} />
         ) : (
           fb.edited.length > 0 && (
-            <p className={styles.note}>
-              {who} edited {nameList(fb.edited)}
-            </p>
+            <p className={styles.note}>With edits to {nameList(fb.edited)}</p>
           )
         )}
         {fb.edited.length > 0 && item.replyDraft && (

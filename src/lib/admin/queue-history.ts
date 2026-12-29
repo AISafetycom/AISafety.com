@@ -452,7 +452,10 @@ function isOpenStatus(status: string): boolean {
 export function standing(row: HistoryRow): HistoryEntry | null {
   if (isOpenStatus(row.status)) {
     if (!row.reviewAgainOn) return null
-    const last = row.history[row.history.length - 1]
+    // A note or a picture may have come after it.
+    const last = row.history.findLast(
+      e => e.did !== 'note' && e.did !== 'fix' && e.did !== 'fable'
+    )
     return last?.did === 'later' ? last : null
   }
   const at = row.decidedAt
