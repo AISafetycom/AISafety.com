@@ -124,6 +124,7 @@
   font: inherit;
   font-size: 12px;
   font-weight: 500;
+  white-space: nowrap;
   cursor: pointer;
 }
 
@@ -135,6 +136,25 @@
   margin-left: 6px;
   font-weight: 400;
   opacity: 0.75;
+}
+
+/* How many of a kind are from Rob: the number to look at, so the total
+   after it steps back. */
+.segFrom {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--q-accent-soft);
+  color: var(--q-accent);
+  font-weight: 600;
+  vertical-align: -2px;
+}
+
+.segFrom + .segCount {
+  color: var(--q-muted);
 }
 
 /* Beside a kind: how many of its items can't wait, and, when it is not on
@@ -4339,12 +4359,27 @@ button.chatFileChip:hover {
     min-height: 36px;
     padding: 3px 4px;
     font-size: 13px;
-    white-space: nowrap;
   }
 
   .segCount,
+  .segFrom,
   .segUrgent {
     margin-left: 4px;
+  }
+
+  /* With Rob's numbers in it the switch is too wide for a phone: smaller
+     text, and the pill alone marks his. */
+  .segmented:has(.segFrom) button {
+    font-size: 12px;
+  }
+
+  .segFrom {
+    padding: 0 5px;
+    vertical-align: baseline;
+  }
+
+  .segFrom > :first-child {
+    display: none;
   }
 
   .search {
