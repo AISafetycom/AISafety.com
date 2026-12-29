@@ -1,6 +1,6 @@
 'use client'
 
-import { useRef, useState, type DragEvent } from 'react'
+import { useRef, useState, useSyncExternalStore, type DragEvent } from 'react'
 import AttachmentChip from '@/components/AttachmentChip'
 import Button from '@/components/Button'
 import TextField from '@/components/TextField'
@@ -17,6 +17,14 @@ import {
   extractDocument,
 } from '@/lib/assistant/extract-document'
 
+const PHONE_QUERY = '(max-width: 991px)'
+
+function onPhoneChange(update: () => void) {
+  const query = window.matchMedia(PHONE_QUERY)
+  query.addEventListener('change', update)
+  return () => query.removeEventListener('change', update)
+}
+
 /* "Describe your project": opens the chatbot with what someone types, a
    document they drop or attach (such as a proposal), or both. Like the
    chatbot's own message box, it empties once that is sent. */
@@ -26,6 +34,12 @@ export default function DescribeProject() {
   const [reading, setReading] = useState(false)
   const [fileError, setFileError] = useState('')
   const [dropping, setDropping] = useState(false)
+  // The box is too narrow on a phone for the longer example.
+  const isPhone = useSyncExternalStore(
+    onPhoneChange,
+    () => window.matchMedia(PHONE_QUERY).matches,
+    () => false
+  )
   const opened = useRef(false)
   const box = useRef<HTMLTextAreaElement>(null)
   const picker = useRef<HTMLInputElement>(null)
@@ -117,7 +131,9 @@ export default function DescribeProject() {
         placeholder={
           dropping
             ? 'Drop a PDF, a Word document, or a text file'
-            : 'e.g. interpretability project, $40k'
+            : isPhone
+              ? 'e.g. interpretability project, $40k'
+              : 'e.g. six-month interpretability research project in the UK, $40k'
         }
         maxLength={QUESTION_LIMIT}
         value={project}
