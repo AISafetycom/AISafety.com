@@ -59,7 +59,7 @@ export const SUGGEST_PAGES: Record<SuggestPage, PageForm> = {
   'Training programs': {
     slug: 'training',
     path: '/training',
-    name: 'Training',
+    name: 'Training programs',
     table: 'tbli1YSCpIuNY2DvL',
     fields: {
       name: 'fldNq08J2QqQ8SreD',
@@ -72,7 +72,7 @@ export const SUGGEST_PAGES: Record<SuggestPage, PageForm> = {
   'Recurring training programs': {
     slug: 'recurring-training',
     path: '/training?view=recurring',
-    name: 'Training',
+    name: 'Training programs',
     table: 'tblEEIbj6dW5oS4cX',
     fields: {
       name: 'fld2ujguXgAB0VIuH',

@@ -6,7 +6,6 @@ import { flushSync } from 'react-dom'
 import Button from '@/components/Button'
 import FeedbackFormLink from '@/components/FeedbackFormLink'
 import ImageUpload from '@/components/ImageUpload'
-import LogoHeader from '@/components/LogoHeader'
 import Select from '@/components/Select'
 import TextField from '@/components/TextField'
 import { trackSuggestForm } from '@/lib/analytics'
@@ -26,6 +25,7 @@ import {
   type LogoOutcome,
   type SuggestPage,
 } from '@/lib/suggest-listing'
+import LogoHeader from './LogoHeader'
 import styles from './SuggestForm.module.css'
 
 const CONTACT_FORM =

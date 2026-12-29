@@ -1,6 +1,6 @@
 import Image from 'next/image'
 import Link from 'next/link'
-import styles from './Navigation.module.css'
+import styles from '@/components/Navigation.module.css'
 
 /* The top of a page that stands alone, such as a form: the menu's logo and
    nothing else. It uses the menu's own styles, so the logo is where it is on
