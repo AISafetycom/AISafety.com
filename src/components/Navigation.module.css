@@ -17,7 +17,7 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  /* As tall as its buttons, also when the logo is alone (LogoHeader). */
+  /* As tall as its buttons, also when the logo is alone (logoOnly). */
   min-height: 40px;
 }
 

@@ -25,7 +25,6 @@ import {
   type LogoOutcome,
   type SuggestPage,
 } from '@/lib/suggest-listing'
-import LogoHeader from './LogoHeader'
 import styles from './SuggestForm.module.css'
 
 const CONTACT_FORM =
@@ -386,16 +385,13 @@ export default function SuggestForm({
   )
 }
 
-/** The page itself: the logo, which leads home, and one column. */
+/** The page itself: one column, under the logo (LayoutShell). */
 function Column({ children }: { children: ReactNode }) {
   return (
-    <>
-      <LogoHeader />
-      <main className="container-default padding-top-56px padding-bottom-104px">
-        <div className="flex justify-center">
-          <div className="width-6-col">{children}</div>
-        </div>
-      </main>
-    </>
+    <main className="container-default padding-top-56px padding-bottom-104px">
+      <div className="flex justify-center">
+        <div className="width-6-col">{children}</div>
+      </div>
+    </main>
   )
 }

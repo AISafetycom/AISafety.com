@@ -8,7 +8,16 @@ import MapPreload from './MapPreload'
 import CallBanner from './CallBanner'
 
 // Routes that render without Navigation/Footer/Assistant
-const standaloneRoutes = ['/poster-map', '/admin', '/work-test', '/suggest']
+const standaloneRoutes = ['/poster-map', '/admin', '/work-test']
+
+// The same, but with the menu's logo, as the way home.
+const logoOnlyRoutes = ['/suggest']
+
+function isOneOf(routes: string[], pathname: string) {
+  return routes.some(
+    route => pathname === route || pathname.startsWith(`${route}/`)
+  )
+}
 
 export default function LayoutShell({
   children,
@@ -21,12 +30,17 @@ export default function LayoutShell({
   preview: boolean
 }) {
   const pathname = usePathname()
-  const isStandalone = standaloneRoutes.some(
-    route => pathname === route || pathname.startsWith(`${route}/`)
-  )
 
-  if (isStandalone) {
+  if (isOneOf(standaloneRoutes, pathname)) {
     return <>{children}</>
+  }
+  if (isOneOf(logoOnlyRoutes, pathname)) {
+    return (
+      <>
+        <Navigation logoOnly />
+        {children}
+      </>
+    )
   }
 
   return (
