@@ -30,7 +30,7 @@ import { trackViewSwitch } from '@/lib/analytics'
 import { filterItems, optionCounts } from '@/lib/filter-counts'
 import { withUtm } from '@/lib/utm'
 import { gridListings, placementsById } from '@/lib/placements'
-import { communityCardProps, communityMeta } from './card'
+import { communityCardProps } from './card'
 import { coveredCountries, locationCountries } from './location'
 // MOCK-UP ONLY: the Group type filter.
 import {
@@ -394,7 +394,7 @@ export default function CommunitiesClient({
               name={community.name}
               description={community.description}
               logo={community.logo ?? undefined}
-              meta={communityMeta(community, tab)}
+              meta={cardProps(community).meta}
               trackingPage="Communities"
               trackingId={community.id}
               trackingPosition={placements.get(community.id)}

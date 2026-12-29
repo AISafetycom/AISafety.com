@@ -1171,9 +1171,24 @@ export default function CommunitiesMap({
         >
           View online communities
         </Button>
-        {/* Desktop only: on mobile the open box would cover the title and much
-            of the map, so a pill under the title takes its place (below). */}
-        {showGroupTypes && !mapFailed && (
+        {!mapFailed && (
+          <MapControls
+            className={styles.mapControls}
+            onZoomIn={handleZoomIn}
+            onZoomOut={handleZoomOut}
+            onReset={handleResetView}
+          />
+        )}
+      </div>
+      <h2 ref={titleRef} className={`${styles.mapTitleOverlay} shadow-text`}>
+        Local AI safety communities
+      </h2>
+      {/* MOCK-UP ONLY: both sit beside the map, not in it, where Mapbox's own
+          font would show and the map would cut the pill's open list off on a
+          short screen. The box is desktop only: on mobile it would cover the
+          title and much of the map, so the pill takes its place. */}
+      {showGroupTypes && !mapFailed && (
+        <>
           <div
             ref={filterBoxRef}
             className={`${styles.mapFilterBox} hide-mobile`}
@@ -1188,34 +1203,19 @@ export default function CommunitiesMap({
               alwaysOpen
             />
           </div>
-        )}
-        {!mapFailed && (
-          <MapControls
-            className={styles.mapControls}
-            onZoomIn={handleZoomIn}
-            onZoomOut={handleZoomOut}
-            onReset={handleResetView}
-          />
-        )}
-      </div>
-      <h2 ref={titleRef} className={`${styles.mapTitleOverlay} shadow-text`}>
-        Local AI safety communities
-      </h2>
-      {/* MOCK-UP ONLY: the pill sits beside the map, not in it, so the map
-          can't cut its open list off on a short screen. */}
-      {showGroupTypes && !mapFailed && (
-        <div className={styles.mapFilterPill}>
-          <FilterDropdown
-            trackingPage="Communities"
-            title="Group type"
-            icon="/images/icons/team.svg"
-            options={GROUP_TYPES}
-            dividerBefore={FIRST_CHAPTER_TYPE}
-            selected={pillGroupTypes(shownGroupTypes)}
-            counts={groupTypeCounts}
-            onToggle={togglePillGroupType}
-          />
-        </div>
+          <div className={styles.mapFilterPill}>
+            <FilterDropdown
+              trackingPage="Communities"
+              title="Group type"
+              icon="/images/icons/team.svg"
+              options={GROUP_TYPES}
+              dividerBefore={FIRST_CHAPTER_TYPE}
+              selected={pillGroupTypes(shownGroupTypes)}
+              counts={groupTypeCounts}
+              onToggle={togglePillGroupType}
+            />
+          </div>
+        </>
       )}
       {showGroupTypes && (
         <span ref={groupTypeIconRef} className="hidden">
