@@ -103,6 +103,7 @@ export default function Position({
   table,
   record,
   name,
+  category,
   value,
   edited,
   canEdit,
@@ -118,6 +119,9 @@ export default function Position({
   record: string
   /** The listing's name, for its own row in the list. */
   name: string
+  /** What kind of listing it is, with any edit in; null on a page that
+   *  does not say. */
+  category: string | null
   /** Its Sort as the page holds it: an edit's text, or the record's. */
   value: unknown
   edited: boolean
@@ -382,6 +386,9 @@ export default function Position({
                   >
                     <span className={own.tag}>{tag}</span>
                     <span className={own.rowName}>{ownName}</span>
+                    {category && (
+                      <span className={own.category}>{category}</span>
+                    )}
                   </li>
                 )
               }
@@ -400,9 +407,14 @@ export default function Position({
                   ) : (
                     <>
                       <span className={own.rowIndex}>{row.index + 1}</span>
-                      <span className={own.rowName}>{row.p.name}</span>
-                      {row.p.featured && (
-                        <span className={own.featured}>Featured</span>
+                      <span className={own.rowName}>
+                        {row.p.name}
+                        {row.p.featured && (
+                          <span className={own.featured}>Featured</span>
+                        )}
+                      </span>
+                      {row.p.category && (
+                        <span className={own.category}>{row.p.category}</span>
                       )}
                     </>
                   )}
@@ -414,7 +426,9 @@ export default function Position({
             })}
             {rows.length === 0 && (
               <li className={`${own.row} ${styles.note}`}>
-                No listing on the page matches.
+                <span className={own.rowNone}>
+                  No listing on the page matches.
+                </span>
               </li>
             )}
           </ol>
