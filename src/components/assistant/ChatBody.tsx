@@ -221,6 +221,8 @@ export interface UIMessage {
   /** The visitor used the microphone for some or all of this message's words
    *  (user messages only). Sent with the message so the log can show it. */
   dictated?: boolean
+  /** Asked in a box on the page, not in the chat (user messages only). */
+  askedOnPage?: boolean
 }
 
 /** Less room than this left in a conversation's document allowance counts as
@@ -525,8 +527,9 @@ interface Props {
   chips?: string[]
   /** Greeting bubble for the empty state. */
   greeting?: string
-  /** Small note under the greeting in the empty state. Omit for the site's
-   *  "may be reviewed" line; pass a string to replace it, or null to hide it
+  /** Small note under the greeting in the empty state, and above a
+   *  conversation that began in a box on the page, which skips that state.
+   *  Omit for the site's "may be reviewed" line; pass a string to replace it, or null to hide it
    *  (the admin sandbox, whose turns are never logged, shows its own). */
   privacyNote?: string | null
   /** sessionStorage key for persisting messages (omit to disable). */
@@ -809,6 +812,7 @@ const ChatBody = forwardRef<ChatBodyHandle, Props>(function ChatBody(
           isStreaming: false,
           ...(documents.length > 0 ? { attachments: documents } : {}),
           ...(dictated ? { dictated: true } : {}),
+          ...(askedDocuments ? { askedOnPage: true } : {}),
         },
       ]
       const asstId = `a-${Date.now()}`
@@ -1283,22 +1287,25 @@ const ChatBody = forwardRef<ChatBodyHandle, Props>(function ChatBody(
     return Array.from(byId.values())
   }, [messages])
 
+  const note = privacyNote !== null && (
+    <div className={styles.privacyNote}>
+      {privacyNote ??
+        'This conversation may be reviewed by the AISafety.com team and trusted partners to improve the chatbot.'}
+    </div>
+  )
+
   return (
     <>
       {/* data-selection-menu: selecting text in the messages brings up the
           site's selection menu (Copy, Give feedback), as on a page. */}
       <div className={styles.body} ref={bodyRef} data-selection-menu>
+        {messages[0]?.askedOnPage && note}
         {messages.length === 0 ? (
           <>
             {greeting && (
               <div className={styles.greetingBubble}>{greeting}</div>
             )}
-            {privacyNote !== null && (
-              <div className={styles.privacyNote}>
-                {privacyNote ??
-                  'This conversation may be reviewed by the AISafety.com team and trusted partners to improve the chatbot.'}
-              </div>
-            )}
+            {note}
             {chips && chips.length > 0 && (
               <div className={styles.chipsRow}>
                 {chips.map(chip => (

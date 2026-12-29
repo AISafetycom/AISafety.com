@@ -96,11 +96,10 @@ export default function PrivacyPage() {
             country, estimated from your IP address, which we don&apos;t keep).
             Conversations may be reviewed by the AISafety.com team and trusted
             partners, and we use Claude to summarize the common topics people
-            ask about. You&apos;ll see a notice about this before you type
-            anything, in the chat window or, on the Funding page, under the box
-            that opens it. Please don&apos;t share sensitive personal
-            information in the chat, and if you&apos;d like a conversation
-            deleted, contact us using the form below.
+            ask about. You&apos;ll see a notice about this in the chat window.
+            Please don&apos;t share sensitive personal information in the chat,
+            and if you&apos;d like a conversation deleted, contact us using the
+            form below.
           </p>
           <p className="color-teal-grey-300 padding-bottom-24px">
             If you attach a document, your browser reads it and sends only its

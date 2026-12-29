@@ -246,9 +246,14 @@ export default function Assistant() {
   }, [isOpen, handleOpen])
 
   // A question asked in a box on the page (ask-chatbot.ts): open, and send it.
+  // On desktop it opens expanded, so the answer appears where the question was
+  // typed instead of in the corner. A chat that's already open keeps its size.
   useEffect(() => {
     const onAsk = (e: Event) => {
-      if (!isOpen) handleOpen('page')
+      if (!isOpen) {
+        handleOpen('page')
+        setIsExpanded(window.matchMedia('(min-width: 992px)').matches)
+      }
       chatRef.current?.ask((e as CustomEvent<ChatbotQuestion>).detail)
     }
     window.addEventListener(ASK_CHATBOT_EVENT, onAsk)

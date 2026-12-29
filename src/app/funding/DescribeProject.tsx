@@ -114,7 +114,11 @@ export default function DescribeProject() {
         dropping={dropping}
         inputRef={box}
         label="Describe your project to find funders that fit"
-        placeholder="e.g. interpretability project, $40k"
+        placeholder={
+          dropping
+            ? 'Drop a PDF, a Word document, or a text file'
+            : 'e.g. interpretability project, $40k'
+        }
         maxLength={QUESTION_LIMIT}
         value={project}
         onChange={e => {
@@ -136,9 +140,8 @@ export default function DescribeProject() {
         }}
         error={fileError}
         helper={
-          dropping
-            ? 'Drop a PDF, a Word document, or a text file.'
-            : `${document?.truncated ? 'That document is long, so only its first part is read. ' : ''}Opens the chatbot. The conversation may be reviewed by the AISafety.com team and trusted partners.`
+          document?.truncated &&
+          'That document is long, so only its first part is read.'
         }
         clear={{
           label: 'Clear',
