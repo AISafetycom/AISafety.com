@@ -1,5 +1,5 @@
 import sharp from 'sharp'
-import { MAX_IMAGE_BYTES } from '@/lib/image-file'
+import { MAX_IMAGE_BYTES, MAX_IMAGE_PIXELS } from '@/lib/image-file'
 
 // The logo a visitor sends with a suggestion, on its way to Airtable's
 // attachment field. The browser has checked the file already (<ImageUpload>);
@@ -8,8 +8,6 @@ import { MAX_IMAGE_BYTES } from '@/lib/image-file'
 
 /** Longest side of the PNG an SVG becomes: 16 times the 64px a card shows. */
 const SVG_PX = 1024
-/** Past this, decoding would take more memory than any logo needs. */
-const MAX_PIXELS = 40_000_000
 
 const CONTENT_TYPES: Record<string, { contentType: string; ending: string }> = {
   png: { contentType: 'image/png', ending: 'png' },
@@ -32,7 +30,7 @@ export async function prepareLogo(file: Blob): Promise<PreparedLogo | null> {
   if (file.size === 0 || file.size > MAX_IMAGE_BYTES) return null
   let bytes: Buffer = Buffer.from(await file.arrayBuffer())
   try {
-    const image = () => sharp(bytes, { limitInputPixels: MAX_PIXELS })
+    const image = () => sharp(bytes, { limitInputPixels: MAX_IMAGE_PIXELS })
     let { format } = await image().metadata()
     if (format === 'svg') {
       bytes = await image()

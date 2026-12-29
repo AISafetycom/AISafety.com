@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import ImageUpload, { type ImageUploadProps } from '@/components/ImageUpload'
+import { WONT_OPEN } from '@/lib/image-file'
 
 const LOGO = '/images/ai-safety-quest.png'
 
@@ -36,12 +37,7 @@ export default function ImageUploadDemo({
         optional
         start={logo}
       />
-      <Upload
-        variant={variant}
-        label="Error"
-        optional
-        startError="That type of file won't work here."
-      />
+      <Upload variant={variant} label="Error" optional startError={WONT_OPEN} />
       <Upload variant={variant} label="Disabled" optional disabled />
     </div>
   )
