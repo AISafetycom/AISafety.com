@@ -1,8 +1,9 @@
 // Email for the admin: the owner hears when someone requests access, a
 // person hears when they have been approved, the owner hears (at most
 // once a day) when someone else publishes the donation guide, the owner
-// hears (once per outage) when Anthropic refuses the chatbot's key (kind
-// "digest"), and the team (Bryce and Rob) hears about every correction or
+// hears (once per outage) when Anthropic refuses the chatbot's key and (a few
+// times a day at most) when one of the site's forms couldn't save what a visitor
+// sent (kind "digest"), and the team (Bryce and Rob) hears about every correction or
 // feedback sent through the site's own form, every newsletter problem the
 // newsletter watch finds, a newsletter approval that may have gone out
 // despite an error, and (at most once a day) the newsletter signup boxes
@@ -43,6 +44,9 @@ export interface Mail {
   html: string
   /** "AISafety.com Admin" when left out. */
   fromName?: MailFromName
+  /** Who a reply goes to, when that isn't the sender: the visitor who filled
+   *  in the site's form. The script uses it on "team" mail only. */
+  replyTo?: string
 }
 
 export function mailConfigured(): boolean {
@@ -78,6 +82,7 @@ export async function sendAdminMail(
         text: mail.text,
         html: mail.html,
         name: mail.fromName,
+        replyTo: mail.replyTo,
       }),
       signal: AbortSignal.timeout(20_000),
       cache: 'no-store',

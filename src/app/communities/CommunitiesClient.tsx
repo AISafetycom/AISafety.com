@@ -31,6 +31,7 @@ import { COUNTRY_ALIASES } from '@/lib/countries'
 import { filterItems, optionCounts } from '@/lib/filter-counts'
 import { withUtm } from '@/lib/utm'
 import { gridListings, placementsById } from '@/lib/placements'
+import { suggestHref } from '@/lib/suggest-listing'
 import { communityCardProps, communityMeta } from './card'
 import { coveredCountries, locationCountries } from './location'
 
@@ -468,7 +469,7 @@ export default function CommunitiesClient({
 
           <ContributeButtons
             trackingPage="Communities"
-            suggestEntryUrl="https://airtable.com/appF8XfZUGXtfi40E/pagKhplUqu07DwVqC/form"
+            suggestEntryUrl={suggestHref('Communities')}
             suggestCorrectionUrl="https://airtable.com/appF8XfZUGXtfi40E/pagndDvdya1DSqoxN/form"
             noun="community"
             airtableUrl="https://airtable.com/appF8XfZUGXtfi40E/shrA9iDx7G2roYKwq"

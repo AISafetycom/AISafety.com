@@ -4,6 +4,8 @@
 
 .card {
   position: relative;
+  /* As on .card in globals.css: a link to #<record id> lands clear of the nav. */
+  scroll-margin-top: 110px;
   display: flex;
   flex-direction: column;
   padding: 56px;

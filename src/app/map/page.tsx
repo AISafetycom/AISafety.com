@@ -8,15 +8,8 @@ import { SITE_PAGES } from '@/lib/site-pages'
 export const metadata = pageMetadata(SITE_PAGES.map)
 
 export default async function MapPage() {
-  const [
-    { records, suggestEntryLink, suggestCorrectionLink },
-    lastUpdated,
-    formerNames,
-  ] = await Promise.all([
-    getMapData(),
-    fetchLastUpdated('map'),
-    getFormerNames(),
-  ])
+  const [{ records, suggestCorrectionLink }, lastUpdated, formerNames] =
+    await Promise.all([getMapData(), fetchLastUpdated('map'), getFormerNames()])
   // A renamed org stays findable by its old name for a year (Former names
   // table). Added here, not in getMapData, so the Data API stays as it is.
   const orgs = records.map(org => {
@@ -34,7 +27,6 @@ export default async function MapPage() {
     <MapClient
       orgs={orgs}
       lastUpdatedIso={lastUpdated.lastUpdated}
-      suggestEntryLink={suggestEntryLink}
       suggestCorrectionLink={suggestCorrectionLink}
     />
   )

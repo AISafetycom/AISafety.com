@@ -8,6 +8,7 @@ import {
   ownerMail,
   pageLink,
   parseSubmission,
+  queueLink,
   type Submission,
 } from './site-feedback'
 
@@ -142,16 +143,33 @@ describe('what a submission becomes', () => {
     })
   })
 
-  it('emails the owner what was sent and the Airtable row', () => {
+  it('emails the owner what was sent, with its link in the Queue', () => {
     const url = 'https://airtable.com/appX/tblKm44KngUDniaDR/recZZZZZZZZZZZZZZ'
     const mail = ownerMail(card, url)
     expect(mail.subject).toBe('AISafety.com correction: AI Safety Camp')
     expect(mail.text).toContain('The deadline moved to 3 December.')
     expect(mail.text).toContain('Email: ada@example.org')
-    expect(mail.text).toContain(url)
-    expect(mail.html).toContain(url)
+    // The email shows the Queue's link. The Airtable one stays in the
+    // plain-text part, where the owner's mail tools read it.
+    const queue =
+      'https://aisafety.com/admin/queue/from/tblKm44KngUDniaDR/recZZZZZZZZZZZZZZ'
+    expect(queueLink(url)).toBe(queue)
+    expect(mail.html).toContain(`<a href="${queue}">Open in Queue</a>`)
+    expect(mail.html).not.toContain('airtable.com')
+    expect(mail.text).toContain(`Airtable: ${url}`)
     // from the team's forms@ address, never the owner's personal Gmail
     expect(mail.fromName).toBe('AISafety.com Forms')
+  })
+
+  it('sends replies to the visitor when they gave an email', () => {
+    const mail = (email?: string) =>
+      ownerMail(
+        parsed({ kind: 'feedback', text: 'Hi', path: '/founders', email }),
+        'https://airtable.com/x'
+      )
+    expect(mail('ada@example.org').replyTo).toBe('ada@example.org')
+    // none given: replies go to the sender, the team's forms@ address
+    expect(mail()).not.toHaveProperty('replyTo')
   })
 
   it('names the page in the subject, not its slug', () => {

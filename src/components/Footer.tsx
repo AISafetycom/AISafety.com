@@ -50,6 +50,13 @@ export default function Footer() {
               >
                 <li className="flex flex-col">
                   <FooterLink
+                    href="/suggest"
+                    section="Help us out"
+                    label="Suggest a listing"
+                  />
+                </li>
+                <li className="flex flex-col">
+                  <FooterLink
                     href="https://airtable.com/appF8XfZUGXtfi40E/pagndDvdya1DSqoxN/form"
                     section="Help us out"
                     label="Suggest a correction"

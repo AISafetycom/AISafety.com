@@ -129,12 +129,20 @@ describe('POST /api/site-feedback', () => {
     log.mockRestore()
   })
 
-  it('tells the form when Airtable refuses the row, and emails nobody', async () => {
+  it('tells the form when Airtable refuses the row, and the owner what was sent', async () => {
     fetchMock.mockResolvedValueOnce(new Response('bad', { status: 422 }))
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
     const res = await post(correction)
     expect(res.status).toBe(502)
-    expect(h.tasks).toHaveLength(0)
+    expect(h.tasks).toHaveLength(1)
+    await h.tasks[0]()
+    expect(h.sendAdminMail).toHaveBeenCalledExactlyOnceWith(
+      'digest',
+      '',
+      expect.objectContaining({
+        text: expect.stringContaining(correction.text),
+      })
+    )
     error.mockRestore()
   })
 })

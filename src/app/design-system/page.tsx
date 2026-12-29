@@ -11,6 +11,7 @@ import { CORRECTIONS_FORM, FEEDBACK_FORM } from '@/lib/selection-feedback'
 import ListingLogo from '@/components/ListingLogo'
 import AttachmentChipDemo from './AttachmentChipDemo'
 import BannerDemo from './BannerDemo'
+import ImageUploadDemo from './ImageUploadDemo'
 import PopoverDemo from './PopoverDemo'
 import SemanticColors from './SemanticColors'
 import SuggestionsDemo from './SuggestionsDemo'
@@ -286,6 +287,15 @@ export default function DesignSystemPage() {
                   className="width-4-col"
                   variant={variant}
                   size={size}
+                  label="Notice"
+                  icon={MAIL}
+                  defaultValue="alex@example.com"
+                  notice="This address already gets our newsletter."
+                />
+                <TextField
+                  className="width-4-col"
+                  variant={variant}
+                  size={size}
                   label="Helper text and character limit"
                   optional
                   icon={MAIL}
@@ -381,6 +391,22 @@ export default function DesignSystemPage() {
                 disabled
               />
             </div>
+          </section>
+        ))}
+      </div>
+
+      <h2 className="padding-top-40px padding-bottom-12px">Image upload</h2>
+      <p className="paragraph-small color-teal-grey-300 padding-bottom-24px">
+        For a listing&apos;s logo in a form. The square is the size of a logo on
+        a card, and shows the logo as the card will. Hover, tab to it, or drag a
+        file over it to see its other states. The file goes with the form when
+        it&apos;s sent, so nothing uploads here.
+      </p>
+      <div className="flex flex-col gap-40px">
+        {FIELD_VARIANTS.map(variant => (
+          <section key={variant} className="flex flex-col gap-24px">
+            <h3>{variant}</h3>
+            <ImageUploadDemo variant={variant} />
           </section>
         ))}
       </div>

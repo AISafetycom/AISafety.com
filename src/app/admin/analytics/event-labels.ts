@@ -13,6 +13,15 @@ const EVENT_LABELS: Record<string, string> = {
   map_unavailable: 'Couldn’t see the map (no WebGL)',
 }
 
+/** Feed lines for the listing suggestion form, by how far it got. */
+const SUGGEST_FORM_LABELS: Record<string, string> = {
+  open: 'Opened the suggestion form',
+  notice: 'Told the listing may be there already',
+  notice_click: 'Opened the listing already there',
+  sent: 'Sent a suggestion',
+  error: 'Couldn’t send a suggestion',
+}
+
 /** Feed lines for search opens, by how the modal was opened. */
 const SEARCH_OPEN_LABELS: Record<string, string> = {
   button: 'Opened search',
@@ -52,6 +61,10 @@ export function labelFor(e: {
       : e.source === 'close'
         ? 'Closed the callcongress.ai banner'
         : 'Saw the callcongress.ai banner'
+  if (e.type === 'suggest_form') {
+    const step = SUGGEST_FORM_LABELS[e.source ?? ''] ?? 'Suggestion form'
+    return e.label ? `${step} (${e.label})` : step
+  }
   if (e.type === 'search_open')
     return SEARCH_OPEN_LABELS[e.source ?? ''] ?? 'Opened search'
   if (e.type === 'search_query')

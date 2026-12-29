@@ -2033,6 +2033,31 @@ async function AnalyticsView({
                   share who opened it at all. Recording since 7 September 2026.
                 </p>
               </Panel>
+              <Panel title="Suggestion form">
+                {data.suggestForm.length === 0 ? (
+                  <p className={styles.dim}>No one has opened it yet.</p>
+                ) : (
+                  <CountTable
+                    rows={data.suggestForm}
+                    labelHead="What happened"
+                    countHead={unique ? 'Users' : 'Times'}
+                  />
+                )}
+                {data.suggestFormPages.length > 0 && (
+                  <CountTable
+                    rows={data.suggestFormPages}
+                    labelHead="Sent for"
+                    countHead={unique ? 'Users' : 'Times'}
+                  />
+                )}
+                <p className={styles.caption}>
+                  The site&apos;s own form for suggesting a listing (/suggest),
+                  opened from each page&apos;s add button, the footer, the Field
+                  map, and the chatbot. While someone fills it in, a notice
+                  names a listing that looks like theirs, if there is one.
+                  Recording since December 2026.
+                </p>
+              </Panel>
               <Panel title="callcongress.ai banner">
                 {data.callBanner.length === 0 ? (
                   <p className={styles.dim}>No banner activity yet.</p>

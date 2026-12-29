@@ -30,6 +30,7 @@ const ROUTES = [
   '/newsletter',
   '/privacy',
   '/self-study',
+  '/suggest',
   '/training',
 ] as const
 

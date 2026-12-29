@@ -17,6 +17,7 @@ import { Advisor } from '@/lib/data/advisors'
 import { APPLICATIONS, FOCUS_AREAS, WHO_ITS_FOR } from '@/lib/advisor-meta'
 import { filterItems, optionCounts } from '@/lib/filter-counts'
 import { gridListings, placementsById } from '@/lib/placements'
+import { suggestHref } from '@/lib/suggest-listing'
 
 interface AdvisorsClientProps {
   advisors: Advisor[]
@@ -184,16 +185,10 @@ export default function AdvisorsClient({ advisors }: AdvisorsClientProps) {
         <div className="hide-mobile width-3-col">
           <ContributeButtons
             trackingPage="Advisors"
-            suggestEntryUrl="https://airtable.com/appF8XfZUGXtfi40E/pagTw6PRaIHUHh8ty/form"
+            suggestEntryUrl={suggestHref('Advisors')}
             suggestCorrectionUrl="https://airtable.com/appF8XfZUGXtfi40E/pagndDvdya1DSqoxN/form"
             noun="advisor"
             airtableUrl="https://airtable.com/appF8XfZUGXtfi40E/shr3u6yIAwM9Hi2fL"
-            extraLinks={[
-              {
-                label: 'Review an advisor',
-                url: 'https://airtable.com/appF8XfZUGXtfi40E/pagPIJgReOkrd1kEU/form',
-              },
-            ]}
           />
         </div>
       </div>

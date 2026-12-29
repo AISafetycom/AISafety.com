@@ -283,8 +283,9 @@ export default function Assistant() {
         currentPage,
         sessionId: getSessionId(),
       })
-      // A correction, feedback or message to the team opens the site's own
-      // form by the button; the suggest-a-listing forms are still Airtable's.
+      // A correction, feedback or message to the team opens its form by the
+      // button. The suggestion form is a page of its own, so it opens in a new
+      // tab and the chat stays where it is.
       if (
         trigger &&
         (type === 'correction' || type === 'feedback' || type === 'contact')

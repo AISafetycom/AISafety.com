@@ -784,6 +784,12 @@ function sourceWord(item: QueueItem): string | null {
   return item.source === 'Comb' ? null : item.source
 }
 
+/** Who an item under "From Rob" is from: whoever suggested or asked, or
+ *  whose rule their item waits on. */
+function fromWhom(item: QueueItem): string | null {
+  return item.forBryce?.by ?? item.ruleMark?.name ?? null
+}
+
 /** Which of the Additions / Changes / Rules views an item belongs to. */
 function kindOf(item: QueueItem): Kind {
   if (item.type === 'Rule' || item.source === 'Teach') return 'rules'
@@ -2944,6 +2950,8 @@ function QueueInbox({
   const [takenOutSeen, setTakenOutSeen] = useState<string[]>([])
   // The rule whose pop-up had Reject pressed: its reasons are showing.
   const [popRejecting, setPopRejecting] = useState<string | null>(null)
+  // Its "Other reason…" box, for Enter pressed outside it.
+  const popReasonRef = useRef<RejectReasonControl>(null)
   // The last decision, kept for U after the toast has gone.
   const [undoable, setUndoable] = useState<QueueItem | null>(null)
   // Decisions still being written to Airtable, by item id. The page moves
@@ -4004,6 +4012,13 @@ function QueueInbox({
       changes: 0,
       rules: 0,
     }
+    // Who "From Rob" on each tab is from, one name per item in it, for the
+    // switch: as many as that section lists, and who to name.
+    const fromPerKind: Record<Kind, (string | null)[]> = {
+      additions: [],
+      changes: [],
+      rules: [],
+    }
     // Each tab's waiting and done-today counts for the progress bar, which
     // shows the open tab only and ignores the search.
     const openPerKind: Record<Kind, number> = {
@@ -4095,6 +4110,7 @@ function QueueInbox({
         const k = kindOf(item)
         if (k === kind) groups[placed].push(item)
         if (placed === 'answered') answeredPerKind[k]++
+        if (placed === 'fromTeam') fromPerKind[k].push(fromWhom(item))
         if (placed === 'withBryce' || placed === 'withTeam' || !isOpen(item))
           continue
         // Theirs to do: in the counts, and urgent first in its section.
@@ -4376,6 +4392,7 @@ function QueueInbox({
       donePerKind,
       urgentPerKind,
       answeredPerKind,
+      fromPerKind,
       urgencies,
     }
   }, [
@@ -7439,6 +7456,8 @@ function QueueInbox({
         const busy = draft(popUp.id).busy
         const rejecting = popRejecting === popUp.id
         const k = rulePopKey(e.key, { rejecting, busy })
+        // Enter on a button of the card (Cancel, say) presses that button.
+        if (k.do === 'confirm' && t?.closest('button, a')) return
         if (k.do !== 'pass') {
           e.preventDefault()
           if (k.do === 'apply') {
@@ -7450,14 +7469,18 @@ function QueueInbox({
             if (chip) {
               void act(popUp, 'reject', { reason: chip }, { inPlace: true })
             }
+          } else if (k.do === 'confirm') {
+            popReasonRef.current?.reject()
           } else if (k.do === 'view') {
             openPop(popUp)
           } else if (k.do === 'source') {
             const row = popUp.ruleOrigin?.row
             if (row) window.open(originHref(row), '_blank', 'noopener')
           } else if (k.do === 'back') {
-            if (rejecting) setPopRejecting(null)
-            else closePop(popUp.id)
+            if (rejecting) {
+              setPopRejecting(null)
+              setDraft(popUp.id, { other: '' })
+            } else closePop(popUp.id)
           }
           return
         }
@@ -8056,11 +8079,7 @@ function QueueInbox({
   // whoever has what was sent back.
   const sectionLabel = (section: Section): string =>
     section === 'fromTeam'
-      ? fromLabel(
-          ordered.groups.fromTeam.map(
-            i => i.forBryce?.by ?? i.ruleMark?.name ?? null
-          )
-        )
+      ? fromLabel(ordered.groups.fromTeam.map(fromWhom))
       : section === 'withTeam'
         ? withLabel(ordered.groups.withTeam.map(i => i.forBryce?.by ?? null))
         : section === 'answered'
@@ -8178,6 +8197,20 @@ function QueueInbox({
                 }
               >
                 {k.label}
+                {/* How many are from Rob, ahead of the total and brighter:
+                    those are the ones to do first (Bryce, 29 Dec 2026:
+                    "Let's put in here how many are from Rob, and that
+                    should be the highlighted one"). None during a search
+                    or on Rob's own page. */}
+                {ordered.fromPerKind[k.key].length > 0 && (
+                  <span
+                    className={styles.segFrom}
+                    title={`${ordered.fromPerKind[k.key].length} ${fromLabel(ordered.fromPerKind[k.key]).replace(/^From/, 'from')}`}
+                  >
+                    <Icon src={ICON.person} size={12} />
+                    {ordered.fromPerKind[k.key].length}
+                  </span>
+                )}
                 <span className={styles.segCount}>
                   {ordered.perKind[k.key]}
                 </span>
@@ -9091,7 +9124,14 @@ function QueueInbox({
             draft={draft(popUp.id)}
             rejecting={popRejecting === popUp.id}
             lift={toastHeight ? toastHeight + 12 : 0}
-            onRejecting={on => setPopRejecting(on ? popUp.id : null)}
+            onRejecting={on => {
+              setPopRejecting(on ? popUp.id : null)
+              // Cancel drops the typed reason, as on the full card.
+              if (!on) setDraft(popUp.id, { other: '' })
+            }}
+            onOther={other => setDraft(popUp.id, { other })}
+            reasonRef={popReasonRef}
+            onConfirm={() => popReasonRef.current?.reject()}
             onInternal={keepInternal => setDraft(popUp.id, { keepInternal })}
             publicEdit={
               canEdit
@@ -16442,6 +16482,9 @@ function RulePopUp({
   rejecting,
   lift,
   onRejecting,
+  onOther,
+  reasonRef,
+  onConfirm,
   onInternal,
   publicEdit,
   wordingEdit,
@@ -16459,6 +16502,11 @@ function RulePopUp({
    *  while one shows, so the two never overlap. */
   lift: number
   onRejecting: (on: boolean) => void
+  /** The reason he types himself, kept on the item's draft. */
+  onOther: (text: string) => void
+  reasonRef: React.Ref<RejectReasonControl>
+  /** Confirm reject, with the reason as typed so far. */
+  onConfirm: () => void
   onInternal: (internal: boolean) => void
   publicEdit: PublicEdit | null
   wordingEdit: WordingEdit | null
@@ -16605,22 +16653,55 @@ function RulePopUp({
         {draft.error && <p className={styles.error}>{draft.error}</p>}
       </div>
       {rejecting ? (
-        <div className={styles.chips}>
-          {item.rejectChips.map((chip, i) => (
+        // As on the full card: a reason to pick, one to type or dictate, or
+        // none (Bryce, 29 Dec 2026, with only the ready-made ones here:
+        // "I'm missing an option").
+        <>
+          <div className={styles.chips}>
+            {item.rejectChips.map((chip, i) => (
+              <button
+                key={chip}
+                className={styles.chip}
+                disabled={draft.busy}
+                onClick={() => onReject(chip)}
+              >
+                {i < 9 && <kbd>{i + 1}</kbd>}
+                <span>{chip}</span>
+              </button>
+            ))}
+            <RejectReason
+              control={reasonRef}
+              value={draft.other}
+              onChange={onOther}
+              chips={item.rejectChips}
+              busy={draft.busy}
+              onPick={onReject}
+              onReject={typed => {
+                if (typed !== undefined) onOther(typed)
+                onReject((typed ?? draft.other).trim())
+              }}
+              onCancel={() => onRejecting(false)}
+            />
+          </div>
+          <div className={styles.buttons}>
             <button
-              key={chip}
-              className={styles.chip}
+              className={`${styles.button} ${styles.danger}`}
               disabled={draft.busy}
-              onClick={() => onReject(chip)}
+              // While the reason box listens, its words go in first.
+              onClick={onConfirm}
             >
-              {i < 9 && <kbd>{i + 1}</kbd>}
-              <span>{chip}</span>
+              <Icon src={ICON.x} size={12} />
+              {draft.busy ? 'Rejecting…' : 'Confirm reject'} <kbd>↵</kbd>
             </button>
-          ))}
-          <button className={styles.ghost} onClick={() => onRejecting(false)}>
-            Cancel
-          </button>
-        </div>
+            <button
+              className={styles.ghost}
+              disabled={draft.busy}
+              onClick={() => onRejecting(false)}
+            >
+              Cancel <kbd>Esc</kbd>
+            </button>
+          </div>
+        </>
       ) : (
         <div className={styles.buttons}>
           <button

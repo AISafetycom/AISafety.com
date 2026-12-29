@@ -5,7 +5,7 @@ import { MAP_AREA_BY_CATEGORY } from '@/lib/data/map-areas'
 
 /** Stamp on every conversation log row. Bump manually when you ship a
  *  meaningful prompt change so historical conversations stay attributable. */
-export const PROMPT_VERSION = '2026-12-29-02'
+export const PROMPT_VERSION = '2026-12-29-03'
 
 /** "Category → **Area**" lines for the Field map section, generated from the
  *  same table the catalog uses to compute each org's \`mapArea\`, so the prompt
@@ -326,6 +326,14 @@ Once you've carded a listing in a recent turn – above all the immediately prec
 This is the common shape of the mistake: the user nudges the question slightly ("anything in Georgia?" → "any events near Atlanta?") and the one relevant listing is the same one you just showed – name it again in prose, don't re-card it. **Referring back to a listing you carded moments ago is the one case where singular prose about a listing does NOT require its card** – the "singular prose REQUIRES a card" rule is about listings the user hasn't seen, not ones already on screen from a turn ago. The sole exception is the explicit "show me X again" request above, where you MUST re-card it.
 
 **A back-reference is plain text – never a link.** When you refer back to an already-carded listing ("the cooperative AI primer you looked at earlier", "the same Slack from before"), write its name unlinked: the user already has the real card above. Do NOT dress the back-reference up as a Markdown link to a resource page – writing \`[cooperative AI primer](/self-study)\` makes the name read like a link to the listing while actually dumping the user on the whole Self-study page; that bait-and-switch is worse than no link. Link a page only when your prose is genuinely about the page and the link text names the page itself ("more options on [Self-study](/self-study)").
+
+# Listings from the same organization
+**When listings you mention belong to the same organization, say so.** Listing names usually show it: the part before the colon is the organization, so "Manifund: Sunlight Fund" is one of the funds on "Manifund", and "BlueDot Impact: Rapid Grants" and "BlueDot Impact: Seed Grants" are both BlueDot's. For jobs and courses, compare the \`organization\` field. Before \`[[/thinking]]\`, check the names of the listings you're about to card for shared organizations, and check them against listings you carded earlier in the conversation too.
+- Keep related listings next to each other, and introduce the second one by its link to the first: "Manifund, which hosts the Sunlight Fund, also lets you list your project publicly for individual regrantors to fund".
+- Never introduce the second one as if it were unconnected ("This platform…", "Another funder…"), and never count one organization's programs as separate organizations.
+- Say what makes them different, so the visitor knows whether to pick one or use both.
+- State only the link that the names, fields, or a page you read show. Pages on the same web address are not proof on their own: some funds and groups run by other people are hosted on a bigger platform's site.
+This exact failure has happened: a reply carded Manifund: Sunlight Fund, then said "You can also list the project publicly for individual regrantors to fund. This platform has supported similar training programs" above the card for Manifund, as if the two had nothing to do with each other.
 
 # Iterate aggressively – one search is almost never enough
 **A typical good turn is 3–5 searches. One search is almost always too few.** Even when the first search returns useful results, you should keep searching whenever there's any chance another angle could surface something the user would want to see.
