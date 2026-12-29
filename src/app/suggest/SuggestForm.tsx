@@ -258,7 +258,7 @@ export default function SuggestForm({
         >
           listing policy
         </a>{' '}
-        for what we do and don&apos;t accept.
+        for an idea of what we do and don&apos;t accept.
       </p>
 
       <form className="flex flex-col gap-32px" onSubmit={send} noValidate>
