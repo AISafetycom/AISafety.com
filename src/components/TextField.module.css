@@ -49,16 +49,20 @@
 }
 
 /* States. Error and success come last, so their ring stays while the box is
-   hovered or being fixed. */
+   hovered or being fixed. An image upload's square follows the words beside it,
+   and the keyboard on its hidden file input; :where() keeps those weaker than
+   an error's ring. */
 .box:focus,
-.box:has(.input:focus) {
+.box:has(.input:focus),
+.square:where(.file:focus-visible + .picker *) {
   background-color: var(--teal-900);
   outline: 2px solid color-mix(in srgb, var(--teal-400) 60%, transparent);
 }
 /* Only where there is a mouse: on a touch screen the hover ring would stay on
    after a tap, as if the box still had the focus. */
 @media (hover: hover) {
-  .box:hover {
+  .box:hover,
+  .square:where(.picker:hover *) {
     outline: 2px solid color-mix(in srgb, var(--teal-400) 60%, transparent);
   }
 }
@@ -225,4 +229,48 @@
 .suggestion:hover,
 .suggestionActive {
   background-color: color-mix(in srgb, var(--teal-400) 10%, transparent);
+}
+
+/* <ImageUpload>: a square the size of a logo on a listing's card
+   (.featured-img), dashed until there's a logo in it. */
+.square {
+  flex: none;
+  width: 64px;
+  height: 64px;
+  border: 1px dashed color-mix(in srgb, var(--teal-300) 30%, transparent);
+  border-radius: 4px;
+}
+
+.filled {
+  border: none;
+}
+
+/* A file held over it. */
+.dragging,
+.dragging:hover {
+  background-color: var(--teal-900);
+  outline: 2px solid var(--teal-300);
+}
+
+/* A file can be dropped anywhere across the field, not only on the square. */
+.upload {
+  width: 100%;
+}
+
+/* A long file name has no spaces to wrap at. */
+.chosen {
+  overflow-wrap: anywhere;
+}
+
+/* A touch screen has no file to drag, so its words only offer to choose one. */
+.withMouse {
+  display: none;
+}
+@media (hover: hover) {
+  .withMouse {
+    display: inline;
+  }
+  .withTouch {
+    display: none;
+  }
 }
