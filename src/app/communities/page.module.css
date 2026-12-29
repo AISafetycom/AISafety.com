@@ -25,8 +25,8 @@
 
 .mapButton {
   position: absolute;
-  left: 16px;
-  bottom: 16px;
+  left: 24px;
+  bottom: 24px;
   z-index: 10;
   box-shadow: 0 12px 24px color-mix(in srgb, var(--teal-900) 50%, transparent);
 }
@@ -76,14 +76,17 @@
   z-index: 3;
 }
 
-/* MOCK-UP ONLY: the Network filter on the map, under the title (so a wide
-   pill and its tooltip never run into it), lined up with the "View online
-   communities" button's 16px inset */
-.mapNetwork {
+/* MOCK-UP ONLY: the Group type filter on the map. Top left on desktop, level
+   with the zoom controls; on mobile a pill under the title takes its place */
+.mapFilterBox {
   position: absolute;
-  top: 100px;
-  left: 16px;
+  top: 24px;
+  left: 24px;
   z-index: 6;
+}
+
+.mapFilterPill {
+  display: none;
 }
 
 /* Mapbox tooltip */
@@ -160,6 +163,14 @@
   flex-shrink: 0;
 }
 
+/* MOCK-UP ONLY: team.svg at the pin icon's 12px */
+:global(#mapbox-tooltip .tooltip-team-icon) {
+  width: 12px;
+  height: 12px;
+  background-color: currentColor;
+  mask: url('/images/icons/team.svg') no-repeat center / contain;
+}
+
 :global(.mapboxgl-ctrl-bottom-right .mapboxgl-ctrl a) {
   filter: grayscale(1) brightness(0.3) !important;
   transition: filter var(--hover-transition) !important;
@@ -202,7 +213,11 @@
     bottom: 24px;
   }
 
-  .mapNetwork {
+  .mapFilterPill {
+    display: block;
+    position: absolute;
     top: 80px;
+    left: 24px;
+    z-index: 6;
   }
 }

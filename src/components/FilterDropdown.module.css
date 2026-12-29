@@ -12,3 +12,11 @@
 .option {
   white-space: nowrap;
 }
+
+/* Always open: the options' own box, shaped like the popover they otherwise
+   open in. */
+.box {
+  width: max-content;
+  padding: 16px;
+  border-radius: 16px;
+}

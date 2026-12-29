@@ -1,5 +1,6 @@
 import type { Community } from './communities'
 import mock from './mock-chapters.json'
+import universityGroups from './mock-university-groups.json'
 
 /**
  * MOCK-UP ONLY, never for merge. The local groups of PauseAI, ControlAI
@@ -21,23 +22,33 @@ export function withMockChapters(list: Community[]): Community[] {
   return out
 }
 
-/** The Network filter's options: groups that belong to no movement first,
- *  then each movement in the mock-up. */
-export const NETWORKS = [
+/** The Group type filter's options. */
+export const GROUP_TYPES = [
   'Independent groups',
+  'University groups',
   'PauseAI',
   'ControlAI',
   'AI Safety Awareness Project',
 ]
 
-/** The movement a group belongs to. The mock groups carry it; of the live
- *  listings, only the AI Safety Awareness Project's two groups have one. */
-export function networkOf(c: Community): string {
+const universityIds = new Set(universityGroups.map(g => g.id))
+
+/** What kind of group it is. The mock groups carry their movement; the live
+ *  listings are told apart by name, and by a hand-made list of the groups run
+ *  at one university (the real version needs an Airtable field for it). */
+export function groupTypeOf(c: Community): string {
   const tagged = (c as Community & { network?: string }).network
   if (tagged) return tagged
   if (c.name.startsWith('AI Safety Awareness Group'))
     return 'AI Safety Awareness Project'
-  return 'Independent groups'
+  // The movements' own listings, which show under Local as Worldwide.
+  if (c.name === 'PauseAI' || c.name === 'ControlAI') return c.name
+  return universityIds.has(c.id) ? 'University groups' : 'Independent groups'
+}
+
+/** The kind as one group's card and pin say it: "University group". */
+export function groupTypeLabel(c: Community): string {
+  return groupTypeOf(c).replace(/ groups$/, ' group')
 }
 
 /** Whether a list holds the mock groups, so the real page stays as it is. */

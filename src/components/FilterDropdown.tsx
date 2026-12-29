@@ -33,6 +33,10 @@ interface FilterDropdownProps {
   /** Cap the option list at this many pixels tall and scroll inside it.
    *  For long lists; off by default. */
   maxListHeight?: number
+  /** Show the options in a box that is always open, with no pill to click.
+   *  The title isn't shown; screen readers still hear it. For a filter that
+   *  has room to stay open, like the one on the communities map. */
+  alwaysOpen?: boolean
 }
 
 // A single pill-shaped filter that opens a checkbox popover. Used in the
@@ -47,6 +51,7 @@ export default function FilterDropdown({
   trackingPage,
   searchable,
   maxListHeight,
+  alwaysOpen,
 }: FilterDropdownProps) {
   const [query, setQuery] = useState('')
 
@@ -73,6 +78,46 @@ export default function FilterDropdown({
     onToggle(option)
   }
 
+  const list = (
+    <div
+      className={`flex flex-col gap-16px${maxListHeight ? ` ${styles.scrollList}` : ''}`}
+      style={maxListHeight ? { maxHeight: maxListHeight } : undefined}
+    >
+      {searchable && visibleOptions.length === 0 && (
+        <p className="paragraph-small color-teal-grey-300">Nothing found.</p>
+      )}
+      {visibleOptions.map(option => (
+        <label
+          key={option}
+          className={`flex items-center gap-8px cursor-pointer ${styles.option}`}
+        >
+          <Checkbox
+            checked={selected.includes(option)}
+            onChange={() => toggle(option)}
+          />
+          <span className="paragraph-small color-white">
+            {option}
+            <span className="paragraph-xs color-teal-grey-300 margin-left-4px">
+              {' '}
+              ({counts[option] || 0})
+            </span>
+          </span>
+        </label>
+      ))}
+    </div>
+  )
+
+  if (alwaysOpen)
+    return (
+      <div
+        role="group"
+        aria-label={title}
+        className={`${styles.box} border-plus-fill drop-shadow-dark`}
+      >
+        {list}
+      </div>
+    )
+
   return (
     <FilterPopover
       label={label}
@@ -97,32 +142,7 @@ export default function FilterDropdown({
           data-autofocus
         />
       )}
-      <div
-        className={`flex flex-col gap-16px${maxListHeight ? ` ${styles.scrollList}` : ''}`}
-        style={maxListHeight ? { maxHeight: maxListHeight } : undefined}
-      >
-        {searchable && visibleOptions.length === 0 && (
-          <p className="paragraph-small color-teal-grey-300">Nothing found.</p>
-        )}
-        {visibleOptions.map(option => (
-          <label
-            key={option}
-            className={`flex items-center gap-8px cursor-pointer ${styles.option}`}
-          >
-            <Checkbox
-              checked={selected.includes(option)}
-              onChange={() => toggle(option)}
-            />
-            <span className="paragraph-small color-white">
-              {option}
-              <span className="paragraph-xs color-teal-grey-300 margin-left-4px">
-                {' '}
-                ({counts[option] || 0})
-              </span>
-            </span>
-          </label>
-        ))}
-      </div>
+      {list}
     </FilterPopover>
   )
 }

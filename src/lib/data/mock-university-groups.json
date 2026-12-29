@@ -1,0 +1,350 @@
+[
+  {
+    "id": "recYRkAQOQpeWmNXx",
+    "name": "Oxford AI Safety Initiative (OAISI)"
+  },
+  {
+    "id": "rec7jFp9A5A5dEc27",
+    "name": "AI Safety Initiative @ UC Chile (AISUC)"
+  },
+  {
+    "id": "recn3WE1liWo42GGC",
+    "name": "MIT AI Alignment (MAIA)"
+  },
+  {
+    "id": "recLd4NaxpGcmEX6f",
+    "name": "AI Safety Team (AIST)"
+  },
+  {
+    "id": "reckrNI2Ntx5Ne9jK",
+    "name": "Wisconsin AI Safety Initiative (WAISI)"
+  },
+  {
+    "id": "recGVwdgpoMqnGjBG",
+    "name": "Pour une Intelligence Artificielle Fiable (PIAF)"
+  },
+  {
+    "id": "recvFaLIhuKvMY5Pc",
+    "name": "Zurich AI Safety (ZAIS)"
+  },
+  {
+    "id": "recbH43PAd62FvbEV",
+    "name": "AI Safety Cardiff University (AISCU)"
+  },
+  {
+    "id": "recplgyLakKIotypV",
+    "name": "Durham AI Safety Initiative (DAISI)"
+  },
+  {
+    "id": "recHngm5D2UpFs1me",
+    "name": "Nottingham AI Safety Initiative (NAISI)"
+  },
+  {
+    "id": "rec1LKPPrHMtotEUg",
+    "name": "AI Alignment @ Illinois"
+  },
+  {
+    "id": "recqdJ6YgbzeXs6BV",
+    "name": "Boston University AI Safety & Alignment (AISA)"
+  },
+  {
+    "id": "recfb147GcynDIUpb",
+    "name": "Columbia AI Alignment Club (CAIAC)"
+  },
+  {
+    "id": "rec6zAeiQqmu3lt8D",
+    "name": "Nanyang AI Safety (NAIS)"
+  },
+  {
+    "id": "recgADUZGZHhYGSMY",
+    "name": "Toronto AI Safety Initiative"
+  },
+  {
+    "id": "recec1WyDUO3NB2sw",
+    "name": "Carnegie AI Safety Initiative (CASI)"
+  },
+  {
+    "id": "recOUpeqq3MdBWiIO",
+    "name": "Maryland AI Security Initiative (MASI)"
+  },
+  {
+    "id": "recNgFKWhMvBoxGAg",
+    "name": "Loyola AI Safety Initiative (AISI)"
+  },
+  {
+    "id": "recZ83DXI4c5Ly1YH",
+    "name": "Rutgers AI Safety Exchange (RAISE)"
+  },
+  {
+    "id": "rec0vjELIY3pQw0Ml",
+    "name": "AI Safety at UCSB"
+  },
+  {
+    "id": "recVXtILHBJJBZYkt",
+    "name": "AI Security and Risk Association at UF (AISRA)"
+  },
+  {
+    "id": "recEa5pIr6aSBTser",
+    "name": "Virginia AI Security Initiative (VAISI)"
+  },
+  {
+    "id": "reczdUzhod7BTaRNr",
+    "name": "WashU AI Safety Team (AIST)"
+  },
+  {
+    "id": "recyNvBfcq7ndJYy8",
+    "name": "Bruin AI Safety"
+  },
+  {
+    "id": "recPIxlKPHaq6uzTh",
+    "name": "Rice AI Alignment (RAIA)"
+  },
+  {
+    "id": "recBJJYIFZLoB7tSX",
+    "name": "Michigan AI Safety Initiative (MAISI)"
+  },
+  {
+    "id": "recBVa1hgQ7NhIetu",
+    "name": "Princeton AI Alignment (PAIA)"
+  },
+  {
+    "id": "reccutj7crH8oGr8s",
+    "name": "AI Safety Collective at Irvine (AISCI)"
+  },
+  {
+    "id": "recJX3EwNtTBXKWZz",
+    "name": "UVic AI"
+  },
+  {
+    "id": "rechKrXzTZuWjtmEc",
+    "name": "Stanford AI Governance & Alignment (SAGA)"
+  },
+  {
+    "id": "recmctOFEqu4yqe78",
+    "name": "AI Safety Hub Edinburgh (AISHED)"
+  },
+  {
+    "id": "rec6CgpfIQ1ZqcF87",
+    "name": "AI Safety Saarland"
+  },
+  {
+    "id": "rechlGWb5E7fGts7Y",
+    "name": "Delft AI Safety Initiative (DAISI)"
+  },
+  {
+    "id": "reczNC4zdwRzyYdvn",
+    "name": "Cornell AI Alignment (CAIA)"
+  },
+  {
+    "id": "recWWvyiTyoJLYrvN",
+    "name": "AI Safety Aachen"
+  },
+  {
+    "id": "reckhdMSJa6CFWd9N",
+    "name": "Berkeley AI Safety Initiative (BASIS)"
+  },
+  {
+    "id": "recncjtVeLe8RxkFp",
+    "name": "Brown AI Safety Team (BAIST)"
+  },
+  {
+    "id": "recocLYLGLVw0XANY",
+    "name": "Georgetown AI Association (GAIA)"
+  },
+  {
+    "id": "recpnwdyjfEXqzX9i",
+    "name": "Yale AI Policy Initiative (YAIPI)"
+  },
+  {
+    "id": "recwKhRxMjvkW2nfB",
+    "name": "AI Alignment McGill (AIAM)"
+  },
+  {
+    "id": "recQiwuxzQABmEsst",
+    "name": "AI Safety Gothenburg"
+  },
+  {
+    "id": "rectbHyaH0x0FLtfO",
+    "name": "AI Safety USC"
+  },
+  {
+    "id": "recw0QXdUgweUp6yn",
+    "name": "Tilburg AI Safety Initiative (TAISI)"
+  },
+  {
+    "id": "recJVZdBS5kBlp0g4",
+    "name": "UBC AI Safety"
+  },
+  {
+    "id": "recaAhFL04mP4Q2yC",
+    "name": "AI Safety Würzburg"
+  },
+  {
+    "id": "recR0JhYX87QaXO1N",
+    "name": "AI Safety Tübingen"
+  },
+  {
+    "id": "rec2gGbCIpJkW1YyX",
+    "name": "AI Safety Group @ UChicago XLab"
+  },
+  {
+    "id": "recuVY0Ymgrm1JND8",
+    "name": "Tufts AI Safety Student Association (TASSA)"
+  },
+  {
+    "id": "recRGx8A3BzsrZUJq",
+    "name": "AI Safety Purdue"
+  },
+  {
+    "id": "reccpmzqAw8HBjJbe",
+    "name": "AI Safety Initiative @ Berea College"
+  },
+  {
+    "id": "recEYPbg1CkjsqOQy",
+    "name": "Austin AI Alignment"
+  },
+  {
+    "id": "recvtL3ELptUSwzQj",
+    "name": "Northwestern AI Safety & Governance Group (NUAISG)"
+  },
+  {
+    "id": "recQ5waB0mJmKHjQ2",
+    "name": "Safe AI @ Penn"
+  },
+  {
+    "id": "recenx3vlwCX6wfCc",
+    "name": "Beneficial and Ethical AI at UConn (BEACON)"
+  },
+  {
+    "id": "recepgyj0LtbrYSc9",
+    "name": "Caltech AI Alignment (CAIA)"
+  },
+  {
+    "id": "recj5pQUbxD0HiOMP",
+    "name": "Yale AI Alignment (YAIA)"
+  },
+  {
+    "id": "rec8FFOoHYpRYpKJK",
+    "name": "SAIN Utrecht"
+  },
+  {
+    "id": "recqfEXvcvE3LCdlH",
+    "name": "Berkeley AI Risk"
+  },
+  {
+    "id": "recx0pbgORkTowC9i",
+    "name": "UMass Amherst AI Safety Initiative"
+  },
+  {
+    "id": "recoNMgWNrHZMc9HV",
+    "name": "AI Safety at Amherst (AISA)"
+  },
+  {
+    "id": "recc7jUkg0w0HfpY0",
+    "name": "AI Safety Bergen"
+  },
+  {
+    "id": "rec4TKUMfakuzcOh7",
+    "name": "NTU AI Safety (NTUAIS)"
+  },
+  {
+    "id": "recy8rbqAgF0Fq7VP",
+    "name": "HKU AI4Good"
+  },
+  {
+    "id": "recZo5pBptHXZzsyc",
+    "name": "AI Safety Initiative @ University of Nigeria (AISUN)"
+  },
+  {
+    "id": "rec9dXhKZvrSlGzCg",
+    "name": "AI Alignment at UW"
+  },
+  {
+    "id": "recvtbsF7MrCqDuOO",
+    "name": "AI Safety Minerva"
+  },
+  {
+    "id": "rechFxtaTDdSEhX7Q",
+    "name": "Waterloo AI Safety Team (WAIST)"
+  },
+  {
+    "id": "recigs6g1S8nX0N6G",
+    "name": "AI Safety Initiative – USFQ"
+  },
+  {
+    "id": "receNeUjAP0hukXzp",
+    "name": "AI Safety Uniandes"
+  },
+  {
+    "id": "recEhzv7dwrgKGT2y",
+    "name": "Align AI"
+  },
+  {
+    "id": "rec8UwPzs59dsTTbZ",
+    "name": "AI Alignment RPI"
+  },
+  {
+    "id": "rec1GCahZizSFa6ak",
+    "name": "AI Safety Initiative at BITS Pilani"
+  },
+  {
+    "id": "recYONfzs5cJ5CXAj",
+    "name": "AI Safety, LASU"
+  },
+  {
+    "id": "recCZMVWyFSQMnRXC",
+    "name": "AI Safety @ IUB"
+  },
+  {
+    "id": "reccWRxpAOnCKWAy2",
+    "name": "USTH Alignment and Rationality"
+  },
+  {
+    "id": "recKuOqiKnb2RJ72j",
+    "name": "Sonoma State University student group"
+  },
+  {
+    "id": "rec8MJCKibhck7TLy",
+    "name": "Existential Risks from Emerging Technologies (ERET)"
+  },
+  {
+    "id": "recfRFdmxOLThNkSp",
+    "name": "AI Safety Roundtable"
+  },
+  {
+    "id": "recQGnfH6XS9V0bc8",
+    "name": "AI Safety NIT Agartala"
+  },
+  {
+    "id": "recgk0F7smnl2sEwO",
+    "name": "Ahmadu Bello University (ABU) AI Safety Group"
+  },
+  {
+    "id": "rec1s83aI6a6lo7fq",
+    "name": "Cambridge Long View Initiative (CLVI)"
+  },
+  {
+    "id": "rec9rUSd81P2pp8yG",
+    "name": "Positive Impact Society Erasmus (PISE)"
+  },
+  {
+    "id": "recvY7ojF9TEJV95A",
+    "name": "AI Safety Uppsala"
+  },
+  {
+    "id": "recChaUF28GkvyOqv",
+    "name": "Hertie AI Policy Initiative"
+  },
+  {
+    "id": "recdYJrCWzl0s9Nff",
+    "name": "AI Safety Initiative at Georgia Tech (AISI)"
+  },
+  {
+    "id": "recnO96L0oZIYaNCP",
+    "name": "AI Alignment at UC San Diego"
+  },
+  {
+    "id": "recdXrOITP8dxM3sl",
+    "name": "Queensland AI Safety Initiative (QuASI)"
+  }
+]

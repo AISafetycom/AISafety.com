@@ -32,9 +32,18 @@ import { withUtm } from '@/lib/utm'
 import { gridListings, placementsById } from '@/lib/placements'
 import { communityCardProps, communityMeta } from './card'
 import { coveredCountries, locationCountries } from './location'
-// MOCK-UP ONLY: the Network filter.
-import { NETWORKS, hasMockChapters, networkOf } from '@/lib/data/mock-chapters'
-import { toggleNetwork, useNetworkFilters } from './network-filter'
+// MOCK-UP ONLY: the Group type filter.
+import {
+  GROUP_TYPES,
+  groupTypeLabel,
+  groupTypeOf,
+  hasMockChapters,
+} from '@/lib/data/mock-chapters'
+import {
+  pillGroupTypes,
+  togglePillGroupType,
+  useShownGroupTypes,
+} from './group-type-filter'
 
 interface CommunitiesClientProps {
   communities: Community[]
@@ -56,8 +65,8 @@ const platformOptions = [
 const activityOptions = ['Active', 'Semi-active', 'Inactive']
 const focusOptions = ['Main focus is AI safety', 'Partial focus on AI safety']
 
-// MOCK-UP ONLY: the Network filter's value under the Online tab.
-const NO_NETWORKS: string[] = []
+// MOCK-UP ONLY: the Group type filter's value under the Online tab.
+const NO_GROUP_TYPES: string[] = []
 
 // No search box on this page, so every community passes the base filter.
 const allPass = () => true
@@ -106,12 +115,15 @@ export default function CommunitiesClient({
   const [countryFilters, setCountryFilters] = useState<string[]>([])
   // MOCK-UP ONLY: shared with the map. Every movement group is local, so it
   // counts under the Local tab alone.
-  const showNetworks = useMemo(
+  const showGroupTypes = useMemo(
     () => hasMockChapters(communities),
     [communities]
   )
-  const allNetworkFilters = useNetworkFilters()
-  const networkFilters = tab === 'local' ? allNetworkFilters : NO_NETWORKS
+  const shownGroupTypes = useShownGroupTypes()
+  const groupTypeFilters = useMemo(
+    () => (tab === 'local' ? pillGroupTypes(shownGroupTypes) : NO_GROUP_TYPES),
+    [tab, shownGroupTypes]
+  )
 
   // Every country a community names itself, alphabetical so a visitor can
   // find their own in a long list.
@@ -227,10 +239,10 @@ export default function CommunitiesClient({
         matches: (community: Community, value: string) =>
           coveredById.get(community.id)!.includes(value),
       },
-      network: {
-        selected: networkFilters,
+      groupType: {
+        selected: groupTypeFilters,
         matches: (community: Community, value: string) =>
-          networkOf(community) === value,
+          groupTypeOf(community) === value,
       },
     }),
     [
@@ -238,7 +250,7 @@ export default function CommunitiesClient({
       activityFilters,
       focusFilters,
       countryFilters,
-      networkFilters,
+      groupTypeFilters,
       coveredById,
     ]
   )
@@ -270,10 +282,10 @@ export default function CommunitiesClient({
         countryOptions,
         groups.country.matches
       ),
-      network: optionCounts(
-        filterItems(tabCommunities, allPass, groups, 'network'),
-        NETWORKS,
-        groups.network.matches
+      groupType: optionCounts(
+        filterItems(tabCommunities, allPass, groups, 'groupType'),
+        GROUP_TYPES,
+        groups.groupType.matches
       ),
     }),
     [tabCommunities, groups, countryOptions]
@@ -309,12 +321,30 @@ export default function CommunitiesClient({
     activityFilters.length > 0 ||
     focusFilters.length > 0 ||
     countryFilters.length > 0 ||
-    networkFilters.length > 0
+    groupTypeFilters.length > 0
   const gridCommunities = gridListings(
     filteredCommunities,
     placements,
     filtering
   )
+
+  // MOCK-UP ONLY: every Local card says what kind of group it is, in the last
+  // row, as the filter is last in the bar.
+  const cardProps = (community: Community) => {
+    const props = communityCardProps(community, tab)
+    if (tab !== 'local' || !showGroupTypes) return props
+    return {
+      ...props,
+      meta: [
+        ...(props.meta ?? []),
+        {
+          icon: '/images/icons/team.svg',
+          label: 'Group type',
+          value: groupTypeLabel(community),
+        },
+      ],
+    }
+  }
 
   return (
     <>
@@ -402,17 +432,6 @@ export default function CommunitiesClient({
             onToggle={v => toggleFilter(v, setPlatformFilters)}
           />
         )}
-        {tab === 'local' && showNetworks && (
-          <FilterDropdown
-            trackingPage="Communities"
-            title="Network"
-            icon="/images/icons/team.svg"
-            options={NETWORKS}
-            selected={networkFilters}
-            counts={filterCounts.network}
-            onToggle={toggleNetwork}
-          />
-        )}
         <FilterDropdown
           trackingPage="Communities"
           title="Activity level"
@@ -431,6 +450,17 @@ export default function CommunitiesClient({
           counts={filterCounts.focus}
           onToggle={v => toggleFilter(v, setFocusFilters)}
         />
+        {tab === 'local' && showGroupTypes && (
+          <FilterDropdown
+            trackingPage="Communities"
+            title="Group type"
+            icon="/images/icons/team.svg"
+            options={GROUP_TYPES}
+            selected={groupTypeFilters}
+            counts={filterCounts.groupType}
+            onToggle={togglePillGroupType}
+          />
+        )}
       </FilterBar>
 
       <div className="flex gap-56px">
@@ -441,7 +471,7 @@ export default function CommunitiesClient({
           {gridCommunities.map(community => (
             <ListingCard
               key={community.id}
-              {...communityCardProps(community, tab)}
+              {...cardProps(community)}
               trackingPage="Communities"
               listingId={community.id}
               placement={placements.get(community.id)}
