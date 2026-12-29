@@ -119,6 +119,9 @@ type InputField = FieldProps &
     showAllSuggestions?: boolean
     /** Called with a suggestion's value when one is picked. */
     onSuggestion?: (value: string) => void
+    /** Enter picks the first match when none is chosen with the arrow keys,
+     *  for a box where someone types the whole name (a city). */
+    enterPicksFirst?: boolean
     /** Shown in the dropdown when something is typed and nothing matches. */
     noSuggestions?: string
   } & Omit<InputHTMLAttributes<HTMLInputElement>, 'className' | 'size'>
@@ -167,6 +170,7 @@ const OWN_PROPS = [
   'suggestions',
   'showAllSuggestions',
   'onSuggestion',
+  'enterPicksFirst',
   'noSuggestions',
 ] as const
 
@@ -266,6 +270,7 @@ export default function TextField(props: TextFieldProps) {
         suggestions={props.suggestions}
         showAll={props.showAllSuggestions}
         onSuggestion={props.onSuggestion}
+        enterPicksFirst={props.enterPicksFirst}
         noSuggestions={props.noSuggestions}
         picksTags={!!props.tags}
       />
@@ -415,6 +420,7 @@ function SuggestingInput({
   suggestions,
   showAll = false,
   onSuggestion,
+  enterPicksFirst = false,
   noSuggestions,
   picksTags,
 }: {
@@ -424,6 +430,7 @@ function SuggestingInput({
   suggestions: readonly Suggestion[]
   showAll?: boolean
   onSuggestion?: (value: string) => void
+  enterPicksFirst?: boolean
   noSuggestions?: string
   /** A pick becomes a tag instead of the box's text. */
   picksTags: boolean
@@ -495,10 +502,12 @@ function SuggestingInput({
               document
                 .getElementById(`${listId}-${next}`)
                 ?.scrollIntoView({ block: 'nearest' })
-            } else if (e.key === 'Enter' && shown[active]) {
+            } else if (e.key === 'Enter') {
+              const chosen = shown[active] ?? (enterPicksFirst && shown[0])
+              if (!chosen) return
               // Picks the suggestion instead of sending the form.
               e.preventDefault()
-              pick(shown[active])
+              pick(chosen)
             }
           }}
         />

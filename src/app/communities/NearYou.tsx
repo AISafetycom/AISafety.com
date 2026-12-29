@@ -2,7 +2,6 @@
 
 import { useMemo, useState } from 'react'
 import TextField from '@/components/TextField'
-import { matchSuggestions } from '@/lib/suggestions'
 import { withUtm } from '@/lib/utm'
 import type { City } from './near'
 import styles from './page.module.css'
@@ -56,13 +55,13 @@ export default function NearYou({
 
   return (
     <div
-      className={`border-only margin-bottom-32px padding-top-24px padding-right-24px padding-bottom-24px padding-left-24px flex flex-col gap-24px ${styles.nearYou}`}
+      className={`border-only width-9-col margin-bottom-32px padding-top-24px padding-right-24px padding-bottom-24px padding-left-24px flex flex-col gap-24px ${styles.nearYou}`}
     >
       <div>
         <label
           id="near-you-label"
           htmlFor="near-you"
-          className="block paragraph-small padding-bottom-16px"
+          className="paragraph-small padding-bottom-16px"
         >
           Find communities near you
         </label>
@@ -78,15 +77,9 @@ export default function NearYou({
             setQuery(e.target.value)
             if (city) onPick(null)
           }}
-          // Enter takes the top match, for someone who types the whole name.
-          // One chosen with the arrow keys is picked after this, and wins.
-          onKeyDown={e => {
-            if (e.key !== 'Enter' || city) return
-            const [top] = matchSuggestions(suggestions, query)
-            if (top) pick(top.value)
-          }}
           suggestions={suggestions}
           onSuggestion={pick}
+          enterPicksFirst
           noSuggestions={
             cities ? 'No match. Try the nearest bigger city.' : undefined
           }
@@ -115,16 +108,7 @@ function AlertForm({ city, found }: { city: City; found: boolean }) {
 
   return (
     <div className="flex flex-col gap-16px">
-      {done ? (
-        <div role="status">
-          <p className="paragraph-small color-green-300">
-            We&rsquo;ll email you when a community starts near {city.name}.
-          </p>
-          <p className="paragraph-xs color-teal-grey-300">
-            Mock-up only: nothing was saved.
-          </p>
-        </div>
-      ) : (
+      {!done && (
         <form
           onSubmit={e => {
             e.preventDefault()
@@ -145,6 +129,19 @@ function AlertForm({ city, found }: { city: City; found: boolean }) {
           />
         </form>
       )}
+      {/* Always there, so screen readers hear the line as it lands. */}
+      <div role="status" className={done ? undefined : 'visually-hidden'}>
+        {done && (
+          <>
+            <p className="paragraph-small color-green-300">
+              We&rsquo;ll email you when a community starts near {city.name}.
+            </p>
+            <p className="paragraph-xs color-teal-grey-300">
+              Mock-up only: nothing was saved.
+            </p>
+          </>
+        )}
+      </div>
       <p className="paragraph-small color-teal-grey-300">
         You can also start one yourself with{' '}
         <a
