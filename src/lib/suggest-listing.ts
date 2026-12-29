@@ -12,7 +12,12 @@
 // choices from here too.
 
 import { parseLink } from '@/lib/parse-link'
-import { EMAIL_RE, escapeHtml, RESOURCE_CHOICES } from '@/lib/site-feedback'
+import {
+  EMAIL_RE,
+  escapeHtml,
+  queueLink,
+  RESOURCE_CHOICES,
+} from '@/lib/site-feedback'
 
 export type SuggestPage = (typeof RESOURCE_CHOICES)[number]
 
@@ -280,8 +285,10 @@ const LOGO_WORDS: Record<LogoOutcome, string> = {
   failed: "sent, but it couldn't be saved",
 }
 
-/** The email to the team about a new suggestion. It comes from "AISafety.com
- *  Forms" <forms@aisafety.com>, as the other forms' emails do. */
+/** The email to the team about a new suggestion. As in the other forms' emails
+ *  (ownerMail), it links to the suggestion in the Queue, its plain-text part
+ *  has the Airtable link the owner's mail tools need, and it comes from
+ *  "AISafety.com Forms" <forms@aisafety.com>. */
 export function suggestionMail(
   s: Suggestion,
   recordUrl: string,
@@ -291,6 +298,7 @@ export function suggestionMail(
   text: string
   html: string
   fromName: 'AISafety.com Forms'
+  replyTo?: string
 } {
   const heading = 'Someone suggested a listing on the site.'
   const rows: [string, string][] = [
@@ -314,12 +322,14 @@ export function suggestionMail(
     ...(s.note
       ? [`<p><b>Note</b>:<br>${escapeHtml(s.note).replace(/\n/g, '<br>')}</p>`]
       : []),
-    `<p><a href="${escapeHtml(recordUrl)}">Open it in Airtable</a></p>`,
+    `<p><a href="${escapeHtml(queueLink(recordUrl))}">Open in Queue</a></p>`,
   ].join('\n')
   return {
     subject: `${SUGGESTION_MAIL_SUBJECT}: ${s.name}`.slice(0, 200),
     text,
     html,
     fromName: 'AISafety.com Forms',
+    // "Reply all" goes to whoever sent it, with the other teammate on Cc.
+    ...(s.email && { replyTo: s.email }),
   }
 }

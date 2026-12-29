@@ -1,16 +1,17 @@
 'use client'
 
-import Image from 'next/image'
 import Link from 'next/link'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import Button from '@/components/Button'
 import FeedbackFormLink from '@/components/FeedbackFormLink'
 import ImageUpload from '@/components/ImageUpload'
+import LogoHeader from '@/components/LogoHeader'
 import Select from '@/components/Select'
 import TextField from '@/components/TextField'
 import { trackSuggestForm } from '@/lib/analytics'
 import type { SearchEntry } from '@/lib/data/search-index'
+import { emailError, focusFirstError } from '@/lib/form-errors'
 import { loadListingIndex } from '@/lib/listing-index'
 import {
   alreadyListed,
@@ -63,6 +64,9 @@ export default function SuggestForm({
   const [logoError, setLogoError] = useState('')
   const [status, setStatus] = useState<Status>('editing')
   const [logoLost, setLogoLost] = useState(false)
+  // Send was pressed before the form was ready: each box that needs something
+  // says so, until it has it.
+  const [tried, setTried] = useState(false)
   // What the name and the link were when their boxes were last left. They're
   // looked at then, not while they're typed.
   const [left, setLeft] = useState({ name: '', link: '' })
@@ -117,23 +121,35 @@ export default function SuggestForm({
     }
   }
 
-  async function send(e: React.FormEvent) {
+  async function send(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
     if (status === 'sending') return
+    const now = { name: draft.name, link: draft.link }
+    if (
+      !page ||
+      !now.name.trim() ||
+      !parseLink(now.link) ||
+      emailError(draft.email)
+    ) {
+      // The lines under the boxes are there before the first one is read out.
+      flushSync(() => {
+        setTried(true)
+        setLeft(now)
+      })
+      focusFirstError(e.currentTarget)
+      return
+    }
     // Someone can go straight from the link to Send, so both are looked at once
     // more. A listing they haven't been shown yet holds it, this once.
-    const now = { name: draft.name, link: draft.link }
     const shown = [found.name?.id, found.link?.id]
     const match = alreadyListed(listings, now)
     const unseen = (l: ListedAlready | null) => !!l && !shown.includes(l.id)
-    const box =
-      !now.name.trim() || unseen(match.name)
-        ? nameRef
-        : !parseLink(now.link) || unseen(match.link)
-          ? linkRef
-          : null
+    const box = unseen(match.name)
+      ? nameRef
+      : unseen(match.link)
+        ? linkRef
+        : null
     if (box) {
-      // The line under the box is there before the box is read out.
       flushSync(() => setLeft(now))
       box.current?.focus()
       return
@@ -174,6 +190,7 @@ export default function SuggestForm({
     setDraft({ ...EMPTY, page, email: draft.email })
     setLogo(null)
     setLogoError('')
+    setTried(false)
     flushSync(() => setStatus('editing'))
     nameRef.current?.focus()
   }
@@ -233,7 +250,7 @@ export default function SuggestForm({
     <Column>
       <h1 className="padding-bottom-16px">Suggest a listing</h1>
       <p className="color-teal-grey-300 padding-bottom-40px">
-        The{' '}
+        Check our{' '}
         <a
           href="/listing-policy"
           target="_blank"
@@ -242,16 +259,17 @@ export default function SuggestForm({
         >
           listing policy
         </a>{' '}
-        says what&apos;s included.
+        for what we do and don&apos;t accept.
       </p>
 
-      <form className="flex flex-col gap-32px" onSubmit={send}>
+      <form className="flex flex-col gap-32px" onSubmit={send} noValidate>
         <Select
           label="Which page is it for?"
           options={RESOURCE_CHOICES}
           placeholder="Choose a page"
           value={page}
           onChange={set('page')}
+          error={tried && !page ? 'Page is required.' : undefined}
           required
         />
 
@@ -262,7 +280,9 @@ export default function SuggestForm({
           onChange={set('name')}
           onBlur={leave('name')}
           error={
-            settledName && !settledName.trim() ? 'Enter its name.' : undefined
+            tried && !draft.name.trim()
+              ? 'Listing name is required.'
+              : undefined
           }
           notice={notice(found.name)}
           maxLength={SUGGEST_LIMITS.name}
@@ -273,15 +293,20 @@ export default function SuggestForm({
         <TextField
           label="Link"
           inputMode="url"
+          placeholder="https://example.com"
           inputRef={linkRef}
           value={draft.link}
           onChange={set('link')}
           onBlur={leave('link')}
           helper={page ? LINK_HELP[page] : undefined}
           error={
-            settledLink && !parseLink(settledLink)
-              ? "That doesn't look like a web address."
-              : undefined
+            !draft.link.trim()
+              ? tried
+                ? 'Link is required.'
+                : undefined
+              : settledLink && !parseLink(settledLink)
+                ? "That doesn't look like a web address."
+                : undefined
           }
           notice={notice(found.link)}
           maxLength={SUGGEST_LIMITS.link}
@@ -306,6 +331,7 @@ export default function SuggestForm({
           as="textarea"
           label="Anything else we should know?"
           optional
+          helper="Just a note to us. It won't appear on the listing."
           value={draft.note}
           onChange={set('note')}
           maxLength={SUGGEST_LIMITS.note}
@@ -317,8 +343,10 @@ export default function SuggestForm({
           optional
           helper="Only for questions about your suggestion, and to tell you if it's listed"
           autoComplete="email"
+          placeholder="you@example.com"
           value={draft.email}
           onChange={set('email')}
+          error={(tried && emailError(draft.email)) || undefined}
           maxLength={SUGGEST_LIMITS.email}
         />
 
@@ -358,23 +386,16 @@ export default function SuggestForm({
   )
 }
 
-/** The page itself: one column under the logo, which leads home. */
+/** The page itself: the logo, which leads home, and one column. */
 function Column({ children }: { children: ReactNode }) {
   return (
-    <main className="container-default padding-top-40px padding-bottom-104px">
-      <div className="flex justify-center">
-        <div className="width-6-col">
-          <Link href="/" className="inline-flex margin-bottom-80px">
-            <Image
-              src="/images/logo.svg"
-              alt="AISafety.com home"
-              width={139}
-              height={24}
-            />
-          </Link>
-          {children}
+    <>
+      <LogoHeader />
+      <main className="container-default padding-top-56px padding-bottom-104px">
+        <div className="flex justify-center">
+          <div className="width-6-col">{children}</div>
         </div>
-      </div>
-    </main>
+      </main>
+    </>
   )
 }

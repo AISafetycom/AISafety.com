@@ -149,6 +149,21 @@ describe('suggestionMail', () => {
     expect(mail.html).not.toContain('<b>note')
   })
 
+  it('links to the suggestion in the Queue', () => {
+    const mail = suggestionMail(suggestion, url, 'none')
+    expect(mail.html).toContain(
+      '<a href="https://aisafety.com/admin/queue/from/tbl/rec">Open in Queue</a>'
+    )
+    expect(mail.html).not.toContain(url)
+  })
+
+  it('sends "Reply all" to whoever suggested it, when they gave an email', () => {
+    const mail = (email?: string) =>
+      suggestionMail({ ...suggestion, email }, url, 'none')
+    expect(mail('ada@example.org').replyTo).toBe('ada@example.org')
+    expect(mail()).not.toHaveProperty('replyTo')
+  })
+
   it('says when the logo was lost', () => {
     expect(suggestionMail(suggestion, url, 'failed').text).toContain(
       "Logo: sent, but it couldn't be saved"
