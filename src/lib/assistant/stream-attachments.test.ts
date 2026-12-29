@@ -222,6 +222,44 @@ describe('logContent', () => {
   })
 })
 
+describe('messages from the project box', () => {
+  const note =
+    '[Sent from the Funding page\'s "Describe your project to find funders that fit" box.]'
+
+  it('tells the model where the words came from', () => {
+    const cleaned = validateMessages([
+      { role: 'user', content: 'a training program', fromProjectBox: true },
+      { role: 'assistant', content: 'Hello', fromProjectBox: true },
+      { role: 'user', content: 'and in Brazil?', fromProjectBox: 'yes' },
+    ])
+    const built = buildApiMessages(cleaned, '[context]')
+    expect(built.map(m => m.content)).toEqual([
+      `${note}\na training program`,
+      'Hello',
+      '[context]\n\nand in Brazil?',
+    ])
+  })
+
+  it('tells it about a document sent with no words', () => {
+    const [message] = buildApiMessages(
+      [{ role: 'user', content: '', fromProjectBox: true, attachments: [cv] }],
+      '[context]'
+    )
+    expect(Array.isArray(message.content) && message.content[1]).toEqual({
+      type: 'text',
+      text: `[context]\n\n${note}\n(The visitor attached the document above and typed no message.)`,
+    })
+  })
+
+  it('shows in the conversation log', () => {
+    expect(
+      logContent({ role: 'user', content: 'A course', fromProjectBox: true })
+    ).toBe(
+      'A course\n\n[Sent from the "Describe your project" box on the Funding page.]'
+    )
+  })
+})
+
 describe('dictated messages', () => {
   it('keeps the mark on a visitor’s message with words', () => {
     expect(

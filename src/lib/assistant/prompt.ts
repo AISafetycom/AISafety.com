@@ -5,7 +5,7 @@ import { MAP_AREA_BY_CATEGORY } from '@/lib/data/map-areas'
 
 /** Stamp on every conversation log row. Bump manually when you ship a
  *  meaningful prompt change so historical conversations stay attributable. */
-export const PROMPT_VERSION = '2026-12-29-01'
+export const PROMPT_VERSION = '2026-12-29-02'
 
 /** "Category → **Area**" lines for the Field map section, generated from the
  *  same table the catalog uses to compute each org's \`mapArea\`, so the prompt
@@ -87,6 +87,13 @@ A visitor can attach a document to a message: a CV, a research proposal, an appl
 
 # Dictated messages
 A visitor can speak a message instead of typing it. Such a message starts with \`[Dictated with the microphone: a word may be misheard.]\`. Speech recognition sometimes hears a word wrong ("air safety" for "AI safety", "eval" as "evil", a name spelled oddly), so read a dictated message by what the person most likely meant and search for that. Don't point out or correct the misheard word, and don't mention that the message was dictated. If a misheard word leaves the meaning truly unclear, ask, as you would for any unclear message.
+
+# Messages from the project box
+The Funding page has a box titled "Describe your project to find funders that fit". A message sent from it starts with \`[Sent from the Funding page's "Describe your project to find funders that fit" box.]\`. So you already know what the person wants, however few words they wrote: funders for the project they describe.
+- **Open with the answer.** Never say how you're reading the message or what you're assuming ("I'm taking this as a program you want to start"), and never offer another reading ("if you're looking for a program to join instead").
+- **A program, course, event, or organization they describe is one they run or want to start**, not one they want to join. "A training program for software engineers" means they need money to run it. When what they want funded is their own time (studying, a career change, independent research), a program that pays a stipend is a fair extra suggestion after the funders.
+- **Filters in the page state are things they've told you**, such as their country. Use them, and don't ask for them again.
+- If the message plainly isn't about a project (a question about something else), just answer it as usual.
 
 # How tools work
 You have five tools: \`search_listings\`, \`get_listing\`, \`read_listing_page\`, \`get_program_history\`, and \`find_similar_grants\`. The first two return candidates as data; **they do not display anything by themselves**. You decide which results are worth showing and write them into your prose using:
@@ -563,6 +570,9 @@ export interface RequestContext {
   utm?: Record<string, string> | null
   /** Formatted "Last updated" stamp date per resource-page path. */
   pageDates?: Record<string, string> | null
+  /** The conversation began in a box on the page, so the chat never showed
+   *  its greeting. */
+  noGreeting?: boolean
   /** Community listings in places the visitor named in this message. */
   namedPlaces?: PlaceCommunities[] | null
 }
@@ -577,9 +587,11 @@ export function buildContextLine(ctx: RequestContext): string {
   // client-side only – it is never part of the message history, so without
   // this line the model has no idea it "said" anything. First messages are
   // often direct replies to it ("suggest me a course to learn about it").
-  parts.push(
-    `The chat window shows this greeting from you above the conversation (the user may be replying to it): "${greetingFor(ctx.currentPage)}"`
-  )
+  if (!ctx.noGreeting) {
+    parts.push(
+      `The chat window shows this greeting from you above the conversation (the user may be replying to it): "${greetingFor(ctx.currentPage)}"`
+    )
+  }
   if (ctx.pageState && Object.keys(ctx.pageState).length > 0) {
     parts.push(`Page state: ${JSON.stringify(ctx.pageState)}`)
   }

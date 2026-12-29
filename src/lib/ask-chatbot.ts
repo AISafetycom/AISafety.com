@@ -1,6 +1,8 @@
 // Opens the chatbot (mounted once in LayoutShell) with a question already
 // sent, from anywhere on a page: the "Describe your project" box on /funding.
-// It sends a window event, so the page doesn't have to hold the chatbot.
+// It sends a window event, so the page doesn't have to hold the chatbot. The
+// chatbot tells the model such a question came from that box (fromProjectBox),
+// so a second box needs a mark of its own.
 
 import {
   MAX_ATTACHMENT_CHARS,

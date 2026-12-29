@@ -221,8 +221,10 @@ export interface UIMessage {
   /** The visitor used the microphone for some or all of this message's words
    *  (user messages only). Sent with the message so the log can show it. */
   dictated?: boolean
-  /** Asked in a box on the page, not in the chat (user messages only). */
-  askedOnPage?: boolean
+  /** Sent from the "Describe your project" box on /funding, not from the chat
+   *  (user messages only). Sent with the message so the model knows it
+   *  describes something to fund. */
+  fromProjectBox?: boolean
 }
 
 /** Less room than this left in a conversation's document allowance counts as
@@ -812,7 +814,7 @@ const ChatBody = forwardRef<ChatBodyHandle, Props>(function ChatBody(
           isStreaming: false,
           ...(documents.length > 0 ? { attachments: documents } : {}),
           ...(dictated ? { dictated: true } : {}),
-          ...(askedDocuments ? { askedOnPage: true } : {}),
+          ...(askedDocuments ? { fromProjectBox: true } : {}),
         },
       ]
       const asstId = `a-${Date.now()}`
@@ -873,6 +875,7 @@ const ChatBody = forwardRef<ChatBodyHandle, Props>(function ChatBody(
               content: m.content,
               ...(m.attachments?.length ? { attachments: m.attachments } : {}),
               ...(m.dictated ? { dictated: true } : {}),
+              ...(m.fromProjectBox ? { fromProjectBox: true } : {}),
             })),
             ...extras,
           }),
@@ -1299,7 +1302,7 @@ const ChatBody = forwardRef<ChatBodyHandle, Props>(function ChatBody(
       {/* data-selection-menu: selecting text in the messages brings up the
           site's selection menu (Copy, Give feedback), as on a page. */}
       <div className={styles.body} ref={bodyRef} data-selection-menu>
-        {messages[0]?.askedOnPage && note}
+        {messages[0]?.fromProjectBox && note}
         {messages.length === 0 ? (
           <>
             {greeting && (
