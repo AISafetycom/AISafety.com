@@ -34,7 +34,7 @@ const RESOURCE_FOR_TYPE: Partial<Record<SearchType, string>> = {
  *  index from before entries were marked recurring (it keeps one for an
  *  hour), so a recurring program is also known by its details, which start
  *  with "Recurring" (getTrainingEntries in search-index.ts). */
-function resourceOf(e: SearchEntry): string | undefined {
+export function resourceOf(e: SearchEntry): string | undefined {
   const recurring = e.recurring ?? e.category.startsWith('Recurring')
   if (e.type === 'training' && recurring) return 'Recurring training programs'
   return RESOURCE_FOR_TYPE[e.type]

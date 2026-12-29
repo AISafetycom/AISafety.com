@@ -20,6 +20,7 @@ import FilterDropdown from '@/components/FilterDropdown'
 import {
   APPLICATION_FILTER_OPTIONS,
   applicationFilterValue,
+  EVENTS_DEFAULT_STATUS,
 } from '@/lib/application-filter'
 import Tabs from '@/components/Tabs'
 import StickyBar, { scrollToAnchor } from '@/components/StickyBar'
@@ -29,11 +30,10 @@ import { trackFilterApply, trackFilterRemove } from '@/lib/analytics'
 import { gridListings, placementsById } from '@/lib/placements'
 import type { EventListing } from '@/lib/data/events'
 import { eventMonth } from '@/lib/event-dates'
+import { suggestHref } from '@/lib/suggest-listing'
 import { bottomMetaFor, eventCardProps, parseISO, titleMetaFor } from './card'
 import styles from './page.module.css'
 
-const ADD_EVENT_URL =
-  'https://airtable.com/appF8XfZUGXtfi40E/pagns0zQqcM713eKk/form'
 const SUGGEST_CORRECTION_URL =
   'https://airtable.com/appF8XfZUGXtfi40E/pagndDvdya1DSqoxN/form'
 const AIRTABLE_VIEW_URL =
@@ -185,17 +185,10 @@ function ViewParamSync({ onView }: { onView: (view: string | null) => void }) {
   return null
 }
 
-// The page opens on every event you can attend or plan for: open ones, and
-// ones whose sign-up opens later (few visitors change this filter, so hidden
-// ones went unseen). Closed events stay out until someone asks for them.
-// These ticks aren't "a filter the visitor chose" – anyFilterActive below
-// reads changes against them.
-const DEFAULT_STATUS = ['Open', 'Not yet open']
-
 export default function EventsClient({ events }: EventsClientProps) {
   const [mode, setMode] = useState<Mode>('in-person')
   const [selectedStatus, setSelectedStatus] = useState<string[]>([
-    ...DEFAULT_STATUS,
+    ...EVENTS_DEFAULT_STATUS,
   ])
   const [selectedTypes, setSelectedTypes] = useState<string[]>([])
   const [selectedCost, setSelectedCost] = useState<string[]>([])
@@ -328,11 +321,11 @@ export default function EventsClient({ events }: EventsClientProps) {
       selectedCities,
     ])
 
-  // Any filter changed from the page's opening state (DEFAULT_STATUS, nothing
-  // else ticked) counts; the city search is a filter too.
+  // Any filter changed from the page's opening state (EVENTS_DEFAULT_STATUS,
+  // nothing else ticked) counts; the city search is a filter too.
   const anyFilterActive =
-    selectedStatus.length !== DEFAULT_STATUS.length ||
-    !DEFAULT_STATUS.every(s => selectedStatus.includes(s)) ||
+    selectedStatus.length !== EVENTS_DEFAULT_STATUS.length ||
+    !EVENTS_DEFAULT_STATUS.every(s => selectedStatus.includes(s)) ||
     selectedTypes.length > 0 ||
     selectedCost.length > 0 ||
     (mode === 'in-person' && selectedCities.length > 0)
@@ -545,7 +538,7 @@ export default function EventsClient({ events }: EventsClientProps) {
         <ContributeButtons
           trackingPage="Events"
           sidebar
-          suggestEntryUrl={ADD_EVENT_URL}
+          suggestEntryUrl={suggestHref('Events')}
           suggestCorrectionUrl={SUGGEST_CORRECTION_URL}
           noun="event"
           airtableUrl={AIRTABLE_VIEW_URL}

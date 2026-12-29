@@ -13,7 +13,7 @@ import styles from './Select.module.css'
 
 /* A select menu: one choice from a short, fixed list, with nothing to type.
    It looks like a <TextField> and takes the same label, variant, size, helper,
-   error and success. The list that opens is the browser's own.
+   error, success and notice. The list that opens is the browser's own.
 
      <Select label="Which page?" options={['Events', …]} />
 
@@ -36,6 +36,7 @@ export default function Select({
   helper,
   error,
   success,
+  notice,
   className,
   options,
   placeholder = 'Select…',
@@ -45,12 +46,16 @@ export default function Select({
   const id = rest.id ?? ownId
   return (
     <Field
-      {...{ id, label, optional, helper, error, success, className }}
+      {...{ id, label, optional, helper, error, success, notice, className }}
       disabled={rest.disabled}
     >
       <select
         {...rest}
-        {...boxAria(id, { error, success, helper }, rest['aria-describedby'])}
+        {...boxAria(
+          id,
+          { error, success, notice, helper },
+          rest['aria-describedby']
+        )}
         id={id}
         className={join(
           typeClass(size),

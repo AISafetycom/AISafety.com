@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { usePathname } from 'next/navigation'
 import Button from '@/components/Button'
 import Popover, { pageBox } from '@/components/Popover'
@@ -9,6 +10,8 @@ import TextField from '@/components/TextField'
 import { trackFeedbackForm, trackedPath } from '@/lib/analytics'
 import type { SearchEntry } from '@/lib/data/search-index'
 import { FEEDBACK_FORM_EVENT, type FeedbackRequest } from '@/lib/feedback-form'
+import { emailError, focusFirstError } from '@/lib/form-errors'
+import { loadListingIndex } from '@/lib/listing-index'
 import { findListing, pickableListings } from '@/lib/listing-pick'
 import { quoteForForm, resourceForPath } from '@/lib/selection-feedback'
 import { RESOURCE_CHOICES, type FeedbackKind } from '@/lib/site-feedback'
@@ -59,31 +62,6 @@ interface Opened extends FeedbackRequest {
   draft: Draft
   /** Counts openings, so each one starts a fresh form. */
   n: number
-}
-
-// The listings "Which listing?" offers: the site search's index, loaded once
-// the first time the box is shown and kept for the page's life. null when it
-// couldn't load: then any typed name goes, as before.
-let listingIndex: Promise<SearchEntry[] | null> | null = null
-function loadListingIndex(): Promise<SearchEntry[] | null> {
-  listingIndex ??= fetch('/api/search-index', { credentials: 'omit' })
-    .then(res => {
-      if (!res.ok) throw new Error(`HTTP ${res.status}`)
-      return res.json() as Promise<unknown>
-    })
-    .then(body => {
-      if (!Array.isArray(body)) throw new Error('not an array')
-      return body as SearchEntry[]
-    })
-    .catch(err => {
-      console.warn(
-        'Corrections form: the listings to pick from did not load',
-        err
-      )
-      listingIndex = null
-      return null
-    })
-  return listingIndex
 }
 
 // The name the selected text is marked under while the form is open.
@@ -203,6 +181,9 @@ function FeedbackForm({
 }) {
   const [draft, setDraft] = useState(opened.draft)
   const [status, setStatus] = useState<Status>('editing')
+  // Send was pressed before the form was ready: each box that needs something
+  // says so, until it has it.
+  const [tried, setTried] = useState(false)
   const correction = opened.kind === 'correction'
   const contact = opened.kind === 'contact'
   const title = TITLES[opened.kind]
@@ -263,9 +244,20 @@ function FeedbackForm({
     setListingError('')
   }
 
-  async function send(e: React.FormEvent) {
+  async function send(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
     if (status === 'sending') return
+    if (
+      (askResource && !draft.resource) ||
+      (askListing && !draft.listingName.trim()) ||
+      !draft.text.trim() ||
+      emailError(draft.email)
+    ) {
+      // The lines under the boxes are there before the first one is read out.
+      flushSync(() => setTried(true))
+      focusFirstError(e.currentTarget)
+      return
+    }
     const picked =
       askListing && index ? findListing(listings, draft.listingName) : undefined
     if (askListing && index && (!picked || picked === 'ambiguous')) {
@@ -356,7 +348,7 @@ function FeedbackForm({
 
   return (
     <div className={styles.body}>
-      <form className="flex flex-col gap-16px" onSubmit={send}>
+      <form className="flex flex-col gap-16px" onSubmit={send} noValidate>
         {header}
 
         {opened.quote && (
@@ -382,6 +374,7 @@ function FeedbackForm({
             placeholder="Choose a page"
             value={draft.resource}
             onChange={set('resource')}
+            error={tried && !draft.resource ? 'Page is required.' : undefined}
             required
             data-autofocus
           />
@@ -403,7 +396,11 @@ function FeedbackForm({
             }
             value={draft.listingName}
             onChange={e => setListingName(e.target.value)}
-            error={listingError || undefined}
+            error={
+              tried && !draft.listingName.trim()
+                ? 'Listing is required.'
+                : listingError || undefined
+            }
             maxLength={200}
             required
             data-autofocus={!askResource || undefined}
@@ -422,6 +419,15 @@ function FeedbackForm({
           }
           value={draft.text}
           onChange={set('text')}
+          error={
+            tried && !draft.text.trim()
+              ? correction
+                ? "Say what's wrong."
+                : contact
+                  ? 'Message is required.'
+                  : 'Feedback is required.'
+              : undefined
+          }
           maxLength={5000}
           required
           data-autofocus={!askListing || undefined}
@@ -437,6 +443,7 @@ function FeedbackForm({
           autoComplete="email"
           value={draft.email}
           onChange={set('email')}
+          error={(tried && emailError(draft.email)) || undefined}
           maxLength={320}
         />
 

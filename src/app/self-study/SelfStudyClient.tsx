@@ -14,6 +14,7 @@ import ListingCard from '@/components/ListingCard'
 import ContributeButtons from '@/components/ContributeButtons'
 import type { Course } from '@/lib/data/self-study'
 import { gridListings, placementsById } from '@/lib/placements'
+import { suggestHref } from '@/lib/suggest-listing'
 import { courseCardProps } from './card'
 
 interface SelfStudyClientProps {
@@ -155,7 +156,7 @@ export default function SelfStudyClient({ courses }: SelfStudyClientProps) {
         <div className="hide-mobile width-3-col">
           <ContributeButtons
             trackingPage="Self-study"
-            suggestEntryUrl="https://airtable.com/appF8XfZUGXtfi40E/pag6L4BzdkxocBzqr/form"
+            suggestEntryUrl={suggestHref('Self-study')}
             suggestCorrectionUrl="https://airtable.com/appF8XfZUGXtfi40E/pagndDvdya1DSqoxN/form"
             noun="course"
             airtableUrl="https://airtable.com/appF8XfZUGXtfi40E/shrOkWNUJKcfgCSiB"
