@@ -34,7 +34,13 @@ const PERSON = '/images/icons/person.svg'
 const MAIL = '/images/icons/mail.svg'
 const FIELD_VARIANTS = ['teal', 'teal-alt'] as const
 const CHOICES = ['First choice', 'Second choice']
-const TOOLTIP_POSITIONS = ['below', 'above', 'left', 'right'] as const
+const TOOLTIPS = [
+  { name: 'below', position: 'below', align: 'center' },
+  { name: 'above', position: 'above', align: 'center' },
+  { name: 'above, start', position: 'above', align: 'start' },
+  { name: 'left', position: 'left', align: 'center' },
+  { name: 'right', position: 'right', align: 'center' },
+] as const
 
 export default function DesignSystemPage() {
   return (
@@ -163,33 +169,36 @@ export default function DesignSystemPage() {
       <p className="paragraph-small color-teal-grey-300 padding-bottom-24px">
         Every icon-only button shows its label as a tooltip. Hover or tab to
         each one. Small tooltips go with xs buttons, default tooltips with small
-        (40px) ones.
+        (40px) ones. Start is for a button close to the left edge of its box,
+        where a centered tooltip would be cut off.
       </p>
       <div className="flex flex-col gap-40px">
         {(['xs', 'small'] as const).map(size => (
           <section key={size} className="flex flex-col gap-16px">
             <h3>{size} button</h3>
             <div className="flex flex-wrap items-center gap-192px padding-top-56px padding-bottom-56px padding-left-128px">
-              {TOOLTIP_POSITIONS.map(position =>
+              {TOOLTIPS.map(({ name, position, align }) =>
                 size === 'xs' ? (
                   <Button
-                    key={position}
+                    key={name}
                     variant="clear"
                     size="xs"
                     icon="/images/icons/arrow-up-right.svg"
                     iconPosition="only"
-                    aria-label={`Tooltip ${position}`}
+                    aria-label={`Tooltip ${name}`}
                     tooltipPosition={position}
+                    tooltipAlign={align}
                   />
                 ) : (
                   <Button
-                    key={position}
+                    key={name}
                     variant="clear"
                     size="small"
                     icon="/images/icons/search-large.svg"
                     iconPosition="only"
-                    aria-label={`Tooltip ${position}`}
+                    aria-label={`Tooltip ${name}`}
                     tooltipPosition={position}
+                    tooltipAlign={align}
                   />
                 )
               )}
