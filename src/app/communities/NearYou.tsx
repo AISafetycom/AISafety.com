@@ -166,19 +166,19 @@ function AlertForm({ city, found }: { city: City; found: boolean }) {
         )}
       </div>
       <p className="paragraph-small color-teal-grey-300">
-        You can also start one yourself with{' '}
+        You can also start one yourself with this{' '}
         <a
           href={withUtm(
-            'https://www.lesswrong.com/s/eqtiQjbk83JHyttrr',
+            'https://safeaigermany.org/starter-guide/',
             'Communities'
           )}
           target="_blank"
           rel="noopener noreferrer"
           className="link"
         >
-          Meetup in a Box
-        </a>
-        , a guide to running meetups.
+          starter guide
+        </a>{' '}
+        from Safe AI Germany.
       </p>
     </div>
   )
