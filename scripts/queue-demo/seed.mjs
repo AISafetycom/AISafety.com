@@ -82,6 +82,16 @@ export const SCHEMA = [
       text('Name', 'fldDemoCoName0001'),
       link('Link', 'fldDemoCoLink0001'),
       long('Description', 'fldDemoCoDesc0001'),
+      // Its real field id: the Position list finds the category by id
+      // (src/lib/admin/queue-place.ts).
+      {
+        ...choice('Platform', 'fldtB4DH4pavlH2HF', [
+          'In person',
+          'Discord',
+          'Slack',
+        ]),
+        type: 'multipleSelects',
+      },
       num('Sort', 'fldDemoCoSort0001'),
       box('Publish?', 'fldDemoCoPub00001'),
       box('Hide?', 'fldDemoCoHide0001'),
@@ -757,17 +767,20 @@ export function seed(now = Date.now()) {
         Name: 'Demo: Crypto and AI Builders',
         Link: 'https://example.org/crypto-ai',
         Description: 'A chat for people building trading bots.',
+        Platform: ['Discord'],
         Sort: 15,
       },
       recDEMOCOMMUNITY2: {
         Name: 'Demo: Riverside Tech Futures',
         Link: 'https://example.org/riverside',
         Description: 'Monthly talks on where technology is heading.',
+        Platform: ['In person'],
       },
       recDEMOCOMMUNITY3: {
         Name: 'Demo: Lakeside AI Safety Circle',
         Link: 'https://example.org/lakeside',
         Description: 'A local group that meets monthly to discuss AI safety.',
+        Platform: ['In person'],
         Sort: 10,
         'Publish?': true,
       },
@@ -777,6 +790,7 @@ export function seed(now = Date.now()) {
         Name: 'Demo: Northside Alignment Meetup',
         Link: 'https://example.org/northside',
         Description: 'Evening talks on alignment research, every two weeks.',
+        Platform: ['In person', 'Slack'],
         Sort: 20,
         'Publish?': true,
       },
@@ -784,6 +798,7 @@ export function seed(now = Date.now()) {
         Name: 'Demo: Campus AI Safety Society',
         Link: 'https://example.org/campus',
         Description: 'A student society running reading groups on AI safety.',
+        Platform: ['Discord'],
         Sort: 30,
         'Publish?': true,
       },

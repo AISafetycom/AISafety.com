@@ -115,7 +115,15 @@
   margin-top: 4px;
 }
 
+/* The rows share its columns, so the categories line up: number, name,
+   category, "put it after". Each is as tall as its text: the list scrolls,
+   and would otherwise squeeze them to fit. */
 .list {
+  display: grid;
+  /* 28px for the number, and the row's own 8px padding. */
+  grid-template-columns: 36px minmax(0, 1fr) fit-content(30%) auto;
+  grid-auto-rows: max-content;
+  column-gap: 10px;
   max-height: 320px;
   margin: 0;
   padding: 4px;
@@ -128,9 +136,9 @@
 
 .row {
   display: grid;
-  grid-template-columns: 28px minmax(0, 1fr) auto auto;
+  grid-template-columns: subgrid;
+  grid-column: 1 / -1;
   align-items: center;
-  gap: 10px;
   min-height: 30px;
   padding: 3px 8px;
   border-radius: 6px;
@@ -153,7 +161,14 @@
 .rowNew {
   background: var(--q-accent-soft);
   color: var(--q-text);
+}
+
+.rowNew .rowName {
   font-weight: 600;
+}
+
+.rowNone {
+  grid-column: 1 / -1;
 }
 
 .rowIndex {
@@ -166,6 +181,12 @@
 .rowName {
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+.category {
+  grid-column: 3;
+  color: var(--q-text-2);
+  font-size: 12.5px;
 }
 
 .tag,
@@ -185,7 +206,7 @@
 }
 
 .featured {
-  grid-column: 3;
+  margin-left: 8px;
   background: var(--q-warn-soft);
   color: var(--q-warn);
 }
@@ -205,6 +226,12 @@
 @media (max-width: 640px), (max-width: 900px) and (max-height: 500px) {
   .row {
     min-height: 44px;
+  }
+
+  /* Under the name, which needs the width. */
+  .category {
+    grid-row: 2;
+    grid-column: 2;
   }
 
   .move {

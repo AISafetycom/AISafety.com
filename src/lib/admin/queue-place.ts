@@ -15,10 +15,55 @@ export interface Placed {
   name: string
   sort: number | null
   featured: boolean
+  /** What kind of listing it is ("Podcast"), on a page that says. */
+  category: string | null
 }
 
 /** The field every one of those tables keeps its order in. */
 export const SORT_FIELD = 'Sort'
+
+/** The field that says what kind of listing each one is, by its permanent
+ *  id, shown beside the name in the Position list (Bryce, 29 Dec 2026: "in
+ *  addition to the name, include the category"). Projects has none. */
+const CATEGORY_FIELDS: Record<string, string> = {
+  tblCTOMzyH3vILL5I: 'fldEnZ1ZYO1849kV1', // Media channels: Type
+  tbl59Ye8oxvPjoVJv: 'fldu8ymguU2ndeGgF', // Founder toolkit: Type
+  tblzMTLDZWZKqTxrq: 'fldu44vSLT2tH4fqh', // Funding: Type
+  tblEEIbj6dW5oS4cX: 'fld86l7WsvLm8jm86', // Training (recurring): Type
+  tblRNYJ0m1cmJXKKk: 'fldkyFFjqE02A5nPP', // Self-study: Focus ("Category" on its cards)
+  tblf3KKYnmgcjVGhD: 'fldKAVyL9lBOFy8Ht', // Advisors: Focus areas
+  tbluI5Dll697WiSm8: 'fldtB4DH4pavlH2HF', // Communities: Platform
+}
+
+/** The name the table's category field goes by now; null when the page has
+ *  none, or the table no longer has the field. */
+export function categoryField(
+  table: string | null | undefined,
+  schema: readonly { id: string; name: string }[]
+): string | null {
+  const id = table ? CATEGORY_FIELDS[table] : undefined
+  return (id && schema.find(f => f.id === id)?.name) || null
+}
+
+/** A category as the list shows it: one option, or several with commas
+ *  (an edit already holds them that way). Null for none. */
+export function categoryText(v: unknown): string | null {
+  const parts = (Array.isArray(v) ? v : [v])
+    .filter((x): x is string => typeof x === 'string')
+    .map(x => x.trim())
+    .filter(Boolean)
+  return parts.length ? parts.join(', ') : null
+}
+
+/** The category of the listing with these fields, keyed by name. */
+export function categoryOf(
+  table: string | null | undefined,
+  schema: readonly { id: string; name: string }[],
+  fields: Record<string, unknown>
+): string | null {
+  const field = categoryField(table, schema)
+  return field ? categoryText(fields[field]) : null
+}
 
 /** Whether a table keeps its page in a manual order: it has a number
  *  field called Sort. */

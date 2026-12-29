@@ -30,6 +30,7 @@ vi.mock('@/lib/assistant/catalog', () => ({ getCatalog: vi.fn() }))
 
 import { getCatalog } from '@/lib/assistant/catalog'
 import {
+  getPageOrder,
   acceptItem,
   asAttachmentPreview,
   asAttachmentWrite,
@@ -378,6 +379,51 @@ describe('asAttachmentWrite', () => {
     )
     expect(asAttachmentWrite(null)).toEqual([])
     expect(asAttachmentWrite([])).toEqual([])
+  })
+})
+
+// The Position list names each listing's category (Bryce, 29 Dec 2026).
+describe('the order of a page kept by hand', () => {
+  const MEDIA = 'tblCTOMzyH3vILL5I'
+
+  it('carries each listing’s category, read by the name the field has now', async () => {
+    process.env.AIRTABLE_TOKEN = 'test-token'
+    process.env.AIRTABLE_BASE_ID = 'appTest'
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        Response.json({
+          tables: [
+            {
+              id: MEDIA,
+              primaryFieldId: 'fldName',
+              fields: [
+                { id: 'fldName', name: 'Name', type: 'singleLineText' },
+                { id: 'fldSort', name: 'Sort', type: 'number' },
+                { id: 'fldEnZ1ZYO1849kV1', name: 'Kind', type: 'singleSelect' },
+              ],
+            },
+          ],
+        })
+      )
+    )
+    mocks.listAll.mockReset()
+    mocks.listAll.mockResolvedValue([
+      { id: rid('a'), fields: { Name: 'A', Sort: 10, Kind: 'Podcast' } },
+      { id: rid('b'), fields: { Name: 'B', Sort: 20 } },
+    ])
+    expect(await getPageOrder(MEDIA)).toEqual([
+      {
+        id: rid('a'),
+        name: 'A',
+        sort: 10,
+        featured: false,
+        category: 'Podcast',
+      },
+      { id: rid('b'), name: 'B', sort: 20, featured: false, category: null },
+    ])
+    const params = mocks.listAll.mock.calls[0][1] as URLSearchParams
+    expect(params.getAll('fields[]')).toEqual(['Name', 'Sort', 'Kind'])
   })
 })
 
