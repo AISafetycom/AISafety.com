@@ -3,18 +3,10 @@
 
 import type { Community } from '@/lib/data/communities'
 import { haversineKm } from '@/lib/assistant/geocode'
+import type { Place } from '@/lib/places/search'
 import { coveredCountries } from './location'
 
-export interface City {
-  /** As it reads in the box: "Tel Aviv, Israel". */
-  value: string
-  /** The city alone: "Tel Aviv". */
-  name: string
-  /** Named the way communities' Locations name it: "UK", "USA". */
-  country: string
-  lat: number
-  lng: number
-}
+export type City = Place
 
 /** How far away a community still counts as near. */
 export const NEAR_KM = 50

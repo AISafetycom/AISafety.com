@@ -531,7 +531,12 @@ function SuggestingInput({
               // before the click lands.
               onPointerDown={e => e.preventDefault()}
               onMouseDown={e => e.preventDefault()}
-              onMouseEnter={() => setActive(i)}
+              // A move, not onMouseEnter: that also fires when the list opens
+              // under a mouse that's lying still, and Enter would then pick
+              // whatever happens to be there.
+              onMouseMove={() => {
+                if (i !== active) setActive(i)
+              }}
               onClick={() => pick(s)}
             >
               {s.icon && <Icon src={s.icon} className="color-teal-grey-300" />}

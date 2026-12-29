@@ -17,8 +17,8 @@ export interface Suggestion {
 
 const MOST_SHOWN = 8
 
-/** The suggestions that contain what's typed, ignoring case, accents and dots
- *  as the site search does: those that start with it first, then those with a
+/** The suggestions that contain what's typed, ignoring case, accents, dots
+ *  (as the site search does) and commas: those that start with it first, then those with a
  *  word that does, then the rest, each group in the list's own order. The
  *  first 8, and nothing for an empty box, unless `showAll`. */
 export function matchSuggestions(
@@ -26,13 +26,13 @@ export function matchSuggestions(
   typed: string,
   showAll = false
 ): Suggestion[] {
-  const q = foldForSearch(typed.trim())
+  const q = foldForSearch(typed).replaceAll(',', '').trim()
   if (!q) return showAll ? [...suggestions] : []
   const starts: Suggestion[] = []
   const wordStarts: Suggestion[] = []
   const contains: Suggestion[] = []
   for (const s of suggestions) {
-    const v = foldForSearch(s.value)
+    const v = foldForSearch(s.value).replaceAll(',', '')
     const at = v.indexOf(q)
     if (at < 0) continue
     if (at === 0) starts.push(s)

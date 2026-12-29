@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useRef, useState } from 'react'
 import TextField from '@/components/TextField'
 import { withUtm } from '@/lib/utm'
 import type { City } from './near'
@@ -10,8 +10,7 @@ const PIN = '/images/icons/pin.svg'
 
 /** MOCK-UP: "Find communities near you" on the Local tab. Picking a city
  *  narrows the cards to that area (the page does that), and offers an email
- *  when a community starts there. The form saves nothing and sends nothing,
- *  and the city list is a stand-in of about 1,700 places. */
+ *  when a community starts there. The form saves nothing and sends nothing. */
 export default function NearYou({
   city,
   summary,
@@ -26,31 +25,43 @@ export default function NearYou({
   onPick: (city: City | null) => void
 }) {
   const [query, setQuery] = useState('')
-  const [cities, setCities] = useState<City[] | null>(null)
-  const [loadError, setLoadError] = useState('')
+  // The places that match what's typed, and what that was: until the answer
+  // for the latest letters is in, the box can't say there's no match.
+  const [places, setPlaces] = useState<City[]>([])
+  const [answered, setAnswered] = useState('')
+  const [searchError, setSearchError] = useState('')
+  const latest = useRef('')
+  // What was typed when Enter came before the answer for it did.
+  const enteredEarly = useRef('')
 
-  const suggestions = useMemo(
-    () => (cities ?? []).map(c => ({ value: c.value, icon: PIN })),
-    [cities]
-  )
-
-  // The list is only fetched for someone who uses the box.
-  function loadCities() {
-    if (cities) return
-    setLoadError('')
-    import('./mock-cities.json')
-      .then(list => setCities(list.default))
-      .catch(err => {
-        console.error('[communities] the city list did not load', err)
-        setLoadError("Couldn't load the list of cities. Please try again.")
-      })
+  async function search(typed: string) {
+    latest.current = typed
+    if (!typed.trim()) return
+    try {
+      const res = await fetch(`/api/places?q=${encodeURIComponent(typed)}`)
+      if (!res.ok) throw new Error(`/api/places answered ${res.status}`)
+      const found = (await res.json()) as City[]
+      // An answer to earlier letters can come in late.
+      if (latest.current !== typed) return
+      setSearchError('')
+      if (enteredEarly.current === typed && found[0]) return choose(found[0])
+      setPlaces(found)
+      setAnswered(typed)
+    } catch (err) {
+      console.error('[communities] the city search failed', err)
+      if (latest.current === typed)
+        setSearchError("Couldn't look up that city. Please try again.")
+    }
   }
 
-  function pick(value: string) {
-    const picked = cities?.find(c => c.value === value)
-    if (!picked) return
-    setQuery(value)
-    onPick(picked)
+  function choose(place: City) {
+    // Any answer still on its way is for letters no longer in the box.
+    latest.current = ''
+    enteredEarly.current = ''
+    // Closes the dropdown, also when the choice was made before it opened.
+    setPlaces([])
+    setQuery(place.value)
+    onPick(place)
   }
 
   return (
@@ -72,21 +83,33 @@ export default function NearYou({
           placeholder="Type your city"
           maxLength={256}
           value={query}
-          onFocus={loadCities}
           onChange={e => {
             setQuery(e.target.value)
+            enteredEarly.current = ''
+            void search(e.target.value)
             if (city) onPick(null)
           }}
-          suggestions={suggestions}
-          onSuggestion={pick}
-          enterPicksFirst
+          onKeyDown={e => {
+            if (e.key === 'Enter' && answered !== query)
+              enteredEarly.current = query
+          }}
+          suggestions={places.map(p => ({ value: p.value, icon: PIN }))}
+          onSuggestion={value => {
+            const place = places.find(p => p.value === value)
+            if (place) choose(place)
+          }}
+          // Not while the list is still the one for fewer letters.
+          enterPicksFirst={answered === query}
           noSuggestions={
-            cities ? 'No match. Try the nearest bigger city.' : undefined
+            answered === query
+              ? 'No match. Try the nearest bigger town.'
+              : undefined
           }
-          error={loadError}
+          error={searchError}
           clear={{
             label: 'Clear city',
             onClick: () => {
+              latest.current = ''
               setQuery('')
               onPick(null)
             },
