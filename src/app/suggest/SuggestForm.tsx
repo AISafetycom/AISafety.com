@@ -330,7 +330,6 @@ export default function SuggestForm({
           as="textarea"
           label="Anything else we should know?"
           optional
-          placeholder="Just a note to us. It won't appear on the listing."
           value={draft.note}
           onChange={set('note')}
           maxLength={SUGGEST_LIMITS.note}
