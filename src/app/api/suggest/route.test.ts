@@ -195,6 +195,17 @@ describe('POST /api/suggest', () => {
     expect(mails[0].text).toContain('422 bad')
   })
 
+  it("logs what was sent when the owner can't be emailed either", async () => {
+    fetchMock.mockResolvedValueOnce(new Response('bad', { status: 422 }))
+    h.sendAdminMail.mockResolvedValueOnce(false)
+    await post(typed)
+    await emailed()
+    expect(console.error).toHaveBeenLastCalledWith(
+      expect.stringContaining('not emailed'),
+      expect.objectContaining({ [fields.name]: 'AI Safety Hanoi' })
+    )
+  })
+
   it('waits while Airtable is busy, for the row and for the logo', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout'] })
     const busy = () => new Response('busy', { status: 429 })

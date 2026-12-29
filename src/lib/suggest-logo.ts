@@ -7,8 +7,12 @@ import { MAX_IMAGE_BYTES, MAX_IMAGE_PIXELS } from '@/lib/image-file'
 // here it's checked by what is in it, since its name and type are only what
 // the sender says they are.
 
-/** Longest side of the PNG an SVG becomes: 16 times the 64px a card shows. */
-const SVG_PX = 1024
+/** Longest side of an image that's drawn again: 16 times the 64px a card
+ *  shows. */
+const REDRAWN_PX = 1024
+/** Types sharp opens that are drawn again as a PNG. The browser has done that
+ *  already, except when the file's name says it's another type. */
+const DRAWN_AS_PNG = ['svg', 'gif', 'heif', 'tiff']
 
 const CONTENT_TYPES: Record<string, { contentType: string; ending: string }> = {
   png: { contentType: 'image/png', ending: 'png' },
@@ -26,23 +30,36 @@ export interface PreparedLogo {
  *
  *  An SVG is a document that can carry scripts and point at other files, so
  *  it's never passed on: it's drawn as a PNG (nothing in it runs or loads
- *  while it's drawn). */
+ *  while it's drawn).
+ *
+ *  A photo can carry where it was taken, and a logo ends up public, so one that
+ *  carries anything of the kind is saved afresh without it. */
 export async function prepareLogo(file: Blob): Promise<PreparedLogo | null> {
   if (file.size === 0 || file.size > MAX_IMAGE_BYTES) return null
   let bytes: Buffer = Buffer.from(await file.arrayBuffer())
   try {
     const image = () => sharp(bytes, { limitInputPixels: MAX_IMAGE_PIXELS })
-    let { format } = await image().metadata()
-    if (format === 'svg') {
-      bytes = await image()
-        .resize(SVG_PX, SVG_PX, { fit: 'inside' })
-        .timeout({ seconds: 10 })
-        .png()
-        .toBuffer()
-      format = 'png'
-    }
-    const type = CONTENT_TYPES[format ?? '']
+    const { format, exif, xmp, iptc } = await image().metadata()
+    const redrawn = DRAWN_AS_PNG.includes(format ?? '')
+    const type = CONTENT_TYPES[redrawn ? 'png' : (format ?? '')]
     if (!type) return null
+    if (redrawn || exif || xmp || iptc) {
+      const afresh = image()
+        // The way up is in what's left out.
+        .autoOrient()
+        .resize(REDRAWN_PX, REDRAWN_PX, {
+          fit: 'inside',
+          withoutEnlargement: format !== 'svg',
+        })
+        .timeout({ seconds: 10 })
+      bytes = await (
+        type.ending === 'jpg'
+          ? afresh.jpeg({ quality: 92 })
+          : type.ending === 'webp'
+            ? afresh.webp({ quality: 92 })
+            : afresh.png()
+      ).toBuffer()
+    }
     return {
       // Not the sender's own file name, which can say anything.
       filename: `logo.${type.ending}`,

@@ -31,6 +31,10 @@ export type ImageUploadProps = FieldProps & {
   label: string
   value: File | null
   onChange: (file: File | null) => void
+  /** A file was chosen, and is being opened: a big one takes a moment. Gives
+   *  the file once it's ready, or null when it's refused, so a form that is
+   *  sent right away can wait for it. */
+  onPreparing?: (file: Promise<File | null>) => void
   disabled?: boolean
 }
 
@@ -71,6 +75,7 @@ export default function ImageUpload({
   className,
   value,
   onChange,
+  onPreparing,
   disabled,
 }: ImageUploadProps) {
   const id = useId()
@@ -83,6 +88,14 @@ export default function ImageUpload({
   const message = problem || error
 
   useEffect(() => hold(inputRef.current, value), [value])
+
+  // A file still being opened when the field goes away is dropped.
+  useEffect(
+    () => () => {
+      choice.current++
+    },
+    []
+  )
 
   // The square is small, and a browser opens a file dropped anywhere else on
   // the page in place of the page, losing what was typed. So nothing happens
@@ -101,19 +114,25 @@ export default function ImageUpload({
     }
   }, [])
 
-  async function choose(file: File | undefined) {
+  function choose(file: File | undefined) {
     const mine = ++choice.current
     if (!file) {
       // The browser's file window was closed without choosing one.
       hold(inputRef.current, value)
       return
     }
+    const preparing = prepare(file, mine)
+    onPreparing?.(preparing)
+  }
+
+  async function prepare(file: File, mine: number): Promise<File | null> {
     const problem = tooBig(file)
     const ready = problem ? null : await imageToSend(file)
-    if (mine !== choice.current) return
+    if (mine !== choice.current) return null
     setProblem(ready ? '' : (problem ?? WONT_OPEN))
     if (ready) onChange(ready)
     else hold(inputRef.current, value)
+    return ready
   }
 
   function remove() {
@@ -149,7 +168,7 @@ export default function ImageUpload({
           if (disabled || !hasFile(e)) return
           e.preventDefault()
           setDragging(false)
-          void choose(e.dataTransfer.files[0])
+          choose(e.dataTransfer.files[0])
         }}
       >
         <input
@@ -161,7 +180,7 @@ export default function ImageUpload({
           disabled={disabled}
           // Once there's a logo, the Replace button is the one to tab to.
           tabIndex={value ? -1 : undefined}
-          onChange={e => void choose(e.target.files?.[0])}
+          onChange={e => choose(e.target.files?.[0])}
           {...boxAria(id, { error: message, success, notice, helper })}
         />
         <label

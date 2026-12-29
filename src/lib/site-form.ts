@@ -73,15 +73,17 @@ export function hourlyLimit(form: string, max: number) {
 // say all there is to say.
 const DAILY_ALERT_CAP = 3
 
-/** Emails the owner that something about a form went wrong. */
+/** Emails the owner that something about a form went wrong. False when it
+ *  couldn't, or when `kind` has had its emails for today. */
 async function alertOwner(
-  form: string,
+  kind: string,
+  cap: number,
   subject: string,
   lines: string[]
-): Promise<void> {
-  if (!(await underCap(`${form}:alert`, DAILY_ALERT_CAP))) return
+): Promise<boolean> {
+  if (!(await underCap(kind, cap))) return false
   // "digest" mail can only ever reach the owner.
-  await sendAdminMail('digest', '', {
+  return sendAdminMail('digest', '', {
     subject,
     text: lines.join('\n\n'),
     html: lines
@@ -101,13 +103,20 @@ export async function createRow(
   | { ok: false; response: Response }
 > {
   const failed = (why: string, status: number, answer: string) => {
-    after(() =>
-      alertOwner(form, `The site couldn't save a form (${form})`, [
-        'A visitor sent this and saw an error. It may not be in Airtable, so here it is:',
-        Object.values(fields).join('\n'),
-        `Why: ${why}`,
-      ])
-    )
+    after(async () => {
+      const told = await alertOwner(
+        `${form}:alert`,
+        DAILY_ALERT_CAP,
+        `The site couldn't save a form (${form})`,
+        [
+          'A visitor sent this and saw an error. It may not be in Airtable, so here it is:',
+          Object.values(fields).join('\n'),
+          `Why: ${why}`,
+        ]
+      )
+      // The log is then the only place left with what they wrote.
+      if (!told) console.error(`[${form}] not saved and not emailed:`, fields)
+    })
     return { ok: false as const, response: new Response(answer, { status }) }
   }
   const baseId = process.env.AIRTABLE_BASE_ID
@@ -167,7 +176,8 @@ export async function emailTeam(
       `[${form}] over ${DAILY_MAIL_CAP} emails today; saved ${recordUrl} without emailing`
     )
     await alertOwner(
-      form,
+      `${form}:capped`,
+      1,
       `More than ${DAILY_MAIL_CAP} form emails today (${form})`,
       [
         `The rest of today's are saved in Airtable but not emailed, so the Queue can't draft replies to them. This one: ${recordUrl}`,

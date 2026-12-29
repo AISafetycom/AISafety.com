@@ -73,6 +73,8 @@ export default function SuggestForm({
   const nameRef = useRef<HTMLInputElement>(null)
   const linkRef = useRef<HTMLInputElement>(null)
   const thanksRef = useRef<HTMLHeadingElement>(null)
+  // A logo that was chosen and isn't ready yet.
+  const preparing = useRef<Promise<File | null> | null>(null)
   const { page } = draft
 
   const opened = useRef(false)
@@ -155,11 +157,20 @@ export default function SuggestForm({
     }
 
     setStatus('sending')
+    let file = logo
+    while (preparing.current) {
+      file = await preparing.current
+      if (!file && !preparing.current) {
+        // It won't do, and the line under it says so.
+        setStatus('editing')
+        return
+      }
+    }
     const body = new FormData()
     for (const [field, value] of Object.entries(draft)) {
       body.append(field, value)
     }
-    if (logo) body.append('logo', logo)
+    if (file) body.append('logo', file)
     try {
       const res = await fetch('/api/suggest', { method: 'POST', body })
       if (res.ok) {
@@ -322,6 +333,12 @@ export default function SuggestForm({
           onChange={file => {
             setLogo(file)
             setLogoError('')
+          }}
+          onPreparing={file => {
+            preparing.current = file
+            void file.finally(() => {
+              if (preparing.current === file) preparing.current = null
+            })
           }}
           error={logoError || undefined}
         />

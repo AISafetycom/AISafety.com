@@ -83,7 +83,35 @@ describe('prepareLogo', () => {
     expect(await prepareLogo(blob)).toBeNull()
   })
 
-  it("refuses an image type the form doesn't take", async () => {
-    expect(await prepareLogo(file(await pixels().gif().toBuffer()))).toBeNull()
+  it("draws a type cards don't show as a PNG, whatever its name says", async () => {
+    for (const bytes of [
+      await pixels().gif().toBuffer(),
+      await pixels().avif().toBuffer(),
+      await pixels().tiff().toBuffer(),
+    ]) {
+      const logo = await prepareLogo(file(bytes, 'image/png'))
+      expect(logo?.contentType).toBe('image/png')
+      const { format, width, height } = await drawn(logo).metadata()
+      expect({ format, width, height }).toEqual({
+        format: 'png',
+        width: 8,
+        height: 4,
+      })
+    }
+  })
+
+  it('leaves out where a photo was taken, and keeps it the right way up', async () => {
+    const photo = await pixels()
+      .removeAlpha()
+      .withExif({ IFD3: { GPSLatitudeRef: 'N', GPSLatitude: '10/1 46/1 0/1' } })
+      .withMetadata({ orientation: 6 })
+      .jpeg()
+      .toBuffer()
+    expect((await sharp(photo).metadata()).exif).toBeDefined()
+    const logo = await prepareLogo(file(photo))
+    expect(logo?.contentType).toBe('image/jpeg')
+    const { exif, width, height } = await drawn(logo).metadata()
+    expect(exif).toBeUndefined()
+    expect({ width, height }).toEqual({ width: 4, height: 8 })
   })
 })
