@@ -13,19 +13,20 @@ const PX = 256 * 256
 
 describe('needsRedraw', () => {
   it('leaves the types the server takes alone, up to the limit exactly', () => {
-    for (const type of [
-      'image/png',
-      'image/jpeg',
-      'image/svg+xml',
-      'image/webp',
-    ]) {
+    for (const type of ['image/png', 'image/jpeg', 'image/webp']) {
       expect(needsRedraw({ type, size: MAX_IMAGE_BYTES }, PX)).toBe(false)
       expect(needsRedraw({ type, size: MAX_IMAGE_BYTES + 1 }, PX)).toBe(true)
     }
   })
 
   it('redraws every other type, and a file whose type is unknown', () => {
-    for (const type of ['image/gif', 'image/avif', 'image/heic', '']) {
+    for (const type of [
+      'image/svg+xml',
+      'image/gif',
+      'image/avif',
+      'image/heic',
+      '',
+    ]) {
       expect(needsRedraw({ type, size: 10 }, PX)).toBe(true)
     }
   })
@@ -55,6 +56,11 @@ describe('fitWithin', () => {
   it('never makes an image larger, or a side vanish', () => {
     expect(fitWithin(64, 32, 1024)).toEqual([64, 32])
     expect(fitWithin(9000, 2, 1024)).toEqual([1024, 1])
+  })
+
+  it('makes a drawing as large as asked, whatever size it says it is', () => {
+    expect(fitWithin(24, 12, 1024, true)).toEqual([1024, 512])
+    expect(fitWithin(90000, 45000, 1024, true)).toEqual([1024, 512])
   })
 
   it('has a last size that fits even uncompressed', () => {

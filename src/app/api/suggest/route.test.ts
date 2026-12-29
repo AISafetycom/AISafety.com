@@ -27,7 +27,7 @@ vi.mock('next/server', async importOriginal => ({
 }))
 vi.mock('@/lib/admin/mail', () => ({ sendAdminMail: h.sendAdminMail }))
 
-import { SUGGEST_PAGES } from '@/lib/suggest-listing'
+import { SUGGEST_PAGES, SUGGESTION_MAIL_SUBJECT } from '@/lib/suggest-listing'
 import { POST } from './route'
 
 const { table, fields } = SUGGEST_PAGES.Communities
@@ -181,10 +181,46 @@ describe('POST /api/suggest', () => {
     expect(h.tasks).toHaveLength(0)
   })
 
-  it('tells the form when Airtable refuses the row, and emails nobody', async () => {
+  it('tells the form when Airtable refuses the row, and the owner what was sent', async () => {
     fetchMock.mockResolvedValueOnce(new Response('bad', { status: 422 }))
     const res = await post(typed)
     expect(res.status).toBe(502)
-    expect(h.tasks).toHaveLength(0)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const mails = await emailed()
+    expect(mails).toHaveLength(1)
+    expect(mails[0].kind).toBe('digest')
+    // Not a subject the Queue takes for a suggestion.
+    expect(mails[0].subject).not.toContain(SUGGESTION_MAIL_SUBJECT)
+    expect(mails[0].text).toContain('AI Safety Hanoi')
+    expect(mails[0].text).toContain('422 bad')
+  })
+
+  it('waits while Airtable is busy, for the row and for the logo', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout'] })
+    const busy = () => new Response('busy', { status: 429 })
+    fetchMock
+      .mockResolvedValueOnce(busy())
+      .mockResolvedValueOnce(busy())
+      .mockResolvedValueOnce(Response.json({ id: 'recNEWNEWNEWNEWNE' }))
+      .mockResolvedValueOnce(busy())
+    const answer = post({ ...typed, logo })
+    await vi.waitFor(async () => {
+      await vi.runAllTimersAsync()
+      expect(fetchMock).toHaveBeenCalledTimes(5)
+    })
+    vi.useRealTimers()
+    expect(await (await answer).json()).toEqual({ logo: 'saved' })
+  })
+
+  it('gives up when Airtable stays busy', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout'] })
+    fetchMock.mockImplementation(async () => new Response('', { status: 429 }))
+    const answer = post(typed)
+    await vi.waitFor(async () => {
+      await vi.runAllTimersAsync()
+      expect(fetchMock).toHaveBeenCalledTimes(5)
+    })
+    vi.useRealTimers()
+    expect((await answer).status).toBe(502)
   })
 })

@@ -225,10 +225,16 @@ export function parseSuggestion(form: {
   }
 
   const typed = str('link')
-  if (typed.length > SUGGEST_LIMITS.link || !parseLink(typed)) {
+  const parsed = parseLink(typed)
+  if (typed.length > SUGGEST_LIMITS.link || !parsed) {
     return { ok: false, error: 'bad link' }
   }
-  const link = /^https?:/i.test(typed) ? typed : `https://${typed}`
+  // As typed, apart from a missing https:// or the slashes left out of one.
+  const link = /^https?:\/\//i.test(typed)
+    ? typed
+    : /^https?:/i.test(typed)
+      ? parsed.href
+      : `https://${typed}`
 
   // A form sends each line's end as \r\n.
   const note = str('note').replace(/\r\n/g, '\n')
@@ -303,10 +309,12 @@ export function suggestionMail(
   const heading = 'Someone suggested a listing on the site.'
   const rows: [string, string][] = [
     ['Page', s.page],
+    // Above anything a visitor can word freely: the owner's mail tools take the
+    // first "Email:" they find.
+    ['Email', s.email || 'none given'],
     ['Name', s.name],
     ['Link', s.link],
     ['Logo', LOGO_WORDS[logo]],
-    ['Email', s.email || 'none given'],
   ]
   const text = [
     heading,

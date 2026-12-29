@@ -9,6 +9,7 @@ import {
   type AirtableRawRecord,
 } from './airtable'
 import { fetchPublicData, hasAirtableCredentials } from './public-api'
+import { SITE_ORIGIN } from '@/lib/site-feedback'
 import { suggestHref } from '@/lib/suggest-listing'
 
 export const TABLE_ID = 'tblvzbGL9q9dOO9Nc'
@@ -219,6 +220,8 @@ export async function getMapData(): Promise<MapData> {
     if (org.title === 'Suggest entry') {
       // The site's own form, whatever the row links to.
       org.link = suggestHref('Field map')
+      // The poster map's QR code, which is read away from the site.
+      org.shortUrl = SITE_ORIGIN + org.link
     } else if (org.title === 'Suggest correction' && org.link !== '#') {
       suggestCorrectionLink = org.link
     }

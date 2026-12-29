@@ -1,7 +1,10 @@
 import { Ratelimit } from '@upstash/ratelimit'
 import { Redis } from '@upstash/redis'
+import { after } from 'next/server'
+import { postToAirtable } from '@/lib/airtable-post'
 import { getClientIp } from '@/lib/assistant/rate-limit'
 import { sendAdminMail } from '@/lib/admin/mail'
+import { escapeHtml } from '@/lib/site-feedback'
 
 // What the site's own forms share on the server: the correction, feedback and
 // contact form (/api/site-feedback) and the listing suggestion form
@@ -65,6 +68,28 @@ export function hourlyLimit(form: string, max: number) {
   }
 }
 
+// The owner hears when a form can't save, with what was sent, so nothing a
+// visitor wrote is lost. At most this many a day from each form: the first few
+// say all there is to say.
+const DAILY_ALERT_CAP = 3
+
+/** Emails the owner that something about a form went wrong. */
+async function alertOwner(
+  form: string,
+  subject: string,
+  lines: string[]
+): Promise<void> {
+  if (!(await underCap(`${form}:alert`, DAILY_ALERT_CAP))) return
+  // "digest" mail can only ever reach the owner.
+  await sendAdminMail('digest', '', {
+    subject,
+    text: lines.join('\n\n'),
+    html: lines
+      .map(line => `<p>${escapeHtml(line).replace(/\n/g, '<br>')}</p>`)
+      .join('\n'),
+  })
+}
+
 /** Saves a row, by field id. The answer says where, or which status to give
  *  the visitor when it couldn't be saved. */
 export async function createRow(
@@ -75,26 +100,28 @@ export async function createRow(
   | { ok: true; recordId: string; recordUrl: string }
   | { ok: false; response: Response }
 > {
-  const token = process.env.AIRTABLE_TOKEN
-  const baseId = process.env.AIRTABLE_BASE_ID
-  if (!token || !baseId) {
-    console.error(`[${form}] AIRTABLE_TOKEN / AIRTABLE_BASE_ID not set`)
-    return {
-      ok: false,
-      response: new Response('not configured', { status: 500 }),
-    }
+  const failed = (why: string, status: number, answer: string) => {
+    after(() =>
+      alertOwner(form, `The site couldn't save a form (${form})`, [
+        'A visitor sent this and saw an error. It may not be in Airtable, so here it is:',
+        Object.values(fields).join('\n'),
+        `Why: ${why}`,
+      ])
+    )
+    return { ok: false as const, response: new Response(answer, { status }) }
   }
+  const baseId = process.env.AIRTABLE_BASE_ID
+  if (!process.env.AIRTABLE_TOKEN || !baseId) {
+    console.error(`[${form}] AIRTABLE_TOKEN / AIRTABLE_BASE_ID not set`)
+    return failed('the Airtable keys are not set', 500, 'not configured')
+  }
+  let why: string
   try {
-    const res = await fetch(`https://api.airtable.com/v0/${baseId}/${table}`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${token}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ fields }),
-      signal: AbortSignal.timeout(15_000),
-      cache: 'no-store',
-    })
+    const res = await postToAirtable(
+      `https://api.airtable.com/v0/${baseId}/${table}`,
+      { fields },
+      15_000
+    )
     if (res.ok) {
       const recordId = ((await res.json()) as { id: string }).id
       return {
@@ -103,26 +130,27 @@ export async function createRow(
         recordUrl: `https://airtable.com/${baseId}/${table}/${recordId}`,
       }
     }
-    console.error(
-      `[${form}] Airtable refused the row: ${res.status} ${await res.text()}`
-    )
+    why = `Airtable refused the row: ${res.status} ${(await res.text()).slice(0, 500)}`
+    console.error(`[${form}] ${why}`)
   } catch (err) {
+    why = `the call to Airtable failed: ${err instanceof Error ? err.message : String(err)}`
     console.error(`[${form}] Airtable call failed:`, err)
   }
-  return { ok: false, response: new Response('save failed', { status: 502 }) }
+  return failed(why, 502, 'save failed')
 }
 
-async function underMailCap(form: string): Promise<boolean> {
+/** Counts one email of this kind, and says whether it's within the day's cap. */
+async function underCap(kind: string, cap: number): Promise<boolean> {
   if (!redis) return true
   try {
-    const key = `aisafety:${form}:mail:${new Date().toISOString().slice(0, 10)}`
+    const key = `aisafety:${kind}:${new Date().toISOString().slice(0, 10)}`
     const count = await redis.incr(key)
     if (count === 1) await redis.expire(key, 2 * 24 * 60 * 60)
-    return count <= DAILY_MAIL_CAP
+    return count <= cap
   } catch (err) {
     // Redis down: send anyway; the per-IP limit above still holds.
     console.warn(
-      `[${form}] mail cap check failed – sending anyway: ${err instanceof Error ? err.message : String(err)}`
+      `[${kind}] mail cap check failed – sending anyway: ${err instanceof Error ? err.message : String(err)}`
     )
     return true
   }
@@ -134,9 +162,16 @@ export async function emailTeam(
   mail: Parameters<typeof sendAdminMail>[2],
   recordUrl: string
 ): Promise<void> {
-  if (!(await underMailCap(form))) {
+  if (!(await underCap(`${form}:mail`, DAILY_MAIL_CAP))) {
     console.warn(
       `[${form}] over ${DAILY_MAIL_CAP} emails today; saved ${recordUrl} without emailing`
+    )
+    await alertOwner(
+      form,
+      `More than ${DAILY_MAIL_CAP} form emails today (${form})`,
+      [
+        `The rest of today's are saved in Airtable but not emailed, so the Queue can't draft replies to them. This one: ${recordUrl}`,
+      ]
     )
     return
   }

@@ -3,8 +3,7 @@ import { suggestHref } from '@/lib/suggest-listing'
 /** The general "Suggest a correction" form. ONE form shared by every resource
  *  page, used to UPDATE or fix an EXISTING listing (a wrong date, a dead link,
  *  changed details) — as opposed to submitting a brand-new listing, which has a
- *  form of its own (/suggest). Also the catch-all when the bot named no type or
- *  an unrecognized one. Same form linked site-wide in the footer. */
+ *  form of its own (/suggest). Same form linked site-wide in the footer. */
 const CORRECTION_FORM =
   'https://airtable.com/appF8XfZUGXtfi40E/pagndDvdya1DSqoxN/form'
 
@@ -29,7 +28,7 @@ const FEEDBACK_FORM =
  *  playground.
  *
  *  `job` has no public submission form (listings come from external sources),
- *  so it falls back to the general correction form. */
+ *  so it opens the general correction form. */
 const SUGGEST_FORMS: Record<string, string> = {
   community: suggestHref('Communities'),
   event: suggestHref('Events'),
@@ -43,6 +42,8 @@ const SUGGEST_FORMS: Record<string, string> = {
   'founder-resource': suggestHref('Founder toolkit'),
   advisor: suggestHref('Advisors'),
   org: suggestHref('Field map'),
+  // The job board comes from 80,000 Hours, so there's nothing to suggest here.
+  job: CORRECTION_FORM,
   // Pseudo-types below: not listing types. They route the "update / contact /
   // give feedback" intents to their shared site-wide forms.
   correction: CORRECTION_FORM,
@@ -51,8 +52,8 @@ const SUGGEST_FORMS: Record<string, string> = {
 }
 
 /** Every listing type the bot may name in a [[suggest:TYPE:query]] token — the
- *  search_listings `type` values. `job` has no form of its own and resolves to
- *  the fallback below; it's still listed so the parser recognizes it. */
+ *  search_listings `type` values. `job` has no form of its own; it's still
+ *  listed so the parser recognizes it. */
 export const SUGGEST_TYPES = [
   'community',
   'event',
@@ -73,10 +74,11 @@ export const SUGGEST_TYPES = [
 ] as const
 
 /** The "Suggest a listing" form for the listing type the bot is
- *  inviting the visitor to submit. Falls back to the shared correction form
- *  when the bot named no type, an unrecognized one, or one without its own
- *  listing form (`job`). */
+ *  inviting the visitor to submit. With no type, or one it doesn't know, the
+ *  form opens with no page chosen. */
 export function suggestFormUrl(type: string | null | undefined): string {
-  if (!type) return CORRECTION_FORM
-  return SUGGEST_FORMS[type.trim().toLowerCase()] ?? CORRECTION_FORM
+  const known = type?.trim().toLowerCase() ?? ''
+  return Object.hasOwn(SUGGEST_FORMS, known)
+    ? SUGGEST_FORMS[known]
+    : suggestHref()
 }

@@ -7,9 +7,9 @@ import {
 
 // Runs in the browser, on the file someone chose in an <ImageUpload>.
 
-/** The image as it should be sent: the file itself, or a smaller PNG of it under
- *  the same name. Null when the browser can't open it. A damaged file has the
- *  right type too, so every one is opened. */
+/** The image as it should be sent: the file itself, or a PNG of it under the
+ *  same name. Null when the browser can't open it. A damaged file has the right
+ *  type too, so every one is opened. */
 export async function imageToSend(file: File): Promise<File | null> {
   const url = URL.createObjectURL(file)
   try {
@@ -20,12 +20,12 @@ export async function imageToSend(file: File): Promise<File | null> {
     })
     img.src = url
     if (!(await opened)) return null
-    return needsRedraw(file, img.naturalWidth * img.naturalHeight)
-      ? await redraw(img, file.name)
-      : file
-  } catch {
-    // The browser opened it but couldn't draw it.
-    return null
+    if (!needsRedraw(file, img.naturalWidth * img.naturalHeight)) return file
+    const drawing = file.type === 'image/svg+xml'
+    // The server can draw an SVG itself, only without its fonts, when this
+    // browser can't: some don't draw one that leaves out its size.
+    const asItIs = drawing && file.size <= MAX_IMAGE_BYTES ? file : null
+    return (await redraw(img, file.name, drawing).catch(() => null)) ?? asItIs
   } finally {
     URL.revokeObjectURL(url)
   }
@@ -33,14 +33,16 @@ export async function imageToSend(file: File): Promise<File | null> {
 
 async function redraw(
   img: HTMLImageElement,
-  name: string
+  name: string,
+  drawing: boolean
 ): Promise<File | null> {
+  if (!img.naturalWidth || !img.naturalHeight) return null
   for (const longest of REDRAWN_PX) {
-    // An SVG that doesn't give its size has none in some browsers.
     const [width, height] = fitWithin(
-      img.naturalWidth || longest,
-      img.naturalHeight || longest,
-      longest
+      img.naturalWidth,
+      img.naturalHeight,
+      longest,
+      drawing
     )
     const canvas = document.createElement('canvas')
     canvas.width = width

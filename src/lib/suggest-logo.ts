@@ -1,4 +1,5 @@
 import sharp from 'sharp'
+import { postToAirtable } from '@/lib/airtable-post'
 import { MAX_IMAGE_BYTES, MAX_IMAGE_PIXELS } from '@/lib/image-file'
 
 // The logo a visitor sends with a suggestion, on its way to Airtable's
@@ -60,25 +61,16 @@ export async function uploadLogo(
   field: string,
   logo: PreparedLogo
 ): Promise<boolean> {
-  const token = process.env.AIRTABLE_TOKEN
   const baseId = process.env.AIRTABLE_BASE_ID
   try {
-    const res = await fetch(
+    const res = await postToAirtable(
       `https://content.airtable.com/v0/${baseId}/${recordId}/${field}/uploadAttachment`,
       {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          contentType: logo.contentType,
-          filename: logo.filename,
-          file: logo.base64,
-        }),
-        signal: AbortSignal.timeout(30_000),
-        cache: 'no-store',
-      }
+        contentType: logo.contentType,
+        filename: logo.filename,
+        file: logo.base64,
+      },
+      30_000
     )
     if (res.ok) return true
     console.error(

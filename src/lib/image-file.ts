@@ -3,13 +3,9 @@
 // type or its size, is drawn again as a smaller PNG first (image-to-send.ts), so
 // the form names no types and no limit (Bryce, 29 December 2026). Pure: no DOM.
 
-/** The types that are sent as they are, and that the server takes. */
-const SENT_AS_IS: readonly string[] = [
-  'image/png',
-  'image/jpeg',
-  'image/svg+xml',
-  'image/webp',
-]
+/** The types that are sent as they are. The server takes an SVG too, but it
+ *  may not have the font of the words in it, and the browser does. */
+const SENT_AS_IS: readonly string[] = ['image/png', 'image/jpeg', 'image/webp']
 
 /** The most that is sent. Vercel takes at most 4.5 MB in one request, and the
  *  form's text goes with the file. */
@@ -51,13 +47,16 @@ export function needsRedraw(
 }
 
 /** An image's size once its longest side is at most `longest`. One that's
- *  smaller stays as it is. */
+ *  smaller stays as it is, unless it's a drawing (an SVG), which is as sharp at
+ *  any size: its longest side becomes `longest`. */
 export function fitWithin(
   width: number,
   height: number,
-  longest: number
+  longest: number,
+  drawing = false
 ): [number, number] {
-  const scale = Math.min(1, longest / Math.max(width, height))
+  const fit = longest / Math.max(width, height)
+  const scale = drawing ? fit : Math.min(1, fit)
   return [
     Math.max(1, Math.round(width * scale)),
     Math.max(1, Math.round(height * scale)),

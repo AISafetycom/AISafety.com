@@ -86,6 +86,16 @@ describe('parseSuggestion', () => {
   })
 
   it.each([
+    ['example.org', 'https://example.org'],
+    ['http://example.org/a', 'http://example.org/a'],
+    ['https:example.org/a', 'https://example.org/a'],
+  ])('saves %s as an address that opens', (link, saved) => {
+    expect(parseSuggestion(form({ ...typed, link }))).toMatchObject({
+      suggestion: { link: saved },
+    })
+  })
+
+  it.each([
     ['no page', { page: '' }],
     ['a page of its own making', { page: 'tblXbN9swwldwq8f7' }],
     ['no name', { name: '  ' }],
