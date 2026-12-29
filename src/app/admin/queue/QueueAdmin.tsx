@@ -784,6 +784,12 @@ function sourceWord(item: QueueItem): string | null {
   return item.source === 'Comb' ? null : item.source
 }
 
+/** Who an item under "From Rob" is from: whoever suggested or asked, or
+ *  whose rule their item waits on. */
+function fromWhom(item: QueueItem): string | null {
+  return item.forBryce?.by ?? item.ruleMark?.name ?? null
+}
+
 /** Which of the Additions / Changes / Rules views an item belongs to. */
 function kindOf(item: QueueItem): Kind {
   if (item.type === 'Rule' || item.source === 'Teach') return 'rules'
@@ -4006,6 +4012,13 @@ function QueueInbox({
       changes: 0,
       rules: 0,
     }
+    // Who "From Rob" on each tab is from, one name per item in it, for the
+    // switch: as many as that section lists, and who to name.
+    const fromPerKind: Record<Kind, (string | null)[]> = {
+      additions: [],
+      changes: [],
+      rules: [],
+    }
     // Each tab's waiting and done-today counts for the progress bar, which
     // shows the open tab only and ignores the search.
     const openPerKind: Record<Kind, number> = {
@@ -4097,6 +4110,7 @@ function QueueInbox({
         const k = kindOf(item)
         if (k === kind) groups[placed].push(item)
         if (placed === 'answered') answeredPerKind[k]++
+        if (placed === 'fromTeam') fromPerKind[k].push(fromWhom(item))
         if (placed === 'withBryce' || placed === 'withTeam' || !isOpen(item))
           continue
         // Theirs to do: in the counts, and urgent first in its section.
@@ -4378,6 +4392,7 @@ function QueueInbox({
       donePerKind,
       urgentPerKind,
       answeredPerKind,
+      fromPerKind,
       urgencies,
     }
   }, [
@@ -8064,11 +8079,7 @@ function QueueInbox({
   // whoever has what was sent back.
   const sectionLabel = (section: Section): string =>
     section === 'fromTeam'
-      ? fromLabel(
-          ordered.groups.fromTeam.map(
-            i => i.forBryce?.by ?? i.ruleMark?.name ?? null
-          )
-        )
+      ? fromLabel(ordered.groups.fromTeam.map(fromWhom))
       : section === 'withTeam'
         ? withLabel(ordered.groups.withTeam.map(i => i.forBryce?.by ?? null))
         : section === 'answered'
@@ -8186,6 +8197,20 @@ function QueueInbox({
                 }
               >
                 {k.label}
+                {/* How many are from Rob, ahead of the total and brighter:
+                    those are the ones to do first (Bryce, 29 Dec 2026:
+                    "Let's put in here how many are from Rob, and that
+                    should be the highlighted one"). None during a search
+                    or on Rob's own page. */}
+                {ordered.fromPerKind[k.key].length > 0 && (
+                  <span
+                    className={styles.segFrom}
+                    title={`${ordered.fromPerKind[k.key].length} ${fromLabel(ordered.fromPerKind[k.key]).replace(/^From/, 'from')}`}
+                  >
+                    <Icon src={ICON.person} size={12} />
+                    {ordered.fromPerKind[k.key].length}
+                  </span>
+                )}
                 <span className={styles.segCount}>
                   {ordered.perKind[k.key]}
                 </span>
