@@ -135,7 +135,8 @@ type TextAreaField = FieldProps & {
   actions?: ReactNode
   /** With `actions`: a × before them. */
   clear?: FieldClear
-  /** A file is being held over it, to drop there: shows the focus ring. */
+  /** A file is being held over it, to drop there: shows the ring an
+   *  <ImageUpload> has then. */
   dropping?: boolean
   /** The most characters it takes, counted under the box ("16 / 2000"). */
   characterLimit?: number

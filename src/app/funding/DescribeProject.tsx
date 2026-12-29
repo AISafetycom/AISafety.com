@@ -16,6 +16,7 @@ import {
   documentErrorMessage,
   extractDocument,
 } from '@/lib/assistant/extract-document'
+import { hasFile, useRefuseStrayFiles } from '@/lib/use-refuse-stray-files'
 
 const PHONE_QUERY = '(max-width: 991px)'
 
@@ -46,6 +47,7 @@ export default function DescribeProject() {
   // Entering and leaving fire for everything inside the form too, so only a
   // count tells when a file has really left it.
   const dragDepth = useRef(0)
+  useRefuseStrayFiles()
 
   const canAsk = !reading && Boolean(project.trim() || document)
 
@@ -85,10 +87,9 @@ export default function DescribeProject() {
     }
   }
 
-  /** Runs only when it's a file being dragged, not text or a link. */
   const onFileDrag =
     (handle: (e: DragEvent) => void) => (e: DragEvent<HTMLFormElement>) => {
-      if (!e.dataTransfer.types.includes('Files')) return
+      if (!hasFile(e)) return
       e.preventDefault()
       handle(e)
     }
