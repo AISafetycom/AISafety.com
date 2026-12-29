@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import Script from 'next/script'
 import Button from '@/components/Button'
 import FilterDropdown from '@/components/FilterDropdown'
+import Icon from '@/components/Icon'
 import MapControls from '@/components/MapControls'
 // MOCK-UP ONLY: the Group type filter, shared with the one above the cards.
 import {
@@ -313,6 +314,10 @@ export default function CommunitiesMap({
   const tooltipRef = useRef<HTMLDivElement>(null)
   // MOCK-UP ONLY
   const filterBoxRef = useRef<HTMLDivElement>(null)
+  // The tooltip is built as an HTML string, so its icon is drawn once, hidden,
+  // and copied in. The team icon on the cards has no 12px version, so this is
+  // the closest one that does.
+  const groupTypeIconRef = useRef<HTMLSpanElement>(null)
   const cleanupRef = useRef<(() => void) | null>(null)
   // Keeps preloaded logo images alive after their bytes + decoded bitmaps are
   // ready. Without these refs the browser may garbage-collect the decoded
@@ -739,7 +744,7 @@ export default function CommunitiesMap({
           : ''
         // MOCK-UP ONLY: what kind of group it is, under the place.
         const groupTypeLine = showGroupTypes
-          ? `<span class="location-text"><span class="location-icon tooltip-team-icon" aria-hidden="true"></span>${escapeAttr(props?.groupType ?? '')}</span>`
+          ? `<span class="location-text">${groupTypeIconRef.current?.innerHTML ?? ''}${escapeAttr(props?.groupType ?? '')}</span>`
           : ''
         return `<div class="tooltip-header">${headerImage}<div class="tooltip-title-block"><strong class="paragraph-small-bold">${escapeAttr(name)}</strong>${locationLine}${groupTypeLine}</div></div>${escapeAttr(description)}`
       }
@@ -1165,35 +1170,22 @@ export default function CommunitiesMap({
         >
           View online communities
         </Button>
-        {/* Open on desktop; a pill under the title on mobile, where the open
-            box would cover the title and much of the map. */}
+        {/* Desktop only: on mobile the open box would cover the title and much
+            of the map, so a pill under the title takes its place (below). */}
         {showGroupTypes && !mapFailed && (
-          <>
-            <div
-              ref={filterBoxRef}
-              className={`${styles.mapFilterBox} hide-mobile`}
-            >
-              <FilterDropdown
-                title="Group type"
-                options={GROUP_TYPES}
-                selected={shownGroupTypes}
-                counts={groupTypeCounts}
-                onToggle={toggleShownGroupType}
-                alwaysOpen
-              />
-            </div>
-            <div className={styles.mapFilterPill}>
-              <FilterDropdown
-                trackingPage="Communities"
-                title="Group type"
-                icon="/images/icons/team.svg"
-                options={GROUP_TYPES}
-                selected={pillGroupTypes(shownGroupTypes)}
-                counts={groupTypeCounts}
-                onToggle={togglePillGroupType}
-              />
-            </div>
-          </>
+          <div
+            ref={filterBoxRef}
+            className={`${styles.mapFilterBox} hide-mobile`}
+          >
+            <FilterDropdown
+              title="Group type"
+              options={GROUP_TYPES}
+              selected={shownGroupTypes}
+              counts={groupTypeCounts}
+              onToggle={toggleShownGroupType}
+              alwaysOpen
+            />
+          </div>
         )}
         {!mapFailed && (
           <MapControls
@@ -1207,6 +1199,26 @@ export default function CommunitiesMap({
       <h2 ref={titleRef} className={`${styles.mapTitleOverlay} shadow-text`}>
         Local AI safety communities
       </h2>
+      {/* MOCK-UP ONLY: the pill sits beside the map, not in it, so the map
+          can't cut its open list off on a short screen. */}
+      {showGroupTypes && !mapFailed && (
+        <div className={styles.mapFilterPill}>
+          <FilterDropdown
+            trackingPage="Communities"
+            title="Group type"
+            icon="/images/icons/team.svg"
+            options={GROUP_TYPES}
+            selected={pillGroupTypes(shownGroupTypes)}
+            counts={groupTypeCounts}
+            onToggle={togglePillGroupType}
+          />
+        </div>
+      )}
+      {showGroupTypes && (
+        <span ref={groupTypeIconRef} className="hidden">
+          <Icon src="/images/icons/person-small.svg" size={12} />
+        </span>
+      )}
       <div
         ref={tooltipRef}
         id="mapbox-tooltip"

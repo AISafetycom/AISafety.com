@@ -124,6 +124,7 @@ export default function CommunitiesClient({
     () => (tab === 'local' ? pillGroupTypes(shownGroupTypes) : NO_GROUP_TYPES),
     [tab, shownGroupTypes]
   )
+  const noGroupTypes = tab === 'local' && shownGroupTypes.length === 0
 
   // Every country a community names itself, alphabetical so a visitor can
   // find their own in a long list.
@@ -240,7 +241,10 @@ export default function CommunitiesClient({
           coveredById.get(community.id)!.includes(value),
       },
       groupType: {
-        selected: groupTypeFilters,
+        // Every box on the map unticked shows no groups, here as on the map.
+        // An empty list would read as "no filter", so it gets a value that
+        // matches nothing.
+        selected: noGroupTypes ? ['none'] : groupTypeFilters,
         matches: (community: Community, value: string) =>
           groupTypeOf(community) === value,
       },
@@ -251,6 +255,7 @@ export default function CommunitiesClient({
       focusFilters,
       countryFilters,
       groupTypeFilters,
+      noGroupTypes,
       coveredById,
     ]
   )
