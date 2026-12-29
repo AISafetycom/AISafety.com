@@ -149,6 +149,9 @@ export interface Suggestion {
   weeks?: number
   /** Why: the reject reason, or a note with another call. */
   reason: string | null
+  /** Reject: what they wrote in their note box, beside the reason (which
+   *  fills in the decider's own Reject). Absent when they wrote none. */
+  note?: string
   /** Reject: the decline text as their page showed it. */
   rejectReply: string | null
   /** Accept of a change: proposed fields Fable had already changed on the
@@ -174,6 +177,10 @@ export interface Suggestion {
    *  decider's own edits go onto the row before they decide. Absent on a
    *  suggestion from before 9 Dec 2026, and null when too big to keep. */
   sentEdits?: Record<string, unknown> | null
+  /** Publish of a /map addition: whether its x and y are the spot the site
+   *  suggested, or one they picked. Absent when not recorded (before 29 Dec
+   *  2026). */
+  spot?: 'suggested' | 'picked'
   /** The reply draft as they sent it; absent or null as sentEdits. */
   sentReply?: string | null
   /** The send-back this suggestion answers: the note that came with it,
@@ -374,6 +381,7 @@ export function forBryceOf(raw: unknown): ForBryce | null {
         ? (r.asked as Record<string, unknown>)
         : null
     const question = asked ? text(asked.question) : null
+    const note = did === 'reject' ? text(r.note) : null
     return {
       kind: 'suggest',
       by,
@@ -381,6 +389,7 @@ export function forBryceOf(raw: unknown): ForBryce | null {
       did,
       ...(did === 'later' ? keptWeeks(r.weeks) : {}),
       reason: text(r.reason),
+      ...(note ? { note } : {}),
       rejectReply: text(r.rejectReply),
       keep: names(r.keep),
       publicChoice:
@@ -408,6 +417,9 @@ export function forBryceOf(raw: unknown): ForBryce | null {
                 ? (r.sentEdits as Record<string, unknown>)
                 : null,
           }
+        : {}),
+      ...(r.spot === 'suggested' || r.spot === 'picked'
+        ? { spot: r.spot }
         : {}),
       ...('sentReply' in r ? { sentReply: text(r.sentReply) } : {}),
       ...('sentBack' in r ? { sentBack: sentBackOf(r.sentBack) } : {}),
@@ -830,6 +842,15 @@ export function rowNote(fb: ForBryce, type: 'Add' | 'Change' | 'Rule'): string {
   }
   if (fb.answer) return `${firstName(fb.answeredBy)} answered`
   return `${firstName(fb.by)} asked`
+}
+
+/** Whether Fable's verdict says the same as a suggested call, so a row says
+ *  it once (Bryce, 29 Dec 2026). A delete is a no, like a reject; Unsure,
+ *  no verdict and "Review again" agree with nothing. */
+export function sameCall(did: SuggestDid, verdict: string | null): boolean {
+  if (did === 'accept') return verdict === 'Publish' || verdict === 'Fix'
+  if (did === 'later') return false
+  return verdict === "Don't publish" || verdict === 'Dismiss'
 }
 
 /** Where a confirmed Reject starts: the suggester's reason, as one of the

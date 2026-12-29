@@ -53,6 +53,7 @@ function item(over: Partial<QueueItem>): QueueItem {
     rejectChips: [],
     replyDraft: null,
     replyStatus: null,
+    replyBox: 'bryce',
     saidBy: null,
     replyTo: null,
     replyAlso: [],

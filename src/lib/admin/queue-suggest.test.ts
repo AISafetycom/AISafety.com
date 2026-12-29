@@ -25,6 +25,7 @@ import {
   rejectSeed,
   replyPrint,
   rowNote,
+  sameCall,
   stableJson,
   staleDrafts,
   standingBack,
@@ -325,6 +326,18 @@ describe('words for the page', () => {
     })!
     expect(rowNote(s, 'Add')).toBe('Rob suggests Publish')
     expect(rowNote(a, 'Add')).toBe('Bryce answered')
+  })
+
+  it('knows when Fable’s verdict says the same as the call', () => {
+    expect(sameCall('accept', 'Publish')).toBe(true)
+    expect(sameCall('accept', 'Fix')).toBe(true)
+    expect(sameCall('reject', "Don't publish")).toBe(true)
+    expect(sameCall('reject', 'Dismiss')).toBe(true)
+    expect(sameCall('delete', "Don't publish")).toBe(true)
+    expect(sameCall('accept', 'Unsure')).toBe(false)
+    expect(sameCall('reject', 'Publish')).toBe(false)
+    expect(sameCall('later', "Don't publish")).toBe(false)
+    expect(sameCall('reject', null)).toBe(false)
   })
 
   it('fills in a suggested Reject’s reason and decline text', () => {

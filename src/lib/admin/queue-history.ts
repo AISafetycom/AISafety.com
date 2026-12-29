@@ -60,6 +60,10 @@
   record) and "a new <Table> record (rec…)" (it made a record); the line
   words those as things added.
 
+  A picture dropped onto an open item, or taken off it, is a `fix` with that
+  field (29 Dec 2026): it goes straight onto the unpublished listing, so
+  nothing else said who changed it. pictureLabel has the words.
+
   Two more keys ride on an entry without ever being shown:
   - `email`, the address of whoever did it: the Mac goes by it, a name
     being only a label. The site writes its own on every entry it adds
@@ -89,6 +93,30 @@ import {
   type SentBack,
   type SuggestDid,
 } from './queue-suggest'
+
+/** A picture changed by hand on an open item, as its `fix` entry names it:
+ *  the field alone for a new one. */
+export type PictureEdit = 'new' | 'removed' | 'undone'
+const REMOVED = 'the removal of '
+const UNDONE = 'the undone change to '
+
+export function pictureLabel(field: string, how: PictureEdit): string {
+  if (how === 'removed') return REMOVED + field
+  return how === 'undone' ? UNDONE + field : field
+}
+
+export function pictureEditOf(label: string): {
+  field: string
+  how: PictureEdit
+} {
+  if (label.startsWith(REMOVED)) {
+    return { field: label.slice(REMOVED.length), how: 'removed' }
+  }
+  if (label.startsWith(UNDONE)) {
+    return { field: label.slice(UNDONE.length), how: 'undone' }
+  }
+  return { field: label, how: 'new' }
+}
 
 export type HistoryDid =
   | 'accept'
@@ -187,6 +215,9 @@ export interface HistoryEntry {
   /** A decision on a change or a rule: the fingerprint of what the person
    *  decided on (queue-shown.ts). Kept for the Mac; never shown. */
   shown?: string
+  /** On `suggest`: the spot on the Field map the page filled in by itself,
+   *  so one kept through a send-back never reads as moved by hand. */
+  spot?: { x: number; y: number }
 }
 
 // Airtable holds 100,000 characters in a long text field, and refuses a
@@ -273,6 +304,10 @@ function asEntry(x: unknown): HistoryEntry | null {
   if (typeof o.shown === 'string' && /^[0-9a-f]{64}$/.test(o.shown)) {
     entry.shown = o.shown
   }
+  if (did === 'suggest' && o.spot && typeof o.spot === 'object') {
+    const { x, y } = o.spot as Record<string, unknown>
+    if (typeof x === 'number' && typeof y === 'number') entry.spot = { x, y }
+  }
   return entry
 }
 
@@ -351,6 +386,7 @@ export function withEntry(
     to?: string | null
     pictures?: string[]
     shown?: string | null
+    spot?: { x: number; y: number } | null
     email?: string | null
   }
 ): string {
@@ -724,6 +760,11 @@ function decisionText(line: HistoryLine): string {
       return `Set aside for ${weeksWord(line.weeks)}`
     case 'fix':
       if ([...fields].sort().join() === 'x,y') return 'Moved on the map'
+      if (fields.length === 1) {
+        const { field, how } = pictureEditOf(fields[0])
+        if (how === 'removed') return `Removed ${field}`
+        if (how === 'undone') return `Undid the change to ${field}`
+      }
       return fields.length > 0 ? `Edited ${nameList(fields)}` : 'Edited'
     case 'fable':
       return fableText(fields)

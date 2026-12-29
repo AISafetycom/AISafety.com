@@ -609,6 +609,9 @@ async function decide(
               }
             : null,
           reason: typeof body.reason === 'string' ? body.reason : '',
+          note,
+          spotFilled:
+            typeof body.spotFilled === 'boolean' ? body.spotFilled : undefined,
           rejectReply:
             typeof body.rejectReply === 'string' ? body.rejectReply : null,
         },

@@ -14,6 +14,7 @@ import Icon from '@/components/Icon'
 import type { AgentInfo } from '@/lib/admin/queue'
 import { insertDictated, isDictationKey } from '@/lib/admin/queue-dictation'
 import { base64Of } from './Chat'
+import { ModKey, isMac, useMac, withMod } from './keys'
 import styles from './queue.module.css'
 import { dictatingNow, useDictation } from './useDictation'
 
@@ -264,7 +265,7 @@ export function useBoxDictation({
   const canDictate = from !== null
   useEffect(() => {
     if (!canDictate) return
-    const mac = /Mac|iPhone|iPad/.test(navigator.platform)
+    const mac = isMac()
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || !isDictationKey(e, mac)) return
       const { toggle, state } = keyRef.current
@@ -323,6 +324,7 @@ export function DictationMic({
   label?: string
   disabled?: boolean
 }) {
+  const mac = useMac()
   if (!d.canDictate) return null
   return (
     <button
@@ -335,8 +337,8 @@ export function DictationMic({
         d.state === 'transcribing'
           ? 'Turning your words into text…'
           : d.listening
-            ? 'Stop dictating (⌘D)'
-            : `${label} (⌘D)`
+            ? `Stop dictating (${withMod(mac, 'D')})`
+            : `${label} (${withMod(mac, 'D')})`
       }
       disabled={disabled || d.state === 'transcribing'}
       // The box keeps the cursor, so the words go where it is.
@@ -366,18 +368,19 @@ export function DictationNote({
   className?: string
 }) {
   const { heard } = d
+  const mac = useMac()
   return (
     <>
       {d.state === 'listening' && (
         <span className={`${styles.chatDictating} ${className}`}>
           {d.holding ? (
             <>
-              Let go of <kbd>⌘</kbd> to put the words in · <kbd>Esc</kbd>{' '}
-              cancels
+              Let go of <ModKey /> to put the words in · <kbd>Esc</kbd> cancels
             </>
           ) : (
             <>
-              <kbd>⌘D</kbd> puts the words in · {done} · <kbd>Esc</kbd> cancels
+              <kbd>{withMod(mac, 'D')}</kbd> puts the words in · {done} ·{' '}
+              <kbd>Esc</kbd> cancels
             </>
           )}
         </span>

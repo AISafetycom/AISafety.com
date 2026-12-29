@@ -61,6 +61,7 @@ import {
 } from '@/lib/admin/queue-markdown'
 import styles from './queue.module.css'
 import { useDictation } from './useDictation'
+import { ModKey, isMac, useMac, withMod } from './keys'
 import { usePhone } from './phone'
 import {
   recordSite,
@@ -649,6 +650,7 @@ export default function Chat({
   const endRef = useRef<HTMLDivElement>(null)
   const rowRef = useRef<HTMLDivElement>(null)
   const phone = usePhone()
+  const mac = useMac()
   // The page's current values, readable from inside stream handlers.
   const editsRef = useRef(edits)
   editsRef.current = edits
@@ -1779,7 +1781,7 @@ export default function Chat({
   toggleRef.current = toggleDictation
   useEffect(() => {
     if (!dictate) return
-    const mac = /Mac|iPhone|iPad/.test(navigator.platform)
+    const mac = isMac()
     const onKey = (e: KeyboardEvent) => {
       // Taken already: the reject panel's reason box has it.
       if (e.defaultPrevented || !isDictationKey(e, mac)) return
@@ -2235,8 +2237,8 @@ export default function Chat({
                 dictation.state === 'transcribing'
                   ? 'Turning your words into text…'
                   : listening
-                    ? 'Stop dictating (⌘D)'
-                    : 'Dictate (⌘D)'
+                    ? `Stop dictating (${withMod(mac, 'D')})`
+                    : `Dictate (${withMod(mac, 'D')})`
               }
               disabled={dictation.state === 'transcribing'}
               // The box keeps the cursor, so the words go where it is.
@@ -2295,13 +2297,13 @@ export default function Chat({
           <p className={styles.chatDictating}>
             {dictation.holding ? (
               <>
-                Let go of <kbd>⌘</kbd> to put the words in · <kbd>Esc</kbd>{' '}
+                Let go of <ModKey /> to put the words in · <kbd>Esc</kbd>{' '}
                 cancels
               </>
             ) : (
               <>
-                <kbd>⌘D</kbd> puts the words in · <kbd>Enter</kbd> sends ·{' '}
-                <kbd>Esc</kbd> cancels
+                <kbd>{withMod(mac, 'D')}</kbd> puts the words in ·{' '}
+                <kbd>Enter</kbd> sends · <kbd>Esc</kbd> cancels
               </>
             )}
           </p>

@@ -25,6 +25,9 @@
   --q-ask-soft: #3d2416;
   --q-sel: #1f2c2a;
   --q-shadow: none;
+  /* The list's width, and the room at each side of the item. */
+  --q-list-w: 360px;
+  --q-side: 40px;
 
   margin: 0;
   /* Height is set from JS to fill the viewport below the admin header. */
@@ -195,8 +198,18 @@
 .split {
   flex: 1;
   display: grid;
-  grid-template-columns: 360px minmax(0, 1fr);
+  grid-template-columns: var(--q-list-w) minmax(0, 1fr);
   min-height: 0;
+}
+
+/* A laptop's width (Rob's window is 1,536px): the list, the margins and
+   Fable's panel each give a little, so the fields still fit beside the
+   site card (.cardRow needs 720px) instead of dropping under it. */
+@media (min-width: 1181px) and (max-width: 1640px) {
+  .queue {
+    --q-list-w: 320px;
+    --q-side: 24px;
+  }
 }
 
 /* The left column: the search box, then the list scrolling beneath it. */
@@ -726,7 +739,7 @@ button.earlierMore {
   min-width: 0;
   min-height: 0;
   overflow-y: auto;
-  padding: 28px 40px 0;
+  padding: 28px var(--q-side) 0;
 }
 
 .detailInner {
@@ -742,6 +755,16 @@ button.earlierMore {
   grid-template-columns: minmax(0, 760px) minmax(300px, 420px);
   column-gap: 40px;
   align-items: start;
+}
+
+@media (min-width: 1181px) and (max-width: 1640px) {
+  .detailTwoCol {
+    /* the panel takes what 720px and the gap leave, up to 380px */
+    grid-template-columns:
+      minmax(0, 760px)
+      clamp(300px, calc(100% - 748px), 380px);
+    column-gap: 28px;
+  }
 }
 
 .detailMain {
@@ -2318,8 +2341,8 @@ button.historyLine:hover .historyWhat {
 .actions {
   position: sticky;
   bottom: 0;
-  margin: 0 -40px 0;
-  padding: 14px 40px 22px;
+  margin: 0 calc(-1 * var(--q-side)) 0;
+  padding: 14px var(--q-side) 22px;
   background: var(--q-bg);
   border-top: 1px solid var(--q-border);
   /* Over what scrolls behind it: the map strip's zoom buttons (z-index 5)
@@ -2747,6 +2770,70 @@ select.input {
   }
 }
 
+.toastBreak {
+  display: none;
+}
+
+/* Beside the item, not over it: at the foot of the list, so the buttons
+   for the next item are never covered (Bryce, 29 Dec 2026). What happened
+   is on top, the buttons on a line under it. The list keeps room below its
+   last row for as long as it shows (--q-toast-h, set by the page). */
+@media (min-width: 901px) {
+  .toast {
+    left: 10px;
+    bottom: 10px;
+    transform: none;
+    width: calc(var(--q-list-w) - 20px);
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 10px;
+    animation-name: toastInSide;
+  }
+
+  .toastLeaving {
+    animation-name: toastOutSide;
+  }
+
+  .toastBody {
+    flex: 1 1 0;
+  }
+
+  /* the first button starts the second line */
+  .toastBreak {
+    display: block;
+    flex: 1 0 100%;
+    height: 0;
+    margin-top: -10px;
+  }
+
+  .list {
+    padding-bottom: var(--q-toast-h, 0px);
+    scroll-padding-bottom: var(--q-toast-h, 0px);
+  }
+}
+
+@keyframes toastInSide {
+  from {
+    transform: translateY(calc(100% + 10px));
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+
+@keyframes toastOutSide {
+  from {
+    transform: none;
+    opacity: 1;
+  }
+  to {
+    transform: translateY(calc(100% + 10px));
+    opacity: 0;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .toast,
   .toastLeaving {
@@ -2754,9 +2841,7 @@ select.input {
   }
 }
 
-/* A rule drafted from the decision he just made, shown once as a card in
-   the bottom-left corner: clear of the decision toast (centred) and of
-   the chat (right). */
+/* A rule drafted from the decision he just made, shown once as a card. */
 .rulePop {
   /* Centered over the dimmed page (Bryce, 19 Nov 2026: "it might as well
      pop up centered and bigger"). Inset with auto margins centers it in the
@@ -2784,6 +2869,14 @@ select.input {
   /* over its shade, which is over the admin header (z-index 50) */
   z-index: 53;
   animation: rulePopIn 0.26s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+/* Wide enough that the toast, over the list, never reaches the card. */
+@media (min-width: 1281px) {
+  .rulePop {
+    inset: 24px;
+    max-height: calc(100vh - 48px);
+  }
 }
 
 /* The page behind a rule card, header included, dimmed while it shows
@@ -3089,13 +3182,17 @@ select.input {
     border-bottom: 1px solid var(--q-border);
   }
 
+  .queue {
+    --q-side: 20px;
+  }
+
   .detail {
-    padding: 20px 20px 0;
+    padding-top: 20px;
   }
 
   .actions {
-    margin: 0 -20px 0;
-    padding: 12px 20px 20px;
+    padding-top: 12px;
+    padding-bottom: 20px;
   }
 
   .fieldRow,
@@ -4062,6 +4159,16 @@ button.chatFileChip:hover {
   resize: none;
 }
 
+/* Too narrow for the note and every button on one line: the note takes the
+   line above, so the buttons stay together. */
+@media (min-width: 901px) and (max-width: 1780px) {
+  .suggestNote {
+    flex-basis: 100%;
+    max-width: 560px;
+    margin-right: max(0px, calc(100% - 560px));
+  }
+}
+
 /* The note for whoever suggested it, on their card, that goes with the
    decision (Decided, 9 Dec 2026). */
 .noteForThemBox {
@@ -4151,6 +4258,27 @@ button.chatFileChip:hover {
 
 .decidedArrow {
   color: var(--q-muted);
+}
+
+/* What a teammate changed before suggesting: the field on the left, what
+   became of it beside it. */
+.suggestedChanges {
+  display: grid;
+  grid-template-columns: minmax(80px, max-content) minmax(0, 1fr);
+  gap: 6px 16px;
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.suggestedChanges dt {
+  max-width: 120px;
+  color: var(--q-text-2);
+  overflow-wrap: anywhere;
+}
+
+.suggestedChanges dd {
+  margin: 0;
 }
 
 /* Their suggestions decided as suggested: a line at the top of their list,
