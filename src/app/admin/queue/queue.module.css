@@ -1750,6 +1750,64 @@ a.pageNav:hover {
   color: var(--q-muted);
 }
 
+/* "Same change on 6 other listings" (SameChange.tsx): the button beside the
+   heading, and the listings it covers in one box. A long list scrolls in
+   the box, so the fields under it stay near. */
+.sameHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.sameHead > button {
+  flex: none;
+  white-space: nowrap;
+}
+
+.sameList {
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  max-height: 330px;
+  overflow-y: auto;
+  background: var(--q-panel);
+  border: 1px solid var(--q-border);
+  border-radius: 8px;
+}
+
+.sameRow {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sameRow:hover {
+  background: var(--q-sel);
+}
+
+.sameWas {
+  text-decoration: line-through;
+  overflow-wrap: anywhere;
+}
+
+.sameNew {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--q-muted);
+}
+
 /* Their reply to a decline, on top of the item it brought back, with
    Fable's one line on it (20 Oct 2026). Amber like Unsure: it waits on a
    decision. */

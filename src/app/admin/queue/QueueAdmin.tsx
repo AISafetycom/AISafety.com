@@ -192,6 +192,11 @@ import {
   withLabel,
 } from '@/lib/admin/queue-suggest'
 import { CHAT_SOURCE, chatHeading } from '@/lib/admin/queue-chat-source'
+import {
+  goesTogether,
+  listingsWord,
+  sameChangeGroup,
+} from '@/lib/admin/queue-same-change'
 import { filedHeading } from '@/lib/admin/change-tool'
 import {
   finderLabel,
@@ -279,7 +284,8 @@ import {
   type SuggestedChange,
 } from '@/lib/admin/queue-changed-by'
 import FieldPicker from './FieldPicker'
-import { ModKey } from './keys'
+import { ModKey, NO_KEY_PRESS } from './keys'
+import SameChange, { type SameChangeRow } from './SameChange'
 import { usePhone, usePhonePane } from './phone'
 import FieldFlags, { type PictureHeld } from './FieldFlags'
 import {
@@ -1644,19 +1650,6 @@ function settle(was: Draft, next: Draft): Draft {
     : next
 }
 
-/** On a button that publishes or applies: Enter and Space don't press it,
- *  so A is its only key (Bryce, 29 Dec 2026: "Let's remove space and enter
- *  as a shortcut for accept anyway. I only ever use letter A"). A browser
- *  presses the button with the cursor, Enter as it goes down and Space as
- *  it comes up. */
-const NO_KEY_PRESS = {
-  onKeyDown: noKeyPress,
-  onKeyUp: noKeyPress,
-}
-function noKeyPress(e: React.KeyboardEvent) {
-  if (e.key === 'Enter' || e.key === ' ') e.preventDefault()
-}
-
 /** The edits that go with Accept: not those of a field left out. */
 function activeEdits(d: Draft): Record<string, string> {
   return d.leftOut.length
@@ -1981,6 +1974,30 @@ function pageLabel(item: QueueItem): string | null {
   return item.targetTable === RECURRING_TABLE
     ? `${item.page} (recurring)`
     : item.page
+}
+
+/** One of the other listings with the same change waiting, as its line
+ *  shows it (SameChange.tsx): what it holds now, and any file it would
+ *  get. */
+function sameChangeRow(item: QueueItem, alone: string | null): SameChangeRow {
+  const pictures: SameChangeRow['pictures'] = []
+  const was: string[] = []
+  for (const c of item.changes) {
+    const url = touchesPicture(c)
+      ? pictureOf(c.to, null, { pictureField: true })?.url
+      : null
+    if (url) pictures.push({ url, onWhite: showsOnWhite(c.field) })
+    else was.push(worded(c.field, c.from))
+  }
+  return {
+    id: item.id,
+    name: splitTitle(item).name ?? item.title,
+    page: pageLabel(item),
+    logo: item.logo,
+    was: was.length ? was.join(' · ') : null,
+    pictures,
+    alone,
+  }
 }
 
 /** The item's page as the site's nav names and draws it, for its tag at
@@ -2580,6 +2597,29 @@ interface Toast {
   /** A teammate's question answered: nothing to undo, so it offers Open
    *  and a close button. */
   answered?: boolean
+  /** "Apply all" on one change to several listings (runTogether): the
+   *  notice is about all of them, and its Undo takes them all back. */
+  together?: Together
+}
+
+/** What a press on several listings at once does to each. */
+type TogetherStep = 'accept' | 'suggest' | 'undo' | 'withdraw'
+
+interface Together {
+  /** When it was pressed: which run a notice belongs to. */
+  run: number
+  /** The notice's first line ("7 listings"). */
+  title: string
+  /** Those that landed, for Undo. */
+  landed: QueueItem[]
+}
+
+/** That press in the page's words: while it goes, and once it is done. */
+const TOGETHER_WORDS: Record<TogetherStep, [string, string, string]> = {
+  accept: ['Applying', 'Applied', 'not applied'],
+  suggest: ['Suggesting', 'Suggested Apply', 'not suggested'],
+  undo: ['Undoing', 'Back in the queue', 'not undone'],
+  withdraw: ['Taking back', 'Taken back', 'not taken back'],
 }
 
 /** What the page tells the Mac agent to do after a decision: save the
@@ -3007,6 +3047,12 @@ function QueueInbox({
   const popReasonRef = useRef<RejectReasonControl>(null)
   // The last decision, kept for U after the toast has gone.
   const [undoable, setUndoable] = useState<QueueItem | null>(null)
+  // The same after "Apply all": every listing it reached, for one U.
+  const [undoableAll, setUndoableAll] = useState<QueueItem[] | null>(null)
+  // "Apply all" on its way (runTogether), one at a time: whether its Undo
+  // was pressed before it was through.
+  const togetherRef = useRef<{ run: number; undo: boolean } | null>(null)
+  const [togetherOn, setTogetherOn] = useState(false)
   // Decisions still being written to Airtable, by item id. The page moves
   // on the moment Accept or Reject is clicked and the toast says when each
   // one lands (Bryce, 16 Sept 2026: waiting on every click was too slow).
@@ -6456,6 +6502,7 @@ function QueueInbox({
       lastDecidedRef.current = item.id
       decidedAtRef.current = Date.now()
       setUndoable(null)
+      setUndoableAll(null)
       pendingRef.current = { ...pendingRef.current, [item.id]: action }
       setPending(pendingRef.current)
       const [goes] = afterReplyWords(
@@ -6894,6 +6941,7 @@ function QueueInbox({
           lastDecidedRef.current = item.id
           decidedAtRef.current = Date.now()
           setUndoable(null)
+          setUndoableAll(null)
         }
         pendingRef.current = { ...pendingRef.current, [item.id]: action }
         setPending(pendingRef.current)
@@ -7308,6 +7356,285 @@ function QueueInbox({
   )
   actRef.current = act
 
+  /** One press for the same change on several listings
+   *  (queue-same-change.ts), and its Undo. Each listing gets its own
+   *  decision, one after another, with its own fingerprint and suggestion:
+   *  the same request act or suggestDecision sends for one, so the site
+   *  checks each, and each has its own History, its own line in Done today
+   *  and its own Undo. One that fails stays in the list with why on it, and
+   *  the rest go on; when the site can't be reached or no longer lets this
+   *  person decide, it stops there. */
+  const runTogether = useCallback(
+    async (group: QueueItem[], step: TogetherStep) => {
+      if (!canEdit || togetherRef.current) return
+      const back = step === 'undo' || step === 'withdraw'
+      // One undone or taken back by itself in the meantime is not done twice.
+      const now = (id: string) => itemsRef.current?.find(i => i.id === id)
+      const going = !back
+        ? group
+        : group.filter(x => {
+            const it = now(x.id)
+            return step === 'undo'
+              ? it && !isOpen(it)
+              : Boolean(openSuggestion(it?.forBryce))
+          })
+      if (!going.length) {
+        setUndoableAll(null)
+        setToast(prev => (prev?.together ? null : prev))
+        return
+      }
+      const first = going[0]
+      const run = Date.now()
+      const mine = { run, undo: false }
+      togetherRef.current = mine
+      setTogetherOn(true)
+      setUndoable(null)
+      setUndoableAll(null)
+      const [doing, done, not] = TOGETHER_WORDS[step]
+      const total = going.length
+      // What each was on screen as, taken at the press.
+      const plan = going.map(item => ({
+        item,
+        shown: shownFor(itemsRef.current, liveRef.current, item, 'accept'),
+        suggested: openSuggestion(item.forBryce)?.at,
+        note: (
+          draftsRef.current[item.id] ?? draftOfRow(itemsRef.current, item.id)
+        ).note.trim(),
+      }))
+      // A suggestion's note is about the change, so it goes with each.
+      const why = plan[0].note
+      const ids = new Set(going.map(x => x.id))
+      const release = (id: string) => {
+        const rest = { ...pendingRef.current }
+        delete rest[id]
+        pendingRef.current = rest
+        setPending(rest)
+      }
+      for (const x of going) setDraft(x.id, { busy: true, error: null })
+      if (!back) {
+        lastDecidedRef.current = null
+        decidedAtRef.current = run
+        pendingRef.current = {
+          ...pendingRef.current,
+          ...Object.fromEntries(going.map(x => [x.id, 'accept' as const])),
+        }
+        setPending(pendingRef.current)
+        // The last ones on the open tab: fireworks, as act.
+        const k = kindOf(first)
+        if (
+          step === 'accept' &&
+          k === kind &&
+          !searching &&
+          !(itemsRef.current ?? []).some(
+            x => isOpen(x) && kindOf(x) === k && !pendingRef.current[x.id]
+          )
+        ) {
+          setCheer({ kind: k, id: first.id, at: run })
+        }
+        // The page moves on past all of them.
+        const walk = ordered.walk
+        const i = walk.findIndex(x => x.id === first.id)
+        const free = (x: QueueItem) =>
+          !ids.has(x.id) && !pendingRef.current[x.id]
+        const next = fableFirst(
+          first.id,
+          walk.slice(i + 1).find(free) ??
+            walk.slice(0, Math.max(0, i)).reverse().find(free),
+          free
+        )
+        if (next && ids.has(selectedIdRef.current ?? '')) reveal(next)
+      }
+      const landed: QueueItem[] = []
+      const failed: QueueItem[] = []
+      const notBack = new Set<string>()
+      /** Why the rest was not tried. */
+      let stopped: string | null = null
+      const about = (n: number) => ({
+        run,
+        title:
+          n === total ? listingsWord(total) : `${n} of ${listingsWord(total)}`,
+        landed,
+      })
+      const working = (n: number): Toast => ({
+        item: first,
+        no: false,
+        state: back ? 'undoing' : 'working',
+        text: `${doing} ${n} of ${total}…`,
+        ...(step === 'suggest' ? { suggested: true } : {}),
+        together: about(total),
+      })
+      setToast(working(1))
+      for (const [n, p] of plan.entries()) {
+        if (mine.undo) break
+        // A newer decision owns the notice: this one goes on quietly.
+        setToast(prev => (prev?.together?.run === run ? working(n + 1) : prev))
+        const { item } = p
+        let status = 0
+        try {
+          const res = await fetch(API, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              id: item.id,
+              ...(back
+                ? { action: step }
+                : step === 'suggest'
+                  ? {
+                      action: 'suggest',
+                      did: 'accept',
+                      edits: {},
+                      keep: [],
+                      reason: why,
+                    }
+                  : {
+                      action: 'accept',
+                      edits: {},
+                      keep: [],
+                      ...(p.suggested ? { suggested: p.suggested } : {}),
+                      ...(isWaiting(item.forBryce) && p.note
+                        ? { note: p.note }
+                        : {}),
+                    }),
+              ...(!back && p.shown ? { shown: p.shown } : {}),
+            }),
+          })
+          status = res.status
+          const data = (await res.json()) as {
+            item?: QueueItem
+            error?: string
+            notPutBack?: string[]
+          }
+          if (!res.ok || !data.item) {
+            throw new Error(data.error ?? `HTTP ${res.status}`)
+          }
+          // From here as act does once a decision has landed.
+          loadSeq.current++
+          const updated = { ...data.item, logo: data.item.logo ?? item.logo }
+          forgetCard(updated)
+          if (canMoveSpot(updated)) {
+            forgetMap(back ? updated.targetRecord : null)
+          }
+          forgetLive(updated.id)
+          const land = (prev: QueueItem[] | null) =>
+            prev ? prev.map(i => (i.id === updated.id ? updated : i)) : prev
+          // The ref too, before the next render: an Undo pressed as the last
+          // one lands reads it for what is there to take back.
+          itemsRef.current = land(itemsRef.current)
+          setItems(land)
+          if (!back) keepWords(decisionNoteKey(item.id), '')
+          setDrafts(prev => {
+            const rest = { ...prev }
+            delete rest[item.id]
+            return rest
+          })
+          for (const f of data.notPutBack ?? []) notBack.add(f)
+          landed.push(updated)
+        } catch (e) {
+          const message = e instanceof Error ? e.message : String(e)
+          failed.push(item)
+          const reread = status === 412
+          setDraft(item.id, {
+            busy: false,
+            error: status === 409 && !back ? null : message,
+            held: reread,
+          })
+          if (reread) {
+            freshTargets.current.add(item.id)
+            forgetLive(item.id)
+          }
+          if (status === 0 || status === 401 || status === 403) {
+            stopped = status === 0 ? 'no answer from the site' : message
+          }
+        }
+        if (!back) release(item.id)
+        if (stopped) break
+      }
+      // Those not reached are as they were.
+      const reached = new Set([...landed, ...failed].map(x => x.id))
+      for (const x of going) {
+        if (reached.has(x.id)) continue
+        setDraft(x.id, { busy: false })
+        if (!back) release(x.id)
+      }
+      togetherRef.current = null
+      setTogetherOn(false)
+      if (failed.length || mine.undo) {
+        setCheer(c => (c?.id === first.id ? null : c))
+      }
+      if (failed.length) await load()
+      if (mine.undo && landed.length) {
+        await runTogetherRef.current(
+          landed,
+          step === 'suggest' ? 'withdraw' : 'undo'
+        )
+        return
+      }
+      if (failed.length) {
+        const names = failed.map(x => splitTitle(x).name ?? x.title)
+        setToast({
+          item: failed[0],
+          no: false,
+          state: 'failed',
+          text: stopped
+            ? `${landed.length ? `${done}, then stopped` : 'Stopped'} · ${stopped}`
+            : `${failed.length} ${not} · ${names.slice(0, 2).join(', ')}${names.length > 2 ? ` and ${names.length - 2} more` : ''}`,
+          sub: back ? undefined : 'Still in the list',
+          together: about(landed.length || total),
+        })
+      } else {
+        setToast(prev =>
+          prev?.together?.run !== run
+            ? prev
+            : mine.undo
+              ? null
+              : {
+                  item: landed[0],
+                  no: false,
+                  state: 'done',
+                  text: done,
+                  ...(step === 'suggest'
+                    ? { suggested: true, sub: `Waiting for ${CHECKER_NAME}` }
+                    : {}),
+                  ...(back ? { undone: true } : {}),
+                  ...(notBack.size
+                    ? { sub: notPutBackNote([...notBack]), stay: true }
+                    : {}),
+                  together: about(landed.length),
+                }
+        )
+      }
+      if (back) {
+        if (landed.length) select(landed[0].id)
+      } else if (step === 'accept' && landed.length) {
+        // Only the last press is U's: a decision made meanwhile has it.
+        if (lastDecidedRef.current === null) setUndoableAll(landed)
+      }
+    },
+    [
+      canEdit,
+      kind,
+      searching,
+      ordered.walk,
+      fableFirst,
+      reveal,
+      select,
+      setDraft,
+      load,
+      forgetLive,
+    ]
+  )
+  const runTogetherRef = useRef(runTogether)
+  runTogetherRef.current = runTogether
+  /** Undo on "Apply all" before it is through: it stops after the listing
+   *  on its way, and those that landed are taken back. */
+  const undoTogether = useCallback(() => {
+    if (!togetherRef.current) return
+    togetherRef.current.undo = true
+    setToast(prev =>
+      prev?.together ? { ...prev, sub: 'Undoing as soon as it stops…' } : prev
+    )
+  }, [])
+
   // A rule drafted minutes after one of his decisions pops up once, as a
   // small card over whatever he is on, while the listing is still on his
   // mind (Bryce, 10 Nov 2026; queue-rule-instant.ts). Not while its own
@@ -7419,6 +7746,24 @@ function QueueInbox({
     return () => clearTimeout(t)
   }, [undoable])
 
+  useEffect(() => {
+    if (!undoableAll) return
+    const t = setTimeout(() => setUndoableAll(null), UNDO_MS)
+    return () => clearTimeout(t)
+  }, [undoableAll])
+
+  // "Apply all" goes one listing at a time from this page, so closing it
+  // midway leaves the rest waiting: the browser asks first.
+  useEffect(() => {
+    if (!togetherOn) return
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault()
+      e.returnValue = ''
+    }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [togetherOn])
+
   // Keyboard: Tab/Shift+Tab or arrows move, A accept, R reject, N note, U undo,
   // ? help, Esc cancel. Ignored while typing.
   useEffect(() => {
@@ -7479,7 +7824,12 @@ function QueueInbox({
         }
         const top = h[h.length - 1]
         const decision = undoable && !draft(undoable.id).busy ? undoable : null
-        if (top && (!decision || top.at > decidedAtRef.current)) {
+        const all = togetherOn ? null : undoableAll
+        if (
+          top &&
+          ((!decision && !all && !toast?.together) ||
+            top.at > decidedAtRef.current)
+        ) {
           h.pop()
           redoRef.current.push({ id: top.id, after: draft(top.id) })
           setDraft(
@@ -7495,6 +7845,10 @@ function QueueInbox({
           select(top.id)
         } else if (decision) {
           void act(decision, 'undo')
+        } else if (all) {
+          void runTogether(all, 'undo')
+        } else if (toast?.state === 'working' && toast.together) {
+          undoTogether()
         } else if (
           toast?.state === 'working' &&
           !toast.reopen &&
@@ -7896,6 +8250,12 @@ function QueueInbox({
           if (undoable && !draft(undoable.id).busy) {
             e.preventDefault()
             void act(undoable, 'undo')
+          } else if (undoableAll && !togetherOn) {
+            e.preventDefault()
+            void runTogether(undoableAll, 'undo')
+          } else if (toast?.state === 'working' && toast.together) {
+            e.preventDefault()
+            undoTogether()
           } else if (
             toast?.state === 'working' &&
             !toast.reopen &&
@@ -8127,6 +8487,53 @@ function QueueInbox({
   // it for each tab instead of overall").
   const tabDone = ordered.donePerKind[kind]
   const tabTotal = ordered.openPerKind[kind] + tabDone
+  // The other listings the change in view was also proposed for
+  // (queue-same-change.ts).
+  const sameMode = modeFor(selected, mode)
+  const sameGroup =
+    canEdit && selected && !suggestionLocks(selected, sameMode)
+      ? sameChangeGroup(
+          selected,
+          items ?? [],
+          x => isOpen(x) && !pending[x.id],
+          x => ({
+            edited:
+              Object.keys(draft(x.id).edits).length > 0 ||
+              draft(x.id).leftOut.length > 0,
+            replying: held.has(x.id),
+            byFable: Boolean(fableIds[x.id]),
+          }),
+          sameMode === 'suggest'
+        )
+      : []
+  const sameGo = goesTogether(sameGroup)
+  const same: React.ComponentProps<typeof SameChange> | null =
+    sameGroup.length > 0
+      ? {
+          others: sameGroup.slice(1).map(m => sameChangeRow(m.item, m.alone)),
+          label: suggestLabel(
+            sameMode,
+            sameGo.length === sameGroup.length || !sameGo.length
+              ? `Apply all ${sameGroup.length}`
+              : `Apply ${sameGo.length} of ${sameGroup.length}`
+          ),
+          title: togetherOn
+            ? 'The last ones are still on their way'
+            : sameGroup[0].alone
+              ? `This one goes by itself, ${sameGroup[0].alone}`
+              : undefined,
+          disabled: togetherOn || !sameGo.length,
+          onAll: () =>
+            void runTogether(
+              sameGo,
+              sameMode === 'suggest' ? 'suggest' : 'accept'
+            ),
+          onOpen: id => {
+            const to = items?.find(i => i.id === id)
+            if (to) reveal(to)
+          },
+        }
+      : null
   const toastRetry = toast?.retry ?? null
   const toastCopy = toast ? toastReply(toast) : null
   /** The toast's item, where it is now: one decided or closed meanwhile is
@@ -8995,6 +9402,7 @@ function QueueInbox({
                     : null
                 }
                 noteTick={noteTick}
+                same={same}
               />
             ) : !searching && ordered.openPerKind[kind] === 0 ? (
               <TabDone
@@ -9086,11 +9494,15 @@ function QueueInbox({
           />
           <span className={styles.toastBody}>
             <span className={styles.rowTitle}>
-              {splitTitle(toast.item).name ?? toast.item.title}
+              {toast.together?.title ??
+                splitTitle(toast.item).name ??
+                toast.item.title}
             </span>
             <span className={styles.rowMeta}>
               <span>{toast.text}</span>
-              {toast.item.page && <span>{toast.item.page}</span>}
+              {toast.item.page && !toast.together && (
+                <span>{toast.item.page}</span>
+              )}
               {toast.copied && toast.state !== 'failed' ? (
                 <span className={styles.toastCopied}>{COPIED_NOTE}</span>
               ) : (
@@ -9124,6 +9536,10 @@ function QueueInbox({
                 <button
                   className={styles.toastUndo}
                   onClick={() => {
+                    if (toast.together) {
+                      void runTogether(toast.together.landed, 'withdraw')
+                      return
+                    }
                     const was = toast.item
                     void forBryceAct(was, 'withdraw').then(error =>
                       setToast(prev =>
@@ -9143,7 +9559,7 @@ function QueueInbox({
                   }}
                 >
                   <Icon src={ICON.undo} size={12} className={styles.undoIcon} />
-                  Take back
+                  {toast.together ? 'Take back all' : 'Take back'}
                 </button>
               )}
               {toast.state === 'failed' && toastRetry && (
@@ -9180,13 +9596,17 @@ function QueueInbox({
               className={styles.toastUndo}
               disabled={toast.state === 'done' && draft(toast.item.id).busy}
               onClick={() =>
-                toast.state === 'working'
-                  ? queueUndo(toast.item.id)
-                  : void act(toast.item, 'undo')
+                toast.together
+                  ? toast.state === 'working'
+                    ? undoTogether()
+                    : void runTogether(toast.together.landed, 'undo')
+                  : toast.state === 'working'
+                    ? queueUndo(toast.item.id)
+                    : void act(toast.item, 'undo')
               }
             >
               <Icon src={ICON.undo} size={12} className={styles.undoIcon} />
-              Undo <kbd>U</kbd>
+              {toast.together ? 'Undo all' : 'Undo'} <kbd>U</kbd>
             </button>
           )}
           {toastCopy && toast.state === 'done' && (
@@ -9819,6 +10239,8 @@ function Row({
   const me = useContext(MeContext)
   const theirs =
     underName && item.forBryce?.kind === 'suggest' ? item.forBryce : null
+  // Several suggested at once wait their turn in the list (runTogether).
+  const suggests = modeFor(item, useContext(ModeContext)) === 'suggest'
   return (
     <button
       data-id={item.id}
@@ -9932,7 +10354,9 @@ function Row({
           {working && !waits && (
             <span className={styles.withIcon}>
               <span className={styles.spinner} />
-              {workingLabel(item, working).replace('…', '').toLowerCase()}
+              {suggests
+                ? 'suggesting'
+                : workingLabel(item, working).replace('…', '').toLowerCase()}
             </span>
           )}
           {failed && !working && (
@@ -11789,6 +12213,7 @@ function ItemDetail({
   onForBryce,
   onSendBack = null,
   noteTick = 0,
+  same = null,
 }: {
   item: QueueItem
   /** A rule's: the logo of the listing it came from. */
@@ -11805,6 +12230,9 @@ function ItemDetail({
   onSendBack?: (() => void) | null
   /** Bumped when Send back found no note: the note box asks for one. */
   noteTick?: number
+  /** The other listings with this very change waiting, and the button that
+   *  decides them all (queue-same-change.ts); null when there are none. */
+  same?: React.ComponentProps<typeof SameChange> | null
   onImage: (field: string, urls: string[]) => void
   /** Fable changed the record from the chat: re-read it. */
   onWrote: () => void
@@ -13860,6 +14288,8 @@ function ItemDetail({
                 } no longer in Airtable.`}
           </p>
         )}
+
+        {same && <SameChange {...same} />}
 
         {/* A correction no listing matched has no fields to pick from. */}
         {item.type === 'Change' && Boolean(item.targetRecord) && (

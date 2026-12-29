@@ -40,6 +40,7 @@
   resource table.
 */
 
+import { createHash } from 'node:crypto'
 import { revalidateTag } from 'next/cache'
 import {
   airtableRequest,
@@ -73,6 +74,7 @@ import {
   itemNaming,
   type FromRow,
 } from './queue-from'
+import { sameChangeText } from './queue-same-change'
 import { shownOf, shownOfRecord } from './queue-shown'
 import { heldRuleOf, neededRuleOf, type NeededRule } from './queue-rule-held'
 import { queueOwners } from './queue-owner-only'
@@ -343,6 +345,10 @@ export interface QueueItem {
   /** Source "Queue chat": the teammate who asked the chat, when the row
    *  names one (the proposal's `chat.by`, written by the Mac). */
   chatBy?: string | null
+  /** Source "Queue chat": equal on the open rows that propose the very same
+   *  change for the same person, which the page offers as one press
+   *  (queue-same-change.ts); absent on a row that is never grouped. */
+  sameChange?: string | null
   /** A Site corrections row filed with "Change a listing": the teammate
    *  who filed it, as the site noted when it saved the row
    *  (change-filed.ts), matched by the submission the Mac wrote on the
@@ -1131,6 +1137,13 @@ function rowToItem(
         ? { text: chosenReject, state: 'writing', error: null, box: 'bryce' }
         : { ...rejectReply, text: rejectReply.text ?? chosenReject }
   }
+  const sameAs = sameChangeText({
+    type: kind,
+    source: inChat ? CHAT_SOURCE : '',
+    chat: isRecord(proposal) ? proposal.chat : null,
+    changes,
+    preparedLogos,
+  })
   const status = str(f[F.status])
   const ruleNeeded =
     kind === 'Rule' && (status === 'Pending' || status === 'Revising')
@@ -1164,6 +1177,15 @@ function rowToItem(
     sourceExcerpt: str(f[F.sourceExcerpt]),
     sourceText: str(f[F.sourceText]),
     ...(inChat ? { chatBy: inChat.by } : {}),
+    ...(sameAs
+      ? {
+          // A hash, since the text holds the asker's address.
+          sameChange: createHash('sha256')
+            .update(sameAs)
+            .digest('hex')
+            .slice(0, 16),
+        }
+      : {}),
     ...(filedBy ? { filedBy } : {}),
     logo:
       (str(f[F.targetRecord]) && logos.get(str(f[F.targetRecord]) ?? '')) ||
