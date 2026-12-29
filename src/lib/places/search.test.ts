@@ -34,6 +34,11 @@ describe('searchPlaces', () => {
     expect(first('st louis')).toBe('St Louis, Missouri, USA')
   })
 
+  it('knows other spellings when no name starts with it', () => {
+    expect(first('petah tikva')).toBe('Petah Tikva, Israel')
+    expect(first('karaganda')).toBe('Karaganda, Kazakhstan')
+  })
+
   it('needs no commas, and takes St, St. or Saint', () => {
     expect(first('london uk')).toBe('London, UK')
     expect(first('paris france')).toBe('Paris, France')

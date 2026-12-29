@@ -25,6 +25,8 @@ export interface IndexedPlace extends Place {
   /** Where the name ends in it. A word after that isn't the place's own:
    *  "oman" isn't every town in Oman. */
   nameEnd: number
+  /** Other spellings of the name, as written and as searched. */
+  others: { name: string; folded: string }[]
 }
 
 const MOST_SHOWN = 8
@@ -35,7 +37,7 @@ export function parsePlaces(tsv: string): IndexedPlace[] {
     .split('\n')
     .filter(Boolean)
     .map(line => {
-      const [value, name, country, lat, lng, folded] = line.split('\t')
+      const [value, name, country, lat, lng, folded, others] = line.split('\t')
       const place = { value, name, country, lat: Number(lat), lng: Number(lng) }
       if (!country || Number.isNaN(place.lat) || Number.isNaN(place.lng))
         throw new Error(`Unreadable line in places.tsv.gz: ${line}`)
@@ -45,6 +47,9 @@ export function parsePlaces(tsv: string): IndexedPlace[] {
         ...place,
         folded: whole.replaceAll(',', ''),
         nameEnd: end < 0 ? whole.length : end,
+        others: others
+          ? others.split('|').map(o => ({ name: o, folded: foldForSearch(o) }))
+          : [],
       }
     })
 }
@@ -83,6 +88,20 @@ export function searchPlaces(
     seen.add(spot)
     const { value, name, country, lat, lng } = p
     found.push({ value, name, country, lat, lng })
+    if (found.length === MOST_SHOWN) return found
+  }
+  if (exact.length > 0 || starts.length > 0) return found
+
+  // No name starts with it, so another spelling may: "petah tikva" for
+  // Petaẖ Tiqva. It's shown spelled as typed, or the box wouldn't list it.
+  for (const p of places) {
+    const spot = `${p.lat},${p.lng}`
+    const other = p.others.find(o => o.folded.startsWith(q))
+    if (!other || seen.has(spot)) continue
+    seen.add(spot)
+    const { name, country, lat, lng } = p
+    const value = other.name + p.value.slice(name.length)
+    found.push({ value, name: other.name, country, lat, lng })
     if (found.length === MOST_SHOWN) break
   }
   return found

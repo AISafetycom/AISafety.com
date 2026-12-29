@@ -5,8 +5,9 @@
 //   node scripts/build-places.mjs <path to cities500.txt>
 //
 // One place per line, biggest first: value, name, country, latitude,
-// longitude, and the value folded for searching when that isn't just its
-// lower case.
+// longitude, the value folded for searching when that isn't just its lower
+// case, and other spellings of a bigger place's name ("Petah Tikva"), with a
+// bar between them.
 
 import { readFileSync, writeFileSync } from 'node:fs'
 import { gzipSync } from 'node:zlib'
@@ -125,6 +126,7 @@ const places = readFileSync(source, 'utf8')
     if (f.length !== 19) throw new Error(`Unexpected line: ${line}`)
     return {
       name: f[1].trim(),
+      others: f[3].split(','),
       lat: Number(f[4]),
       lng: Number(f[5]),
       kind: f[7],
@@ -150,11 +152,28 @@ const nearestBig = p => {
   return best?.name
 }
 
+// Other spellings, in our alphabet, that typing the name wouldn't find. Codes
+// ("TLV") are left out.
+const bare = s => foldForSearch(s).replace(/[^\p{L}\p{N}]/gu, '')
+function otherSpellings(p) {
+  if (p.people < 15000) return []
+  const name = bare(p.name)
+  const kept = new Map()
+  for (const other of p.others) {
+    const s = other.trim()
+    if (!/^[\p{Script=Latin}\p{M}\s'’.()-]{3,40}$/u.test(s)) continue
+    if (s === s.toUpperCase()) continue
+    const b = bare(s)
+    if (!name.startsWith(b) && !kept.has(b)) kept.set(b, s)
+  }
+  return [...kept.values()]
+}
+
 const taken = new Set()
 const lines = []
 const unused = new Set(Object.keys(ALSO))
 let dropped = 0
-function add(p, name) {
+function add(p, name, others = []) {
   const country = countryName(p.code)
   const where =
     name === country ? [] : p.region ? [p.region, country] : [country]
@@ -175,11 +194,12 @@ function add(p, name) {
       p.lat.toFixed(2),
       p.lng.toFixed(2),
       folded === value.toLowerCase() ? '' : folded,
+      others.join('|'),
     ].join('\t')
   )
 }
 for (const p of places) {
-  add(p, p.name)
+  add(p, p.name, otherSpellings(p))
   const key = `${p.code} ${p.name}`
   const also = unused.delete(key) ? [...ALSO[key]] : []
   if (/^St\. /.test(p.name))
