@@ -3,7 +3,7 @@
 import Checkbox from './Checkbox'
 import FilterPopover from './FilterPopover'
 import SearchBar from './SearchBar'
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import { trackFilterApply, trackFilterRemove } from '@/lib/analytics'
 import { trackedFilterGroup, trackedFilterValue } from '@/lib/filter-tracking'
 import styles from './FilterDropdown.module.css'
@@ -37,6 +37,9 @@ interface FilterDropdownProps {
    *  The title isn't shown; screen readers still hear it. For a filter that
    *  has room to stay open, like the one on the communities map. */
   alwaysOpen?: boolean
+  /** Draw a line above this option, to set the ones from here down apart from
+   *  the ones above, where a list holds two different kinds of thing. */
+  dividerBefore?: string
 }
 
 // A single pill-shaped filter that opens a checkbox popover. Used in the
@@ -52,6 +55,7 @@ export default function FilterDropdown({
   searchable,
   maxListHeight,
   alwaysOpen,
+  dividerBefore,
 }: FilterDropdownProps) {
   const [query, setQuery] = useState('')
 
@@ -86,23 +90,25 @@ export default function FilterDropdown({
       {searchable && visibleOptions.length === 0 && (
         <p className="paragraph-small color-teal-grey-300">Nothing found.</p>
       )}
-      {visibleOptions.map(option => (
-        <label
-          key={option}
-          className={`flex items-center gap-8px cursor-pointer ${styles.option}`}
-        >
-          <Checkbox
-            checked={selected.includes(option)}
-            onChange={() => toggle(option)}
-          />
-          <span className="paragraph-small color-white">
-            {option}
-            <span className="paragraph-xs color-teal-grey-300 margin-left-4px">
-              {' '}
-              ({counts[option] || 0})
+      {visibleOptions.map((option, i) => (
+        <Fragment key={option}>
+          {option === dividerBefore && i > 0 && <div className="divider" />}
+          <label
+            className={`flex items-center gap-8px cursor-pointer ${styles.option}`}
+          >
+            <Checkbox
+              checked={selected.includes(option)}
+              onChange={() => toggle(option)}
+            />
+            <span className="paragraph-small color-white">
+              {option}
+              <span className="paragraph-xs color-teal-grey-300 margin-left-4px">
+                {' '}
+                ({counts[option] || 0})
+              </span>
             </span>
-          </span>
-        </label>
+          </label>
+        </Fragment>
       ))}
     </div>
   )

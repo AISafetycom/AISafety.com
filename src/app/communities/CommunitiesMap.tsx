@@ -8,6 +8,7 @@ import Icon from '@/components/Icon'
 import MapControls from '@/components/MapControls'
 // MOCK-UP ONLY: the Group type filter, shared with the one above the cards.
 import {
+  FIRST_CHAPTER_TYPE,
   GROUP_TYPES,
   groupTypeLabel,
   groupTypeOf,
@@ -1180,6 +1181,7 @@ export default function CommunitiesMap({
             <FilterDropdown
               title="Group type"
               options={GROUP_TYPES}
+              dividerBefore={FIRST_CHAPTER_TYPE}
               selected={shownGroupTypes}
               counts={groupTypeCounts}
               onToggle={toggleShownGroupType}
@@ -1208,6 +1210,7 @@ export default function CommunitiesMap({
             title="Group type"
             icon="/images/icons/team.svg"
             options={GROUP_TYPES}
+            dividerBefore={FIRST_CHAPTER_TYPE}
             selected={pillGroupTypes(shownGroupTypes)}
             counts={groupTypeCounts}
             onToggle={togglePillGroupType}

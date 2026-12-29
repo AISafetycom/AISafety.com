@@ -34,6 +34,7 @@ import { communityCardProps, communityMeta } from './card'
 import { coveredCountries, locationCountries } from './location'
 // MOCK-UP ONLY: the Group type filter.
 import {
+  FIRST_CHAPTER_TYPE,
   GROUP_TYPES,
   groupTypeLabel,
   groupTypeOf,
@@ -461,6 +462,7 @@ export default function CommunitiesClient({
             title="Group type"
             icon="/images/icons/team.svg"
             options={GROUP_TYPES}
+            dividerBefore={FIRST_CHAPTER_TYPE}
             selected={groupTypeFilters}
             counts={filterCounts.groupType}
             onToggle={togglePillGroupType}

@@ -31,6 +31,11 @@ export const GROUP_TYPES = [
   'AI Safety Awareness Project',
 ]
 
+/** The filter draws a line above this one: the kinds before it are local AI
+ *  safety groups in their own right, the rest are chapters of a wider
+ *  organization. */
+export const FIRST_CHAPTER_TYPE = 'PauseAI'
+
 const universityIds = new Set(universityGroups.map(g => g.id))
 
 /** What kind of group it is. The mock groups carry their movement; the live
