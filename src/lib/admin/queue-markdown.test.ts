@@ -681,6 +681,18 @@ describe('markdownOf', () => {
     ])
   })
 
+  it('gives back a link the page sends elsewhere as it was written', () => {
+    const airtable = 'https://airtable.com/appX/tblY/recZ'
+    expect(
+      markdownOf(
+        el('A', ['2026'], {
+          href: '/admin/queue#listing-recZ',
+          'data-href': airtable,
+        })
+      )
+    ).toBe(`[2026](${airtable})`)
+  })
+
   it('makes no link of anything that is not a web address', () => {
     expect(
       markdownOf(el('A', ['click'], { href: 'javascript:alert(1)' }))
