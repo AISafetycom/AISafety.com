@@ -32,6 +32,13 @@ export function pageShowsField(name: string, type?: string | null): boolean {
   return !HOUSEKEEPING.test(name) && !COMPUTED_TYPES.has(type ?? '')
 }
 
+/** The box that takes a listing off its page: ticked, it is hidden
+ *  (archived), whatever Publish? says. Anyone deciding can tick it on a
+ *  listing found by the search, on a decided item, or beside a change
+ *  (Bryce, 30 Dec 2026: "I can't see the hide field"). An addition still
+ *  waiting has Reject for that. */
+export const HIDE_FIELD = 'Hide?'
+
 /** Our own notes on a listing: the column has this name in every table. */
 const NOTES = /^internal notes$/i
 

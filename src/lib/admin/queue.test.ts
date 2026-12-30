@@ -55,6 +55,7 @@ import {
   reopenItem,
   requireRecordShown,
   requireShown,
+  sanitiseEdits,
   saveEdits,
   savePublicWording,
   saveRuleWording,
@@ -1067,6 +1068,7 @@ describe('fields edited beyond a change’s proposal', () => {
     { id: 'fldName', name: 'Name', type: 'singleLineText' },
     { id: 'fldDesc', name: 'Description', type: 'multilineText' },
     { id: 'fldOpen', name: 'Open?', type: 'checkbox' },
+    { id: 'fldHide', name: 'Hide?', type: 'checkbox' },
     { id: 'fldLogo', name: 'Logo', type: 'multipleAttachments' },
     { id: 'fldOrgs', name: 'Organizations', type: 'multipleRecordLinks' },
     { id: 'fldAge', name: 'Age', type: 'formula' },
@@ -1296,9 +1298,36 @@ describe('fields edited beyond a change’s proposal', () => {
     })
   })
 
-  it('still never writes Hide? or Publish? typed in beyond the proposal', async () => {
-    await acceptItem(change(), { 'Hide?': true, 'Publish?': false })
+  it('still never writes Publish? typed in beyond the proposal', async () => {
+    await acceptItem(change(), { 'Publish?': false })
     expect(patches[0].fields).toEqual({ Name: 'New name' })
+  })
+
+  it('hides the listing too when Hide? was ticked beside the proposal, and Undo shows it again', async () => {
+    await acceptItem(change(), { 'Hide?': true })
+    expect(patches[0].fields).toEqual({ Name: 'New name', 'Hide?': true })
+    expect(JSON.parse(String(patches[1].fields[ROW]))).toMatchObject({
+      'Hide?': true,
+      '(before)': { 'Hide?': false },
+    })
+    patches = []
+    await undoItem(
+      change({
+        status: 'Applied',
+        edits: { 'Hide?': true },
+        before: { 'Hide?': false },
+      })
+    )
+    expect(patches[0].fields).toEqual({ Name: 'Old name', 'Hide?': false })
+  })
+
+  it('takes Hide? from the page only where asked to, as a real yes or no', () => {
+    expect(sanitiseEdits({ Name: 'A', 'Hide?': true })).toEqual({ Name: 'A' })
+    const hide = { hide: true }
+    expect(sanitiseEdits({ 'Hide?': true }, hide)).toEqual({ 'Hide?': true })
+    expect(sanitiseEdits({ 'Hide?': false }, hide)).toEqual({ 'Hide?': false })
+    expect(sanitiseEdits({ 'Hide?': 'true' }, hide)).toEqual({})
+    expect(sanitiseEdits({ 'Publish?': true }, hide)).toEqual({})
   })
 
   it('on Undo, puts a proposed Hide? box back as it was', async () => {
@@ -3977,7 +4006,7 @@ describe('a listing found by its record id', () => {
       state: 'published',
       airtable: `https://airtable.com/appTest/${TRAINING}/${rid('round')}`,
     })
-    // By field name, pictures as links, and never the two boxes.
+    // By field name, pictures as links, and never Publish?.
     expect(found?.fields).toEqual({
       Name: 'Evaluation course',
       Description: 'Four months of evaluations.',
@@ -3987,6 +4016,7 @@ describe('a listing found by its record id', () => {
       'Name',
       'Description',
       'Logo',
+      'Hide?',
     ])
   })
 

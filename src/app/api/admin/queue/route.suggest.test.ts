@@ -211,6 +211,16 @@ describe('with "Bryce checks first"', () => {
     expect((await post({ action: 'suggest', did: 'publish' })).status).toBe(400)
   })
 
+  it('takes no listing off the site by itself', async () => {
+    const res = await post({ action: 'fix', edits: { 'Hide?': true } })
+    expect(res.status).toBe(403)
+    expect(called()).toEqual([])
+    h.mode = 'choose'
+    await post({ action: 'fix', edits: { 'Hide?': true } })
+    expect(called()).toEqual(['fixItem'])
+    expect(h.calls[0].args[1]).toEqual({ 'Hide?': true })
+  })
+
   it('works the rest of the page as before', async () => {
     await post({ action: 'wait', on: true })
     await post({ action: 'undo' })
