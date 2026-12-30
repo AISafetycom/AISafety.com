@@ -51,7 +51,7 @@ These are real problems, they're just not what this site covers:
 - Biosecurity where the interventions are more bio than AI.
 - Anything that isn't particularly useful for a reader to be aware of.
 
-Advancing capabilities counts against a listing. The map shows the major AI companies under their own capabilities category so readers can see the whole field, but capabilities work doesn't earn a new listing: an organization that trains and ships frontier-style models is usually not a fit, even with a safety angle, and building, operating, or supplying compute is capabilities work. So are benchmarks that only measure what AI can do: the more of them there are, the faster capabilities research moves.
+Advancing capabilities counts against a listing. The field map shows the major AI companies under their own capabilities category so readers can see the whole field, but capabilities work doesn't earn a new listing: an organization that trains and ships frontier-style models is usually not a fit, even with a safety angle, and building, operating, or supplying compute is capabilities work. So are benchmarks that only measure what AI can do: the more of them there are, the faster capabilities research moves.
 
 ## What's the bar for the page I submitted to?
 
@@ -167,5 +167,5 @@ An existing listing isn't a guarantee, and we review and remove listings often.
 - **Tell us if we misread you.** If we missed x-risk work on your site or picked the wrong page, show us where. Reply to our email or use the "Send us a message" button.
 - **Suggest a correction.** If you think another listing shouldn't be there, use "Suggest correction" on that page and say why.
 
-Last updated: 29 December 2026
+Last updated: 30 December 2026
 `
