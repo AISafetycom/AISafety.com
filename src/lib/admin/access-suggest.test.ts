@@ -7,9 +7,11 @@ import {
   canOpen,
   canWorkQueue,
   describeAccess,
+  isTeammateMode,
   parseAccess,
   queueModeOf,
   QUEUE_CHECKS,
+  worksQueue,
   type AccessFlags,
 } from './access'
 import { ROOT_ADMINS } from './users'
@@ -69,10 +71,6 @@ describe("the Queue's 'suggest' grant", () => {
     expect(accessFrom(['queue'], ['queue']).queue).toBe('edit')
   })
 
-  it('leaves a place for the later check-after grant', () => {
-    expect([...QUEUE_CHECKS]).toEqual(['suggest'])
-  })
-
   it('is described on the person’s card and in the log', () => {
     expect(describeAccess(withQueue('suggest'))).toEqual([
       'Queue (can edit, Bryce checks first)',
@@ -87,6 +85,46 @@ describe("the Queue's 'suggest' grant", () => {
     expect(accessChange(withQueue('view'), withQueue('view'))).toBe('no change')
     expect(accessChange(null, withQueue('suggest'))).toBe(
       'access=queue:suggest,analytics:view'
+    )
+  })
+})
+
+describe("the Queue's 'choose' grant (Bryce checks when asked)", () => {
+  it('works the Queue as a teammate, and is not edit', () => {
+    const a = withQueue('choose')
+    expect(a.queue).toBe('choose')
+    expect(canOpen(a, 'queue')).toBe(true)
+    expect(canEdit(a, 'queue')).toBe(false)
+    expect(queueModeOf(a)).toBe('choose')
+    expect(canWorkQueue(a)).toBe(true)
+  })
+
+  it('is one of the two whose decisions can be checked', () => {
+    expect([...QUEUE_CHECKS]).toEqual(['suggest', 'choose'])
+    expect(QUEUE_CHECKS.every(isTeammateMode)).toBe(true)
+    for (const mode of ['edit', 'view', null] as const) {
+      expect(isTeammateMode(mode)).toBe(false)
+    }
+    expect(
+      ['edit', 'suggest', 'choose', 'view', null].map(m =>
+        worksQueue(m as never)
+      )
+    ).toEqual([true, true, true, false, false])
+  })
+
+  it('is the Queue’s alone', () => {
+    const a = parseAccess({ mapEditor: 'choose', newsletter: 'choose' })
+    expect(a?.mapEditor).toBe(false)
+    expect(a?.newsletter).toBe(false)
+  })
+
+  it('is described on the person’s card and in the log', () => {
+    expect(describeAccess(withQueue('choose'))).toEqual([
+      'Queue (can edit, Bryce checks when asked)',
+      'Analytics',
+    ])
+    expect(accessChange(withQueue('suggest'), withQueue('choose'))).toBe(
+      'queue:suggest→choose'
     )
   })
 })

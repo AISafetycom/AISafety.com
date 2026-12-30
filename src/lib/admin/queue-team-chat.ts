@@ -20,6 +20,8 @@
 // after the fetch in Chat.tsx is the same code for both chats. The relay
 // itself is queue-team-relay.ts.
 
+import type { QueueMode } from './access'
+
 // ─── Who gets which chat ────────────────────────────────────────────────────
 
 export type ChatKind = 'mac' | 'team'
@@ -98,7 +100,9 @@ export const TEAM_FILES_MAX_BYTES = 2.5 * 1024 * 1024
 
 /** Who sent a request, as the server's agent is told: from the admin
  *  session, never from the browser's own body. `mode` is 'suggest' for
- *  someone whose decisions the owner checks first. */
+ *  someone whose decisions the owner checks first, and 'edit' for everyone
+ *  whose press decides: the agent knows those two, and someone who can have
+ *  a decision checked ('choose') still decides by pressing. */
 export interface TeamWho {
   email: string
   name: string
@@ -135,9 +139,13 @@ export function cleanName(name: string | null | undefined, email: string) {
 /** `who` for a request, from what the session says. */
 export function teamWho(
   me: { email: string; name: string | null | undefined },
-  mode: 'edit' | 'suggest'
+  mode: Exclude<QueueMode, 'view'>
 ): TeamWho {
-  return { email: me.email, name: cleanName(me.name, me.email), mode }
+  return {
+    email: me.email,
+    name: cleanName(me.name, me.email),
+    mode: mode === 'suggest' ? 'suggest' : 'edit',
+  }
 }
 
 export function byteLength(text: string): number {

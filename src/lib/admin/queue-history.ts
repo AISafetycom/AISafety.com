@@ -795,7 +795,9 @@ function decisionText(line: HistoryLine): string {
         ? `${firstName(line.by)} suggested ${suggestWord(line.suggested.did, line.type, line.suggested.weeks)}`
         : `${firstName(line.by)} made a suggestion`
     case 'ask':
-      return `${firstName(line.by)} asked a question`
+      return line.type === 'Rule'
+        ? `${firstName(line.by)} left a note`
+        : `${firstName(line.by)} asked a question`
     case 'flag':
       return `Fable changed the ${flagNoun(line.type)} in ${firstName(line.by)}'s chat`
     case 'unflag':

@@ -11,6 +11,7 @@
 import {
   ALL_ACCESS,
   hasAnyAccess,
+  isTeammateMode,
   parseAccess,
   queueModeOf,
   type AccessFlags,
@@ -63,14 +64,14 @@ export async function findAdminUser(email: string): Promise<AdminUser | null> {
   }
 }
 
-/** The people whose Queue decisions are checked first (the 'suggest'
- *  grant), by the name their own Queue page and its History go by
- *  (findAdminUser): who a "Note for Rob" may go to (queue-suggest.ts). A
- *  root admin always decides, so is never one. */
+/** The people whose Queue decisions are, or can be, checked first (the
+ *  'suggest' and 'choose' grants), by the name their own Queue page and its
+ *  History go by (findAdminUser): who a "Note for Rob" may go to
+ *  (queue-suggest.ts). A root admin always decides, so is never one. */
 export async function queueTeammates(): Promise<string[]> {
   const out: string[] = []
   for (const u of await usersStore.list()) {
-    if (queueModeOf(u.access) !== 'suggest' || isRootAdmin(u.email)) continue
+    if (!isTeammateMode(queueModeOf(u.access)) || isRootAdmin(u.email)) continue
     const name = u.name ?? u.email
     if (!out.includes(name)) out.push(name)
   }

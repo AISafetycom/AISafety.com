@@ -265,7 +265,20 @@ import {
   heldKept,
   type HeldMarks,
 } from '@/lib/admin/queue-past-chats'
-import type { QueueMode } from '@/lib/admin/access'
+import {
+  isTeammateMode,
+  SUGGEST_LABEL,
+  worksQueue,
+  type QueueMode,
+} from '@/lib/admin/access'
+import {
+  canTickCheck,
+  checkTicked,
+  keptTick,
+  modeFor,
+  ruleViewNote,
+  tickToKeep,
+} from '@/lib/admin/queue-check'
 import { STATUS_ICONS as FUNDER_STATUS_ICONS } from '@/app/funding/card'
 import { STATUS_ICONS as MAP_STATUS_ICONS } from '@/app/map/card'
 import { APPLICATIONS_ICONS as ADVISOR_APPLICATIONS_ICONS } from '@/app/advisors/card'
@@ -291,7 +304,7 @@ import ReviewAgain, { weeksPicked, weeksToType } from './ReviewAgain'
 import DictatedBox from './DictatedBox'
 import { DictateProvider } from './useBoxDictation'
 import { keepWords, keptWords, useKeptWords } from './keptWords'
-import { boxKey, decisionNoteKey } from '@/lib/admin/queue-kept-words'
+import { boxKey, checkKey, decisionNoteKey } from '@/lib/admin/queue-kept-words'
 import {
   suggestedChanges,
   type SuggestedChange,
@@ -1588,13 +1601,16 @@ function draftOfRow(items: QueueItem[] | null | undefined, id: string): Draft {
   const internal = publicSeed(item.forBryce)
   // A note typed before a reload and not sent yet (keptWords.ts).
   const note = keptWords(decisionNoteKey(id))
+  // "Bryce checks first" as ticked before a reload (queue-check.ts).
+  const check = keptTick(keptWords(checkKey(id)))
   if (
     !item.edits &&
     !item.leftOut &&
     !reject &&
     internal === null &&
     !at &&
-    !note
+    !note &&
+    check === null
   ) {
     return FRESH
   }
@@ -1606,6 +1622,7 @@ function draftOfRow(items: QueueItem[] | null | undefined, id: string): Draft {
     weeks: weeksToType(weeksSeed(item.forBryce)),
     ...(internal !== null ? { keepInternal: internal } : {}),
     note,
+    check,
     seed: at,
   }
 }
@@ -2546,6 +2563,9 @@ interface Draft {
   /** "Bryce checks first": a note to go with a suggested Publish, Delete or
    *  Review again (a suggested Reject carries its reason). */
   note: string
+  /** "Bryce checks first" on this one item, for someone who decides the
+   *  rest themselves (queue-check.ts); null = not touched. */
+  check: boolean | null
   /** The time of the suggestion waiting on the row when this draft was made
    *  from it, or null (queue-suggest.ts, suggestionAt). A draft made before
    *  a suggestion arrived holds the edits the page had then, so the page
@@ -2579,6 +2599,7 @@ const FRESH: Draft = {
   ruleText: null,
   ruleError: null,
   note: '',
+  check: null,
   seed: null,
   busy: false,
   error: null,
@@ -2957,19 +2978,9 @@ function isDecision(a: Action): a is Decision {
 }
 
 /** How the signed-in person works on the Queue (access.ts): 'suggest' sends
- *  every decision as a suggestion (queue-suggest.ts). */
+ *  every decision as a suggestion (queue-suggest.ts), 'choose' only the ones
+ *  they tick. How a press on one item goes is modeFor (queue-check.ts). */
 const ModeContext = createContext<QueueMode>('view')
-
-/** How this person decides this item: a rule their own Fable chat drafted
- *  is theirs to apply or turn down, even while Bryce checks their other
- *  decisions first (the API marks it `ruleMark.own`, queue-rule-edits.ts;
- *  since 7 Dec 2026). Asking Bryce about it stays as it was. */
-function modeFor(
-  item: QueueItem | null | undefined,
-  mode: QueueMode
-): QueueMode {
-  return mode === 'suggest' && item?.ruleMark?.own ? 'edit' : mode
-}
 
 /** A suggestion waits on the item and the person looking can only
  *  suggest: nothing on it is theirs to change until someone acts. Their
@@ -3003,8 +3014,9 @@ export default function QueueAdmin({
 }: {
   /** 'view': the same queue with nothing to click that would decide
    *  anything. 'suggest': everything works, and a decision is saved as a
-   *  suggestion for someone with 'edit' to confirm. The API refuses what
-   *  each may not do regardless. */
+   *  suggestion for someone with 'edit' to confirm. 'choose': a decision
+   *  decides, except where "Bryce checks first" is ticked on the item. The
+   *  API refuses what each may not do regardless. */
   mode: QueueMode
   /** The map editor's edit grant: the map strip's other listings drag and
    *  save. The map API checks the grant again on every write. */
@@ -3016,7 +3028,7 @@ export default function QueueAdmin({
   /** Who a "Note for Rob" can go to (TeamContext). */
   teammates?: string[]
 }) {
-  const canEdit = mode === 'edit' || mode === 'suggest'
+  const canEdit = worksQueue(mode)
   return (
     <MeContext.Provider value={me}>
       <TeamContext.Provider value={teammates}>
@@ -4298,10 +4310,10 @@ function QueueInbox({
         : isWaiting(fb)
           ? mode === 'edit'
             ? 'fromTeam'
-            : mode === 'suggest'
+            : isTeammateMode(mode)
               ? 'withBryce'
               : null
-          : mode === 'suggest' &&
+          : isTeammateMode(mode) &&
               fb.by === me &&
               !(fb.kind === 'decided' && plainConfirm(fb))
             ? 'answered'
@@ -4382,7 +4394,9 @@ function QueueInbox({
       const question = askedNow(item)
       const waitingOnThem = question === 'waiting'
       if (!waitingOnThem) {
-        open++
+        // A rule a teammate can only read is not something they have left
+        // to do: it is in its own tab's count alone.
+        if (modeFor(item, mode) !== 'view') open++
         openPerKind[k]++
       }
       if (search) {
@@ -5131,6 +5145,24 @@ function QueueInbox({
   const touchedKeys = useRef<Record<string, Set<string>>>({})
   const draftsRef = useRef(drafts)
   draftsRef.current = drafts
+  /** Whether this person's press on an item decides it ('edit') or suggests
+   *  it ('suggest'), with the item's own tick (queue-check.ts). `d` is the
+   *  draft of a decision that waited for Fable's reply. */
+  const modeOn = useCallback(
+    (item: QueueItem | null | undefined, d?: Draft) =>
+      modeFor(
+        item,
+        mode,
+        item
+          ? (
+              d ??
+              draftsRef.current[item.id] ??
+              draftOfRow(itemsRef.current, item.id)
+            ).check
+          : null
+      ),
+    [mode]
+  )
   const setDraft = useCallback(
     (
       id: string,
@@ -5157,6 +5189,9 @@ function QueueInbox({
       // a reload lost them).
       draftsRef.current = { ...draftsRef.current, [id]: merged }
       if (patch.note !== undefined) keepWords(decisionNoteKey(id), merged.note)
+      if (patch.check !== undefined) {
+        keepWords(checkKey(id), tickToKeep(merged.check))
+      }
       const leftOutMoved = !sameList(merged.leftOut, was.leftOut)
       const changed =
         (patch.edits !== undefined && !sameEdits(patch.edits, was.edits)) ||
@@ -5665,7 +5700,7 @@ function QueueInbox({
       // draft as it was then, and it lands quietly.
       pin?: { shown: string | null; draft?: Draft }
     ) => {
-      if (mode !== 'suggest' || !isOpen(item)) return
+      if (!isTeammateMode(mode) || !isOpen(item)) return
       // An edit still waiting to be saved goes with the suggestion instead:
       // a save landing after it would be refused.
       clearTimeout(saveTimers.current[item.id])
@@ -5743,8 +5778,9 @@ function QueueInbox({
         setItems(prev =>
           prev ? prev.map(x => (x.id === updated.id ? updated : x)) : prev
         )
-        // The note went with it.
+        // The note and the tick went with it.
         keepWords(decisionNoteKey(item.id), '')
+        keepWords(checkKey(item.id), '')
         setDrafts(prev => {
           const rest = { ...prev }
           delete rest[item.id]
@@ -5830,7 +5866,12 @@ function QueueInbox({
         // Their own suggestion taken back: the item starts again from the
         // edits on its row. A suggestion dismissed: the draft made on it is
         // made again from the row.
-        if (action === 'withdraw' && modeFor(item, mode) === 'suggest') {
+        if (action === 'withdraw' && modeOn(item) === 'suggest') {
+          // Taken back by someone who decides the rest themselves: still
+          // one they wanted checked, until they untick it.
+          if (openSuggestion(item.forBryce) && canTickCheck(updated, mode)) {
+            keepWords(checkKey(item.id), tickToKeep(true))
+          }
           setDrafts(prev => {
             const rest = { ...prev }
             delete rest[item.id]
@@ -5844,7 +5885,7 @@ function QueueInbox({
         return 'No answer from the site; nothing changed.'
       }
     },
-    [canEdit, mode, refreshRow]
+    [canEdit, mode, modeOn, refreshRow]
   )
 
   /** Send someone else's suggestion back to them, with the note in the
@@ -6619,9 +6660,7 @@ function QueueInbox({
         at: Date.now(),
         action,
         extra:
-          action === 'accept' &&
-          reply !== null &&
-          modeFor(item, mode) !== 'suggest'
+          action === 'accept' && reply !== null && modeOn(item, d) !== 'suggest'
             ? { replyDraft: reply, ...extra }
             : extra,
         inPlace: Boolean(opts.inPlace),
@@ -6636,13 +6675,7 @@ function QueueInbox({
       setUndoableAll(null)
       pendingRef.current = { ...pendingRef.current, [item.id]: action }
       setPending(pendingRef.current)
-      const [goes] = afterReplyWords(
-        item,
-        action,
-        modeFor(item, mode),
-        d,
-        extra
-      )
+      const [goes] = afterReplyWords(item, action, modeOn(item, d), d, extra)
       setToast({
         item,
         no: action === 'reject' || action === 'delete',
@@ -6664,7 +6697,7 @@ function QueueInbox({
       )
       if (next) reveal(next)
     },
-    [putReplyWait, mode, setDraft, ordered.walk, fableFirst, reveal]
+    [putReplyWait, modeOn, setDraft, ordered.walk, fableFirst, reveal]
   )
 
   /** A waiting decision that does not go: Undo pressed, the reply changed
@@ -6682,7 +6715,7 @@ function QueueInbox({
       const [, not] = afterReplyWords(
         wait.item,
         wait.action,
-        modeFor(wait.item, mode),
+        modeOn(wait.item, wait.draft),
         wait.draft
       )
       const note =
@@ -6729,7 +6762,7 @@ function QueueInbox({
         })
       }
     },
-    [putReplyWait, mode, setDraft, select]
+    [putReplyWait, modeOn, setDraft, select]
   )
 
   /** The reply on a waiting decision's item has ended: read the item again
@@ -6903,7 +6936,7 @@ function QueueInbox({
       // decision that waited for Fable's reply (ActOpts).
       opts: ActOpts = {}
     ) => {
-      if (!canEdit) return
+      if (!canEdit || modeOn(item) === 'view') return
       // A decision already waits on this item for Fable's reply: its Cancel
       // comes first.
       if (
@@ -6953,7 +6986,7 @@ function QueueInbox({
         return
       }
       // Bryce checks first: a decision is a suggestion, on its own path.
-      if (modeFor(item, mode) === 'suggest' && isDecision(action)) {
+      if (isDecision(action) && modeOn(item, opts.draft) === 'suggest') {
         await suggestDecision(
           item,
           action,
@@ -7215,7 +7248,10 @@ function QueueInbox({
         setItems(prev =>
           prev ? prev.map(i => (i.id === updated.id ? updated : i)) : prev
         )
-        if (decision) keepWords(decisionNoteKey(item.id), '')
+        if (decision) {
+          keepWords(decisionNoteKey(item.id), '')
+          keepWords(checkKey(item.id), '')
+        }
         setDrafts(prev => {
           const next = { ...prev }
           delete next[item.id]
@@ -7393,7 +7429,12 @@ function QueueInbox({
         // would send it unread.
         const reread = decision && status === 412
         const [, not] = decision
-          ? afterReplyWords(item, action, modeFor(item, mode), drafts[item.id])
+          ? afterReplyWords(
+              item,
+              action,
+              modeOn(item, opts.draft),
+              drafts[item.id]
+            )
           : [null, null]
         // The record is read again too: an addition's may be what changed.
         // Its next read asks for the table's field list anew.
@@ -7465,6 +7506,7 @@ function QueueInbox({
       }
     },
     [
+      modeOn,
       me,
       ordered.walk,
       reveal,
@@ -7481,7 +7523,6 @@ function QueueInbox({
       kind,
       searching,
       followReopen,
-      mode,
       suggestDecision,
       waitForReply,
     ]
@@ -7542,7 +7583,15 @@ function QueueInbox({
         pendingRef.current = rest
         setPending(rest)
       }
-      for (const x of going) setDraft(x.id, { busy: true, error: null })
+      for (const x of going) {
+        setDraft(x.id, {
+          busy: true,
+          error: null,
+          // Suggested from one with "Bryce checks first" ticked: so are the
+          // others, and one that fails stays that way.
+          ...(step === 'suggest' && mode === 'choose' ? { check: true } : {}),
+        })
+      }
       if (!back) {
         lastDecidedRef.current = null
         decidedAtRef.current = run
@@ -7654,7 +7703,12 @@ function QueueInbox({
           // one lands reads it for what is there to take back.
           itemsRef.current = land(itemsRef.current)
           setItems(land)
-          if (!back) keepWords(decisionNoteKey(item.id), '')
+          if (!back) {
+            keepWords(decisionNoteKey(item.id), '')
+            keepWords(checkKey(item.id), '')
+          } else if (step === 'withdraw' && mode === 'choose') {
+            keepWords(checkKey(item.id), tickToKeep(true))
+          }
           setDrafts(prev => {
             const rest = { ...prev }
             delete rest[item.id]
@@ -7744,6 +7798,7 @@ function QueueInbox({
       }
     },
     [
+      mode,
       canEdit,
       faceOf,
       kind,
@@ -7772,11 +7827,12 @@ function QueueInbox({
   // A rule drafted minutes after one of his decisions pops up once, as a
   // small card over whatever he is on, while the listing is still on his
   // mind (Bryce, 10 Nov 2026; queue-rule-instant.ts). Not while its own
-  // decision is on its way, and not over the shortcut list.
+  // decision is on its way, and not over the shortcut list. Only a rule this
+  // person's press applies: one that waits for Bryce is in the Rules tab.
   const popCandidate =
     canEdit && !showHelp
       ? ruleToPopUp(
-          items ?? [],
+          (items ?? []).filter(i => i.type !== 'Rule' || modeOn(i) === 'edit'),
           new Set([...popClosed, ...Object.keys(pending)]),
           Date.now()
         )
@@ -8074,11 +8130,14 @@ function QueueInbox({
       if (
         item &&
         isOpen(item) &&
-        suggestionLocks(item, modeFor(item, mode)) &&
+        suggestionLocks(item, modeOn(item)) &&
         ['a', 'r', 'x', 'w', 'c', 'Enter'].includes(e.key)
       ) {
         return
       }
+      // A rule a teammate can only read takes none of the keys that decide
+      // or change an item (queue-check.ts).
+      const works = canEdit && modeOn(item) !== 'view'
       switch (e.key) {
         case 'Tab':
           // Tab and Shift+Tab step through the list, in place of W and Q
@@ -8101,6 +8160,7 @@ function QueueInbox({
           // Enter still confirms a reject, with or without a reason.
           if (
             e.key === 'a' &&
+            works &&
             item &&
             isOpen(item) &&
             item.status !== 'Revising' &&
@@ -8156,7 +8216,7 @@ function QueueInbox({
             // for a reason, and Enter in its box then suggests it (Bryce,
             // 5 Dec 2026: "so he adds a note saying briefly why … for when I
             // check his additions").
-            if (modeFor(item, mode) === 'suggest') {
+            if (modeOn(item) === 'suggest') {
               setDraft(item.id, { mode: 'why' })
               break
             }
@@ -8197,7 +8257,7 @@ function QueueInbox({
             })
           } else if (
             e.key === 'Enter' &&
-            canEdit &&
+            works &&
             item &&
             d.mode === 'delete' &&
             !d.busy
@@ -8206,7 +8266,7 @@ function QueueInbox({
             void act(item, 'delete')
           } else if (
             e.key === 'Enter' &&
-            canEdit &&
+            works &&
             item &&
             d.mode === 'later' &&
             !d.busy
@@ -8219,7 +8279,7 @@ function QueueInbox({
         case 'x':
           // Delete (Bryce, 6 Nov 2026): X asks, X or Enter again deletes.
           if (
-            canEdit &&
+            works &&
             item &&
             isOpen(item) &&
             item.status !== 'Revising' &&
@@ -8236,7 +8296,7 @@ function QueueInbox({
           break
         case 'w':
           if (
-            canEdit &&
+            works &&
             item &&
             isOpen(item) &&
             item.status !== 'Revising' &&
@@ -8258,7 +8318,7 @@ function QueueInbox({
           // Waiting on them, or Stop waiting (Bryce, 26 Nov 2026).
           const choice = item && isOpen(item) ? waitChoice(item) : null
           if (
-            canEdit &&
+            works &&
             item &&
             choice &&
             item.status !== 'Revising' &&
@@ -8272,7 +8332,7 @@ function QueueInbox({
         }
         case 'r':
           if (
-            canEdit &&
+            works &&
             item &&
             isOpen(item) &&
             item.status !== 'Revising' &&
@@ -8300,7 +8360,7 @@ function QueueInbox({
           } else if (item && noteTarget(item, mode, teammates)) {
             e.preventDefault()
             setAskingFor(item.id)
-          } else if (item && mode === 'suggest' && !isWaiting(fb)) {
+          } else if (item && isTeammateMode(mode) && !isWaiting(fb)) {
             e.preventDefault()
             setAskingFor(item.id)
           }
@@ -8316,6 +8376,18 @@ function QueueInbox({
           if (row) {
             e.preventDefault()
             window.open(originHref(row), '_blank', 'noopener')
+          } else if (
+            // Anywhere else, for someone who decides items themselves: have
+            // Bryce check this one first, or not (queue-check.ts).
+            item &&
+            isOpen(item) &&
+            item.status !== 'Revising' &&
+            canTickCheck(item, mode) &&
+            d.mode === 'idle' &&
+            !d.busy
+          ) {
+            e.preventDefault()
+            setDraft(item.id, { check: !checkTicked(item, d.check) })
           }
           break
         }
@@ -8323,7 +8395,7 @@ function QueueInbox({
           // Where the addition goes on its page (Bryce, 30 Sept 2026), or
           // where a change moves its listing to (13 Dec 2026).
           if (
-            canEdit &&
+            works &&
             item &&
             (item.type === 'Add' ||
               (item.type === 'Change' &&
@@ -8339,7 +8411,7 @@ function QueueInbox({
         case 'e':
           // A field the change does not touch (Bryce, 5 Oct 2026).
           if (
-            canEdit &&
+            works &&
             item?.type === 'Change' &&
             (isOpen(item) || setAsideUntil(item) || fixable(item)) &&
             item.status !== 'Revising'
@@ -8357,7 +8429,7 @@ function QueueInbox({
         case '7':
         case '8':
         case '9':
-          if (canEdit && item && d.mode === 'later' && !d.busy) {
+          if (works && item && d.mode === 'later' && !d.busy) {
             // That many weeks, in one go.
             e.preventDefault()
             void act(item, 'later', { weeks: Number(e.key) })
@@ -8451,7 +8523,7 @@ function QueueInbox({
           // 2026). A left-hand key, like the rest. On an open item with
           // someone else's suggestion: send it back to them (11 Dec 2026).
           if (
-            canEdit &&
+            works &&
             item &&
             takeBack(item) === 'reopen' &&
             !draft(item.id).busy
@@ -8459,8 +8531,8 @@ function QueueInbox({
             e.preventDefault()
             void act(item, 'reopen')
           } else if (
-            canEdit &&
-            sendBackTarget(item, modeFor(item, mode), me) &&
+            works &&
+            sendBackTarget(item, modeOn(item), me) &&
             item &&
             !draft(item.id).busy
           ) {
@@ -8591,7 +8663,7 @@ function QueueInbox({
   // newest first, with one Got it for them all.
   const confirmed = useMemo(
     () =>
-      mode !== 'suggest'
+      !isTeammateMode(mode)
         ? []
         : (items ?? [])
             .filter(i => {
@@ -8620,10 +8692,13 @@ function QueueInbox({
   // The bar under the top is the open tab's day (Bryce, 13 Oct 2026: "make
   // it for each tab instead of overall").
   const tabDone = ordered.donePerKind[kind]
-  const tabTotal = ordered.openPerKind[kind] + tabDone
+  const tabTotal =
+    kind === 'rules' && isTeammateMode(mode)
+      ? 0
+      : ordered.openPerKind[kind] + tabDone
   // The other listings the change in view was also proposed for
   // (queue-same-change.ts).
-  const sameMode = modeFor(selected, mode)
+  const sameMode = modeOn(selected)
   const sameGroup =
     canEdit && selected && !suggestionLocks(selected, sameMode)
       ? sameChangeGroup(
@@ -8636,8 +8711,9 @@ function QueueInbox({
               draft(x.id).leftOut.length > 0,
             replying: held.has(x.id),
             byFable: Boolean(fableIds[x.id]),
+            checked: sameMode === 'edit' && modeOn(x) === 'suggest',
           }),
-          sameMode === 'suggest'
+          isTeammateMode(mode)
         )
       : []
   const sameGo = goesTogether(sameGroup)
@@ -9198,6 +9274,7 @@ function QueueInbox({
                           }
                           working={pending[item.id] ?? null}
                           waits={item.id in replyWaits}
+                          suggests={modeOn(item) === 'suggest'}
                           failed={failedOf(item.id)}
                           fable={fableMarks[item.id]}
                           showKind
@@ -9262,6 +9339,7 @@ function QueueInbox({
                                 }
                                 working={pending[item.id] ?? null}
                                 waits={item.id in replyWaits}
+                                suggests={modeOn(item) === 'suggest'}
                                 failed={failedOf(item.id)}
                                 fable={fableMarks[item.id]}
                                 urgency={urgencyIn(section, item)}
@@ -9316,6 +9394,7 @@ function QueueInbox({
                                         }
                                         working={pending[item.id] ?? null}
                                         waits={item.id in replyWaits}
+                                        suggests={modeOn(item) === 'suggest'}
                                         failed={failedOf(item.id)}
                                         fable={fableMarks[item.id]}
                                         // Grouped by page (or rulebook): no page
@@ -9355,6 +9434,7 @@ function QueueInbox({
                               }
                               working={pending[item.id] ?? null}
                               waits={item.id in replyWaits}
+                              suggests={modeOn(item) === 'suggest'}
                               failed={failedOf(item.id)}
                               fable={fableMarks[item.id]}
                               urgency={urgencyIn(section, item)}
@@ -9439,7 +9519,10 @@ function QueueInbox({
                 {...(!isOpen(selected)
                   ? {
                       onBack: () => setDoneOpen(false),
-                      onUndo: canEdit ? () => void act(selected, 'undo') : null,
+                      onUndo:
+                        canEdit && modeOn(selected) !== 'view'
+                          ? () => void act(selected, 'undo')
+                          : null,
                       onReopen: canEdit
                         ? () => void act(selected, 'reopen')
                         : null,
@@ -9483,7 +9566,10 @@ function QueueInbox({
                         afterReplyWords(
                           replyWaits[selected.id].item,
                           replyWaits[selected.id].action,
-                          modeFor(replyWaits[selected.id].item, mode),
+                          modeOn(
+                            replyWaits[selected.id].item,
+                            replyWaits[selected.id].draft
+                          ),
                           replyWaits[selected.id].draft,
                           replyWaits[selected.id].extra
                         )[0]
@@ -9526,10 +9612,11 @@ function QueueInbox({
                 blockedFlash={blockedFlash}
                 readOnly={
                   !canEdit ||
+                  modeOn(selected) === 'view' ||
                   !(isOpen(selected) || Boolean(setAsideUntil(selected))) ||
                   // A suggestion waits on it: nothing changes until it is
                   // decided or taken back.
-                  suggestionLocks(selected, modeFor(selected, mode))
+                  suggestionLocks(selected, modeOn(selected))
                 }
                 onForBryce={(action, extra) =>
                   action === 'answer'
@@ -9539,8 +9626,7 @@ function QueueInbox({
                       : forBryceAct(selected, action, extra)
                 }
                 onSendBack={
-                  canEdit &&
-                  sendBackTarget(selected, modeFor(selected, mode), me)
+                  canEdit && sendBackTarget(selected, modeOn(selected), me)
                     ? () =>
                         // The note as it is now: dictated words may have
                         // just gone in.
@@ -9558,7 +9644,12 @@ function QueueInbox({
               <TabDone
                 kind={kind}
                 done={tabDone}
-                waiting={ordered.openPerKind}
+                waiting={
+                  // Rules are nothing for a teammate to go on to.
+                  isTeammateMode(mode)
+                    ? { ...ordered.openPerKind, rules: 0 }
+                    : ordered.openPerKind
+                }
                 cheer={cheer?.kind === kind ? cheer.at : null}
                 onCheered={() => setCheer(null)}
                 onAgain={() => setCheer({ kind, id: '', at: Date.now() })}
@@ -9936,7 +10027,7 @@ function QueueInbox({
                   </dd>
                 </>
               )}
-              {mode === 'suggest' && (
+              {isTeammateMode(mode) && (
                 <>
                   <dt>
                     <kbd>Z</kbd>
@@ -9950,7 +10041,11 @@ function QueueInbox({
               <dt>
                 <kbd>C</kbd>
               </dt>
-              <dd>on a rule, open the item it came from in a new tab</dd>
+              <dd>
+                {mode === 'choose' &&
+                  `have ${CHECKER_NAME} check your decision on this item before it goes live, or not after all; `}
+                on a rule, open the item it came from in a new tab
+              </dd>
               <dt>
                 <kbd>P</kbd>
               </dt>
@@ -10114,13 +10209,24 @@ function ForBryceTag({
       className={`${styles.withIcon} ${styles.forBryceTag} ${call}`}
       title={bare ? text : undefined}
     >
-      <Icon src={fb.kind === 'ask' ? ICON.question : ICON.person} size={12} />
+      <Icon
+        src={
+          fb.kind !== 'ask'
+            ? ICON.person
+            : item.type === 'Rule' && !fb.answer
+              ? ICON.note
+              : ICON.question
+        }
+        size={12}
+      />
       {bare && fb.kind === 'suggest'
         ? suggestWord(fb.did, item.type, fb.weeks)
         : mine && fb.kind === 'suggest'
           ? `You suggest ${suggestWord(fb.did, item.type, fb.weeks)}`
           : mine && fb.kind === 'ask' && !fb.answer
-            ? `You asked ${CHECKER_NAME}`
+            ? item.type === 'Rule'
+              ? `Your note for ${CHECKER_NAME}`
+              : `You asked ${CHECKER_NAME}`
             : text}
     </span>
   )
@@ -10342,6 +10448,7 @@ function Row({
   active,
   working,
   waits = false,
+  suggests = false,
   failed,
   fable = null,
   showPage = true,
@@ -10363,6 +10470,9 @@ function Row({
   working: Decision | null
   /** That decision waits for Fable's reply on the item first. */
   waits?: boolean
+  /** That decision is a suggestion: several suggested at once wait their
+   *  turn in the list (runTogether). */
+  suggests?: boolean
   /** The last decision on it did not land (or was held, as the item had
    *  just been updated); the error is on the detail. */
   failed: 'failed' | 'updated' | null
@@ -10392,8 +10502,6 @@ function Row({
   const me = useContext(MeContext)
   const theirs =
     underName && item.forBryce?.kind === 'suggest' ? item.forBryce : null
-  // Several suggested at once wait their turn in the list (runTogether).
-  const suggests = modeFor(item, useContext(ModeContext)) === 'suggest'
   return (
     <button
       data-id={item.id}
@@ -11523,23 +11631,30 @@ function ForBryceCard({
   // their own send-back and earlier questions with it (exchangeBefore).
   const replying =
     fb !== null && fb.by !== null && fb.by === me && fb.kind !== 'decided'
+  // On a rule the same box is a note: it is all a teammate can do there.
+  const noteOnRule = item.type === 'Rule'
   const askBox =
-    asking && mode === 'suggest' && !isWaiting(fb) ? (
+    asking && isTeammateMode(mode) && !isWaiting(fb) ? (
       <section className={`${styles.panel} ${styles.forBryce}`}>
         <h3 className={`${styles.forBryceHead} ${styles.withIcon}`}>
-          <Icon src={ICON.question} size={12} />
-          {replying ? 'Reply to' : 'Ask'} {CHECKER_NAME}
+          <Icon src={noteOnRule ? ICON.note : ICON.question} size={12} />
+          {replying ? 'Reply to' : noteOnRule ? 'Note for' : 'Ask'}{' '}
+          {CHECKER_NAME}
         </h3>
         <p className={styles.note}>
           {replying
             ? `It goes to ${CHECKER_NAME} with what came before, and the answer comes back here.`
-            : `It waits in ${CHECKER_NAME}'s list until it is answered, and the answer comes back here.`}
+            : noteOnRule
+              ? `${CHECKER_NAME} sees it on the rule, and any answer comes back here.`
+              : `It waits in ${CHECKER_NAME}'s list until it is answered, and the answer comes back here.`}
         </p>
         {box(
           replying
             ? `Your reply to ${CHECKER_NAME}`
-            : `Your question for ${CHECKER_NAME}`,
-          replying ? 'Reply' : 'Ask',
+            : noteOnRule
+              ? `Your note for ${CHECKER_NAME}`
+              : `Your question for ${CHECKER_NAME}`,
+          replying ? 'Reply' : noteOnRule ? 'Send' : 'Ask',
           'ask'
         )}
         {error && <p className={`${styles.note} ${styles.no}`}>{error}</p>}
@@ -11835,8 +11950,12 @@ function ForBryceCard({
     body = (
       <>
         <h3 className={`${styles.forBryceHead} ${styles.withIcon}`}>
-          <Icon src={ICON.question} size={12} />
-          {who} asked {mine ? CHECKER_NAME : ''}
+          <Icon src={noteOnRule ? ICON.note : ICON.question} size={12} />
+          {noteOnRule
+            ? mine
+              ? `Your note for ${CHECKER_NAME}`
+              : `Note from ${who}`
+            : `${who} asked ${mine ? CHECKER_NAME : ''}`}
           <span className={styles.when}>{ago(fb.at)}</span>
         </h3>
         <ExchangeBefore fb={fb} item={item} />
@@ -11847,12 +11966,18 @@ function ForBryceCard({
             {box('Your answer', 'Answer', 'answer')}
             {!closed && (
               <p className={styles.note}>
-                Or decide the item: a decision answers it too.
+                {noteOnRule
+                  ? 'Or decide the rule: that clears the note too.'
+                  : 'Or decide the item: a decision answers it too.'}
               </p>
             )}
           </>
         ) : (
-          <p className={styles.note}>Waiting for an answer.</p>
+          <p className={styles.note}>
+            {noteOnRule
+              ? `${CHECKER_NAME} sees it on the rule.`
+              : 'Waiting for an answer.'}
+          </p>
         )}
       </>
     )
@@ -11868,7 +11993,8 @@ function ForBryceCard({
         </h3>
         <ExchangeBefore fb={fb} item={item} />
         <p className={styles.note}>
-          {mine ? 'You' : firstName(fb.by)} asked &ldquo;{fb.question}&rdquo;
+          {mine ? 'You' : firstName(fb.by)} {noteOnRule ? 'wrote' : 'asked'}{' '}
+          &ldquo;{fb.question}&rdquo;
         </p>
         <NotePictures pictures={fb.pictures} />
         <p className={styles.quote}>{fb.answer}</p>
@@ -11892,7 +12018,7 @@ function ForBryceCard({
   // Sent back and still open: theirs to answer with a new suggestion, so
   // no Got it, on the send-back or on an answer to a question about it.
   const button =
-    mode === 'suggest' && mine
+    isTeammateMode(mode) && mine
       ? isWaiting(fb)
         ? 'Take back'
         : standingBack(fb) && !closed
@@ -11904,7 +12030,7 @@ function ForBryceCard({
   // A reply to what is theirs to read: the note that sent it back, or an
   // answer. The same box as Ask Bryce (Z) opens.
   const reply =
-    mode === 'suggest' &&
+    isTeammateMode(mode) &&
     mine &&
     !asking &&
     (fb.kind === 'back' || (fb.kind === 'ask' && !isWaiting(fb)))
@@ -12097,7 +12223,8 @@ function DecidedBody({
       <p className={styles.note}>
         {fb.suggested === 'ask' ? (
           <>
-            {They} asked &ldquo;{fb.question}&rdquo;
+            {They} {item.type === 'Rule' ? 'wrote' : 'asked'} &ldquo;
+            {fb.question}&rdquo;
             {fb.answer ? ` · ${decider} answered \u201c${fb.answer}\u201d` : ''}
           </>
         ) : overrode(fb) ? (
@@ -12508,17 +12635,26 @@ function ItemDetail({
   // Bryce checks first (queue-suggest.ts): decisions here are suggestions,
   // and an item whose suggestion from this person waits is theirs to take
   // back, not to change.
-  // A rule this person's own Fable chat drafted is theirs to decide: its
-  // buttons are those of full edit (modeFor). Asking Bryce stays as it is.
+  // For someone who decides items themselves the buttons are those of full
+  // edit, unless "Bryce checks first" is ticked on this one. A rule has no
+  // buttons for either: they can read it, and leave Bryce a note (modeFor).
   const checkMode = useContext(ModeContext)
-  const mode = modeFor(item, checkMode)
+  const mode = modeFor(item, checkMode, d.check)
+  // With the tick in the bar saying so, only its two main buttons say
+  // "Suggest" as well, so the bar keeps to one line.
+  const minorMode = canTickCheck(item, checkMode) ? 'edit' : mode
   const me = useContext(MeContext)
   const locked = isOpen(item) && suggestionLocks(item, mode)
   const lockedFb = locked ? openSuggestion(item.forBryce) : null
   const lockedMine = lockedFb !== null && lockedFb.by === me
-  const canAsk = checkMode === 'suggest' && !isWaiting(item.forBryce)
+  const canAsk = isTeammateMode(checkMode) && !isWaiting(item.forBryce)
   const sendBackTo = sendBackTarget(item, mode, me)
-  const askButton = canAsk ? (
+  const askButton = !canAsk ? null : item.type === 'Rule' ? (
+    <button className={styles.ghost} onClick={() => setAskingFor(item.id)}>
+      <Icon src={ICON.note} size={12} />
+      Note for {CHECKER_NAME} <kbd>Z</kbd>
+    </button>
+  ) : (
     <button
       className={styles.ghost}
       onClick={() => setAskingFor(item.id)}
@@ -12527,7 +12663,7 @@ function ItemDetail({
       <Icon src={ICON.question} size={12} />
       Ask {CHECKER_NAME}
     </button>
-  ) : null
+  )
   // Someone who decides, on an item nothing waits on: hand it to Rob with a
   // note (queue-suggest.ts, handedNote). The box opens where Rob's Ask
   // Bryce box does.
@@ -14860,6 +14996,11 @@ function ItemDetail({
               Take back
             </button>
           </div>
+        ) : mode === 'view' && isTeammateMode(checkMode) ? (
+          <div className={styles.buttons}>
+            {askButton}
+            <span className={styles.note}>{ruleViewNote(item)}</span>
+          </div>
         ) : readOnly ? (
           <p className={styles.note}>
             View only: accepting, rejecting and editing stay with people who can
@@ -15057,6 +15198,25 @@ function ItemDetail({
           <div
             className={`${styles.buttons} ${styles.decide} ${moreOpen ? styles.moreOpen : ''}`}
           >
+            {/* Someone who decides items themselves can have Bryce check
+                this one first (queue-check.ts). It comes before the buttons
+                it changes, so it stays put as their words grow. A button,
+                not an input, so the keys go on working after a click. */}
+            {canTickCheck(item, checkMode) && (
+              <button
+                role="checkbox"
+                aria-checked={checkTicked(item, d.check)}
+                className={`${styles.ghost} ${styles.checkFirst} ${styles.inMore}`}
+                disabled={d.busy}
+                title={`Unsure? Your decision on this one waits for ${CHECKER_NAME} before anything changes.`}
+                onClick={() => setD({ check: !checkTicked(item, d.check) })}
+              >
+                <span className={styles.checkBox}>
+                  <Icon src={ICON.check} size={12} />
+                </span>
+                {SUGGEST_LABEL} <kbd>C</kbd>
+              </button>
+            )}
             {mode === 'suggest' && (
               <input
                 className={`${styles.input} ${styles.suggestNote} ${styles.inMore}`}
@@ -15146,7 +15306,7 @@ function ItemDetail({
               onClick={() => setD({ mode: 'later' })}
             >
               <Icon src={ICON.clock} size={12} />
-              {suggestLabel(mode, 'Review again')} <kbd>W</kbd>
+              {suggestLabel(minorMode, 'Review again')} <kbd>W</kbd>
             </button>
             {waitChoice(item) && (
               <button
@@ -15173,7 +15333,7 @@ function ItemDetail({
               onClick={() => setD({ mode: 'delete' })}
             >
               <Icon src={ICON.trash} size={12} />
-              {suggestLabel(mode, 'Delete')} <kbd>X</kbd>
+              {suggestLabel(minorMode, 'Delete')} <kbd>X</kbd>
             </button>
             {askButton && <span className={styles.inMore}>{askButton}</span>}
             {noteButton}
@@ -16808,9 +16968,7 @@ function RuleCard({
     return (
       <section className={styles.block}>
         <RuleOriginBlock origin={item.ruleOrigin} logo={logo} />
-        <p className={styles.note}>
-          {ruleMarkLine(item.ruleMark, item.ruleHeld)}
-        </p>
+        <p className={styles.note}>{ruleMarkLine(item.ruleMark)}</p>
         {!policy &&
           (test ? (
             <RuleTestStat test={test} />
@@ -16987,16 +17145,10 @@ function originHref(row: string): string {
   return `/admin/queue#${row}`
 }
 
-/** Where a marked rule came from, in a line over its edits. One that
- *  waits for the decision on its item is nobody's to apply yet: the note
- *  under its buttons says so (queue-rule-held.ts). */
-function ruleMarkLine(mark: RuleMark, held = false): string {
+/** Where a marked rule came from, in a line over its edits. */
+function ruleMarkLine(mark: RuleMark): string {
   const whose = mark.name ? `${firstName(mark.name)}’s` : 'a teammate’s'
-  if (mark.own) {
-    return held
-      ? 'Proposed in your Fable chat.'
-      : 'Proposed in your Fable chat, so it’s yours to apply.'
-  }
+  if (mark.own) return 'Proposed in your Fable chat.'
   return mark.chat
     ? `Proposed in ${whose} Fable chat.`
     : `Drafted from ${mark.name ? `a decision ${firstName(mark.name)} made` : 'a teammate’s decision'}.`
@@ -17475,9 +17627,7 @@ function RulePopUp({
           fallback={item.ruleMark || !item.summary ? null : lead}
         />
         {item.ruleMark && (
-          <p className={styles.note}>
-            {ruleMarkLine(item.ruleMark, item.ruleHeld)}
-          </p>
+          <p className={styles.note}>{ruleMarkLine(item.ruleMark)}</p>
         )}
         {/* A listing-policy row is only its wording: no test runs on it. */}
         {!item.rulePublicPolicy &&
@@ -17943,6 +18093,7 @@ function DoneList({
   onLogoError: (item: QueueItem, shown: string | null) => void
 }) {
   const me = useContext(MeContext)
+  const mode = useContext(ModeContext)
   const listRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!activeId) return
@@ -18063,6 +18214,7 @@ function DoneList({
           </button>
         ) : (
           onUndo &&
+          modeFor(item, mode) !== 'view' &&
           takeBack(item) === 'undo' && (
             <button
               className={styles.ghost}

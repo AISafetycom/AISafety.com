@@ -849,8 +849,9 @@ export function seed(now = Date.now()) {
   return { queue, records }
 }
 
-/** The two people the demo signs in as: one who decides, and one whose
- *  decisions are checked first. Neither is a real account. */
+/** The people the demo signs in as: one who decides, a teammate who decides
+ *  and can have a decision checked, and one whose decisions are all checked
+ *  first. None is a real account. */
 export const DEMO_USERS = [
   {
     email: 'bryce.demo@example.org',
@@ -860,6 +861,11 @@ export const DEMO_USERS = [
   {
     email: 'rob.demo@example.org',
     name: 'Rob Demo',
+    access: { queue: 'choose' },
+  },
+  {
+    email: 'sam.demo@example.org',
+    name: 'Sam Demo',
     access: { queue: 'suggest' },
   },
 ]
