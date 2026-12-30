@@ -100,7 +100,7 @@ export default function FilterDropdown({
           value={query}
           onChange={setQuery}
           placeholder="Search"
-          aria-label={`Search ${title.toLowerCase()} options`}
+          aria-label={`Search options for ${title.toLowerCase()}`}
           // The popover is teal itself.
           variant="teal-alt"
           className="margin-bottom-16px"
