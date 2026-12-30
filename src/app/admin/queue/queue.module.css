@@ -4240,7 +4240,7 @@ button.chatFileChip:hover {
 }
 
 /* The tick makes the row one longer: the buttons sit closer, so all of them
-   stay on one line on a laptop. */
+   stay on one line on a laptop, with room for Windows' scroll bar. */
 @media (min-width: 901px) {
   .buttons:has(.checkFirst) {
     gap: 6px;
@@ -4251,7 +4251,8 @@ button.chatFileChip:hover {
   }
 
   .buttons:has(.checkFirst) .ghost {
-    padding: 0 7px;
+    gap: 5px;
+    padding: 0 6px;
   }
 
   /* The note takes the line above, so the buttons stay together. */
