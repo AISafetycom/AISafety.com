@@ -4127,8 +4127,8 @@ button.chatFileChip:hover {
    first, in the accent colour (it is the thing to confirm), then what came
    with it. */
 .forBryce {
-  border-left: 3px solid var(--q-accent);
   margin-bottom: 16px;
+  padding: 14px 16px 16px;
   gap: 8px;
 }
 
@@ -4142,6 +4142,21 @@ button.chatFileChip:hover {
      22px headings, far too tight at this size. */
   letter-spacing: 0;
   color: var(--q-text);
+}
+
+/* What they wrote, as plain words: in a dark box of its own it read as one
+   more box to type in, right above the real one. */
+.forBryce .quote {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--q-text);
+}
+
+/* A key that opens a line starts where the words above it do. */
+.forBryce .note > kbd:first-child {
+  margin-left: 0;
 }
 
 .forBryceText {
@@ -4181,12 +4196,14 @@ button.chatFileChip:hover {
   --tone-soft: var(--q-ask-soft);
 }
 
-/* The card above the fields: tinted all over, like Fable's panel. */
+/* The card above the fields: tinted all over with a thin edge in the same
+   colour, as Fable's verdict box beside it (Bryce, 30 Dec 2026, on the
+   thick stripe it had down its left: "This looks a bit ugly"). */
 .forBryce.toneGo,
 .forBryce.toneNo,
 .forBryce.toneLater,
 .forBryce.toneAsk {
-  border-left: 5px solid var(--tone);
+  border-color: color-mix(in srgb, var(--tone) 45%, transparent);
   background: var(--tone-soft);
 }
 
@@ -4291,12 +4308,23 @@ button.chatFileChip:hover {
 /* The note for whoever suggested it, on their card, that goes with the
    decision (Decided, 9 Dec 2026). */
 .noteForThemBox {
-  max-width: 560px;
+  margin-top: 6px;
 }
 
-.noteForThem {
-  min-height: 56px;
-  background: var(--q-bg);
+/* One line until something is written, the width of the card, and it grows
+   with the words (DictatedBox.tsx): the look of the "Message Fable" box
+   beside it. With no resize grip, the mic goes right into the corner. */
+.wordBoxField .noteForThem {
+  min-height: 38px;
+  padding-right: 40px;
+  font-size: 13.5px;
+  line-height: 20px;
+  resize: none;
+}
+
+.wordBoxField .noteForThem ~ .chatMic {
+  right: 6px;
+  bottom: 6px;
 }
 
 /* A decision back to whoever suggested it: the call they made, when the
@@ -4352,8 +4380,8 @@ button.chatFileChip:hover {
 }
 
 /* A long value that shares too little to read word by word: theirs, then
-   the decided one, each under a name. */
-.decidedValue:has(.decidedWho) {
+   the decided one under it, each under a name where the list gives one. */
+.decidedStacked {
   display: grid;
   gap: 2px;
 }
@@ -4379,25 +4407,29 @@ button.chatFileChip:hover {
   color: var(--q-muted);
 }
 
-/* What a teammate changed before suggesting: the field on the left, what
-   became of it beside it. */
+/* What a teammate changed before suggesting: the field's name small above
+   what became of it, as in the listing's own fields below. */
 .suggestedChanges {
   display: grid;
-  grid-template-columns: minmax(80px, max-content) minmax(0, 1fr);
-  gap: 6px 16px;
-  margin: 0;
+  gap: 2px;
+  margin: 4px 0 0;
   font-size: 13.5px;
-  line-height: 1.45;
+  line-height: 1.5;
 }
 
 .suggestedChanges dt {
-  max-width: 120px;
+  font-size: 12px;
   color: var(--q-text-2);
-  overflow-wrap: anywhere;
 }
 
 .suggestedChanges dd {
   margin: 0;
+  /* No last word alone on its line. */
+  text-wrap: pretty;
+}
+
+.suggestedChanges dd + dt {
+  margin-top: 8px;
 }
 
 /* Their suggestions decided as suggested: a line at the top of their list,

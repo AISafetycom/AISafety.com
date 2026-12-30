@@ -11847,7 +11847,7 @@ function ForBryceCard({
               boxRef={noteRef}
               wrapClass={styles.noteForThemBox}
               className={styles.noteForThem}
-              rows={2}
+              rows={1}
               value={note}
               aria-label={`A note for ${who}`}
               placeholder={
@@ -12304,7 +12304,7 @@ function SuggestedChanges({
           <dt>{c.field}</dt>
           <dd>
             {c.kind === 'edit' ? (
-              <ChangedValue change={c} theirs="Before" decider="Suggested" />
+              <ChangedValue change={c} />
             ) : c.kind === 'place' ? (
               order === undefined ? (
                 // Read in a moment; the line keeps its place meanwhile.
@@ -12317,8 +12317,6 @@ function SuggestedChanges({
                       place(c.from) ?? (c.from === null ? null : `${c.from}`),
                     to: place(c.to) ?? (c.to === null ? null : `${c.to}`),
                   }}
-                  theirs="Before"
-                  decider="Suggested"
                 />
               )
             ) : c.kind === 'spot' ? (
@@ -12378,9 +12376,10 @@ function ChangedValue({
 }: {
   change: DecidedChange
   /** Whose value the first is, and whose the second, over long texts that
-   *  share too little to read word by word. */
-  theirs: string
-  decider: string
+   *  share too little to read word by word. Left out, the old text struck
+   *  through above the new one says it. */
+  theirs?: string
+  decider?: string
 }) {
   if (c.picture) {
     return <span className={styles.decidedTo}>A different picture</span>
@@ -12390,28 +12389,31 @@ function ChangedValue({
     return (
       <span className={styles.decidedValue}>
         {parts.map((p, i) => (
-          <span
-            key={i}
-            className={
-              p.kind === 'cut'
-                ? styles.decidedCut
-                : p.kind === 'new'
-                  ? styles.decidedNew
-                  : undefined
-            }
-          >
-            {p.text}{' '}
-          </span>
+          // The space sits outside, so the line through old words stops
+          // where they do.
+          <Fragment key={i}>
+            <span
+              className={
+                p.kind === 'cut'
+                  ? styles.decidedCut
+                  : p.kind === 'new'
+                    ? styles.decidedNew
+                    : undefined
+              }
+            >
+              {p.text}
+            </span>{' '}
+          </Fragment>
         ))}
       </span>
     )
   }
   if ((c.from?.length ?? 0) > 80 || (c.to?.length ?? 0) > 80) {
     return (
-      <span className={styles.decidedValue}>
-        <span className={styles.decidedWho}>{theirs}</span>
+      <span className={`${styles.decidedValue} ${styles.decidedStacked}`}>
+        {theirs && <span className={styles.decidedWho}>{theirs}</span>}
         <span className={styles.decidedCut}>{c.from ?? 'Empty'}</span>
-        <span className={styles.decidedWho}>{decider}</span>
+        {decider && <span className={styles.decidedWho}>{decider}</span>}
         <span className={styles.decidedNew}>{c.to ?? 'Empty'}</span>
       </span>
     )
