@@ -7,6 +7,7 @@ import { NextRequest } from 'next/server'
 
 const h = vi.hoisted(() => ({
   works: true,
+  mode: 'choose',
   edit: vi.fn(),
   listing: { record: 'recAAAAAAAAAAAAAA', name: 'A prize' },
 }))
@@ -17,6 +18,7 @@ vi.mock('next/cache', () => ({
 }))
 vi.mock('@/lib/admin/auth', () => ({
   canWorkQueue: async () => h.works,
+  queueMode: async () => h.mode,
   currentAdmin: async () => ({ name: 'Rob', email: 'rob@example.org' }),
 }))
 vi.mock('@/lib/admin/queue', async importOriginal => ({
@@ -48,12 +50,13 @@ const edit = {
 
 beforeEach(() => {
   h.works = true
+  h.mode = 'choose'
   h.edit.mockReset()
   h.edit.mockResolvedValue({ listing: h.listing, row: null })
 })
 
 describe('POST /api/admin/queue/listing', () => {
-  it('saves for someone who works the Queue, never the two boxes', async () => {
+  it('saves for someone who works the Queue, never Publish?', async () => {
     const res = await send(edit)
     expect(res.status).toBe(200)
     expect(await res.json()).toEqual({ listing: h.listing, item: null })
@@ -63,6 +66,17 @@ describe('POST /api/admin/queue/listing', () => {
       { Name: 'A prize' },
       'Rob',
     ])
+  })
+
+  it('hides a listing, but not for someone whose decisions are checked first', async () => {
+    const hide = { ...edit, edits: { 'Hide?': true }, seen: {} }
+    expect((await send(hide)).status).toBe(200)
+    expect(h.edit.mock.calls[0][1]).toEqual({ 'Hide?': true })
+    h.edit.mockClear()
+    h.mode = 'suggest'
+    expect((await send(hide)).status).toBe(403)
+    expect(h.edit).not.toHaveBeenCalled()
+    expect((await send(edit)).status).toBe(200)
   })
 
   it('refuses a view-only session and a request from another page', async () => {

@@ -31,8 +31,6 @@ interface FilterDropdownProps {
    *  type in as the list opens; on a touch screen the visitor taps it
    *  first, so the keyboard doesn't cover the list. */
   searchable?: boolean
-  /** One line above the options, for a title that needs explaining. */
-  hint?: string
   /** Other names the search box finds an option by ("England" for UK). */
   searchAliases?: Record<string, string[]>
   /** Cap the option list at this many pixels tall and scroll inside it.
@@ -50,7 +48,6 @@ export default function FilterDropdown({
   onToggle,
   icon,
   trackingPage,
-  hint,
   searchable,
   searchAliases,
   maxListHeight,
@@ -88,13 +85,6 @@ export default function FilterDropdown({
       // popover's width; <Popover> re-fits itself to the screen.)
       onOpen={() => setQuery('')}
     >
-      {hint && (
-        <p
-          className={`paragraph-small color-teal-grey-300 margin-bottom-16px ${styles.hint}`}
-        >
-          {hint}
-        </p>
-      )}
       {searchable && (
         <SearchBar
           value={query}

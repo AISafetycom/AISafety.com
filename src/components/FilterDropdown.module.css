@@ -8,12 +8,6 @@
   overscroll-behavior: contain;
 }
 
-/* Wraps to the width the options give the popover, rather than widening it. */
-.hint {
-  width: 0;
-  min-width: 100%;
-}
-
 /* Keep each option on one line so the popover hugs the widest one. */
 .option {
   white-space: nowrap;

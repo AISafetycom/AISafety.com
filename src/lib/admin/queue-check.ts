@@ -82,6 +82,10 @@ export function ruleRefuses(
   )
 }
 
+/** Hide? takes a live listing off the site at once, which is a decision:
+ *  not for someone whose decisions are all suggestions. */
+export const HIDE_REFUSAL = `${CHECKER_NAME} checks your decisions first, so nothing was hidden. Ask ${CHECKER_NAME} to hide it.`
+
 export const RULE_REFUSAL = `Only ${CHECKER_NAME} changes rules, so nothing was changed. You can leave a note on it.`
 
 /** What a rule says to a teammate where the buttons would be. One that

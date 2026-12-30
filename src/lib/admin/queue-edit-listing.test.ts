@@ -235,7 +235,33 @@ describe('editListing', () => {
     expect(patches).toEqual([])
   })
 
-  it('never writes the two boxes, a picture, a link, or a column Airtable fills', async () => {
+  it('takes a listing off its page and puts it back with Hide?', async () => {
+    const record = rid('prize')
+    const { listing } = await editListing(
+      record,
+      { 'Hide?': true },
+      { 'Hide?': null },
+      'Bryce'
+    )
+    expect(written(record)).toEqual([{ 'Hide?': true }])
+    expect(listing).toMatchObject({
+      state: 'hidden',
+      fields: { 'Hide?': true },
+    })
+    const back = await editListing(
+      record,
+      { 'Hide?': false },
+      { 'Hide?': true },
+      'Bryce'
+    )
+    expect(back.listing.state).toBe('published')
+    expect(await listingEdits(record)).toMatchObject([
+      { by: 'Bryce', did: 'fix', fields: ['Hide?'] },
+      { by: 'Bryce', did: 'fix', fields: ['Hide?'] },
+    ])
+  })
+
+  it('never writes Publish?, words in Hide?, a picture, a link, or a column Airtable fills', async () => {
     for (const k of [
       'Publish?',
       'Hide?',
@@ -293,6 +319,26 @@ describe('editListing', () => {
       })
       expect(JSON.parse(String(onRow?.fields[ROW.history]))).toMatchObject([
         { by: 'Rob Grayson', did: 'fix', fields: ['Description'] },
+      ])
+    })
+
+    it('hides it with a line on that row, whose edits stay what went out', async () => {
+      rows = [row()]
+      const answer = await editListing(
+        rid('prize'),
+        { 'Hide?': true },
+        {},
+        'Bryce'
+      )
+      expect(answer.listing.state).toBe('hidden')
+      expect(written(rid('prize'))).toEqual([{ 'Hide?': true }])
+      const onRow = patches.find(p => p.path === `${QUEUE}/${rid('row')}`)
+      // Left there, it would wait unseen on the addition once undone.
+      expect(JSON.parse(String(onRow?.fields[ROW.edits]))).toEqual({
+        Description: 'A prize.',
+      })
+      expect(JSON.parse(String(onRow?.fields[ROW.history]))).toMatchObject([
+        { by: 'Bryce', did: 'fix', fields: ['Hide?'] },
       ])
     })
 

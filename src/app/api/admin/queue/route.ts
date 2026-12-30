@@ -238,7 +238,12 @@ import { sentNotePictures } from '@/lib/admin/queue-note-pictures'
 import { storeNotePictures } from '@/lib/admin/queue-note-store'
 import { actingAs } from '@/lib/admin/queue-actor'
 import { parseFlag } from '@/lib/admin/queue-flag'
-import { RULE_REFUSAL, ruleRefuses } from '@/lib/admin/queue-check'
+import {
+  HIDE_REFUSAL,
+  RULE_REFUSAL,
+  ruleRefuses,
+} from '@/lib/admin/queue-check'
+import { HIDE_FIELD } from '@/lib/admin/queue-fields'
 import { publicChoiceOf } from '@/lib/admin/queue-rule-instant'
 import { RULE_TESTING_REFUSAL } from '@/lib/admin/queue-rule-tested'
 import { withOwnRules } from '@/lib/admin/queue-rule-edits'
@@ -480,6 +485,12 @@ const DECISIONS = new Set(['accept', 'reject', 'delete', 'later'])
 const strings = (v: unknown): string[] =>
   Array.isArray(v) ? v.filter((k): k is string => typeof k === 'string') : []
 
+/** The edits the page sends with a decision, or keeps as a draft. A change
+ *  may hide its listing too, since Hide? is among its other fields there;
+ *  an addition not yet published has no such box. */
+const pageEdits = (item: { type: string }, edits: unknown) =>
+  sanitiseEdits(edits, { hide: item.type === 'Change' })
+
 export async function POST(req: NextRequest) {
   // The session rides on a cookie, which a browser also sends with a form
   // on another site: only the Queue page's own JSON writes are taken.
@@ -649,7 +660,7 @@ async function decide(
         {
           did,
           weeks: weeks ?? 1,
-          edits: body.edits === undefined ? null : sanitiseEdits(body.edits),
+          edits: body.edits === undefined ? null : pageEdits(item, body.edits),
           replyDraft:
             typeof body.replyDraft === 'string' ? body.replyDraft : null,
           keep: strings(body.keep),
@@ -713,7 +724,7 @@ async function decide(
       const choice = publicChoiceOf(body.public)
       await acceptItem(
         item,
-        sanitiseEdits(body.edits),
+        pageEdits(item, body.edits),
         typeof body.replyDraft === 'string' ? body.replyDraft : null,
         // Proposed fields Fable has already changed on the record.
         Array.isArray(body.keep)
@@ -742,7 +753,7 @@ async function decide(
     } else if (action === 'edit') {
       await saveEdits(
         item,
-        sanitiseEdits(body.edits),
+        pageEdits(item, body.edits),
         typeof body.replyDraft === 'string' ? body.replyDraft : undefined,
         Array.isArray(body.keys)
           ? body.keys.filter((k): k is string => typeof k === 'string')
@@ -751,7 +762,12 @@ async function decide(
       )
       return json({ item: await readBack(id, me) })
     } else if (action === 'fix') {
-      await fixItem(item, sanitiseEdits(body.edits), by)
+      const edits = sanitiseEdits(body.edits, { hide: true })
+      // Taking a listing off the site is a decision, not a fix.
+      if (HIDE_FIELD in edits && mode === 'suggest') {
+        return json({ error: HIDE_REFUSAL }, 403)
+      }
+      await fixItem(item, edits, by)
     } else if (action === 'later') {
       await laterItem(item, by, note, weeks ?? 1)
     } else if (action === 'wait') {

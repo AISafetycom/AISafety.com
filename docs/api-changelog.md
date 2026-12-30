@@ -67,4 +67,4 @@ Initial release.
   `Field-building`, `Communications`, or `Advocacy`), `countries` (where
   applicants must be based, or `Any`), and `excludedCountries` (countries the
   funder says it can't fund). Each is an empty list when the funder doesn't say.
-  `focus` can be filtered with `?focus=` (28 December 2026).
+  `focus` can be filtered with `?focus=` (30 December 2026).

@@ -1461,7 +1461,10 @@ async function AnalyticsView({
                 {data.oldestTs && ` – back to ${formatDay(data.oldestTs)}`}) or
                 came back for another visit within it; new = their first visit,
                 no return yet. A visitor who clears their browser data or
-                switches devices looks new again.
+                switches devices looks new again. Robots left out:{' '}
+                {data.visits.robotsLeftOut.toLocaleString()} (only with proof,
+                and only since the end of December 2026, so earlier dates run a
+                little higher).
                 {!data.firstSeenBackfilled &&
                   ' Visitor history is still being backfilled, so returning counts are low for now.'}{' '}
                 Opt-outs = browsers that switched analytics off on the privacy
