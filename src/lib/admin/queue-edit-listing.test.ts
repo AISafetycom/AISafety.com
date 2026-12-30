@@ -43,8 +43,10 @@ vi.mock('./airtable', async importOriginal => ({
   listAll: mocks.listAll,
 }))
 
-import { listingEdits, noteListingEdit } from './listing-edits'
+import { listingEdits, noteListingEdit, teamEdits } from './listing-edits'
 import { afterListingPicture, editListing, getPreviewListing } from './queue'
+import { actingAs } from './queue-actor'
+import { ROOT_ADMINS } from './users'
 
 const QUEUE = 'tblonlKwIFJ7Aa8QN'
 const FUNDING = 'tblzMTLDZWZKqTxrq'
@@ -375,10 +377,57 @@ describe('a picture dropped on a found listing', () => {
   it('is on its history', async () => {
     const record = rid('pictured')
     records[record] = { Name: 'Pictured fund', 'Publish?': true }
-    await afterListingPicture(record, 'Logo', 'Bryce')
+    await afterListingPicture(
+      { table: FUNDING, record, name: 'Pictured fund', page: '/funding' },
+      'Logo',
+      'Bryce'
+    )
     expect(await listingEdits(record)).toMatchObject([
       { by: 'Bryce', did: 'fix', fields: ['Logo'] },
     ])
+  })
+})
+
+// 30 Dec 2026: Rob's edits go live unchecked, and Bryce looks through them
+// afterwards (queue-team-done.ts).
+describe("an edit kept for the owner's look back", () => {
+  const edit = (email: string, by: string) =>
+    actingAs(email, () =>
+      editListing(rid('looked'), { Location: 'Online' }, {}, by)
+    )
+  beforeEach(() => {
+    records[rid('looked')] = { Name: 'Looked fund', 'Publish?': true }
+  })
+
+  it('is one by anyone else, with the listing it was made on', async () => {
+    await edit('rob.demo@example.org', 'Rob Demo')
+    expect(await teamEdits()).toMatchObject([
+      {
+        table: FUNDING,
+        record: rid('looked'),
+        name: 'Looked fund',
+        by: 'Rob Demo',
+        fields: ['Location'],
+      },
+    ])
+  })
+
+  it('goes by the name the edit gave it', async () => {
+    await actingAs('rob.demo@example.org', () =>
+      editListing(
+        rid('looked'),
+        { Name: 'Renamed fund' },
+        { Name: 'Looked fund' },
+        'Rob Demo'
+      )
+    )
+    expect(await teamEdits()).toMatchObject([{ name: 'Renamed fund' }])
+  })
+
+  it('is never his own', async () => {
+    await edit(ROOT_ADMINS[0].email, 'Bryce')
+    expect(await listingEdits(rid('looked'))).toHaveLength(1)
+    expect(await teamEdits()).toEqual([])
   })
 })
 

@@ -2719,6 +2719,11 @@ select.input {
   font-weight: 600;
 }
 
+/* Nothing new behind it. */
+.linkButtonQuiet {
+  color: inherit;
+}
+
 /* ─── Done list ──────────────────────────────────────────────────────── */
 
 .doneList {
@@ -2758,6 +2763,28 @@ select.input {
 
 .doneGroupHead:not(:first-child) {
   margin-top: 12px;
+}
+
+/* What the team did without a check (Bryce, 30 Dec 2026): the heading, with
+   Mark all as checked across from it, and the dot on what he has not opened. */
+.teamDoneHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  /* As tall without the button, so the list stays put when it goes. */
+  min-height: 36px;
+}
+
+.newDot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 7px;
+  border-radius: 50%;
+  background: var(--q-accent);
+  vertical-align: 1px;
 }
 
 /* The decision picked in the search results, marked as a list row is. */
@@ -4013,6 +4040,13 @@ button.chatFileChip:hover {
   border-color: var(--q-accent);
 }
 
+/* Back to the list on the left, on to the next one to check on the right. */
+.backRow {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+}
+
 .backLink {
   display: inline-flex;
   align-items: center;
@@ -4613,6 +4647,11 @@ button.chatFileChip:hover {
   /* The top: the name and the counts, then the three kinds across it. */
   .top {
     padding: 10px 12px;
+  }
+
+  /* No keyboard to press them on, and the line needs the room. */
+  .topMeta kbd {
+    display: none;
   }
 
   .topLeft {

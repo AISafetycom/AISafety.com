@@ -79,6 +79,20 @@ import {
 } from '@/lib/admin/queue-keys'
 import { leavesDoneView } from '@/lib/admin/queue-done-view'
 import {
+  allChecked,
+  changedWord,
+  checkedOf,
+  isChecked,
+  mergedEdits,
+  NONE_CHECKED,
+  teamDone,
+  teamWord,
+  withChecked,
+  withinDays,
+  type TeamDone,
+  type TeamEdit,
+} from '@/lib/admin/queue-team-done'
+import {
   flagRevisedNote,
   verdictWords,
   type FlagUpdate,
@@ -812,6 +826,10 @@ const KIND_KEY = 'aisafety-admin-queue:kind'
 const POP_CLOSED_KEY = 'aisafety-admin-queue:rule-popups-closed'
 // The rows the daily check took out whose line here has been closed (ids).
 const TAKEN_OUT_SEEN_KEY = 'aisafety-admin-queue:taken-out-seen'
+const TEAM_CHECKED_KEY = 'aisafety-admin-queue:team-checked'
+/** How old the page's copy of what the team did may get. What they decide
+ *  meanwhile comes with the list itself, which holds the last day's. */
+const TEAM_DONE_FRESH_MS = 10 * 60 * 1000
 // Per chat thread, the time of Fable's newest reply already seen here.
 const CHAT_SEEN_KEY = 'aisafety-admin-queue:chat-seen'
 // Per item, how long a decision held for Fable's reply waited here
@@ -1048,6 +1066,22 @@ function takeBack(item: QueueItem): 'undo' | 'reopen' | null {
   return 'undo'
 }
 
+/** One line of what the team did without a check (queue-team-done.ts): to a
+ *  Queue item, or to a listing the search found. */
+type TeamLine = { key: string; at: string; by: string } & (
+  | { item: QueueItem; done: TeamDone }
+  | { edit: TeamEdit }
+)
+
+/** A line that opens as a decision does, so Tab can step to it. */
+function opensAsDecision(
+  line: TeamLine
+): line is TeamLine & { item: QueueItem; done: TeamDone } {
+  return (
+    'item' in line && (line.done.did === 'decided' || line.done.did === 'fixed')
+  )
+}
+
 function decidedSince(item: QueueItem, since: number): boolean {
   // A row the Mac closed (taken out by the daily check) was never decided:
   // it has no Decided at, which read as today, so it sat in Done today as
@@ -1061,6 +1095,19 @@ function decidedSince(item: QueueItem, since: number): boolean {
 /** "15 October", in the viewer's own time zone. */
 function dayMonth(iso: string): string {
   return new Date(iso).toLocaleDateString('en-GB', {
+    day: 'numeric',
+    month: 'long',
+  })
+}
+
+/** "Today", "Yesterday", or "Monday 28 December". */
+function dayHead(iso: string): string {
+  const at = Date.parse(iso)
+  if (isoDate(at) === isoDate(startOfToday())) return 'Today'
+  // Noon the day before, so a clock change can't skip a day.
+  if (isoDate(at) === isoDate(startOfToday() - DAY_MS / 2)) return 'Yesterday'
+  return new Date(at).toLocaleDateString('en-GB', {
+    weekday: 'long',
     day: 'numeric',
     month: 'long',
   })
@@ -3446,6 +3493,16 @@ function QueueInbox({
   // A decision opened from Done today: the item itself in place of the
   // list, with a way back (Bryce, 4 Oct 2026).
   const [doneOpen, setDoneOpen] = useState(false)
+  // The decisions view shows what the team did, not today's decisions.
+  const [teamView, setTeamView] = useState(false)
+  const [teamRead, setTeamRead] = useState<{
+    items: QueueItem[]
+    edits: TeamEdit[]
+    /** The listings' pictures, by record. */
+    logos: Record<string, string>
+  } | null>(null)
+  const teamReadAt = useRef(0)
+  const [teamChecked, setTeamChecked] = useState(NONE_CHECKED)
   // On a phone the list and the item take turns on screen (phone.ts). Back
   // at the list, the open items are in focus again, not Done today.
   const { phone, listOnly, openPane, closePane } = usePhonePane(
@@ -3535,6 +3592,9 @@ function QueueInbox({
 
   useEffect(() => {
     try {
+      setTeamChecked(
+        checkedOf(localStorage.getItem(TEAM_CHECKED_KEY), Date.now())
+      )
       const folded = JSON.parse(localStorage.getItem(COLLAPSED_KEY) ?? '{}')
       if (folded && typeof folded === 'object') {
         setCollapsed(prev => {
@@ -3836,6 +3896,7 @@ function QueueInbox({
       // just its row in the list).
       setShowDone(true)
       setDoneOpen(true)
+      setTeamView(false)
     } else {
       // Back from a decision opened that way lands on the open item, not
       // on the done list.
@@ -4669,6 +4730,90 @@ function QueueInbox({
     me,
   ])
 
+  // What the team did without a check, for the owner to look through
+  // afterwards (queue-team-done.ts). Read behind the page, again every ten
+  // minutes it is open, and when he opens the list.
+  const looksBack = chatKindNow === 'mac' && mode === 'edit'
+  const readTeam = useCallback(() => {
+    teamReadAt.current = Date.now()
+    fetch(`${API}?team=1`, { cache: 'no-store' })
+      .then(async res => {
+        const data = (await res.json()) as {
+          items?: QueueItem[]
+          edits?: TeamEdit[]
+          targets?: TargetLookup
+          error?: string
+        }
+        if (!res.ok || !data.items) {
+          throw new Error(data.error ?? `HTTP ${res.status}`)
+        }
+        const found = data.targets ?? NO_TARGETS
+        setTeamRead({
+          items: data.items.map(i => withTarget(i, found)),
+          edits: data.edits ?? [],
+          logos: found.logos,
+        })
+      })
+      .catch(e => {
+        // Asked again with the next reading of the list.
+        teamReadAt.current = 0
+        console.warn('[queue] what the team did not read', e)
+      })
+  }, [])
+  useEffect(() => {
+    if (!looksBack || !teamTick) return
+    if (Date.now() - teamReadAt.current > TEAM_DONE_FRESH_MS) readTeam()
+  }, [looksBack, teamTick, readTeam])
+  const teamLines = useMemo<TeamLine[]>(() => {
+    if (!looksBack || !teamRead) return []
+    // The page's own copy of an item stands (he may have undone it a moment
+    // ago), unless more has happened to it since: an older one the page
+    // holds is not read again with the list.
+    const held = new Map(teamRead.items.map(i => [i.id, i]))
+    for (const i of items ?? []) {
+      const read = held.get(i.id)
+      if (!read) held.set(i.id, i)
+      else if ((i.history?.length ?? 0) >= (read.history?.length ?? 0)) {
+        held.set(i.id, { ...i, logo: i.logo ?? read.logo })
+      }
+    }
+    const lines: TeamLine[] = []
+    for (const item of held.values()) {
+      const done = teamDone(historyRow(item), me)
+      if (done) {
+        lines.push({ key: item.id, at: done.at, by: done.by, item, done })
+      }
+    }
+    const day = (at: string) => isoDate(Date.parse(at))
+    for (const edit of mergedEdits(teamRead.edits, day)) {
+      const { record, at, by } = edit
+      lines.push({ key: `${record} ${day(at)} ${by}`, at, by, edit })
+    }
+    const now = Date.now()
+    return lines
+      .filter(l => withinDays(l.at, now))
+      .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
+  }, [looksBack, teamRead, items, me])
+  // An older one opened from that list has joined the page's decisions, but
+  // is no part of Done today.
+  const teamOlder = new Set(
+    teamLines
+      .filter(l => 'item' in l && !decidedSince(l.item, dayStart))
+      .map(l => l.key)
+  )
+  const doneShown = ordered.doneHits.filter(i => !teamOlder.has(i.id))
+  const doneListed = ordered.done.filter(i => !teamOlder.has(i.id)).length
+  const teamNew = teamLines.filter(l => !isChecked(teamChecked, l)).length
+  const teamName = teamWord(teamLines.map(l => l.by))
+  const keepChecked = (next: typeof teamChecked) => {
+    setTeamChecked(next)
+    try {
+      localStorage.setItem(TEAM_CHECKED_KEY, JSON.stringify(next))
+    } catch {
+      // storage refused: they read as new again after a reload
+    }
+  }
+
   // Hold the past decision (or suggestion) opened while it was in the
   // section; let go once another item is open.
   useEffect(() => {
@@ -4790,7 +4935,7 @@ function QueueInbox({
       (!pickedId &&
         !selected &&
         !showDone &&
-        !(ordered.flat.length === 0 && ordered.doneHits.length > 0)))
+        !(ordered.flat.length === 0 && doneShown.length > 0)))
 
   // The address bar follows the item in focus, or the listing on show, so a
   // link to one specific suggestion can be copied and sent. Replaced, not
@@ -4823,9 +4968,7 @@ function QueueInbox({
   const pane: 'listing' | 'done' | 'detail' | 'none' = listingShown
     ? 'listing'
     : (showDone ||
-          (searching &&
-            ordered.flat.length === 0 &&
-            ordered.doneHits.length > 0)) &&
+          (searching && ordered.flat.length === 0 && doneShown.length > 0)) &&
         !(doneOpen && selected && !isOpen(selected))
       ? 'done'
       : selected
@@ -4837,7 +4980,9 @@ function QueueInbox({
       ? 'detail'
       : pane === 'done' &&
           selected !== null &&
-          ordered.doneHits.some(i => i.id === selected.id)
+          (teamView
+            ? teamLines.some(l => l.key === selected.id)
+            : doneShown.some(i => i.id === selected.id))
         ? 'row'
         : 'hidden'
 
@@ -4850,12 +4995,12 @@ function QueueInbox({
       items &&
       leavesDoneView({
         showDone,
-        doneCount: ordered.done.length,
+        doneCount: teamView ? teamLines.length : doneListed,
         decisionOpen,
       })
     )
       setShowDone(false)
-  }, [showDone, items, ordered.done, decisionOpen])
+  }, [showDone, items, doneListed, teamView, teamLines, decisionOpen])
 
   // Keep something in focus: the first open item, or the next one after a
   // decision.
@@ -5344,6 +5489,7 @@ function QueueInbox({
     setSelectedId(id)
     setShowDone(false)
     setDoneOpen(false)
+    setTeamView(false)
     setListingOpenFor(null)
     if (detailRef.current) detailRef.current.scrollTop = 0
     // After the render, so a row inside a page just unfolded is there too.
@@ -5362,6 +5508,7 @@ function QueueInbox({
     setSelectedId(id)
     setShowDone(true)
     setDoneOpen(true)
+    setTeamView(false)
     setListingOpenFor(null)
     if (detailRef.current) detailRef.current.scrollTop = 0
   }, [])
@@ -5423,8 +5570,16 @@ function QueueInbox({
     [ordered.walk, fableMarks, chatOn, chatRows, chatSeen]
   )
 
+  // Tab from what the team did goes through that list instead (set below,
+  // where a line of it is opened).
+  const teamStepRef = useRef<((delta: number) => void) | null>(null)
+
   const move = useCallback(
     (delta: number) => {
+      if (teamStepRef.current) {
+        teamStepRef.current(delta)
+        return
+      }
       const walk = ordered.walk
       if (walk.length === 0) return
       const i = walk.findIndex(x => x.id === selectedId)
@@ -5442,6 +5597,11 @@ function QueueInbox({
     setQuery('')
     const before = beforeSearchRef.current
     beforeSearchRef.current = null
+    // A listing opened from what the team did goes back to that list.
+    if (showDone && teamView) {
+      setListingOpenFor(null)
+      return
+    }
     // A waiting match in focus stays in focus. With none picked – the
     // search found nothing waiting, or was showing a listing by its id –
     // the item open before the search is, if it is still waiting.
@@ -5455,7 +5615,16 @@ function QueueInbox({
     if (kindOf(stay) !== kind) setKind(kindOf(stay))
     unfoldFor(stay)
     select(stay.id)
-  }, [selected, items, listingShown, kind, unfoldFor, select])
+  }, [
+    selected,
+    items,
+    listingShown,
+    kind,
+    unfoldFor,
+    select,
+    showDone,
+    teamView,
+  ])
 
   // After an accept: have the Mac agent save the reply draft in Gmail now,
   // and tell the toast and the row how it went. If the agent is not
@@ -6606,19 +6775,77 @@ function QueueInbox({
     [query, openPane]
   )
 
+  /** An older decision joins the list the page holds. */
+  const holdItem = useCallback((item: QueueItem) => {
+    keptRef.current.add(item.id)
+    setItems(prev =>
+      prev && !prev.some(i => i.id === item.id) ? [...prev, item] : prev
+    )
+  }, [])
+
   /** Open a decision from the search's Earlier group: into the list the
    *  page holds, and opened as one of today's would be. */
   const openEarlier = useCallback(
     (item: QueueItem) => {
-      keptRef.current.add(item.id)
-      setItems(prev =>
-        prev && !prev.some(i => i.id === item.id) ? [...prev, item] : prev
-      )
+      holdItem(item)
       showDecided(item.id)
       openPane()
     },
-    [showDecided, openPane]
+    [holdItem, showDecided, openPane]
   )
+
+  /** Open a line of what the team did, which checks it off: a decision as
+   *  the search's Earlier group opens one, a listing they edited as its
+   *  record id in the search box would, and one they put back in the queue
+   *  where it waits. */
+  const openTeam = (line: TeamLine) => {
+    keepChecked(withChecked(teamChecked, line))
+    if ('edit' in line) {
+      const { record } = line.edit
+      setPicked({ record, query: record })
+      setQuery(record)
+      setListingOpenFor(record)
+      openPane()
+    } else if (line.done.did === 'undone') {
+      pick(line.item)
+    } else if (line.done.did !== 'deleted') {
+      openEarlier(line.item)
+      setTeamView(true)
+    }
+  }
+  /** The next one he has not checked, below the one that is open. */
+  const nextTeam = (): TeamLine | undefined => {
+    const at = doneOpen ? teamLines.findIndex(l => l.key === selectedId) : -1
+    return teamLines
+      .slice(at + 1)
+      .find(l => opensAsDecision(l) && !isChecked(teamChecked, l))
+  }
+  /** Tab: the next to check, Shift+Tab the one above; past either end, back
+   *  to the list. */
+  teamStepRef.current =
+    showDone && teamView && !listingShown
+      ? delta => {
+          const at = teamLines.findIndex(l => l.key === selectedId)
+          const to =
+            delta > 0
+              ? nextTeam()
+              : doneOpen
+                ? teamLines.slice(0, Math.max(at, 0)).findLast(opensAsDecision)
+                : undefined
+          if (to) openTeam(to)
+          else setDoneOpen(false)
+        }
+      : null
+
+  /** The decisions in place of the item, or back to it: today's, or what the
+   *  team did. */
+  const showDecisions = (team: boolean) => {
+    const on = !(showDone && teamView === team)
+    setShowDone(on)
+    setTeamView(on && team)
+    setDoneOpen(false)
+    if (on && team) readTeam()
+  }
 
   /** A tap on something to read: in focus, and on a phone in front. `select`
    *  and `showDecided` alone leave a phone on its list (the search cleared, a
@@ -8578,10 +8805,16 @@ function QueueInbox({
         case 't':
           // Today's decisions and back to the queue, as the "done today"
           // link up top does (Bryce, 21 Oct 2026).
-          if (showDone || ordered.done.length > 0) {
+          if (showDone || doneListed > 0) {
             e.preventDefault()
-            setShowDone(v => !v)
-            setDoneOpen(false)
+            showDecisions(false)
+          }
+          break
+        case 'v':
+          // What the team did without a check, as its link up top does.
+          if (teamLines.length > 0) {
+            e.preventDefault()
+            showDecisions(true)
           }
           break
         case '/':
@@ -8619,6 +8852,9 @@ function QueueInbox({
     selected,
     showDone,
     doneOpen,
+    teamView,
+    teamLines,
+    doneListed,
     drafts,
     move,
     act,
@@ -8824,8 +9060,7 @@ function QueueInbox({
 
   /** "3 done today": Done today in place of the item, or back to it. */
   const toggleDone = () => {
-    setShowDone(v => !v)
-    setDoneOpen(false)
+    showDecisions(false)
     openPane()
   }
   // A phone's bar over an item: where it sits among the ones waiting, with
@@ -8903,7 +9138,7 @@ function QueueInbox({
               <>
                 {' · '}
                 <button
-                  className={`${styles.linkButton} ${showDone ? styles.linkButtonOn : ''}`}
+                  className={`${styles.linkButton} ${showDone && !teamView ? styles.linkButtonOn : ''}`}
                   onClick={toggleDone}
                 >
                   {doneToday} done today
@@ -8912,6 +9147,21 @@ function QueueInbox({
                       way (Bryce, 26 Nov 2026). */}
                   {!showDone && <FableDot mark={markAmong(doneTodayList)} />}{' '}
                   <kbd>T</kbd>
+                </button>
+              </>
+            )}
+            {teamLines.length > 0 && (
+              <>
+                {' · '}
+                <button
+                  className={`${styles.linkButton} ${showDone && teamView ? styles.linkButtonOn : ''} ${teamNew ? '' : styles.linkButtonQuiet}`}
+                  onClick={() => {
+                    showDecisions(true)
+                    openPane()
+                  }}
+                >
+                  {teamName}: {teamNew ? `${teamNew} new` : 'all checked'}{' '}
+                  <kbd>V</kbd>
                 </button>
               </>
             )}
@@ -9526,9 +9776,36 @@ function QueueInbox({
                 onMovedOther={movedOnMap}
                 onOpen={openRow}
               />
+            ) : pane === 'done' && showDone && teamView ? (
+              <TeamDoneList
+                lines={teamLines}
+                name={teamName}
+                logos={teamRead?.logos ?? {}}
+                fresh={line => !isChecked(teamChecked, line)}
+                activeId={selectedId}
+                onAll={
+                  teamNew
+                    ? () => keepChecked(allChecked(teamChecked, teamLines))
+                    : null
+                }
+                onOpen={openTeam}
+                busyFor={id => draft(id).busy}
+                errorFor={id => draft(id).error}
+                onUndo={item => {
+                  holdItem(item)
+                  void act(item, 'undo')
+                }}
+                onReopen={item => {
+                  holdItem(item)
+                  void act(item, 'reopen')
+                }}
+                fable={fableMarks}
+                faceOf={faceOf}
+                onLogoError={logoDied}
+              />
             ) : pane === 'done' ? (
               <DoneList
-                items={ordered.doneHits}
+                items={doneShown}
                 kind={kind}
                 activeId={selectedId}
                 search={search}
@@ -9554,6 +9831,14 @@ function QueueInbox({
                 {...(!isOpen(selected)
                   ? {
                       onBack: () => setDoneOpen(false),
+                      ...(teamView
+                        ? {
+                            backTo: doneByTitle(teamName),
+                            onNext: nextTeam()
+                              ? () => teamStepRef.current?.(1)
+                              : undefined,
+                          }
+                        : {}),
                       onUndo:
                         canEdit && modeOn(selected) !== 'view'
                           ? () => void act(selected, 'undo')
@@ -10122,6 +10407,17 @@ function QueueInbox({
                 <kbd>T</kbd>
               </dt>
               <dd>today&apos;s decisions, and back to the queue</dd>
+              {looksBack && (
+                <>
+                  <dt>
+                    <kbd>V</kbd>
+                  </dt>
+                  <dd>
+                    what the team did without a check, and back to the queue;{' '}
+                    <kbd>Tab</kbd> there goes to the next new one
+                  </dd>
+                </>
+              )}
               <dt>
                 <kbd>B</kbd>
               </dt>
@@ -12531,6 +12827,8 @@ function ItemDetail({
   onFable,
   onFlag,
   onBack,
+  backTo = 'Done today',
+  onNext,
   onUndo,
   onReopen,
   onFix,
@@ -12574,6 +12872,10 @@ function ItemDetail({
   ) => Promise<string | null>
   /** A decision opened from Done today: back to that list. */
   onBack?: () => void
+  /** The list it goes back to, when that is not Done today. */
+  backTo?: string
+  /** The next one to check in that list, if any (queue-team-done.ts). */
+  onNext?: () => void
   /** A decision opened from Done today: take it back (null: view only). */
   onUndo?: (() => void) | null
   /** A declined addition: bring it back (null: view only). */
@@ -14022,12 +14324,19 @@ function ItemDetail({
     >
       <div className={styles.detailMain}>
         {onBack && (
-          <button className={styles.backLink} onClick={onBack}>
-            <span className={styles.backArrow}>
-              <Icon src={ICON.arrow} size={12} />
-            </span>
-            Done today <kbd>Esc</kbd>
-          </button>
+          <div className={styles.backRow}>
+            <button className={styles.backLink} onClick={onBack}>
+              <span className={styles.backArrow}>
+                <Icon src={ICON.arrow} size={12} />
+              </span>
+              {backTo} <kbd>Esc</kbd>
+            </button>
+            {onNext && (
+              <button className={styles.backLink} onClick={onNext}>
+                Next <Icon src={ICON.arrow} size={12} /> <kbd>Tab</kbd>
+              </button>
+            )}
+          </div>
         )}
         <div className={styles.detailHead}>
           <div className={styles.pills}>
@@ -18092,6 +18401,198 @@ function TabDone({
   )
 }
 
+/** What a line of the team's list says when it isn't a decision that
+ *  stands. */
+const TEAM_DID: Record<
+  Exclude<TeamDone['did'], 'decided'>,
+  { icon: string; label: string }
+> = {
+  fixed: { icon: ICON.pencil, label: 'Changed' },
+  deleted: { icon: ICON.trash, label: 'Deleted' },
+  undone: { icon: ICON.undo, label: 'Taken off the site' },
+}
+
+const sentence = (text: string): string =>
+  text.charAt(0).toUpperCase() + text.slice(1)
+
+/** Beside a line of the team's list he has not checked yet. */
+function NewDot() {
+  return (
+    <span className={styles.newDot} role="img" aria-label="New" title="New" />
+  )
+}
+
+/** One decision in a list of them: the same shape as a row of the queue,
+ *  plus what takes it back. */
+function DoneRow({
+  item,
+  active,
+  search = null,
+  busy,
+  error,
+  onUndo,
+  onReopen,
+  onOpen,
+  fable,
+  faceOf,
+  onLogoError,
+  done = null,
+  fresh = false,
+  named = false,
+}: {
+  item: QueueItem
+  /** Picked in the search results, or the last one opened. */
+  active: boolean
+  search?: SearchQuery | null
+  busy: boolean
+  error: string | null
+  onUndo: ((item: QueueItem) => void) | null
+  onReopen: ((item: QueueItem) => void) | null
+  onOpen: () => void
+  fable: FableMark | undefined
+  faceOf: (item: QueueItem) => ListFace
+  onLogoError: (item: QueueItem, shown: string | null) => void
+  /** On the team's list: what they did (queue-team-done.ts). */
+  done?: TeamDone | null
+  /** On the team's list: not checked yet. */
+  fresh?: boolean
+  /** On the team's list, when more than one person is on it. */
+  named?: boolean
+}) {
+  const me = useContext(MeContext)
+  const mode = useContext(ModeContext)
+  // A deleted item has nothing left to open or take back.
+  const gone = done?.did === 'deleted'
+  return (
+    <div
+      data-id={item.id}
+      className={`${styles.doneRow} ${gone ? '' : styles.doneRowOpen} ${active ? styles.doneRowActive : ''} ${fable ? styles.rowFable : ''} ${fable === 'answering' ? styles.rowFableLive : ''}`}
+      {...(gone
+        ? {}
+        : {
+            role: 'button',
+            tabIndex: 0,
+            title: fable ? `${FABLE_MARK_TITLE[fable]}. Open it` : 'Open it',
+          })}
+      onClick={onOpen}
+      onKeyDown={e => {
+        if (e.key === 'Enter' && e.target === e.currentTarget) {
+          e.preventDefault()
+          onOpen()
+        }
+      }}
+    >
+      {faceOf(item).logo ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          className={styles.rowLogo}
+          src={faceOf(item).logo ?? undefined}
+          alt=""
+          onError={() => onLogoError(item, faceOf(item).logo)}
+        />
+      ) : (
+        <span className={`${styles.rowLogo} ${styles.rowLogoEmpty}`}>
+          <Icon src={rowIcon(item)} />
+        </span>
+      )}
+      <span className={styles.rowBody}>
+        <span className={styles.rowTitle}>
+          {fresh && <NewDot />}
+          <Marked
+            text={isRule(item) ? bareRuleTitle(item) : faceOf(item).name}
+            search={search}
+          />
+        </span>
+        <span className={styles.rowMeta}>
+          {/* A rule: its rulebook, never "Teach" (every rule is one) or
+              the page it was taught on (11 Dec 2026). */}
+          {isRule(item) ? (
+            ruleBookOf(item) && <span>{ruleBookOf(item)?.name}</span>
+          ) : (
+            <>
+              {sourceWord(item) && <span>{sourceWord(item)}</span>}
+              {item.page && <span>{pageLabel(item)}</span>}
+            </>
+          )}
+          {done && done.did !== 'decided' ? (
+            <span
+              className={`${styles.withIcon} ${done.did === 'fixed' ? styles.yes : styles.no}`}
+            >
+              <Icon src={TEAM_DID[done.did].icon} size={12} />
+              {done.did === 'fixed'
+                ? sentence(changedWord(done.fields))
+                : TEAM_DID[done.did].label}
+            </span>
+          ) : (
+            <span
+              className={`${styles.withIcon} ${isRejected(item) ? styles.no : styles.yes}`}
+            >
+              <Icon src={doneIcon(item)} size={12} />
+              {doneLabel(item, me)}
+            </span>
+          )}
+          {done?.did === 'decided' && done.fields.length > 0 && (
+            <span>then {changedWord(done.fields)}</span>
+          )}
+          {item.rejectReason && <span>{item.rejectReason}</span>}
+          {replyLabel(item, me) && <span>{replyLabel(item, me)}</span>}
+          <span>{ago(done?.at ?? decidedAtOf(item))}</span>
+          {done ? (
+            named && <span>by {done.by}</span>
+          ) : (
+            <DecidedBy item={item} />
+          )}
+          {item.reopening && <ReopeningTag reopening={item.reopening} />}
+        </span>
+      </span>
+      {/* The buttons act on their own, without opening the item. */}
+      <span className={styles.doneActions} onClick={e => e.stopPropagation()}>
+        {error && <span className={styles.error}>{error}</span>}
+        {item.source === 'Discord' &&
+          (item.status === 'Rejected'
+            ? discordRejectText(item)
+            : item.replyDraft) && (
+            <>
+              <CopyReply
+                text={
+                  (item.status === 'Rejected'
+                    ? discordRejectText(item)
+                    : item.replyDraft) ?? ''
+                }
+              />
+              {item.sourceLink && <OpenOnDiscord href={item.sourceLink} />}
+            </>
+          )}
+        {onReopen && !gone && takeBack(item) === 'reopen' ? (
+          <button
+            className={styles.ghost}
+            disabled={busy}
+            onClick={() => onReopen(item)}
+            title="Bring it back: the listing is rebuilt if it was deleted (B)"
+          >
+            <Icon src={ICON.reopen} size={12} />
+            {busy ? 'Reopening…' : 'Reopen'}
+          </button>
+        ) : (
+          onUndo &&
+          !gone &&
+          modeFor(item, mode) !== 'view' &&
+          takeBack(item) === 'undo' && (
+            <button
+              className={styles.ghost}
+              disabled={busy}
+              onClick={() => onUndo(item)}
+            >
+              <Icon src={ICON.undo} size={12} />
+              {busy ? 'Undoing…' : 'Undo'}
+            </button>
+          )
+        )}
+      </span>
+    </div>
+  )
+}
+
 function DoneList({
   items,
   kind,
@@ -18131,8 +18632,6 @@ function DoneList({
   faceOf: (item: QueueItem) => ListFace
   onLogoError: (item: QueueItem, shown: string | null) => void
 }) {
-  const me = useContext(MeContext)
-  const mode = useContext(ModeContext)
   const listRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!activeId) return
@@ -18158,115 +18657,20 @@ function DoneList({
     }))
     .filter(g => g.items.length > 0)
   const row = (item: QueueItem) => (
-    <div
+    <DoneRow
       key={item.id}
-      data-id={item.id}
-      className={`${styles.doneRow} ${styles.doneRowOpen} ${item.id === activeId ? styles.doneRowActive : ''} ${fable[item.id] ? styles.rowFable : ''} ${fable[item.id] === 'answering' ? styles.rowFableLive : ''}`}
-      role="button"
-      tabIndex={0}
-      title={
-        fable[item.id]
-          ? `${FABLE_MARK_TITLE[fable[item.id]]}. Open it`
-          : 'Open it'
-      }
-      onClick={() => onOpen(item.id)}
-      onKeyDown={e => {
-        if (e.key === 'Enter' && e.target === e.currentTarget) {
-          e.preventDefault()
-          onOpen(item.id)
-        }
-      }}
-    >
-      {faceOf(item).logo ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          className={styles.rowLogo}
-          src={faceOf(item).logo ?? undefined}
-          alt=""
-          onError={() => onLogoError(item, faceOf(item).logo)}
-        />
-      ) : (
-        <span className={`${styles.rowLogo} ${styles.rowLogoEmpty}`}>
-          <Icon src={rowIcon(item)} />
-        </span>
-      )}
-      <span className={styles.rowBody}>
-        <span className={styles.rowTitle}>
-          <Marked
-            text={isRule(item) ? bareRuleTitle(item) : faceOf(item).name}
-            search={search}
-          />
-        </span>
-        <span className={styles.rowMeta}>
-          {/* A rule: its rulebook, never "Teach" (every rule is one) or
-              the page it was taught on (11 Dec 2026). */}
-          {isRule(item) ? (
-            ruleBookOf(item) && <span>{ruleBookOf(item)?.name}</span>
-          ) : (
-            <>
-              {sourceWord(item) && <span>{sourceWord(item)}</span>}
-              {item.page && <span>{pageLabel(item)}</span>}
-            </>
-          )}
-          <span
-            className={`${styles.withIcon} ${isRejected(item) ? styles.no : styles.yes}`}
-          >
-            <Icon src={doneIcon(item)} size={12} />
-            {doneLabel(item, me)}
-          </span>
-          {item.rejectReason && <span>{item.rejectReason}</span>}
-          {replyLabel(item, me) && <span>{replyLabel(item, me)}</span>}
-          <span>{ago(decidedAtOf(item))}</span>
-          <DecidedBy item={item} />
-          {item.reopening && <ReopeningTag reopening={item.reopening} />}
-        </span>
-      </span>
-      {/* The buttons act on their own, without opening the item. */}
-      <span className={styles.doneActions} onClick={e => e.stopPropagation()}>
-        {errorFor(item.id) && (
-          <span className={styles.error}>{errorFor(item.id)}</span>
-        )}
-        {item.source === 'Discord' &&
-          (item.status === 'Rejected'
-            ? discordRejectText(item)
-            : item.replyDraft) && (
-            <>
-              <CopyReply
-                text={
-                  (item.status === 'Rejected'
-                    ? discordRejectText(item)
-                    : item.replyDraft) ?? ''
-                }
-              />
-              {item.sourceLink && <OpenOnDiscord href={item.sourceLink} />}
-            </>
-          )}
-        {onReopen && takeBack(item) === 'reopen' ? (
-          <button
-            className={styles.ghost}
-            disabled={busyFor(item.id)}
-            onClick={() => onReopen(item)}
-            title="Bring it back: the listing is rebuilt if it was deleted (B)"
-          >
-            <Icon src={ICON.reopen} size={12} />
-            {busyFor(item.id) ? 'Reopening…' : 'Reopen'}
-          </button>
-        ) : (
-          onUndo &&
-          modeFor(item, mode) !== 'view' &&
-          takeBack(item) === 'undo' && (
-            <button
-              className={styles.ghost}
-              disabled={busyFor(item.id)}
-              onClick={() => onUndo(item)}
-            >
-              <Icon src={ICON.undo} size={12} />
-              {busyFor(item.id) ? 'Undoing…' : 'Undo'}
-            </button>
-          )
-        )}
-      </span>
-    </div>
+      item={item}
+      active={item.id === activeId}
+      search={search}
+      busy={busyFor(item.id)}
+      error={errorFor(item.id)}
+      onUndo={onUndo}
+      onReopen={onReopen}
+      onOpen={() => onOpen(item.id)}
+      fable={fable[item.id]}
+      faceOf={faceOf}
+      onLogoError={onLogoError}
+    />
   )
   return (
     <div className={styles.detailInner}>
@@ -18306,6 +18710,177 @@ function DoneList({
           </Fragment>
         ))}
       </div>
+    </div>
+  )
+}
+
+/** "Done by Rob", "Done by the team". */
+function doneByTitle(name: string): string {
+  return `Done by ${name === 'Team' ? 'the team' : name}`
+}
+
+/** What the team did without a check, newest first under its day, for the
+ *  owner to look through afterwards (queue-team-done.ts). Opening one checks
+ *  it off. */
+function TeamDoneList({
+  lines,
+  name,
+  logos,
+  fresh,
+  activeId,
+  onAll,
+  onOpen,
+  busyFor,
+  errorFor,
+  onUndo,
+  onReopen,
+  fable,
+  faceOf,
+  onLogoError,
+}: {
+  lines: TeamLine[]
+  name: string
+  logos: Record<string, string>
+  fresh: (line: TeamLine) => boolean
+  activeId: string | null
+  /** Mark all as checked; null when they all are. */
+  onAll: (() => void) | null
+  onOpen: (line: TeamLine) => void
+  busyFor: (id: string) => boolean
+  errorFor: (id: string) => string | null
+  onUndo: (item: QueueItem) => void
+  onReopen: (item: QueueItem) => void
+  fable: Record<string, FableMark>
+  faceOf: (item: QueueItem) => ListFace
+  onLogoError: (item: QueueItem, shown: string | null) => void
+}) {
+  const listRef = useRef<HTMLDivElement>(null)
+  // Back from one: the list is where he left it.
+  useEffect(() => {
+    if (!activeId) return
+    listRef.current
+      ?.querySelector<HTMLElement>(`[data-id="${activeId}"]`)
+      ?.scrollIntoView({ block: 'nearest' })
+  }, [activeId])
+  const named = new Set(lines.map(l => l.by)).size > 1
+  const days: { day: string; lines: TeamLine[] }[] = []
+  for (const line of lines) {
+    const day = dayHead(line.at)
+    const last = days.at(-1)
+    if (last?.day === day) last.lines.push(line)
+    else days.push({ day, lines: [line] })
+  }
+  return (
+    <div className={styles.detailInner}>
+      <div className={styles.teamDoneHead}>
+        <h2 className={`${styles.title} ${styles.withIcon}`}>
+          <span className={styles.yes}>
+            <Icon src={ICON.done} />
+          </span>
+          {doneByTitle(name)}
+        </h2>
+        {onAll && (
+          <button className={styles.button} onClick={onAll}>
+            <Icon src={ICON.check} size={12} />
+            Mark all as checked
+          </button>
+        )}
+      </div>
+      <div className={styles.doneList} ref={listRef}>
+        {days.map(d => (
+          <Fragment key={d.day}>
+            <div className={styles.doneGroupHead}>
+              {d.day}
+              <span className={styles.groupCount}>{d.lines.length}</span>
+            </div>
+            {d.lines.map(line =>
+              'edit' in line ? (
+                <TeamEditRow
+                  key={line.key}
+                  edit={line.edit}
+                  logo={logos[line.edit.record] ?? null}
+                  fresh={fresh(line)}
+                  named={named}
+                  onOpen={() => onOpen(line)}
+                />
+              ) : (
+                <DoneRow
+                  key={line.key}
+                  item={line.item}
+                  done={line.done}
+                  fresh={fresh(line)}
+                  named={named}
+                  active={line.key === activeId}
+                  busy={busyFor(line.key)}
+                  error={errorFor(line.key)}
+                  onUndo={onUndo}
+                  onReopen={onReopen}
+                  onOpen={() => onOpen(line)}
+                  fable={fable[line.key]}
+                  faceOf={faceOf}
+                  onLogoError={onLogoError}
+                />
+              )
+            )}
+          </Fragment>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+/** A listing they edited where the search found it, with no Queue item. */
+function TeamEditRow({
+  edit,
+  logo,
+  fresh,
+  named,
+  onOpen,
+}: {
+  edit: TeamEdit
+  logo: string | null
+  fresh: boolean
+  named: boolean
+  onOpen: () => void
+}) {
+  return (
+    <div
+      className={`${styles.doneRow} ${styles.doneRowOpen}`}
+      role="button"
+      tabIndex={0}
+      title="Open it"
+      onClick={onOpen}
+      onKeyDown={e => {
+        if (e.key === 'Enter') {
+          e.preventDefault()
+          onOpen()
+        }
+      }}
+    >
+      <SafeImg
+        className={styles.rowLogo}
+        src={logo}
+        empty={
+          <span className={`${styles.rowLogo} ${styles.rowLogoEmpty}`}>
+            <Icon src={ICON.pencil} />
+          </span>
+        }
+      />
+      <span className={styles.rowBody}>
+        <span className={styles.rowTitle}>
+          {fresh && <NewDot />}
+          {edit.name || 'A listing with no name'}
+        </span>
+        <span className={styles.rowMeta}>
+          {edit.page && <span>{edit.page}</span>}
+          <span className={`${styles.withIcon} ${styles.yes}`}>
+            <Icon src={ICON.pencil} size={12} />
+            {sentence(changedWord(edit.fields))}
+          </span>
+          <span>{ago(edit.at)}</span>
+          {named && <span>by {edit.by}</span>}
+        </span>
+      </span>
     </div>
   )
 }

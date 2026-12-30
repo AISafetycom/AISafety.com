@@ -35,6 +35,8 @@ vi.mock('@/lib/admin/queue', async importOriginal => ({
   ...(await importOriginal<typeof import('@/lib/admin/queue')>()),
   listQueue: async () => BOTH,
   listDecided: async () => BOTH,
+  listTeamDone: async () => BOTH,
+  queueTargets: async () => ({ names: {}, logos: {}, links: {}, dates: {} }),
   getQueueItems: async () => BOTH,
   listForListing: async () => BOTH,
   getQueueItem: async () => h.item,
@@ -112,6 +114,13 @@ describe('the owner sees his Discord items', () => {
     }
   })
 
+  it('and in what the others did', async () => {
+    expect(ids((await get('?team=1')).body.items)).toEqual([
+      DISCORD.id,
+      EMAIL.id,
+    ])
+  })
+
   it('opens and works on one', async () => {
     h.item = DISCORD
     expect((await get(`?id=${DISCORD.id}`)).body.item?.id).toBe(DISCORD.id)
@@ -129,6 +138,15 @@ describe('anyone else never sees them', () => {
       '?history=recLISTING0000001',
     ]) {
       expect(ids((await get(q)).body.items)).toEqual([EMAIL.id])
+    }
+  })
+
+  it('nor what the others did, whatever their grant', async () => {
+    for (const mode of ['suggest', 'edit'] as const) {
+      h.mode = mode
+      const got = await get('?team=1')
+      expect(got.status).toBe(401)
+      expect(got.body.items).toBeUndefined()
     }
   })
 

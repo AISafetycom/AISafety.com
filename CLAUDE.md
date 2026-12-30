@@ -102,7 +102,7 @@ Read `docs/css-guidelines.md` (Melissa's rules) before writing any styles. In sh
 - **Big text boxes take dictation** (Bryce, 22 December 2026). In the Queue use `DictatedBox` (`src/app/admin/queue/DictatedBox.tsx`), never a bare `<textarea>`. Words typed for someone and not sent yet are kept with `useKeptWords`, so moving to another item or reloading never loses them.
 - **Internal notes is always the last field shown** (Bryce, 24 December 2026). Anything in the Queue that lists a listing's fields passes them through `notesLast` (`src/lib/admin/queue-fields.ts`), so a new Airtable column lands above the notes.
 - Keep admin writes narrow and explicit. The map editor accepts only x, y and Scale and rejects any other key; follow that pattern.
-- **No sign-in logs, presence indicators, or per-person activity feeds.** Crediting people on the work itself (who rated, labeled, or noted something) is fine.
+- **No sign-in logs, presence indicators, or per-person activity feeds.** Crediting people on the work itself (who rated, labeled, or noted something) is fine. The one exception, at the owner's request (30 December 2026): the owner's own look back at what a teammate decided in the Queue without a check. It lists listings and decisions, never when someone was there.
 
 ## Public Data API
 
