@@ -150,15 +150,19 @@ import {
   exchangeIn,
   keptNote,
   lastSaid,
-  lineText,
-  listingLines,
+  lineHeading,
   nameList,
-  namesItself,
-  noteLabel,
   type HistoryRow,
   type LastSaid,
   type HistoryEntry,
 } from '@/lib/admin/queue-history'
+import {
+  cardWords,
+  hasWords,
+  saysMore,
+  timeline,
+  type TimelineRow,
+} from '@/lib/admin/queue-timeline'
 import {
   CHECKER_NAME,
   decidedWord,
@@ -1098,6 +1102,15 @@ function historyRow(item: QueueItem): HistoryRow {
             )
         : [],
     proposed: item.type === 'Change' ? item.changes.map(c => c.field) : [],
+  }
+}
+
+/** What its timeline reads of it (queue-timeline.ts). */
+function timelineRow(item: QueueItem): TimelineRow {
+  return {
+    ...historyRow(item),
+    forBryce: item.forBryce,
+    rejectReason: item.rejectReason,
   }
 }
 
@@ -5847,6 +5860,43 @@ function QueueInbox({
     [canEdit, mode, refreshRow]
   )
 
+  /** An answer typed on a question's card and not sent, on its way out
+   *  ahead of the decision that settles the question. Until 30 Dec 2026 it
+   *  stayed in the box, in the decider's own browser, and nobody was told:
+   *  the decision closed the question with no word on it (Bryce's note on
+   *  AISafetyEvents.com, which Rob looked for and could not find). Resolves
+   *  to why the decision can't go, or null once there is nothing unsent. */
+  const sendTypedAnswer = useCallback(
+    async (item: QueueItem): Promise<string | null> => {
+      const fb = item.forBryce
+      if (fb?.kind !== 'ask' || !isWaiting(fb)) return null
+      const key = boxKey(item.id)
+      const words = keptWords(key)
+      if (!words.trim()) return null
+      let error: string | null
+      try {
+        const pictures = await pastedPayload(key)
+        error = await forBryceAct(item, 'answer', {
+          answer: words,
+          ...pictures,
+        })
+      } catch (e) {
+        console.warn('[admin-queue] screenshots not read', e)
+        error = 'A screenshot could not be read. Remove it and paste it again.'
+      }
+      if (error) {
+        return `Your answer to ${firstName(fb.by)} did not go, so nothing was decided. ${error}`
+      }
+      // Something else written meanwhile stays in the box.
+      if (keptWords(key) === words) {
+        keepWords(key, '')
+        dropPasted(key)
+      }
+      return null
+    },
+    [forBryceAct]
+  )
+
   /** Send someone else's suggestion back to them, with the note in the
    *  card's "A note for Rob" box, instead of deciding it (queue-suggest.ts,
    *  SentBack; Bryce, 11 Dec 2026). With no note the box asks for one.
@@ -7166,6 +7216,8 @@ function QueueInbox({
           : null
       let status = 0
       try {
+        const unsent = decision ? await sendTypedAnswer(item) : null
+        if (unsent) throw new Error(unsent)
         await turnsDone(item.id)
         const res = await fetch(API, {
           method: 'POST',
@@ -7471,6 +7523,7 @@ function QueueInbox({
       fableFirst,
       select,
       setDraft,
+      sendTypedAnswer,
       drafts,
       agent,
       saveReply,
@@ -7603,6 +7656,12 @@ function QueueInbox({
         const { item } = p
         let status = 0
         try {
+          const unsent = step === 'accept' ? await sendTypedAnswer(item) : null
+          if (unsent) {
+            // This one's own trouble: the rest still go.
+            status = 400
+            throw new Error(unsent)
+          }
           await turnsDone(item.id)
           const res = await fetch(API, {
             method: 'POST',
@@ -7753,6 +7812,7 @@ function QueueInbox({
       reveal,
       select,
       setDraft,
+      sendTypedAnswer,
       load,
       forgetLive,
     ]
@@ -10940,23 +11000,27 @@ function ListingFound({
   )
 }
 
-/** How many lines a history shows before "Show all". */
+/** How many of the latest lines show before "Show all"; a line with
+ *  something somebody wrote always does. */
 const HISTORY_SHOWN = 6
 
-/** The listing's history in the Queue (Bryce, 18 Nov 2026: "Stamp each
- *  change with who made it … a name and an undo on each record"): every
- *  Publish, Apply, Reject, edit after the decision and Undo made on the
- *  page about it, and every change Fable made to it from an item's chat
- *  (with who asked), newest first, each with who made it and the day. A line
- *  from another item of the same listing opens that item, where its Undo
- *  or Reopen is. A decision with nobody on record (made before 18 Nov
- *  2026, or outside the page) shows without a name. It is history on the
- *  listing, never a list of what one person did. Nothing shows until there
- *  is a line to show. */
+/** Everything written and done about the listing in the Queue, one timeline,
+ *  oldest first (queue-timeline.ts; Rob, 30 Dec 2026). What somebody wrote
+ *  is laid out as the page lays out a Discord message (Said); what was only
+ *  done is a quiet line between (Bryce, 18 Nov 2026: "Stamp each change with
+ *  who made it … a name and an undo on each record"): every Publish, Apply,
+ *  Reject, edit after the decision and Undo, and every change Fable made
+ *  from an item's chat. Right under the card, and unfolded only when it has
+ *  words the card does not show. A line from another item of the same
+ *  listing opens that item, where its Undo or Reopen is. A decision with
+ *  nobody on record (made before 18 Nov 2026, or outside the page) shows
+ *  without a name. It is history on the listing, never a list of what one
+ *  person did. Nothing shows until there is a line to show. */
 function History({
   item,
   record,
   changed,
+  boxOpen = false,
   onOpen,
 }: {
   /** The item on show; null on a listing found by its record id. */
@@ -10966,6 +11030,8 @@ function History({
   /** A listing the search found, as it was last read: a new one means it
    *  was edited, so its history is read again. */
   changed?: FoundListing
+  /** The card's box is on show, with any words not sent yet in it. */
+  boxOpen?: boolean
   onOpen: ((row: QueueItem) => void) | null
 }) {
   const [others, setOthers] = useState<QueueItem[]>([])
@@ -11012,69 +11078,96 @@ function History({
   }, [others, item, record])
   const lines = useMemo(
     () =>
-      listingLines([
-        ...[...rows.values()].map(historyRow),
+      timeline([
+        ...[...rows.values()].map(r =>
+          // Why the item on show was rejected is in the bar at its foot.
+          r === item
+            ? { ...timelineRow(r), rejectReason: null }
+            : timelineRow(r)
+        ),
         ...(record && edits.length > 0 ? [editsRow(record, edits)] : []),
       ]),
-    [rows, record, edits]
+    [rows, record, edits, item]
   )
-  if (lines.length === 0) return null
-  const shown = all ? lines : lines.slice(0, HISTORY_SHOWN)
+  const more = useMemo(() => {
+    const card = item
+      ? cardWords(
+          timelineRow(item),
+          isOpen(item) || Boolean(setAsideUntil(item))
+        )
+      : new Set<string>()
+    return saysMore(lines, card)
+  }, [lines, item])
+  // Typed on this item in this browser and never sent: nobody else can see
+  // it, which its author may not know.
+  const [typed] = useKeptWords(boxKey(item?.id ?? ''))
+  const unsent = item && !boxOpen ? typed.trim() : ''
+  if (lines.length === 0 && !unsent) return null
+  const shown = all
+    ? lines
+    : lines.filter((l, i) => hasWords(l) || i >= lines.length - HISTORY_SHOWN)
   return (
-    <details className={`${styles.findingMore} ${styles.history}`} open>
-      <summary>History</summary>
+    <details
+      className={`${styles.findingMore} ${styles.history}`}
+      open={more || Boolean(unsent)}
+    >
+      <summary>Notes and history</summary>
       <ul className={styles.historyList}>
         {shown.map((l, i) => {
           const row = rows.get(l.row)
-          const elsewhere = Boolean(row && l.row !== item?.id)
-          const body = (
-            <>
-              <span className={styles.historyWhat}>{lineText(l)}</span>
-              {/* Fable's own change names whoever asked for it in the chat;
-                  a suggestion or a question names its author in its words. */}
-              {l.by && !namesItself(l) && (
-                <span>
-                  {l.did === 'fable' ? 'asked by' : 'by'} {l.by}
-                </span>
-              )}
-              <span
-                title={
-                  l.recorded
-                    ? new Date(l.at).toLocaleString('en-GB')
-                    : 'Nobody is on record for this one: it was decided before 18 November 2026, or outside the Queue'
-                }
-              >
-                {dayMonthYear(l.at)}
-              </span>
-              {/* What they wrote: a note, a question, an answer, or why. */}
-              {l.note && (
-                <span className={styles.historyNote}>
-                  {noteLabel(l)}
-                  {l.note}
-                </span>
-              )}
-            </>
-          )
+          const elsewhere = row && l.row !== item?.id ? row : null
+          const { who, what } = lineHeading(l)
           return (
-            <li key={`${l.row}/${l.at}/${l.did}/${i}`}>
-              {elsewhere && row && onOpen ? (
-                <button
-                  className={styles.historyLine}
-                  onClick={() => onOpen(row)}
-                  title={`Opens that item: ${row.title}`}
+            <li
+              key={`${l.row}/${l.at}/${l.did}/${i}`}
+              className={hasWords(l) ? styles.historyWords : undefined}
+            >
+              <div className={styles.historyLine}>
+                <span className={styles.historyWhat}>
+                  {who && <span className={styles.historyWho}>{who}</span>}{' '}
+                  {what}
+                </span>
+                <span
+                  title={
+                    l.recorded
+                      ? whenLabel(l.at)
+                      : 'Nobody is on record for this one: it was decided before 18 November 2026, or outside the Queue'
+                  }
                 >
-                  {body}
-                </button>
-              ) : (
-                <span className={styles.historyLine}>{body}</span>
+                  {dayMonthYear(l.at)}
+                </span>
+                {elsewhere && onOpen && (
+                  <button
+                    className={styles.linkButton}
+                    onClick={() => onOpen(elsewhere)}
+                    title={`Opens that item: ${elsewhere.title}`}
+                  >
+                    {item ? 'On another item' : 'Open the item'}
+                  </button>
+                )}
+              </div>
+              {l.note && (
+                <div className={styles.messageBody}>{linkify(l.note)}</div>
               )}
-              {/* Beside the line, not in it: the line may be a button. */}
+              {l.lost && (
+                <p className={styles.note}>
+                  The Queue did not keep the words before 22 December 2026.
+                </p>
+              )}
               <NotePictures pictures={l.pictures} />
             </li>
           )
         })}
+        {unsent && (
+          <li className={styles.historyWords}>
+            <p className={`${styles.note} ${styles.maybe}`}>
+              You have not sent this. Only you can see it.
+            </p>
+            <div className={styles.messageBody}>{unsent}</div>
+          </li>
+        )}
       </ul>
-      {!all && lines.length > HISTORY_SHOWN && (
+      {shown.length < lines.length && (
         <button className={styles.historyAll} onClick={() => setAll(true)}>
           Show all {lines.length}
         </button>
@@ -11185,6 +11278,24 @@ let nextPastedId = 1
 // another item loses none.
 const keptPictures = new Map<string, PastedPicture[]>()
 
+/** The screenshots waiting in a box, as an action takes them: nothing when
+ *  there are none. */
+async function pastedPayload(key: string): Promise<Record<string, unknown>> {
+  const held = keptPictures.get(key) ?? []
+  if (!held.length) return {}
+  return {
+    pictures: await Promise.all(
+      held.map(async p => ({ data: await base64Of(p.blob) }))
+    ),
+  }
+}
+
+/** Sent from outside their box (sendTypedAnswer): they no longer wait. */
+function dropPasted(key: string) {
+  for (const p of keptPictures.get(key) ?? []) URL.revokeObjectURL(p.url)
+  keptPictures.delete(key)
+}
+
 /** The screenshots waiting in a note box (Bryce, 15 Dec 2026: "I'd also
  *  like to be able to paste screenshots. And Rob should be able to as
  *  well"): each shrunk as Change a listing's are (picture-shrink.ts), at
@@ -11246,16 +11357,16 @@ function usePastedPictures(key: string) {
     hold([])
     setError(null)
   }
-  /** What goes with the action: nothing when there are none. */
-  const payload = async (): Promise<Record<string, unknown>> =>
-    held().length
-      ? {
-          pictures: await Promise.all(
-            held().map(async p => ({ data: await base64Of(p.blob) }))
-          ),
-        }
-      : {}
-  return { pictures, error, add, remove, clear, payload }
+  const payload = () => pastedPayload(key)
+  return {
+    // Without any sent from outside the box meanwhile (dropPasted).
+    pictures: pictures.filter(p => held().includes(p)),
+    error,
+    add,
+    remove,
+    clear,
+    payload,
+  }
 }
 
 /** A suggestion or a question on the item (queue-suggest.ts), above its
@@ -11847,7 +11958,9 @@ function ForBryceCard({
             {box('Your answer', 'Answer', 'answer')}
             {!closed && (
               <p className={styles.note}>
-                Or decide the item: a decision answers it too.
+                {text.trim()
+                  ? 'Or decide the item: this answer goes with it.'
+                  : 'Or decide the item: a decision answers it too.'}
               </p>
             )}
           </>
@@ -12518,6 +12631,7 @@ function ItemDetail({
   const lockedMine = lockedFb !== null && lockedFb.by === me
   const canAsk = checkMode === 'suggest' && !isWaiting(item.forBryce)
   const sendBackTo = sendBackTarget(item, mode, me)
+  const listingRecord = item.type === 'Rule' ? null : item.targetRecord
   const askButton = canAsk ? (
     <button
       className={styles.ghost}
@@ -14011,6 +14125,18 @@ function ItemDetail({
               : undefined
           }
         />
+        <History
+          key={`history:${item.id}`}
+          item={item}
+          record={listingRecord}
+          boxOpen={
+            askingFor === item.id ||
+            (checkMode === 'edit' &&
+              item.forBryce?.kind === 'ask' &&
+              isWaiting(item.forBryce))
+          }
+          onOpen={onOpenRow}
+        />
         {askedBlock}
         {waitedBlock}
         {item.passed && isOpen(item) && (
@@ -14518,13 +14644,6 @@ function ItemDetail({
             {fixNow?.error ?? d.error ?? item.error}
           </p>
         )}
-
-        <History
-          key={`history:${item.id}`}
-          item={item}
-          record={item.type === 'Rule' ? null : item.targetRecord}
-          onOpen={onOpenRow}
-        />
       </div>
 
       {showAside && (

@@ -34,8 +34,9 @@
   are kept: `suggest` (a suggested decision, waiting for someone with full
   edit), `withdraw` (taken back by its author, or dismissed), `ask` (a
   question for someone with full edit) and `answer`. A decision that
-  confirmed or overrode a suggestion carries `suggested`, so its line keeps
-  both names, and `note` when the decider wrote one for them (9 Dec 2026):
+  confirmed or overrode a suggestion carries `suggested`, so its entry
+  keeps both names, and `note` when the decider wrote one for them (9 Dec
+  2026):
   it stays here after they have read it on the item. `back` (11 Dec 2026)
   is a suggestion sent back to its author to change, with `suggested` and
   the note that went with it. `note` (14 Dec 2026) is an item handed to a
@@ -84,6 +85,7 @@
 import { keptWeeks, weeksWord } from './queue-later'
 import { notePicturesOf, withPictures } from './queue-note-pictures'
 import {
+  CHECKER_NAME,
   firstName,
   MAX_TEXT as MAX_WRITTEN,
   suggestWord,
@@ -512,11 +514,12 @@ export function rowLines(row: HistoryRow): HistoryLine[] {
 const SAME_EDIT_MS = 10 * 60 * 1000
 
 /** One person editing the same fields again within minutes, as in dragging a
- *  logo about the map until it sits right: one line, the latest. */
+ *  logo about the map until it sits right: one line, the latest. The same
+ *  for Fable changing its verdict twice in one chat. */
 function sameEdit(newer: HistoryLine, older: HistoryLine): boolean {
   return (
-    newer.did === 'fix' &&
-    older.did === 'fix' &&
+    (newer.did === 'fix' || newer.did === 'flag') &&
+    older.did === newer.did &&
     newer.row === older.row &&
     newer.by === older.by &&
     !newer.note &&
@@ -549,8 +552,7 @@ export function nameList(names: string[]): string {
   return `${names[0]}, ${names[1]}, and ${names.length - 2} more`
 }
 
-/** Lines that name their own author in the sentence ("Rob suggested
- *  Publish"), so the page shows no "by" after them. */
+/** Lines whose text already names who did it ("Rob suggested Publish"). */
 export function namesItself(line: HistoryEntry): boolean {
   return (
     line.did === 'suggest' ||
@@ -690,30 +692,38 @@ export function lastSaid(history: HistoryEntry[]): LastSaid | null {
 }
 const SAID: readonly HistoryDid[] = ['answer', 'back', 'note']
 
-/** What goes before the words a person wrote on a line. Nothing before a
- *  question or an answer: the line above says which it is. */
-export function noteLabel(line: HistoryEntry): string {
-  if (line.did === 'ask' || line.did === 'answer') return ''
-  if (line.did === 'suggest') return 'Why: '
-  const to = line.suggested?.by ?? line.to
-  return line.suggested || to ? `Note to ${firstName(to)}: ` : 'Note: '
-}
-
 /** What a suggestion asked for, in a line's words. */
 function suggestedWord(s: Suggested, type: HistoryRow['type']): string {
   return s.did === 'ask' ? 'question' : suggestWord(s.did, type, s.weeks)
 }
 
-/** What a line says happened, in the words the page uses for a decision. */
-export function lineText(line: HistoryLine): string {
-  const base = decisionText(line)
-  const s = line.suggested
-  if (!s || !DECIDES.includes(line.did)) return base
-  // A decision on a suggestion: the suggester's name stays with it.
-  if (s.did === 'ask') return `${base} · ${firstName(s.by)} had asked`
-  return s.did === line.did
-    ? `${base} · suggested by ${firstName(s.by)}`
-    : `${base} · ${firstName(s.by)} suggested ${suggestWord(s.did, line.type, s.weeks)}`
+/** A line as the page says it, whoever did it first: "Rob" "asked Bryce a
+ *  question", "Bryce" "rejected it", "Fable" "changed Logo in Rob's chat"
+ *  (Rob, 30 Dec 2026: "Rejected · suggested by Rob by Bryce", and "Fable
+ *  changed Logo asked by Rob" beside "Rob asked a question", were hard to
+ *  tell apart). What was suggested is the line before it. `who` is null when
+ *  nobody is on record, and `what` then stands alone. */
+export function lineHeading(line: HistoryLine): {
+  who: string | null
+  what: string
+} {
+  const text = lineText(line)
+  const by = firstName(line.by)
+  if (line.did === 'fable') {
+    const chat = line.by ? ` in ${by}'s chat` : ''
+    return { who: 'Fable', what: text.slice('Fable '.length) + chat }
+  }
+  if (line.did === 'flag') {
+    return { who: 'Fable', what: text.slice('Fable '.length) }
+  }
+  if (namesItself(line)) return { who: by, what: text.slice(by.length + 1) }
+  if (!line.by || line.did === 'live') return { who: null, what: text }
+  const what = text
+    .replace(/^Flag cleared$/, 'Cleared the flag')
+    .replace(/^(Set|Moved|Marked|Brought)(?= (aside|on|as|back)\b)/, '$1 it')
+    // One word alone wants its object: "rejected it".
+    .replace(/^(\w+)(?=,|$)/, '$1 it')
+  return { who: by, what: what[0].toLowerCase() + what.slice(1) }
 }
 
 const DECIDES: readonly HistoryDid[] = ['accept', 'reject', 'later', 'delete']
@@ -744,7 +754,8 @@ function flagNoun(type: HistoryRow['type']): string {
   return type === 'Add' ? 'verdict' : 'flag'
 }
 
-function decisionText(line: HistoryLine): string {
+/** What a line says happened, in the words the page uses for a decision. */
+export function lineText(line: HistoryLine): string {
   const fields = line.fields ?? []
   switch (line.did) {
     case 'accept':
@@ -795,7 +806,7 @@ function decisionText(line: HistoryLine): string {
         ? `${firstName(line.by)} suggested ${suggestWord(line.suggested.did, line.type, line.suggested.weeks)}`
         : `${firstName(line.by)} made a suggestion`
     case 'ask':
-      return `${firstName(line.by)} asked a question`
+      return `${firstName(line.by)} asked ${CHECKER_NAME} a question`
     case 'flag':
       return `Fable changed the ${flagNoun(line.type)} in ${firstName(line.by)}'s chat`
     case 'unflag':

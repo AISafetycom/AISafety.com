@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   decidedBy,
   historyOf,
+  lineHeading,
   lineText,
   listingLines,
   nameList,
@@ -324,6 +325,63 @@ describe('nameList', () => {
     expect(nameList(['A', 'B'])).toBe('A and B')
     expect(nameList(['A', 'B', 'C'])).toBe('A, B, and C')
     expect(nameList(['A', 'B', 'C', 'D', 'E'])).toBe('A, B, and 3 more')
+  })
+})
+
+describe('lineHeading', () => {
+  const said = (e: Partial<HistoryLine>) => {
+    const { who, what } = lineHeading(line({ by: 'Bryce', ...e }))
+    return who ? `${who} ${what}` : what
+  }
+  const rob = 'Rob Grayson'
+
+  it('puts whoever did it first', () => {
+    expect(said({ did: 'accept' })).toBe('Bryce published it')
+    expect(said({ did: 'accept', held: true })).toBe(
+      'Bryce published it, to go live after a week’s notice'
+    )
+    expect(said({ did: 'accept', type: 'Change', source: 'Broom' })).toBe(
+      'Bryce cleared the flag'
+    )
+    expect(said({ did: 'reject' })).toBe('Bryce rejected it')
+    expect(said({ did: 'reject', type: 'Change', fields: ['Name'] })).toBe(
+      'Bryce rejected a change to Name'
+    )
+    expect(said({ did: 'later' })).toBe('Bryce set it aside for a week')
+    expect(said({ did: 'fix', fields: ['x', 'y'] })).toBe(
+      'Bryce moved it on the map'
+    )
+    expect(said({ did: 'fix', fields: ['Name'] })).toBe('Bryce edited Name')
+    expect(said({ did: 'wait' })).toBe('Bryce marked it as waiting on them')
+    expect(said({ did: 'undo', undid: 'later' })).toBe(
+      'Bryce brought it back early'
+    )
+    expect(said({ did: 'note', to: rob })).toBe(
+      'Bryce sent it to Rob with a note'
+    )
+  })
+
+  it('tells a question for Bryce from work done in the Fable chat', () => {
+    expect(said({ did: 'ask', by: rob })).toBe('Rob asked Bryce a question')
+    expect(said({ did: 'fable', by: rob, fields: ['Logo'] })).toBe(
+      "Fable changed Logo in Rob's chat"
+    )
+    expect(said({ did: 'fable', by: null, fields: ['Logo'] })).toBe(
+      'Fable changed Logo'
+    )
+    expect(said({ did: 'flag', by: rob })).toBe(
+      "Fable changed the verdict in Rob's chat"
+    )
+    expect(said({ did: 'unflag', by: rob })).toBe(
+      'Rob put the earlier verdict back'
+    )
+  })
+
+  it('names nobody when nobody is on record', () => {
+    expect(said({ did: 'reject', by: null })).toBe('Rejected')
+    expect(said({ did: 'live', by: null })).toBe(
+      'Went live after a week with no objection'
+    )
   })
 })
 

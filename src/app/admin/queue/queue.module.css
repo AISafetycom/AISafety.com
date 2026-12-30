@@ -2307,18 +2307,27 @@ a.pageNav:hover {
   color: var(--q-muted);
 }
 
-/* A listing's history in the Queue (queue-history.ts): who decided or
-   edited what, newest first, under the folding heading the findings use.
-   Quiet, like the search's Earlier rows: what happened reads first, the
-   name and the day stay muted. */
+/* .note comes after .maybe and .no, so without these its gray wins. */
+.note.maybe {
+  color: var(--q-warn);
+}
+
+.note.no {
+  color: var(--q-danger);
+}
+
+/* Everything written and done about a listing in the Queue, oldest first
+   (queue-timeline.ts), under the folding heading the findings use. What was
+   only done is quiet, like the search's Earlier rows; what somebody wrote
+   stands out, laid out as a .message is. */
 .history {
-  margin-top: 4px;
+  margin-bottom: 16px;
 }
 
 .historyList {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 6px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -2329,28 +2338,23 @@ a.pageNav:hover {
   flex-wrap: wrap;
   align-items: baseline;
   gap: 2px 8px;
-  width: 100%;
-  padding: 2px 0;
-  border: none;
-  background: none;
-  text-align: left;
-  font: inherit;
   font-size: 13px;
   color: var(--q-muted);
 }
 
-/* A line from another item of the same listing opens that item. */
-button.historyLine {
-  cursor: pointer;
+.historyWords {
+  display: grid;
+  gap: 4px;
+  padding: 4px 0;
 }
 
-button.historyLine:hover .historyWhat {
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-
-.historyWhat {
+.historyWords .historyWhat {
   color: var(--q-text-2);
+}
+
+.historyWords .historyWho {
+  font-weight: 600;
+  color: var(--q-text);
 }
 
 .historyAll {
@@ -4402,13 +4406,6 @@ button.chatFileChip:hover {
 
 .confirmedOpen:hover {
   text-decoration: underline;
-}
-
-/* The decider's note on a History line, on a line of its own. */
-.historyNote {
-  flex-basis: 100%;
-  color: var(--q-text-2);
-  white-space: pre-wrap;
 }
 
 /* Why a suggested Publish or Apply should go, in its own panel as a
