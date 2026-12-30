@@ -6,8 +6,10 @@ import {
   trackPageView,
   trackedPath,
   isTrackingOptedOut,
+  trackSignOfLife,
   TRACKING_OFF_EVENT,
 } from '@/lib/analytics'
+import { watchForSignOfLife } from '@/lib/sign-of-life'
 
 /**
  * Notifies Matomo AND our first-party analytics about page views on Next.js
@@ -19,7 +21,8 @@ import {
  * would be attributed to the original landing page's URL.
  *
  * Also silences Matomo in a tab where it is already running when the visitor
- * switches analytics off.
+ * switches analytics off, and listens for a sign of a person in the few
+ * browsers that could be taken for a robot.
  */
 export default function MatomoRouteTracker() {
   const pathname = usePathname()
@@ -88,6 +91,11 @@ export default function MatomoRouteTracker() {
         window.removeEventListener(name, silenceIfOptedOut)
       )
   }, [])
+
+  useEffect(
+    () => watchForSignOfLife(() => trackSignOfLife(window.location.pathname)),
+    []
+  )
 
   return null
 }
