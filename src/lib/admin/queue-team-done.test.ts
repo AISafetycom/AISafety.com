@@ -129,6 +129,12 @@ describe('what the team did', () => {
     ).toBeNull()
   })
 
+  it('is not a decision on a row closed since', () => {
+    expect(
+      done([line(1, 'Rob', 'accept')], { status: 'Closed', decidedAt: at(1) })
+    ).toBeNull()
+  })
+
   it('is a listing of his they took off the site, not one of their own', () => {
     const taken = (publisher: string) =>
       done(
