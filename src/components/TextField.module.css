@@ -57,12 +57,6 @@
 .square:where(.file:focus-visible + .picker *) {
   outline: 2px solid color-mix(in srgb, var(--teal-400) 60%, transparent);
 }
-/* What's typed in also darkens. A <Select> keeps its fill, open or not. */
-textarea.box:focus,
-.box:has(.input:focus),
-.square:where(.file:focus-visible + .picker *) {
-  background-color: var(--teal-900);
-}
 /* Only where there is a mouse: on a touch screen the hover ring would stay on
    after a tap, as if the box still had the focus. */
 @media (hover: hover) {
