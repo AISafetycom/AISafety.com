@@ -44,7 +44,9 @@ export async function askProjectMatch(
         },
       ],
       output_config: {
-        ...outputConfig(MODEL, 'low'),
+        // Medium kept one more of the 42 test grants than low, as fast; Sonnet on
+        // high matched it but took over twice as long.
+        ...outputConfig(MODEL, 'medium'),
         format: { type: 'json_schema', schema: MATCH_SCHEMA },
       },
       messages: [{ role: 'user', content: matchQuestion(project, document) }],
