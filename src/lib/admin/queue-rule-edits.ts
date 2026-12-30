@@ -30,15 +30,14 @@ export type RuleEdit = PolicyEdit
  *  (`bryce_applies`, written by the Mac): whether it came from a
  *  teammate's chat, and the name beside it when the row carries one. From
  *  7 to 30 December 2026 the teammate whose chat it was could apply it too;
- *  now every rule is Bryce's to apply (queue-check.ts). */
+ *  now a teammate can only read rules (queue-check.ts). */
 export interface RuleMark {
   /** Proposed or rewritten in a teammate's Fable chat. Otherwise: drafted
    *  from a decision a teammate made. */
   chat: boolean
   name: string | null
-  /** The signed-in person's own chat proposed it (ownChatRule): theirs to
-   *  turn down, and Bryce's to apply. Set for each reader by the API
-   *  (withOwnRules), never stored. */
+  /** The signed-in person's own chat proposed it (ownChatRule). Set for each
+   *  reader by the API (withOwnRules), never stored. */
   own?: boolean
 }
 
@@ -55,9 +54,8 @@ export function ruleChatByOf(v: unknown): string | null {
 }
 
 /** A rule this person's own Fable chat proposed or rewrote: they see it
- *  before anyone else does (queue-rule-held.ts), and turning it down is
- *  theirs. Its Apply is Bryce's, here and on the Mac
- *  (worker.applied_by_person). */
+ *  before anyone else does (queue-rule-held.ts). Deciding it is Bryce's,
+ *  here and on the Mac (worker.applied_by_person). */
 export function ownChatRule(
   item: { type?: string | null; [RULE_CHAT_BY]?: string | null },
   email: string | null | undefined

@@ -130,12 +130,14 @@
 
   With the 'choose' grant (30 Dec 2026) both ways are open: accept, reject,
   delete and later decide, as with 'edit', and suggest hands that one item's
-  decision to Bryce first. Two things it does not decide: an item with a
+  decision to Bryce first. One thing it does not decide: an item with a
   suggestion waiting on it (409: it waits for Bryce until it is taken
-  back), and a rule, which is Bryce's to apply whoever's chat drafted it
-  (403, as with 'suggest'; its drafter can still turn it down). In
-  everything else it is a teammate, as 'suggest'
-  is: no answer, sendBack or note, and only its own withdraw.
+  back). In everything else it is a teammate, as 'suggest' is: no answer,
+  sendBack or note, and only its own withdraw.
+
+  A rule is view-only on both of those grants (ruleRefuses,
+  queue-check.ts): every action on one is refused (403) but ask, the note
+  they can leave Bryce, and withdraw.
 
   Every action that decides, edits or undoes something (all but edit, flag
   and public) is written onto the row's History with the signed-in admin's
@@ -230,9 +232,10 @@ import { sentNotePictures } from '@/lib/admin/queue-note-pictures'
 import { storeNotePictures } from '@/lib/admin/queue-note-store'
 import { actingAs } from '@/lib/admin/queue-actor'
 import { parseFlag } from '@/lib/admin/queue-flag'
+import { RULE_REFUSAL, ruleRefuses } from '@/lib/admin/queue-check'
 import { publicChoiceOf } from '@/lib/admin/queue-rule-instant'
 import { RULE_TESTING_REFUSAL } from '@/lib/admin/queue-rule-tested'
-import { ownChatRule, withOwnRules } from '@/lib/admin/queue-rule-edits'
+import { withOwnRules } from '@/lib/admin/queue-rule-edits'
 import {
   HELD_RULE_REFUSAL,
   seesRule,
@@ -502,38 +505,28 @@ async function decide(
     ) {
       return json({ error: 'That item no longer exists.' }, 404)
     }
+    const mode = await queueMode()
+    // A rule is view-only to a teammate, but for a note (queue-check.ts).
+    if (ruleRefuses(item, mode, action)) {
+      return json({ error: RULE_REFUSAL }, 403)
+    }
     // A rule waiting for the decision on its item is applied by nobody
     // until the Mac has checked it against that decision and let it out
-    // (queue-rule-held.ts). Turning it down stays open to its proposer, and
-    // directly: a suggestion would wait where Bryce can't see it yet.
-    if (item.ruleHeld && (action === 'accept' || action === 'suggest')) {
+    // (queue-rule-held.ts).
+    if (item.ruleHeld && action === 'accept') {
       return json({ error: HELD_RULE_REFUSAL }, 409)
     }
     // Nor one whose test is still running, or went against Bryce and is
     // being rewritten (queue-rule-tested.ts). His own page has such a rule
     // only while his chat is rewording it, and then Apply is his call.
-    if (
-      item.ruleTesting &&
-      !isQueueOwner(me?.email) &&
-      (action === 'accept' ||
-        (action === 'suggest' &&
-          (body.did === 'accept' || item.ruleTesting === 'hidden')))
-    ) {
+    if (item.ruleTesting && !isQueueOwner(me?.email) && action === 'accept') {
       return json({ error: RULE_TESTING_REFUSAL }, 409)
     }
     // The name the row's history keeps for this action.
     const by = me?.name || me?.email || null
-    const mode = await queueMode()
     const teammate = isTeammateMode(mode)
-    // Whose decision on this item Bryce checks whatever the page sent: all
-    // of them with 'suggest', a rule with 'choose'. One exception: a rule
-    // this person's own Fable chat drafted is theirs to turn down. Its Apply
-    // is not (Bryce, 30 Dec 2026), and the Mac takes it from him alone.
-    const checkFirst =
-      (mode === 'suggest' || (mode === 'choose' && item.type === 'Rule')) &&
-      (action === 'accept' || !ownChatRule(item, me?.email))
     if (
-      (checkFirst && DECISIONS.has(action)) ||
+      (mode === 'suggest' && DECISIONS.has(action)) ||
       (teammate &&
         (action === 'answer' || action === 'sendBack' || action === 'note'))
     ) {
@@ -546,7 +539,7 @@ async function decide(
                 ? `Only ${CHECKER_NAME} or someone else with full Queue edit sends a suggestion back.`
                 : action === 'note'
                   ? `Notes for the team come from ${CHECKER_NAME} or someone else with full Queue edit. Ask ${CHECKER_NAME} instead.`
-                  : `${CHECKER_NAME} checks ${item.type === 'Rule' ? 'rules' : 'your decisions'} first, so nothing was decided. Reload the page, then send it as a suggestion.`,
+                  : `${CHECKER_NAME} checks your decisions first, so nothing was decided. Reload the page, then send it as a suggestion.`,
         },
         403
       )

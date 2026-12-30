@@ -264,6 +264,7 @@ import {
   checkTicked,
   keptTick,
   modeFor,
+  ruleViewNote,
   tickToKeep,
 } from '@/lib/admin/queue-check'
 import { STATUS_ICONS as FUNDER_STATUS_ICONS } from '@/app/funding/card'
@@ -4301,7 +4302,9 @@ function QueueInbox({
       const question = askedNow(item)
       const waitingOnThem = question === 'waiting'
       if (!waitingOnThem) {
-        open++
+        // A rule a teammate can only read is not something they have left
+        // to do: it is in its own tab's count alone.
+        if (modeFor(item, mode) !== 'view') open++
         openPerKind[k]++
       }
       if (search) {
@@ -6827,7 +6830,7 @@ function QueueInbox({
       // decision that waited for Fable's reply (ActOpts).
       opts: ActOpts = {}
     ) => {
-      if (!canEdit) return
+      if (!canEdit || modeOn(item) === 'view') return
       // A decision already waits on this item for Fable's reply: its Cancel
       // comes first.
       if (
@@ -8025,6 +8028,9 @@ function QueueInbox({
       ) {
         return
       }
+      // A rule a teammate can only read takes none of the keys that decide
+      // or change an item (queue-check.ts).
+      const works = canEdit && modeOn(item) !== 'view'
       switch (e.key) {
         case 'Tab':
           // Tab and Shift+Tab step through the list, in place of W and Q
@@ -8047,6 +8053,7 @@ function QueueInbox({
           // Enter still confirms a reject, with or without a reason.
           if (
             e.key === 'a' &&
+            works &&
             item &&
             isOpen(item) &&
             item.status !== 'Revising' &&
@@ -8143,7 +8150,7 @@ function QueueInbox({
             })
           } else if (
             e.key === 'Enter' &&
-            canEdit &&
+            works &&
             item &&
             d.mode === 'delete' &&
             !d.busy
@@ -8152,7 +8159,7 @@ function QueueInbox({
             void act(item, 'delete')
           } else if (
             e.key === 'Enter' &&
-            canEdit &&
+            works &&
             item &&
             d.mode === 'later' &&
             !d.busy
@@ -8165,7 +8172,7 @@ function QueueInbox({
         case 'x':
           // Delete (Bryce, 6 Nov 2026): X asks, X or Enter again deletes.
           if (
-            canEdit &&
+            works &&
             item &&
             isOpen(item) &&
             item.status !== 'Revising' &&
@@ -8182,7 +8189,7 @@ function QueueInbox({
           break
         case 'w':
           if (
-            canEdit &&
+            works &&
             item &&
             isOpen(item) &&
             item.status !== 'Revising' &&
@@ -8204,7 +8211,7 @@ function QueueInbox({
           // Waiting on them, or Stop waiting (Bryce, 26 Nov 2026).
           const choice = item && isOpen(item) ? waitChoice(item) : null
           if (
-            canEdit &&
+            works &&
             item &&
             choice &&
             item.status !== 'Revising' &&
@@ -8218,7 +8225,7 @@ function QueueInbox({
         }
         case 'r':
           if (
-            canEdit &&
+            works &&
             item &&
             isOpen(item) &&
             item.status !== 'Revising' &&
@@ -8281,7 +8288,7 @@ function QueueInbox({
           // Where the addition goes on its page (Bryce, 30 Sept 2026), or
           // where a change moves its listing to (13 Dec 2026).
           if (
-            canEdit &&
+            works &&
             item &&
             (item.type === 'Add' ||
               (item.type === 'Change' &&
@@ -8297,7 +8304,7 @@ function QueueInbox({
         case 'e':
           // A field the change does not touch (Bryce, 5 Oct 2026).
           if (
-            canEdit &&
+            works &&
             item?.type === 'Change' &&
             (isOpen(item) || setAsideUntil(item) || fixable(item)) &&
             item.status !== 'Revising'
@@ -8315,7 +8322,7 @@ function QueueInbox({
         case '7':
         case '8':
         case '9':
-          if (canEdit && item && d.mode === 'later' && !d.busy) {
+          if (works && item && d.mode === 'later' && !d.busy) {
             // That many weeks, in one go.
             e.preventDefault()
             void act(item, 'later', { weeks: Number(e.key) })
@@ -8409,7 +8416,7 @@ function QueueInbox({
           // 2026). A left-hand key, like the rest. On an open item with
           // someone else's suggestion: send it back to them (11 Dec 2026).
           if (
-            canEdit &&
+            works &&
             item &&
             takeBack(item) === 'reopen' &&
             !draft(item.id).busy
@@ -8417,7 +8424,7 @@ function QueueInbox({
             e.preventDefault()
             void act(item, 'reopen')
           } else if (
-            canEdit &&
+            works &&
             sendBackTarget(item, modeOn(item), me) &&
             item &&
             !draft(item.id).busy
@@ -8578,7 +8585,10 @@ function QueueInbox({
   // The bar under the top is the open tab's day (Bryce, 13 Oct 2026: "make
   // it for each tab instead of overall").
   const tabDone = ordered.donePerKind[kind]
-  const tabTotal = ordered.openPerKind[kind] + tabDone
+  const tabTotal =
+    kind === 'rules' && isTeammateMode(mode)
+      ? 0
+      : ordered.openPerKind[kind] + tabDone
   // The other listings the change in view was also proposed for
   // (queue-same-change.ts).
   const sameMode = modeOn(selected)
@@ -9388,7 +9398,10 @@ function QueueInbox({
                 {...(!isOpen(selected)
                   ? {
                       onBack: () => setDoneOpen(false),
-                      onUndo: canEdit ? () => void act(selected, 'undo') : null,
+                      onUndo:
+                        canEdit && modeOn(selected) !== 'view'
+                          ? () => void act(selected, 'undo')
+                          : null,
                       onReopen: canEdit
                         ? () => void act(selected, 'reopen')
                         : null,
@@ -9476,6 +9489,7 @@ function QueueInbox({
                 blockedFlash={blockedFlash}
                 readOnly={
                   !canEdit ||
+                  modeOn(selected) === 'view' ||
                   !(isOpen(selected) || Boolean(setAsideUntil(selected))) ||
                   // A suggestion waits on it: nothing changes until it is
                   // decided or taken back.
@@ -9507,7 +9521,12 @@ function QueueInbox({
               <TabDone
                 kind={kind}
                 done={tabDone}
-                waiting={ordered.openPerKind}
+                waiting={
+                  // Rules are nothing for a teammate to go on to.
+                  isTeammateMode(mode)
+                    ? { ...ordered.openPerKind, rules: 0 }
+                    : ordered.openPerKind
+                }
                 cheer={cheer?.kind === kind ? cheer.at : null}
                 onCheered={() => setCheer(null)}
                 onAgain={() => setCheer({ kind, id: '', at: Date.now() })}
@@ -10069,13 +10088,24 @@ function ForBryceTag({
       className={`${styles.withIcon} ${styles.forBryceTag} ${call}`}
       title={bare ? text : undefined}
     >
-      <Icon src={fb.kind === 'ask' ? ICON.question : ICON.person} size={12} />
+      <Icon
+        src={
+          fb.kind !== 'ask'
+            ? ICON.person
+            : item.type === 'Rule' && !fb.answer
+              ? ICON.note
+              : ICON.question
+        }
+        size={12}
+      />
       {bare && fb.kind === 'suggest'
         ? suggestWord(fb.did, item.type, fb.weeks)
         : mine && fb.kind === 'suggest'
           ? `You suggest ${suggestWord(fb.did, item.type, fb.weeks)}`
           : mine && fb.kind === 'ask' && !fb.answer
-            ? `You asked ${CHECKER_NAME}`
+            ? item.type === 'Rule'
+              ? `Your note for ${CHECKER_NAME}`
+              : `You asked ${CHECKER_NAME}`
             : text}
     </span>
   )
@@ -11475,23 +11505,30 @@ function ForBryceCard({
   // their own send-back and earlier questions with it (exchangeBefore).
   const replying =
     fb !== null && fb.by !== null && fb.by === me && fb.kind !== 'decided'
+  // On a rule the same box is a note: it is all a teammate can do there.
+  const noteOnRule = item.type === 'Rule'
   const askBox =
     asking && isTeammateMode(mode) && !isWaiting(fb) ? (
       <section className={`${styles.panel} ${styles.forBryce}`}>
         <h3 className={`${styles.forBryceHead} ${styles.withIcon}`}>
-          <Icon src={ICON.question} size={12} />
-          {replying ? 'Reply to' : 'Ask'} {CHECKER_NAME}
+          <Icon src={noteOnRule ? ICON.note : ICON.question} size={12} />
+          {replying ? 'Reply to' : noteOnRule ? 'Note for' : 'Ask'}{' '}
+          {CHECKER_NAME}
         </h3>
         <p className={styles.note}>
           {replying
             ? `It goes to ${CHECKER_NAME} with what came before, and the answer comes back here.`
-            : `It waits in ${CHECKER_NAME}'s list until it is answered, and the answer comes back here.`}
+            : noteOnRule
+              ? `${CHECKER_NAME} sees it on the rule, and any answer comes back here.`
+              : `It waits in ${CHECKER_NAME}'s list until it is answered, and the answer comes back here.`}
         </p>
         {box(
           replying
             ? `Your reply to ${CHECKER_NAME}`
-            : `Your question for ${CHECKER_NAME}`,
-          replying ? 'Reply' : 'Ask',
+            : noteOnRule
+              ? `Your note for ${CHECKER_NAME}`
+              : `Your question for ${CHECKER_NAME}`,
+          replying ? 'Reply' : noteOnRule ? 'Send' : 'Ask',
           'ask'
         )}
         {error && <p className={`${styles.note} ${styles.no}`}>{error}</p>}
@@ -11787,8 +11824,12 @@ function ForBryceCard({
     body = (
       <>
         <h3 className={`${styles.forBryceHead} ${styles.withIcon}`}>
-          <Icon src={ICON.question} size={12} />
-          {who} asked {mine ? CHECKER_NAME : ''}
+          <Icon src={noteOnRule ? ICON.note : ICON.question} size={12} />
+          {noteOnRule
+            ? mine
+              ? `Your note for ${CHECKER_NAME}`
+              : `Note from ${who}`
+            : `${who} asked ${mine ? CHECKER_NAME : ''}`}
           <span className={styles.when}>{ago(fb.at)}</span>
         </h3>
         <ExchangeBefore fb={fb} item={item} />
@@ -11799,12 +11840,18 @@ function ForBryceCard({
             {box('Your answer', 'Answer', 'answer')}
             {!closed && (
               <p className={styles.note}>
-                Or decide the item: a decision answers it too.
+                {noteOnRule
+                  ? 'Or decide the rule: that clears the note too.'
+                  : 'Or decide the item: a decision answers it too.'}
               </p>
             )}
           </>
         ) : (
-          <p className={styles.note}>Waiting for an answer.</p>
+          <p className={styles.note}>
+            {noteOnRule
+              ? `${CHECKER_NAME} sees it on the rule.`
+              : 'Waiting for an answer.'}
+          </p>
         )}
       </>
     )
@@ -11820,7 +11867,8 @@ function ForBryceCard({
         </h3>
         <ExchangeBefore fb={fb} item={item} />
         <p className={styles.note}>
-          {mine ? 'You' : firstName(fb.by)} asked &ldquo;{fb.question}&rdquo;
+          {mine ? 'You' : firstName(fb.by)} {noteOnRule ? 'wrote' : 'asked'}{' '}
+          &ldquo;{fb.question}&rdquo;
         </p>
         <NotePictures pictures={fb.pictures} />
         <p className={styles.quote}>{fb.answer}</p>
@@ -12049,7 +12097,8 @@ function DecidedBody({
       <p className={styles.note}>
         {fb.suggested === 'ask' ? (
           <>
-            {They} asked &ldquo;{fb.question}&rdquo;
+            {They} {item.type === 'Rule' ? 'wrote' : 'asked'} &ldquo;
+            {fb.question}&rdquo;
             {fb.answer ? ` · ${decider} answered \u201c${fb.answer}\u201d` : ''}
           </>
         ) : overrode(fb) ? (
@@ -12454,8 +12503,8 @@ function ItemDetail({
   // and an item whose suggestion from this person waits is theirs to take
   // back, not to change.
   // For someone who decides items themselves the buttons are those of full
-  // edit, unless "Bryce checks first" is ticked on this one or it is a rule
-  // (modeFor). Asking Bryce stays as it is.
+  // edit, unless "Bryce checks first" is ticked on this one. A rule has no
+  // buttons for either: they can read it, and leave Bryce a note (modeFor).
   const checkMode = useContext(ModeContext)
   const mode = modeFor(item, checkMode, d.check)
   // With the tick in the bar saying so, only its two main buttons say
@@ -12467,7 +12516,12 @@ function ItemDetail({
   const lockedMine = lockedFb !== null && lockedFb.by === me
   const canAsk = isTeammateMode(checkMode) && !isWaiting(item.forBryce)
   const sendBackTo = sendBackTarget(item, mode, me)
-  const askButton = canAsk ? (
+  const askButton = !canAsk ? null : item.type === 'Rule' ? (
+    <button className={styles.ghost} onClick={() => setAskingFor(item.id)}>
+      <Icon src={ICON.note} size={12} />
+      Note for {CHECKER_NAME} <kbd>Z</kbd>
+    </button>
+  ) : (
     <button
       className={styles.ghost}
       onClick={() => setAskingFor(item.id)}
@@ -12476,7 +12530,7 @@ function ItemDetail({
       <Icon src={ICON.question} size={12} />
       Ask {CHECKER_NAME}
     </button>
-  ) : null
+  )
   // Someone who decides, on an item nothing waits on: hand it to Rob with a
   // note (queue-suggest.ts, handedNote). The box opens where Rob's Ask
   // Bryce box does.
@@ -14807,6 +14861,11 @@ function ItemDetail({
               Take back
             </button>
           </div>
+        ) : mode === 'view' && isTeammateMode(checkMode) ? (
+          <div className={styles.buttons}>
+            {askButton}
+            <span className={styles.note}>{ruleViewNote(item)}</span>
+          </div>
         ) : readOnly ? (
           <p className={styles.note}>
             View only: accepting, rejecting and editing stay with people who can
@@ -16774,9 +16833,7 @@ function RuleCard({
     return (
       <section className={styles.block}>
         <RuleOriginBlock origin={item.ruleOrigin} logo={logo} />
-        <p className={styles.note}>
-          {ruleMarkLine(item.ruleMark, item.ruleHeld)}
-        </p>
+        <p className={styles.note}>{ruleMarkLine(item.ruleMark)}</p>
         {!policy &&
           (test ? (
             <RuleTestStat test={test} />
@@ -16953,16 +17010,10 @@ function originHref(row: string): string {
   return `/admin/queue#${row}`
 }
 
-/** Where a marked rule came from, in a line over its edits. One that
- *  waits for the decision on its item is nobody's to apply yet: the note
- *  under its buttons says so (queue-rule-held.ts). */
-function ruleMarkLine(mark: RuleMark, held = false): string {
+/** Where a marked rule came from, in a line over its edits. */
+function ruleMarkLine(mark: RuleMark): string {
   const whose = mark.name ? `${firstName(mark.name)}’s` : 'a teammate’s'
-  if (mark.own) {
-    return held
-      ? 'Proposed in your Fable chat.'
-      : `Proposed in your Fable chat. ${CHECKER_NAME} applies it.`
-  }
+  if (mark.own) return 'Proposed in your Fable chat.'
   return mark.chat
     ? `Proposed in ${whose} Fable chat.`
     : `Drafted from ${mark.name ? `a decision ${firstName(mark.name)} made` : 'a teammate’s decision'}.`
@@ -17441,9 +17492,7 @@ function RulePopUp({
           fallback={item.ruleMark || !item.summary ? null : lead}
         />
         {item.ruleMark && (
-          <p className={styles.note}>
-            {ruleMarkLine(item.ruleMark, item.ruleHeld)}
-          </p>
+          <p className={styles.note}>{ruleMarkLine(item.ruleMark)}</p>
         )}
         {/* A listing-policy row is only its wording: no test runs on it. */}
         {!item.rulePublicPolicy &&
@@ -17904,6 +17953,7 @@ function DoneList({
   fable: Record<string, FableMark>
 }) {
   const me = useContext(MeContext)
+  const mode = useContext(ModeContext)
   const listRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!activeId) return
@@ -18023,6 +18073,7 @@ function DoneList({
           </button>
         ) : (
           onUndo &&
+          modeFor(item, mode) !== 'view' &&
           takeBack(item) === 'undo' && (
             <button
               className={styles.ghost}

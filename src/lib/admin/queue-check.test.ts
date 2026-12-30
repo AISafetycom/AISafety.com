@@ -4,6 +4,8 @@ import {
   checkTicked,
   keptTick,
   modeFor,
+  ruleRefuses,
+  ruleViewNote,
   tickToKeep,
   type Checkable,
 } from './queue-check'
@@ -19,8 +21,7 @@ const suggested: Checkable = {
 }
 const back = (was: 'accept' | null) =>
   ({ kind: 'back', by: 'Rob', at: 'T', suggested: was }) as ForBryce
-const rule: Checkable = { type: 'Rule', ruleMark: { own: false } }
-const ownRule: Checkable = { type: 'Rule', ruleMark: { own: true } }
+const rule: Checkable = { type: 'Rule', forBryce: null }
 
 describe('someone who decides, with a check when they ask', () => {
   it('decides an item with their own press, unless it is ticked', () => {
@@ -34,25 +35,6 @@ describe('someone who decides, with a check when they ask', () => {
       expect(modeFor(suggested, 'choose', ticked)).toBe('suggest')
     }
     expect(canTickCheck(suggested, 'choose')).toBe(false)
-  })
-
-  it('suggests on every rule, one their own chat drafted too', () => {
-    for (const r of [rule, ownRule, { type: 'Rule' }]) {
-      expect(modeFor(r, 'choose', false)).toBe('suggest')
-      // Nothing to tick where ticking changes nothing.
-      expect(canTickCheck(r, 'choose')).toBe(false)
-    }
-  })
-
-  it('turns down their own rule while Bryce’s page doesn’t list it yet', () => {
-    for (const mode of ['choose', 'suggest'] as const) {
-      expect(modeFor({ ...ownRule, ruleHeld: true }, mode)).toBe('edit')
-      expect(modeFor({ ...ownRule, ruleTesting: 'hidden' }, mode)).toBe('edit')
-      expect(modeFor({ ...ownRule, ruleTesting: 'shown' }, mode)).toBe(
-        'suggest'
-      )
-      expect(modeFor({ ...rule, ruleTesting: 'hidden' }, mode)).toBe('suggest')
-    }
   })
 
   it('starts ticked on a suggestion Bryce sent back, until they untick it', () => {
@@ -80,6 +62,43 @@ describe('someone who decides, with a check when they ask', () => {
   })
 })
 
+describe('a rule, to a teammate', () => {
+  it('is view-only on either grant, whatever is ticked', () => {
+    for (const mode of ['choose', 'suggest'] as const) {
+      for (const ticked of [null, false, true]) {
+        expect(modeFor(rule, mode, ticked)).toBe('view')
+      }
+      expect(canTickCheck(rule, mode)).toBe(false)
+    }
+  })
+
+  it('is still theirs to take back when they had suggested on it', () => {
+    const was = { ...suggested, type: 'Rule' }
+    expect(modeFor(was, 'choose')).toBe('suggest')
+    expect(ruleRefuses(was, 'choose', 'withdraw')).toBe(false)
+    expect(ruleRefuses(was, 'choose', 'accept')).toBe(true)
+  })
+
+  it('takes a note, and nothing else', () => {
+    for (const mode of ['choose', 'suggest'] as const) {
+      expect(ruleRefuses(rule, mode, 'ask')).toBe(false)
+      for (const action of ['accept', 'reject', 'suggest', 'wording', 'undo']) {
+        expect(ruleRefuses(rule, mode, action)).toBe(true)
+        expect(ruleRefuses(add, mode, action)).toBe(false)
+      }
+    }
+    expect(ruleRefuses(rule, 'edit', 'accept')).toBe(false)
+  })
+
+  it('says when Bryce gets one his page doesn’t list yet', () => {
+    expect(ruleViewNote({ ruleHeld: true })).toContain('once its item')
+    expect(ruleViewNote({ ruleTesting: 'hidden' })).toContain('once it is')
+    expect(ruleViewNote({ ruleTesting: 'shown' })).toBe(
+      'Only Bryce changes rules.'
+    )
+  })
+})
+
 describe('everyone else', () => {
   it('is as before, whatever is ticked', () => {
     for (const ticked of [null, false, true]) {
@@ -87,7 +106,7 @@ describe('everyone else', () => {
       expect(modeFor(suggested, 'edit', ticked)).toBe('edit')
       expect(modeFor(add, 'view', ticked)).toBe('view')
       expect(modeFor(add, 'suggest', ticked)).toBe('suggest')
-      expect(modeFor(ownRule, 'suggest', ticked)).toBe('suggest')
+      expect(modeFor(rule, 'edit', ticked)).toBe('edit')
     }
     for (const mode of ['edit', 'view', 'suggest'] as const) {
       expect(canTickCheck(add, mode)).toBe(false)

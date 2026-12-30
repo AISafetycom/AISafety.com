@@ -845,6 +845,9 @@ export function rowNote(fb: ForBryce, type: 'Add' | 'Change' | 'Rule'): string {
       : `${firstName(fb.sentBy)} sent it back`
   }
   if (fb.answer) return `${firstName(fb.answeredBy)} answered`
+  // What a teammate leaves on a rule is a note, not a question: the rest is
+  // view-only to them (queue-check.ts).
+  if (type === 'Rule') return `Note from ${firstName(fb.by)}`
   return `${firstName(fb.by)} asked`
 }
 

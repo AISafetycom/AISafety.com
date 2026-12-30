@@ -15,25 +15,18 @@
 */
 
 import { isTeammateMode, type QueueMode } from './access'
-import { ruleWaitNote } from './queue-rule-held'
 import type { RuleTesting } from './queue-rule-tested'
-import { openSuggestion, standingBack, type ForBryce } from './queue-suggest'
+import {
+  CHECKER_NAME,
+  openSuggestion,
+  standingBack,
+  type ForBryce,
+} from './queue-suggest'
 
 /** What this reads of an item. */
 export interface Checkable {
   type: string
   forBryce?: ForBryce | null
-  ruleMark?: { own?: boolean } | null
-  ruleHeld?: boolean
-  ruleTesting?: RuleTesting
-}
-
-/** A rule their own Fable chat drafted that Bryce's page doesn't list yet:
- *  it waits for the decision on its item, or for its test. A suggestion on
- *  it would sit where he can't see it, and nobody can apply it, so turning
- *  it down is theirs alone. */
-function onlyTheirs(item: Checkable): boolean {
-  return Boolean(item.ruleMark?.own) && ruleWaitNote(item) !== null
 }
 
 /** Whether the tick is on: as they left it, else off, except on a suggestion
@@ -43,8 +36,8 @@ export function checkTicked(item: Checkable, ticked: boolean | null): boolean {
   return ticked ?? Boolean(standingBack(item.forBryce)?.suggested)
 }
 
-/** Whether the item offers the tick at all: not on a rule, which Bryce
- *  checks anyway, nor while a suggestion on it waits. */
+/** Whether the item offers the tick at all: not on a rule, which only Bryce
+ *  decides, nor while a suggestion on it waits. */
 export function canTickCheck(item: Checkable, mode: QueueMode): boolean {
   return (
     mode === 'choose' && item.type !== 'Rule' && !openSuggestion(item.forBryce)
@@ -52,13 +45,16 @@ export function canTickCheck(item: Checkable, mode: QueueMode): boolean {
 }
 
 /** How this person decides this item: 'edit' when their press decides it,
- *  'suggest' when it is a suggestion for Bryce to confirm. `ticked` is
- *  "Bryce checks first" as they left it on the item, null when untouched.
+ *  'suggest' when it is a suggestion for Bryce to confirm, 'view' when it is
+ *  not theirs to touch. `ticked` is "Bryce checks first" as they left it on
+ *  the item, null when untouched.
  *
- *  A rule is Bryce's to apply, one their own Fable chat drafted too: once
- *  they decide the listings themselves he would otherwise never see it
- *  (Bryce, 30 Dec 2026; from 7 Dec 2026 they applied their own chat's). An
- *  item with a suggestion waiting is his until it is taken back. */
+ *  A rule is view-only to a teammate, one their own Fable chat drafted too
+ *  (Bryce, 30 Dec 2026: "Rob doesn't need to do the rules at all. He can
+ *  view them, but basically can't make any changes to them. Except perhaps
+ *  add a note"). The note is Ask Bryce under another name. A suggestion on
+ *  one from before that is still theirs to take back. An item with a
+ *  suggestion waiting is Bryce's until it is taken back. */
 export function modeFor(
   item: Checkable | null | undefined,
   mode: QueueMode,
@@ -66,8 +62,42 @@ export function modeFor(
 ): QueueMode {
   if (!item || !isTeammateMode(mode)) return mode
   if (openSuggestion(item.forBryce)) return 'suggest'
-  if (item.type === 'Rule') return onlyTheirs(item) ? 'edit' : 'suggest'
+  if (item.type === 'Rule') return 'view'
   return mode === 'suggest' || checkTicked(item, ticked) ? 'suggest' : 'edit'
+}
+
+/** What a teammate may still do on a rule: leave Bryce a note, take back
+ *  what they sent, or clear his answer (withdraw does both). */
+const RULE_ACTIONS = new Set(['ask', 'withdraw'])
+
+/** Whether the site refuses this action from this person: anything on a
+ *  rule but a note, for a teammate. */
+export function ruleRefuses(
+  item: Checkable,
+  mode: QueueMode | null,
+  action: string
+): boolean {
+  return (
+    item.type === 'Rule' && isTeammateMode(mode) && !RULE_ACTIONS.has(action)
+  )
+}
+
+export const RULE_REFUSAL = `Only ${CHECKER_NAME} changes rules, so nothing was changed. You can leave a note on it.`
+
+/** What a rule says to a teammate where the buttons would be. One that
+ *  waits for the decision on its item, or for its test, isn't on Bryce's
+ *  page yet; a note on it puts it there (queue-rule-held.ts). */
+export function ruleViewNote(item: {
+  ruleHeld?: boolean
+  ruleTesting?: RuleTesting
+}): string {
+  if (item.ruleHeld) {
+    return `${CHECKER_NAME} gets it once its item is decided, or as soon as you leave a note.`
+  }
+  if (item.ruleTesting === 'hidden') {
+    return `${CHECKER_NAME} gets it once it is tested on past decisions, or as soon as you leave a note.`
+  }
+  return `Only ${CHECKER_NAME} changes rules.`
 }
 
 /** The tick as the browser keeps it past a reload (queue-kept-words.ts):

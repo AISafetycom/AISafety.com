@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { NextRequest } from 'next/server'
 import { RULE_CHAT_BY } from '@/lib/admin/queue-rule-edits'
 import { RULE_TESTING_REFUSAL } from '@/lib/admin/queue-rule-tested'
+import { RULE_REFUSAL } from '@/lib/admin/queue-check'
 import { ROOT_ADMINS } from '@/lib/admin/users'
 
 // A rule whose test is still running, or went against Bryce, is on nobody's
@@ -23,6 +24,8 @@ const ALL = [PLAIN, HIDDEN, ROBS]
 
 const h = vi.hoisted(() => ({
   email: '',
+  /** What anyone but Bryce is granted. */
+  mode: 'suggest',
   item: null as Record<string, unknown> | null,
   applied: [] as string[],
 }))
@@ -34,7 +37,7 @@ vi.mock('next/cache', () => ({
 vi.mock('@/lib/admin/auth', () => ({
   canViewQueue: async () => true,
   canWorkQueue: async () => true,
-  queueMode: async () => (h.email === OWNER ? 'edit' : 'suggest'),
+  queueMode: async () => (h.email === OWNER ? 'edit' : h.mode),
   currentAdmin: async () => ({ name: 'Someone', email: h.email }),
 }))
 vi.mock('@/lib/admin/queue-map', () => ({ mapForStrip: vi.fn() }))
@@ -79,6 +82,7 @@ describe('a rule still being tested', () => {
   beforeEach(() => {
     vi.stubEnv('QUEUE_CHAT_OWNERS', '')
     h.applied = []
+    h.mode = 'suggest'
   })
 
   it('is on no page but its proposer’s', async () => {
@@ -94,12 +98,20 @@ describe('a rule still being tested', () => {
     expect(h.applied).toEqual([])
   })
 
-  it('can’t be applied or suggested by its proposer yet', async () => {
+  it('is never a teammate’s to apply or suggest', async () => {
     h.email = ROB
     for (const action of ['accept', 'suggest']) {
       const got = await apply(ROBS, action)
-      expect(got).toEqual({ status: 409, error: RULE_TESTING_REFUSAL })
+      expect(got).toEqual({ status: 403, error: RULE_REFUSAL })
     }
+    expect(h.applied).toEqual([])
+  })
+
+  it('can’t be applied yet by a proposer with full edit', async () => {
+    h.email = ROB
+    h.mode = 'edit'
+    const got = await apply(ROBS)
+    expect(got).toEqual({ status: 409, error: RULE_TESTING_REFUSAL })
     expect(h.applied).toEqual([])
   })
 

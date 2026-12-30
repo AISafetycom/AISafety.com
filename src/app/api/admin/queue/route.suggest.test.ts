@@ -330,32 +330,6 @@ describe('with "Bryce checks when asked"', () => {
     }
     expect(called()).toEqual([])
   })
-
-  it('leaves a rule to Bryce, one their own chat drafted too', async () => {
-    const SHOWN = 'ab'.repeat(32)
-    h.email = 'rob@example.org'
-    h.item = {
-      ...h.item,
-      type: 'Rule',
-      shown: SHOWN,
-      ruleMark: { chat: true, name: 'Mel Hart' },
-      [RULE_CHAT_BY]: 'mel@example.org',
-    }
-    for (const action of ['accept', 'reject', 'delete', 'later']) {
-      const r = await post({ action, shown: SHOWN })
-      expect(r.status).toBe(403)
-      expect(r.body.error).toContain('Bryce checks rules first')
-    }
-    expect(called()).toEqual([])
-    const r = await post({ action: 'suggest', did: 'accept', shown: SHOWN })
-    expect(r.status).toBe(200)
-    h.item = { ...h.item, [RULE_CHAT_BY]: 'rob@example.org' }
-    expect((await post({ action: 'accept', shown: SHOWN })).status).toBe(403)
-    expect(called()).toEqual(['suggestItem'])
-    // Dropping what their own chat proposed is still theirs.
-    expect((await post({ action: 'reject', shown: SHOWN })).status).toBe(200)
-    expect(called()).toEqual(['suggestItem', 'rejectItem'])
-  })
 })
 
 describe('with full edit', () => {
@@ -860,68 +834,54 @@ describe('a rule the person’s own Fable chat drafted', () => {
     h.email = 'Rob@Example.org'
   })
 
-  it('is Bryce’s to apply and theirs to turn down, on either grant', async () => {
+  // Bryce, 30 Dec 2026: "Rob doesn't need to do the rules at all. He can
+  // view them, but basically can't make any changes to them. Except perhaps
+  // add a note."
+  it('is view-only to them, whoever’s chat drafted it, but for a note', async () => {
     for (const mode of ['suggest', 'choose'] as const) {
       h.mode = mode
-      h.calls.length = 0
-      h.item = ruleItem('rob@example.org')
-      const r = await post({ action: 'accept', shown: SHOWN })
-      expect(r.status).toBe(403)
-      expect(r.body.error).toContain('Bryce checks rules first')
-      for (const action of ['reject', 'later', 'delete']) {
-        expect((await post({ action, shown: SHOWN })).status).toBe(200)
+      for (const by of ['rob@example.org', 'mel@example.org', null]) {
+        h.calls.length = 0
+        h.item = ruleItem(by)
+        for (const action of [
+          'accept',
+          'reject',
+          'later',
+          'delete',
+          'suggest',
+          'edit',
+          'fix',
+          'wait',
+          'flag',
+          'public',
+          'wording',
+          'undo',
+          'reopen',
+          'position-seen',
+          'answer',
+          'sendBack',
+          'note',
+        ]) {
+          const r = await post({ action, did: 'accept', shown: SHOWN })
+          expect(r.status).toBe(403)
+          expect(r.body.error).toContain('Only Bryce changes rules')
+        }
+        expect(called()).toEqual([])
+        const note = await post({ action: 'ask', question: 'Too broad?' })
+        expect(note.status).toBe(200)
+        expect((await post({ action: 'withdraw' })).status).toBe(200)
+        expect(called()).toEqual(['askItem', 'withdrawItem'])
       }
-      const s = await post({ action: 'suggest', did: 'accept', shown: SHOWN })
-      expect(s.status).toBe(200)
-      expect(called()).toEqual([
-        'rejectItem',
-        'laterItem',
-        'deleteItem',
-        'suggestItem',
-      ])
     }
   })
 
-  it('takes no suggestion while Bryce’s page doesn’t list it yet', async () => {
-    h.mode = 'choose'
+  it('takes a note while Bryce’s page doesn’t list it yet', async () => {
     for (const waits of [{ ruleHeld: true }, { ruleTesting: 'hidden' }]) {
       h.item = { ...ruleItem('rob@example.org'), ...waits }
-      for (const did of ['accept', 'reject', 'delete', 'later']) {
-        const r = await post({ action: 'suggest', did, shown: SHOWN })
-        expect(r.status).toBe(409)
-      }
+      const r = await post({ action: 'ask', question: 'Needed first' })
+      expect(r.status).toBe(200)
     }
-    expect(called()).toEqual([])
-    expect((await post({ action: 'reject', shown: SHOWN })).status).toBe(200)
-    expect(called()).toEqual(['rejectItem'])
-  })
-
-  it('is suggested only on what the page showed', async () => {
-    h.item = ruleItem('rob@example.org')
-    const r = await post({
-      action: 'suggest',
-      did: 'accept',
-      shown: 'cd'.repeat(32),
-    })
-    expect(r.status).toBe(412)
-    expect(called()).toEqual([])
-  })
-
-  it('is not theirs to turn down when no chat of theirs drafted it', async () => {
-    for (const by of ['mel@example.org', null]) {
-      h.item = ruleItem(by)
-      expect((await post({ action: 'reject', shown: SHOWN })).status).toBe(403)
-    }
-    // Only a rule: the same mark on anything else counts for nothing.
-    h.item = { ...ruleItem('rob@example.org'), type: 'Change' }
-    expect((await post({ action: 'reject', shown: SHOWN })).status).toBe(403)
-    expect(called()).toEqual([])
-  })
-
-  it('gives them no answers to write', async () => {
-    h.item = ruleItem('rob@example.org')
-    expect((await post({ action: 'answer', answer: 'Yes' })).status).toBe(403)
-    expect(called()).toEqual([])
+    expect(called()).toEqual(['askItem', 'askItem'])
   })
 
   it('says so to their page alone, and never hands it the address', async () => {
