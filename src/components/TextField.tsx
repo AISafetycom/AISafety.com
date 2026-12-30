@@ -8,6 +8,7 @@ import type {
   TextareaHTMLAttributes,
 } from 'react'
 import {
+  useCallback,
   useId,
   useImperativeHandle,
   useLayoutEffect,
@@ -15,6 +16,7 @@ import {
   useState,
 } from 'react'
 import Button from '@/components/Button'
+import Dropdown, { type DropdownSize } from '@/components/Dropdown'
 import Tag from '@/components/Tag'
 import Field, {
   boxAria,
@@ -25,7 +27,6 @@ import Field, {
   type Labelled,
 } from '@/components/Field'
 import Icon from '@/components/Icon'
-import ListingLogo from '@/components/ListingLogo'
 import { matchSuggestions, type Suggestion } from '@/lib/suggestions'
 import styles from './TextField.module.css'
 
@@ -41,7 +42,7 @@ import styles from './TextField.module.css'
      Icons                    → icon, iconPosition   left | right
      Button                   → button          the round button inside the box
      (not in Figma)           → clear           a × that shows once there's text
-     (not in Figma)           → suggestions     a dropdown of what matches
+     (not in Figma)           → suggestions     a <Dropdown> of what matches
      (not in Figma)           → tags            picked values, before the text
      (not in Figma)           → actions         buttons at the end of a text
                                                 area that starts one line tall
@@ -271,6 +272,12 @@ export default function TextField(props: TextFieldProps) {
         onSuggestion={props.onSuggestion}
         noSuggestions={props.noSuggestions}
         picksTags={!!props.tags}
+        size={size}
+        label={
+          typeof props.label === 'string'
+            ? props.label
+            : (props['aria-label'] ?? 'Suggestions')
+        }
       />
     ) : (
       inBox(<input {...inputAttributes} />)
@@ -410,8 +417,8 @@ function InputBox({
   )
 }
 
-/** A text box with a dropdown of suggestions under it (a combobox). The
- *  dropdown shows while the box has focus and some suggestions match; the arrow
+/** A text box with a <Dropdown> of suggestions under it (a combobox). It
+ *  shows while the box has focus and some suggestions match; the arrow
  *  keys move through it, Enter or a click picks one, and Escape closes it. */
 function SuggestingInput({
   attributes,
@@ -421,6 +428,8 @@ function SuggestingInput({
   onSuggestion,
   noSuggestions,
   picksTags,
+  size,
+  label,
 }: {
   attributes: ComponentPropsWithRef<'input'>
   /** Puts the input in its pill. */
@@ -431,46 +440,42 @@ function SuggestingInput({
   noSuggestions?: ReactNode
   /** A pick becomes a tag instead of the box's text. */
   picksTags: boolean
+  size?: DropdownSize
+  /** Names the dropdown for screen readers. */
+  label: string
 }) {
   const listId = useId()
   const [open, setOpen] = useState(false)
-  const [active, setActive] = useState(-1)
-  const noneRef = useRef<HTMLDivElement>(null)
+  const close = useCallback(() => setOpen(false), [])
+  // The input, for the dropdown, as well as for the page's own inputRef.
+  const inputRef = useRef<HTMLInputElement>(null)
+  useImperativeHandle(attributes.ref, () => inputRef.current!)
+  const panelRef = useRef<HTMLDivElement>(null)
   const typed = String(attributes.value ?? '')
   const matches = open ? matchSuggestions(suggestions, typed, showAll) : []
   // Once the box holds exactly the one suggestion left, the list has
   // nothing more to offer, unless it's still to be picked as a tag.
-  const shown =
+  const done =
     !picksTags &&
     matches.length === 1 &&
     matches[0].value.toLowerCase() === typed.trim().toLowerCase()
-      ? []
-      : matches
-  const none = open && !!noSuggestions && !!typed.trim() && matches.length === 0
-
-  function pick(s: Suggestion) {
-    onSuggestion?.(s.value)
-    setOpen(false)
-    setActive(-1)
-  }
+  const none = !!noSuggestions && !!typed.trim() && matches.length === 0
+  const shown = open && !done && (matches.length > 0 || none)
 
   return (
     <>
       {inBox(
         <input
           {...attributes}
+          ref={inputRef}
           role="combobox"
           aria-autocomplete="list"
-          aria-expanded={shown.length > 0}
-          aria-controls={listId}
-          aria-activedescendant={
-            shown[active] ? `${listId}-${active}` : undefined
-          }
+          aria-expanded={shown && !none}
+          aria-controls={shown ? listId : undefined}
           autoComplete="off"
           onChange={e => {
             attributes.onChange?.(e)
             setOpen(true)
-            setActive(-1)
           }}
           onFocus={e => {
             attributes.onFocus?.(e)
@@ -479,93 +484,35 @@ function SuggestingInput({
           onBlur={e => {
             attributes.onBlur?.(e)
             // Tab goes on to a link in the line that nothing matches.
-            if (noneRef.current?.contains(e.relatedTarget)) return
+            if (panelRef.current?.contains(e.relatedTarget)) return
             setOpen(false)
           }}
           onKeyDown={e => {
             attributes.onKeyDown?.(e)
-            const arrow = e.key === 'ArrowDown' || e.key === 'ArrowUp'
-            if (e.key === 'Escape') setOpen(false)
-            if (arrow && !open) {
+            // Once it's open, the Dropdown handles the keys.
+            if (!open && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
               e.preventDefault()
               setOpen(true)
-              setActive(-1)
-            }
-            if (shown.length === 0) return
-            if (arrow) {
-              e.preventDefault()
-              const step = e.key === 'ArrowDown' ? 1 : -1
-              // From none, up goes to the last one.
-              const from = active < 0 && step < 0 ? 0 : active
-              const next = (from + step + shown.length) % shown.length
-              setActive(next)
-              document
-                .getElementById(`${listId}-${next}`)
-                ?.scrollIntoView({ block: 'nearest' })
-            } else if (e.key === 'Enter' && shown[active]) {
-              // Picks the suggestion instead of sending the form.
-              e.preventDefault()
-              pick(shown[active])
             }
           }}
         />
       )}
-      {shown.length > 0 && (
-        <div
-          id={listId}
-          role="listbox"
-          className={`border-plus-fill drop-shadow-dark ${styles.suggestions}`}
-        >
-          {shown.map((s, i) => (
-            <div
-              key={`${s.value}\n${s.detail ?? ''}`}
-              id={`${listId}-${i}`}
-              role="option"
-              aria-selected={i === active}
-              className={`flex items-center ${s.icon ? 'gap-8px' : 'gap-12px'} cursor-pointer ${styles.suggestion}${
-                i === active ? ` ${styles.suggestionActive}` : ''
-              }`}
-              // Keeps the focus in the box, so it doesn't close the list
-              // before the click lands.
-              onPointerDown={e => e.preventDefault()}
-              onMouseDown={e => e.preventDefault()}
-              onMouseEnter={() => setActive(i)}
-              onClick={() => pick(s)}
-            >
-              {s.icon && <Icon src={s.icon} className="color-teal-grey-300" />}
-              {s.logo !== undefined && (
-                <ListingLogo title={s.value} logo={s.logo} />
-              )}
-              <span className="flex flex-col">
-                <span className="paragraph-small">{s.value}</span>
-                {s.detail && (
-                  <span className="paragraph-xs color-teal-grey-300">
-                    {s.detail}
-                  </span>
-                )}
-              </span>
-            </div>
-          ))}
-        </div>
-      )}
-      {none && (
-        <div
-          ref={noneRef}
-          className={`border-plus-fill drop-shadow-dark ${styles.suggestions}`}
-          // Keeps the focus in the box, so it doesn't close before a click on
-          // a link in it lands.
-          onMouseDown={e => e.preventDefault()}
-          // It stays while the link's new tab is in front, so the focus is
-          // still on the link when they come back.
-          onBlur={e => {
-            if (document.activeElement !== e.target) setOpen(false)
-          }}
-        >
-          <p className="paragraph-small color-teal-grey-300 padding-top-12px padding-bottom-12px padding-left-16px padding-right-16px">
-            {noSuggestions}
-          </p>
-        </div>
-      )}
+      <Dropdown
+        open={shown}
+        onClose={close}
+        triggerRef={inputRef}
+        panelRef={panelRef}
+        id={listId}
+        label={label}
+        options={matches}
+        selected={[]}
+        onSelect={value => {
+          onSuggestion?.(value)
+          close()
+        }}
+        size={size}
+        emptyText={noSuggestions}
+      />
     </>
   )
 }

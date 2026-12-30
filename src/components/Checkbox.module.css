@@ -21,6 +21,7 @@
   }
 }
 
+.checkbox.hovered,
 .checkbox:checked {
   border-color: var(--teal-650);
 }

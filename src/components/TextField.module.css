@@ -10,12 +10,12 @@
   min-width: 0;
 }
 
-/* Holds the box, and the suggestions that hang under it. */
+/* Holds the box, and the <Dropdown> that hangs under it. */
 .control {
   position: relative;
 }
 
-/* The box: a <textarea> or <select> itself, or the row around an <input> or a
+/* The box: a <textarea> or a <Select>'s button itself, or the row around an <input> or a
    one-line <textarea> with its icon and buttons. Fill and border:
    .border-plus-fill. */
 .box {
@@ -55,8 +55,13 @@
 .box:focus,
 .box:has(.input:focus),
 .square:where(.file:focus-visible + .picker *) {
-  background-color: var(--teal-900);
   outline: 2px solid color-mix(in srgb, var(--teal-400) 60%, transparent);
+}
+/* What's typed in also darkens. A <Select> keeps its fill, open or not. */
+textarea.box:focus,
+.box:has(.input:focus),
+.square:where(.file:focus-visible + .picker *) {
+  background-color: var(--teal-900);
 }
 /* Only where there is a mouse: on a touch screen the hover ring would stay on
    after a tap, as if the box still had the focus. */
@@ -203,32 +208,6 @@
 /* Stays on one line beside a long helper text. */
 .count {
   white-space: nowrap;
-}
-
-/* A text box with suggestions: the dropdown hangs under the box, over what's
-   below it, on the shared surface (.border-plus-fill) with its shadow
-   (.drop-shadow-dark). */
-.suggestions {
-  position: absolute;
-  top: calc(100% + 8px);
-  left: 0;
-  right: 0;
-  z-index: 5;
-  max-height: 280px;
-  padding: 8px;
-  border-radius: 16px;
-  overflow-y: auto;
-}
-
-/* A suggestion lights up under the pointer or the arrow keys. */
-.suggestion {
-  padding: 12px 16px;
-  border-radius: 8px;
-}
-
-.suggestion:hover,
-.suggestionActive {
-  background-color: color-mix(in srgb, var(--teal-400) 10%, transparent);
 }
 
 /* <ImageUpload>: a square the size of a logo on a listing's card
