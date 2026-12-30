@@ -8,6 +8,8 @@
 // still captured when an ad blocker strips the Matomo request. Everything here
 // no-ops safely during SSR and never throws into a click handler.
 
+import { couldLookLikeRobot } from '@/lib/sign-of-life'
+
 type Paq = { push: (args: unknown[]) => void }
 
 declare global {
@@ -126,6 +128,13 @@ function sendTrackEvent(payload: TrackPayload): void {
       ...payload,
       ...(payload.page != null && { page: trackedPath(payload.page) }),
       vid: getVisitorId(),
+      // Only from a browser that could be taken for a robot: that this page is
+      // watching for a sign of a person, without which it never is, and whether
+      // a program is driving it (src/lib/analytics/robots.ts).
+      ...(couldLookLikeRobot(navigator) && {
+        watched: true,
+        webdriver: navigator.webdriver,
+      }),
     })
     if (typeof navigator !== 'undefined' && navigator.sendBeacon) {
       const queued = navigator.sendBeacon(
@@ -178,6 +187,12 @@ export function trackListingClick(
     source,
     area,
   })
+}
+
+/** Someone moved the mouse, touched, scrolled or typed, in a browser that could
+ *  be taken for a robot (src/lib/sign-of-life.ts). First-party only. */
+export function trackSignOfLife(path: string): void {
+  sendTrackEvent({ type: 'sign_of_life', page: path })
 }
 
 /**
