@@ -30,6 +30,12 @@
     what goes out next): it was under "Closing in the next two weeks" in a
     Funding issue sent in the last two weeks (remindedFunders). One featured
     only as new can still come back as a reminder, as Pen's rules say.
+  - Funding, new but not open yet (step 2f): on the site since the last
+    Funding issue went out, and invite only or not accepting applications
+    yet. Pen lists them last under "Newly announced", with a "Not open yet"
+    line (Rob, 30 Dec 2026: Juniper and Ergo were in Issue #32 but not
+    here). Counted as new, after the open ones (Bryce, the same day: "no
+    need to differentiate"); Pen makes an issue even of these alone.
 
   Listings already in a draft waiting for approval are left out: they're in
   that issue. (Pen ticks Newsletter as it drafts, so this only changes the
@@ -76,6 +82,9 @@ export interface FundingBaseline {
   takenAt: string
   /** Record ids of the listings accepting applications then. */
   accepting: string[]
+  /** Record ids of every listing on /funding then. Missing from a baseline
+   *  noted before 30 Dec 2026. */
+  listed?: string[]
 }
 
 export interface LineupItem {
@@ -270,6 +279,32 @@ export function pickNewFunders(
     .map(({ id, name }) => ({ id, name }))
 }
 
+/** Pure: the funders Pen would list as "Not open yet" — on the site now,
+ *  not on it at the baseline, and invite only or not accepting. One whose
+ *  Deadline has passed is left out: its round is over, so there is nothing
+ *  to wait for. So is one with a blank status, which Pen flags instead.
+ *  A baseline without `listed` goes by the day the record was created,
+ *  which misses an older record published since. */
+export function pickNotOpenFunders(
+  funders: Array<FunderStatus & { dateAdded: string | null }>,
+  baseline: Pick<FundingBaseline, 'takenAt' | 'listed'>,
+  today: string
+): LineupItem[] {
+  const listed = baseline.listed ? new Set(baseline.listed) : null
+  const noted = baseline.takenAt.slice(0, 10)
+  return funders
+    .filter(
+      f =>
+        f.applicationStatus !== '' &&
+        !fundingAccepting(f, today) &&
+        (f.deadline == null || f.deadline >= today) &&
+        (listed
+          ? !listed.has(f.id)
+          : f.dateAdded != null && f.dateAdded > noted)
+    )
+    .map(({ id, name }) => ({ id, name }))
+}
+
 /** Funding's "Closing in the next two weeks" section. */
 const CLOSING_DAYS = 14
 
@@ -460,12 +495,13 @@ async function sentListingKeys(since: string): Promise<Set<string> | null> {
   }
 }
 
-/** Note which Funding listings accept applications as `issue` goes out to
- *  the real list. A later wave or a second approval of the same issue keeps
- *  the first note. (An approval canceled and never sent again still moves
- *  the baseline; the next issue's approval puts it right.) The note is the
- *  same record ids as before the switch to Application status (28 Oct
- *  2026), so one taken under the old text still counts from. */
+/** Note which Funding listings are on the site, and which of them accept
+ *  applications, as `issue` goes out to the real list. A later wave or a
+ *  second approval of the same issue keeps the first note. (An approval
+ *  canceled and never sent again still moves the baseline; the next issue's
+ *  approval puts it right.) The accepting ids are the same as before the
+ *  switch to Application status (28 Oct 2026), so a note taken under the old
+ *  text still counts from. */
 export async function saveFundingBaseline(issue: string): Promise<void> {
   if (!store) return
   const current = await store.get<FundingBaseline>(FUNDING_BASELINE_KEY)
@@ -478,6 +514,7 @@ export async function saveFundingBaseline(issue: string): Promise<void> {
     accepting: funders
       .filter(f => fundingAccepting(f, takenAt.slice(0, 10)))
       .map(f => f.id),
+    listed: funders.map(f => f.id),
   }
   await store.set(FUNDING_BASELINE_KEY, baseline)
 }
@@ -524,11 +561,10 @@ export async function readLineup(
       remindedFunders(today),
     ]).then(
       ([funders, baseline, reminded]): LineupSection => {
-        const items = pickNewFunders(
-          funders,
-          new Set(baseline.accepting),
-          today
-        )
+        const items = [
+          ...pickNewFunders(funders, new Set(baseline.accepting), today),
+          ...pickNotOpenFunders(funders, baseline, today),
+        ]
         return {
           items,
           since: issueLabel(baseline.issue),

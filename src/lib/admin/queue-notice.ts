@@ -31,6 +31,8 @@
   Dependency-free, so the page and the server share it.
 */
 
+import { draftBoxOf, whoseGmail, type DraftBox } from './queue-drafts'
+
 export const NOTICE_KEY = 'notice'
 export const NOTICE_DAYS = 7
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -42,6 +44,8 @@ export interface Notice {
   to: string | null
   /** The draft is in Gmail, not sent yet. */
   draftedAt: string | null
+  /** Whose Gmail that draft is in (queue-drafts.ts). */
+  box: DraftBox
   sentAt: string | null
   /** When the Mac publishes it, unless they answer first. */
   publishOn: string | null
@@ -76,6 +80,7 @@ export function noticeOf(v: unknown): Notice | null {
     at: str(v.at),
     to: str(v.to),
     draftedAt: str(v.drafted_at),
+    box: draftBoxOf(v),
     sentAt: str(v.sent_at),
     publishOn: str(v.publish_on),
     none: Boolean(str(v.none)),
@@ -190,8 +195,10 @@ function dayOf(iso: string): string {
 }
 
 /** Pure: where a held addition stands, for its line on the page. */
-export function noticeLabel(n: Notice): string {
+export function noticeLabel(n: Notice, me: string | null = null): string {
   if (n.publishOn) return `Goes live ${dayOf(n.publishOn)} unless they object`
-  if (n.draftedAt) return 'Notice in Gmail drafts: send it to start the week'
+  if (n.draftedAt) {
+    return `Notice is a draft in ${whoseGmail(n.box, me)}: send it to start the week`
+  }
   return 'Holding a week: drafting the notice'
 }

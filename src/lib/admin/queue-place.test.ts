@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  categoryField,
+  categoryOf,
+  categoryText,
   keepsOrder,
   needsPlace,
   placeText,
@@ -16,6 +19,8 @@ const at = (id: string, sort: number | null, featured = false): Placed => ({
   name: id,
   sort,
   featured,
+  category: null,
+  logo: null,
 })
 
 // A page as /funding keeps it: steps of ten, a tight run, featured last.
@@ -171,5 +176,39 @@ describe('placeText', () => {
     expect(placeText(PAGE, 'hidden', null)).toBe(
       'At the top, with no Sort (of 8)'
     )
+  })
+})
+
+describe('the category beside each name', () => {
+  const MEDIA = 'tblCTOMzyH3vILL5I'
+  const TYPE = 'fldEnZ1ZYO1849kV1'
+  const schema = [
+    { id: 'fldsju0ew5KYrY3Qa', name: 'Name' },
+    { id: TYPE, name: 'Type' },
+  ]
+
+  it('is found by its field id, whatever the field is called', () => {
+    expect(categoryField(MEDIA, schema)).toBe('Type')
+    expect(categoryField(MEDIA, [{ id: TYPE, name: 'Kind' }])).toBe('Kind')
+  })
+
+  it('is left out where the page has none or the field is gone', () => {
+    expect(categoryField('tblHT29QNgMYKB8iW', schema)).toBeNull()
+    expect(categoryField(MEDIA, [])).toBeNull()
+    expect(categoryField(null, schema)).toBeNull()
+  })
+
+  it('reads one option, several, and an edit in words', () => {
+    expect(categoryText('Podcast')).toBe('Podcast')
+    expect(categoryText(['Discord', 'Slack'])).toBe('Discord, Slack')
+    expect(categoryText('Discord, Slack')).toBe('Discord, Slack')
+    expect(categoryText([])).toBeNull()
+    expect(categoryText(' ')).toBeNull()
+    expect(categoryText(undefined)).toBeNull()
+  })
+
+  it('comes off the listing by the field name of its own table', () => {
+    expect(categoryOf(MEDIA, schema, { Type: 'Blog' })).toBe('Blog')
+    expect(categoryOf(MEDIA, schema, { Kind: 'Blog' })).toBeNull()
   })
 })

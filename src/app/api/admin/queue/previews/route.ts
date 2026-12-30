@@ -6,7 +6,8 @@
 
   The page calls this once the list has loaded, so every open item's card is
   ready before it is opened. Same reads as the single preview route, batched
-  per table. Read-only. At most 400 targets a call. The answer is a list,
+  per table. Read-only. At most TARGETS_PER_CALL targets a call (the
+  page asks in parts). The answer is a list,
   not a map by record, since two items can share a record with different
   edits (the key changed from "previews", so a tab still running the old
   page falls back to the single-card route instead of misreading it).
@@ -20,6 +21,7 @@ import {
   sanitiseEdits,
   type PreviewTarget,
 } from '@/lib/admin/queue'
+import { TARGETS_PER_CALL } from '@/lib/admin/queue-calls'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -48,7 +50,7 @@ export async function POST(req: NextRequest) {
   }
   const targets: PreviewTarget[] = []
   if (Array.isArray(body.targets)) {
-    for (const t of body.targets.slice(0, 400)) {
+    for (const t of body.targets.slice(0, TARGETS_PER_CALL)) {
       const o = (t && typeof t === 'object' ? t : {}) as Record<string, unknown>
       // A malformed target keeps its place (and gets null), so every card
       // still lines up with the target it answers.

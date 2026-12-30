@@ -30,7 +30,9 @@ import {
   sendTestCopy,
   setFieldsHtml,
   setFitHtml,
+  setNoteHtml,
   setHeadingHtml,
+  setIntroHtml,
   slotIcon,
   TestSendError,
   baseIssueName,
@@ -58,8 +60,10 @@ import cardRemove from './__fixtures__/newsletter-card-remove.json'
 import cardPutBack from './__fixtures__/newsletter-card-put-back.json'
 import siteCardEdit from './__fixtures__/newsletter-site-card-edit.json'
 import headingEdit from './__fixtures__/newsletter-heading-edit.json'
+import introEdit from './__fixtures__/newsletter-intro-edit.json'
 import sectionRemove from './__fixtures__/newsletter-section-remove.json'
 import addRow from './__fixtures__/newsletter-card-add-row.json'
+import noteEdit from './__fixtures__/newsletter-note-edit.json'
 
 // Fixtures generated with the pipeline's own function
 // (~/Newsletter/ac.py content_digest) on 3 September 2026. The two sides
@@ -149,6 +153,8 @@ describe('cardGroups', () => {
             logo: null,
             fit: null,
             pipelineFit: null,
+            note: null,
+            pipelineNote: null,
             fields: [],
             slots: [],
             site: false,
@@ -160,6 +166,8 @@ describe('cardGroups', () => {
             logo: null,
             fit: null,
             pipelineFit: null,
+            note: null,
+            pipelineNote: null,
             fields: [],
             slots: [],
             site: false,
@@ -171,6 +179,8 @@ describe('cardGroups', () => {
             logo: null,
             fit: null,
             pipelineFit: null,
+            note: null,
+            pipelineNote: null,
             fields: [],
             slots: [],
             site: false,
@@ -1063,6 +1073,34 @@ describe('lines a card lacks (mirrors ~/Newsletter/render.py add_rows)', () => {
 })
 
 /* ─── Card text edits on site cards (sitecards.py layout, 3 Oct 2026) ─── */
+
+describe('the intro (mirrors ~/Newsletter/render.py set_intro)', () => {
+  const [funding, updates] = introEdit.emails
+  const sha = (html: string) => createHash('sha256').update(html).digest('hex')
+
+  it('gives the same bytes as the builder, with cards and without', () => {
+    for (const email of introEdit.emails) {
+      let { input: html } = email
+      let text = email.text ?? ''
+      for (const c of email.cases) {
+        ;({ html, text } = setIntroHtml(html, c.intro, text))
+        expect(sha(html)).toBe(c.expectedHtmlSha256)
+        expect(text).toBe(c.expectedText)
+        expect(previewText(html)).toBe(c.expectedPreview)
+      }
+      expect(cardGroups(html)).toEqual(cardGroups(email.input))
+    }
+  })
+
+  it('refuses an empty intro, an email without one, and a text version without it', () => {
+    expect(() => setIntroHtml(funding.input, [], '')).toThrow(/empty/)
+    expect(() => setIntroHtml(funding.input, ['x', ' '], '')).toThrow(/empty/)
+    expect(() => setIntroHtml('<p>x</p>', ['Hi.'], '')).toThrow(/no intro/)
+    expect(() => setIntroHtml(updates.input, ['Hi.'], 'other\n')).toThrow(
+      /plain-text/
+    )
+  })
+})
 
 describe('section headings (mirrors ~/Newsletter/render.py set_heading)', () => {
   const sha = (html: string) =>
@@ -2141,5 +2179,54 @@ describe('grouping by issue', () => {
       ['7:Training · Week 41, 2026'],
       ['5:Events · Week 41, 2026 · wave 1/2'],
     ])
+  })
+})
+
+/* ─── Pen's line on a funder that takes no applications ─────────────── */
+
+describe('setNoteHtml', () => {
+  const cardsOf = (html: string) => cardGroups(html)!.flatMap(g => g.cards)
+  const [waiting, shut] = [noteEdit.cases[0], noteEdit.cases[3]]
+  const NOTE = 'We’ll let you know when public RFPs open.'
+  const CLOSED = 'Stopped taking public applications on 15 November 2026.'
+
+  it('reads the line on the cards built with one, and only there', () => {
+    expect(
+      cardsOf(noteEdit.input).map(c => [c.key, c.note, c.pipelineNote])
+    ).toEqual([
+      ['recDu3i1y445KRj9w', null, null],
+      [waiting.key, NOTE, NOTE],
+      [shut.key, CLOSED, CLOSED],
+    ])
+  })
+
+  it('is no field, so the listing check can’t report it as changed', () => {
+    const before = cardsOf(noteEdit.input).map(c => c.fields)
+    const out = setNoteHtml(noteEdit.input, 'g0', waiting.key, 'New line.')
+    expect(cardsOf(out.html).map(c => c.fields)).toEqual(before)
+  })
+
+  it('gives byte-identical output to the pipeline, case after case', () => {
+    let html = noteEdit.input
+    for (const c of noteEdit.cases) {
+      const out = setNoteHtml(html, c.group, c.key, c.note)
+      expect(createHash('sha256').update(out.html, 'utf8').digest('hex')).toBe(
+        c.expectedHtmlSha256
+      )
+      expect(out.text).toBe(c.expectedText)
+      expect(cardsOf(out.html).find(k => k.key === c.key)).toMatchObject({
+        note: c.note,
+        pipelineNote: c.key === waiting.key ? NOTE : CLOSED,
+      })
+      html = out.html
+    }
+  })
+
+  it('refuses a card built without the line, and unknown cards', () => {
+    const set = (key: string) => () =>
+      setNoteHtml(noteEdit.input, 'g0', key, 'x')
+    expect(set('recDu3i1y445KRj9w')).toThrow(FitError)
+    expect(set('recNope')).toThrow(FitError)
+    expect(() => setNoteHtml('<p>x</p>', 'g0', 'a', 'x')).toThrow(FitError)
   })
 })

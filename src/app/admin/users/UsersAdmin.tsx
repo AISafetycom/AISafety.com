@@ -5,10 +5,12 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   ACCESS_AREAS,
   CHECKER_NAME,
+  CHOOSE_LABEL,
   DEFAULT_NEW_ACCESS,
   describeAccess,
   SUGGEST_LABEL,
   type AccessFlags,
+  type QueueCheck,
 } from '@/lib/admin/access'
 import {
   decodePending,
@@ -116,14 +118,29 @@ function action(
   return { method, body, okText, url: USERS_API, clearForm: false, ...extra }
 }
 
+/** The Queue's ticks for having a teammate's decisions checked. */
+const QUEUE_TICKS: { grant: QueueCheck; label: string; title: string }[] = [
+  {
+    grant: 'suggest',
+    label: SUGGEST_LABEL,
+    title: `Publish, Reject, Delete and Review again become suggestions that wait for ${CHECKER_NAME} (or anyone who can edit the Queue) to confirm. Everything else on the Queue works as with can edit.`,
+  },
+  {
+    grant: 'choose',
+    label: CHOOSE_LABEL,
+    title: `They decide items themselves, and can tick "${SUGGEST_LABEL}" on any one they are unsure about. Rules for Fable still wait for ${CHECKER_NAME}.`,
+  },
+]
+
 /** One tick per tab. Tabs that can change the live site carry a second,
  *  "can edit" tick: the first opens the tab to look, the second lets its
  *  writes through. Ticking "can edit" on a closed tab opens it too; unticking
- *  the tab takes "can edit" with it. The Queue has a third, "Bryce checks
- *  first" (the 'suggest' grant): their Publish, Reject, Delete and Review
- *  again wait as suggestions until someone who can edit confirms
- *  them. Ticking it ticks the other two; unticking "can edit" takes it
- *  too. */
+ *  the tab takes "can edit" with it. The Queue has two more, one at a time.
+ *  "Bryce checks first" (the 'suggest' grant): their Publish, Reject, Delete
+ *  and Review again wait as suggestions until someone who can edit confirms
+ *  them. "Bryce checks when asked" (the 'choose' grant): only the ones they
+ *  tick for it do. Ticking either ticks the first two; unticking "can edit"
+ *  takes it too. */
 function AccessPicker({
   value,
   onChange,
@@ -169,7 +186,7 @@ function AccessPicker({
                 <input
                   type="checkbox"
                   id={`${idPrefix}-${area.key}-edit`}
-                  checked={grant === 'edit' || grant === 'suggest'}
+                  checked={grant !== false && grant !== 'view'}
                   disabled={disabled}
                   onChange={e =>
                     onChange?.({
@@ -185,26 +202,28 @@ function AccessPicker({
                 can edit
               </label>
             )}
-            {area.key === 'queue' && (
-              <label
-                className={`${styles.pickEdit} ${styles.pickCheck}`}
-                title={`Publish, Reject, Delete and Review again become suggestions that wait for ${CHECKER_NAME} (or anyone who can edit the Queue) to confirm. Everything else on the Queue works as with can edit.`}
-              >
-                <input
-                  type="checkbox"
-                  id={`${idPrefix}-${area.key}-check`}
-                  checked={grant === 'suggest'}
-                  disabled={disabled}
-                  onChange={e =>
-                    onChange?.({
-                      ...value,
-                      [area.key]: e.target.checked ? 'suggest' : 'edit',
-                    })
-                  }
-                />
-                {SUGGEST_LABEL}
-              </label>
-            )}
+            {area.key === 'queue' &&
+              QUEUE_TICKS.map(t => (
+                <label
+                  key={t.grant}
+                  className={`${styles.pickEdit} ${styles.pickCheck}`}
+                  title={t.title}
+                >
+                  <input
+                    type="checkbox"
+                    id={`${idPrefix}-${area.key}-${t.grant}`}
+                    checked={grant === t.grant}
+                    disabled={disabled}
+                    onChange={e =>
+                      onChange?.({
+                        ...value,
+                        [area.key]: e.target.checked ? t.grant : 'edit',
+                      })
+                    }
+                  />
+                  {t.label}
+                </label>
+              ))}
           </span>
         )
       })}

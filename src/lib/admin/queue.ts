@@ -40,6 +40,7 @@
   resource table.
 */
 
+import { createHash } from 'node:crypto'
 import { revalidateTag } from 'next/cache'
 import {
   airtableRequest,
@@ -73,11 +74,13 @@ import {
   itemNaming,
   type FromRow,
 } from './queue-from'
+import { sameChangeText } from './queue-same-change'
 import { shownOf, shownOfRecord } from './queue-shown'
 import { heldRuleOf, neededRuleOf, type NeededRule } from './queue-rule-held'
-import { queueOwners } from './queue-owner-only'
+import { isQueueOwner, queueOwners } from './queue-owner-only'
 import { parseRejectDrafts } from './queue-decline'
 import {
+  LISTING_TABLES,
   listingState,
   type FoundListing,
   type ListingMatch,
@@ -98,10 +101,13 @@ import {
   type SearchQuery,
 } from './queue-search'
 import { isExpiredAttachment } from './attachment-url'
-import { noteListingEdit } from './listing-edits'
+import { noteListingEdit, noteTeamEdit } from './listing-edits'
+import { teamDoneFormula } from './queue-team-done'
 import { HOUSEKEEPING } from './queue-fields'
 import { isSpent, keepPictures } from './queue-before-picture'
 import {
+  categoryField,
+  categoryText,
   keepsOrder,
   NO_PLACE,
   roomFor,
@@ -144,6 +150,8 @@ import {
 } from './queue-rule-instant'
 import { ruleOriginOf, type RuleOrigin } from './queue-rule-story'
 import { rewritePublic } from './queue-rule-public'
+import { spotOf, wantsSpot } from './queue-spot'
+import { draftBoxOf, type DraftBox } from './queue-drafts'
 import { alreadyRepliedOf, type AlreadyReplied } from './queue-already'
 import {
   askedOf,
@@ -189,9 +197,11 @@ import { withPictures } from './queue-note-pictures'
 import {
   historyOf,
   MAX_NOTE as HISTORY_MAX_NOTE,
+  pictureLabel,
   withEntry,
   type HistoryDid,
   type HistoryEntry,
+  type PictureEdit,
   type Suggested,
   type Undid,
 } from './queue-history'
@@ -339,6 +349,10 @@ export interface QueueItem {
   /** Source "Queue chat": the teammate who asked the chat, when the row
    *  names one (the proposal's `chat.by`, written by the Mac). */
   chatBy?: string | null
+  /** Source "Queue chat": equal on the open rows that propose the very same
+   *  change for the same person, which the page offers as one press
+   *  (queue-same-change.ts); absent on a row that is never grouped. */
+  sameChange?: string | null
   /** A Site corrections row filed with "Change a listing": the teammate
    *  who filed it, as the site noted when it saved the row
    *  (change-filed.ts), matched by the submission the Mac wrote on the
@@ -421,6 +435,8 @@ export interface QueueItem {
   rejectChips: string[]
   replyDraft: string | null
   replyStatus: string | null
+  /** Whose Gmail that draft is in once it is saved (queue-drafts.ts). */
+  replyBox: DraftBox
   /** Who wrote a Discord request, laid out like a chat message on the
    *  page: name, handle, when (ISO), how it reached the owner (DM, reply
    *  to you, mentions you), where (a channel and server, DMs excepted) and
@@ -559,6 +575,8 @@ export interface RejectReply {
   /** saved = a Gmail draft · ready = a Discord reply to copy and send by hand */
   state: 'saved' | 'ready' | 'writing' | 'failed'
   error: string | null
+  /** saved: whose Gmail the draft is in. */
+  box: DraftBox
 }
 
 type RawFields = Record<string, unknown>
@@ -688,10 +706,12 @@ function fableChangedIt(asked: unknown, to: unknown): boolean {
   return JSON.stringify(asked) !== JSON.stringify(to)
 }
 
-/** What the page shows for a target record beyond the row itself: its
- *  logo and the listing's own link (a web address; the catalog's "#" and
- *  mailto: stand-ins are left out). */
+/** What the page shows for a target record beyond the row itself: its name
+ *  as it is now (the row's Title is from when the item arrived,
+ *  queue-face.ts), its logo and the listing's own link (a web address; the
+ *  catalog's "#" and mailto: stand-ins are left out). */
 export interface TargetLookup {
+  names: Record<string, string>
   logos: Record<string, string>
   links: Record<string, string>
   /** A published event's or training's start date and deadline, so the
@@ -700,15 +720,17 @@ export interface TargetLookup {
   dates: Record<string, ListingDates>
 }
 
-/** Record id → logo, link and (events, training) dates for every published
+/** Record id → name, logo, link and (events, training) dates for every published
  *  listing, from the chatbot's catalog (cached five minutes; its ids are
  *  "<type>:<record id>"). Empty when the catalog cannot be built: the list
  *  is not worth an error. */
 async function catalogTargets(): Promise<{
+  names: Map<string, string>
   logos: Map<string, string>
   links: Map<string, string>
   dates: Map<string, ListingDates>
 }> {
+  const names = new Map<string, string>()
   const logos = new Map<string, string>()
   const links = new Map<string, string>()
   const dates = new Map<string, ListingDates>()
@@ -716,6 +738,9 @@ async function catalogTargets(): Promise<{
     for (const l of (await getCatalog()).listings) {
       const rec = l.id.slice(l.id.indexOf(':') + 1)
       if (!isRecordId(rec)) continue
+      // A /map card's name adds the short one in brackets, so its record is
+      // asked for the name instead (targetFaces).
+      if (l.name && l.type !== 'org') names.set(rec, l.name)
       if (l.logo && !isExpiredAttachment(l.logo)) logos.set(rec, l.logo)
       if (l.url && /^https?:\/\//.test(l.url)) links.set(rec, l.url)
       const start = l.meta.startDate ?? null
@@ -728,30 +753,56 @@ async function catalogTargets(): Promise<{
       e instanceof Error ? e.message : e
     )
   }
-  return { logos, links, dates }
+  return { names, logos, links, dates }
 }
 
 /** Airtable attachment links carry their expiry (ms since the epoch) as a
  *  path segment and answer 410 after it. The site's cached data can hold
  *  such links for hours, so anything expiring within ten minutes is
  *  treated as gone and read afresh. */
-const logoCache = new Map<string, { url: string | null; at: number }>()
+const faceCache = new Map<
+  string,
+  { name: string | null; url: string | null; at: number }
+>()
 const LOGO_TTL_MS = 5 * 60 * 1000
 
-/** Logos for records the catalog does not cover (unpublished Add targets):
- *  one list read per table, attachment fields only, in chunks of 40 ids,
- *  cached five minutes. Never throws: a missing logo is not worth an error. */
-async function targetLogos(
-  rows: { table: string; record: string }[]
-): Promise<Map<string, string>> {
-  const out = new Map<string, string>()
+/** The names of the fields a table keeps its listings' logos in. */
+function logoFields(
+  schema: readonly { name: string; type: string }[]
+): string[] {
+  return schema
+    .filter(f => f.type === 'multipleAttachments' && /logo|image/i.test(f.name))
+    .map(f => f.name)
+}
+
+/** The first picture a record has in those fields. */
+function logoIn(fields: RawFields, names: string[]): string | null {
+  for (const name of names) {
+    const v = fields[name]
+    const first: unknown = Array.isArray(v) ? v[0] : null
+    if (!isRecord(first)) continue
+    const shown = pictureUrl(first)
+    if (typeof shown === 'string') return shown
+  }
+  return null
+}
+
+/** Names and logos for records the catalog does not cover (unpublished Add
+ *  targets): one list read per table, the name and the attachment fields
+ *  only, in chunks of 40 ids, cached five minutes (`fresh` reads one again
+ *  whatever the cache holds). Never throws: a missing logo is not worth an
+ *  error. */
+async function targetFaces(
+  rows: { table: string; record: string; fresh?: boolean }[]
+): Promise<Map<string, { name: string | null; url: string | null }>> {
+  const out = new Map<string, { name: string | null; url: string | null }>()
   const byTable = new Map<string, string[]>()
   const now = Date.now()
-  for (const { table, record } of rows) {
+  for (const { table, record, fresh } of rows) {
     if (!TABLE_ID_RE.test(table) || !isRecordId(record)) continue
-    const hit = logoCache.get(record)
-    if (hit && now - hit.at < LOGO_TTL_MS) {
-      if (hit.url) out.set(record, hit.url)
+    const hit = faceCache.get(record)
+    if (hit && !fresh && now - hit.at < LOGO_TTL_MS) {
+      out.set(record, hit)
       continue
     }
     const list = byTable.get(table) ?? []
@@ -761,10 +812,10 @@ async function targetLogos(
   await Promise.all(
     [...byTable].map(async ([table, records]) => {
       try {
-        const fields = (await getTableSchema(table)).filter(
-          f => f.type === 'multipleAttachments' && /logo|image/i.test(f.name)
-        )
-        if (!fields.length) return
+        const fields = logoFields(await getTableSchema(table))
+        // Filled with the schema just read.
+        const primary = primaryNames.get(table)
+        if (!fields.length && !primary) return
         for (let i = 0; i < records.length; i += 40) {
           const chunk = records.slice(i, i + 40)
           const params = new URLSearchParams()
@@ -772,26 +823,23 @@ async function targetLogos(
             'filterByFormula',
             `OR(${chunk.map(r => `RECORD_ID()='${r}'`).join(',')})`
           )
-          for (const f of fields) params.append('fields[]', f.name)
+          if (primary) params.append('fields[]', primary)
+          for (const f of fields) params.append('fields[]', f)
           const seen = new Set<string>()
           for (const r of await listAll<RawFields>(table, params)) {
-            let url: string | null = null
-            for (const f of fields) {
-              const v = r.fields[f.name]
-              const first: unknown = Array.isArray(v) ? v[0] : null
-              if (!isRecord(first)) continue
-              const shown = pictureUrl(first)
-              if (typeof shown === 'string') {
-                url = shown
-                break
-              }
+            const face = {
+              name: primary ? str(r.fields[primary]) : null,
+              url: logoIn(r.fields, fields),
+              at: now,
             }
-            logoCache.set(r.id, { url, at: now })
+            faceCache.set(r.id, face)
             seen.add(r.id)
-            if (url) out.set(r.id, url)
+            out.set(r.id, face)
           }
           for (const r of chunk) {
-            if (!seen.has(r)) logoCache.set(r, { url: null, at: now })
+            if (!seen.has(r)) {
+              faceCache.set(r, { name: null, url: null, at: now })
+            }
           }
         }
       } catch (e) {
@@ -856,10 +904,11 @@ export function rejectReplyOf(
 ): RejectReply | null {
   if (!isRecord(v) || !rejectIsCurrent(v, decidedAt)) return null
   const text = str(v.text)
-  if (str(v.draft)) return { text, state: 'saved', error: null }
-  if (str(v.ready) && text) return { text, state: 'ready', error: null }
-  if (str(v.failed)) return { text, state: 'failed', error: str(v.failed) }
-  if (str(v.writing)) return { text, state: 'writing', error: null }
+  const box = draftBoxOf(v)
+  if (str(v.draft)) return { text, state: 'saved', error: null, box }
+  if (str(v.ready) && text) return { text, state: 'ready', error: null, box }
+  if (str(v.failed)) return { text, state: 'failed', error: str(v.failed), box }
+  if (str(v.writing)) return { text, state: 'writing', error: null, box }
   return null
 }
 
@@ -968,6 +1017,7 @@ function rowToItem(
   let alreadyReplied: AlreadyReplied | null = null
   let asked: Asked | null = null
   let rejectReply: RejectReply | null = null
+  let replyBox: DraftBox = 'bryce'
   let saidBy: SaidBy | null = null
   let rejectReplied = false
   let reopening: Reopening | null = null
@@ -1025,6 +1075,14 @@ function rowToItem(
       replyTo = to ? (who ? `${who} <${to}>` : to) : null
       replyAlso = replyAlsoOf(proposal.also_reply)
       rejectReply = rejectReplyOf(proposal.reply.reject, str(f[F.decidedAt]))
+      // Written only when it went to Rob's mailbox, and only this decision's:
+      // one from before an Undo says nothing about the draft made since.
+      // An item someone was asked about keeps its reply as `outcome`.
+      for (const draft of [proposal.reply.saved, proposal.reply.outcome]) {
+        if (rejectIsCurrent(draft, str(f[F.decidedAt]))) {
+          replyBox = draftBoxOf(draft)
+        }
+      }
       alreadyReplied = alreadyRepliedOf(proposal.reply.already)
       asked = latestAsked(askedOf(proposal.reply.asked), asked)
       if (proposal.reply.platform === 'discord' && who) {
@@ -1110,9 +1168,16 @@ function rowToItem(
   if (chosenReject && str(f[F.status]) === 'Rejected') {
     rejectReply =
       rejectReply === null
-        ? { text: chosenReject, state: 'writing', error: null }
+        ? { text: chosenReject, state: 'writing', error: null, box: 'bryce' }
         : { ...rejectReply, text: rejectReply.text ?? chosenReject }
   }
+  const sameAs = sameChangeText({
+    type: kind,
+    source: inChat ? CHAT_SOURCE : '',
+    chat: isRecord(proposal) ? proposal.chat : null,
+    changes,
+    preparedLogos,
+  })
   const status = str(f[F.status])
   const ruleNeeded =
     kind === 'Rule' && (status === 'Pending' || status === 'Revising')
@@ -1146,6 +1211,15 @@ function rowToItem(
     sourceExcerpt: str(f[F.sourceExcerpt]),
     sourceText: str(f[F.sourceText]),
     ...(inChat ? { chatBy: inChat.by } : {}),
+    ...(sameAs
+      ? {
+          // A hash, since the text holds the asker's address.
+          sameChange: createHash('sha256')
+            .update(sameAs)
+            .digest('hex')
+            .slice(0, 16),
+        }
+      : {}),
     ...(filedBy ? { filedBy } : {}),
     logo:
       (str(f[F.targetRecord]) && logos.get(str(f[F.targetRecord]) ?? '')) ||
@@ -1201,6 +1275,7 @@ function rowToItem(
     rejectChips: lines(f[F.rejectChips]),
     replyDraft: str(f[F.replyDraft]),
     replyStatus: str(f[F.replyStatus]),
+    replyBox,
     replyTo,
     replyAlso,
     noReply,
@@ -1340,6 +1415,26 @@ export async function listDecided(): Promise<QueueItem[]> {
   })
 }
 
+/** The rows someone other than an owner decided, fixed or deleted in the
+ *  last 30 days, for the owner's look back at them (queue-team-done.ts). The
+ *  rejection replies written in advance are left off, as in listDecided. */
+export async function listTeamDone(
+  owners: Iterable<string>
+): Promise<QueueItem[]> {
+  const params = new URLSearchParams()
+  params.set('returnFieldsByFieldId', 'true')
+  params.set('filterByFormula', teamDoneFormula(F.history, owners))
+  const [rows, filed] = await Promise.all([
+    listAll<RawFields>(QUEUE_TABLE_ID, params),
+    filedNotes(),
+  ])
+  return rows.map(r => {
+    const fields = { ...r.fields }
+    delete fields[F.rejectDrafts]
+    return rowToItem({ ...r, fields }, undefined, filed)
+  })
+}
+
 /** Every Queue row about one listing (its Target record), for the
  *  listing's history on the page: who published it, who changed what since
  *  (queue-history.ts). Read when an item or a found listing is opened. The
@@ -1361,39 +1456,44 @@ export async function listForListing(record: string): Promise<QueueItem[]> {
   })
 }
 
-/** Logo and link by target record for the rows that came without one:
- *  the site's catalog for published listings (which is where a Change's
- *  link comes from: its proposal names only the fields it edits), then
- *  one batched read per table for the logos of the rest (Comb's
- *  unpublished Adds, whose link the proposal carries). Records without a
- *  picture, or without a link, are left out of that map. Never throws: a
- *  missing logo or link is not worth an error. */
+/** Name, logo and link by target record: the site's catalog for published
+ *  listings (which is where a Change's link comes from: its proposal names
+ *  only the fields it edits), then one batched read per table for the names
+ *  and logos of the rest (Comb's unpublished Adds, whose link the proposal
+ *  carries). Records without a picture, or without a link, are left out of
+ *  that map. `fresh` is for a record that has just been written to. Never
+ *  throws: a missing logo or link is not worth an error. */
 export async function queueTargets(
-  targets: { table: string; record: string }[]
+  targets: { table: string; record: string; fresh?: boolean }[]
 ): Promise<TargetLookup> {
-  const out: TargetLookup = { logos: {}, links: {}, dates: {} }
+  const out: TargetLookup = { names: {}, logos: {}, links: {}, dates: {} }
   // record → table, deduplicated
   const wanted = new Map<string, string>()
+  const fresh = new Set<string>()
   for (const t of targets) {
     if (TABLE_ID_RE.test(t.table) && isRecordId(t.record)) {
       wanted.set(t.record, t.table)
+      if (t.fresh) fresh.add(t.record)
     }
   }
   if (!wanted.size) return out
   const catalog = await catalogTargets()
-  const rest: { table: string; record: string }[] = []
+  const rest: { table: string; record: string; fresh: boolean }[] = []
   for (const [record, table] of wanted) {
     const link = catalog.links.get(record)
     if (link) out.links[record] = link
     const dates = catalog.dates.get(record)
     if (dates) out.dates[record] = dates
+    const name = catalog.names.get(record)
+    if (name) out.names[record] = name
     const logo = catalog.logos.get(record)
     if (logo) out.logos[record] = logo
-    else rest.push({ table, record })
+    if (!name || !logo) rest.push({ table, record, fresh: fresh.has(record) })
   }
   if (rest.length) {
-    for (const [record, url] of await targetLogos(rest)) {
-      out.logos[record] = url
+    for (const [record, { name, url }] of await targetFaces(rest)) {
+      if (name) out.names[record] ??= name
+      if (url) out.logos[record] ??= url
     }
   }
   return out
@@ -1769,6 +1869,8 @@ export async function getPageOrder(table: string): Promise<Placed[] | null> {
   if (!keepsOrder(schema)) return null
   const name = primaryNames.get(table) ?? 'Name'
   const featured = schema.some(f => f.name === 'Featured')
+  const category = categoryField(table, schema)
+  const logos = logoFields(schema)
   const params = new URLSearchParams({
     filterByFormula: 'AND({Publish?}, NOT({Hide?}))',
     'sort[0][field]': SORT_FIELD,
@@ -1777,6 +1879,8 @@ export async function getPageOrder(table: string): Promise<Placed[] | null> {
   params.append('fields[]', name)
   params.append('fields[]', SORT_FIELD)
   if (featured) params.append('fields[]', 'Featured')
+  if (category) params.append('fields[]', category)
+  for (const f of logos) params.append('fields[]', f)
   let rows: AirtableRow<RawFields>[]
   try {
     rows = await listAll<RawFields>(table, params)
@@ -1792,6 +1896,8 @@ export async function getPageOrder(table: string): Promise<Placed[] | null> {
     sort:
       typeof r.fields[SORT_FIELD] === 'number' ? r.fields[SORT_FIELD] : null,
     featured: Boolean(str(r.fields.Featured)),
+    category: category ? categoryText(r.fields[category]) : null,
+    logo: logoIn(r.fields, logos),
   }))
 }
 
@@ -2860,22 +2966,6 @@ const SUGGESTION_TABLES = new Set([
 const UNPUBLISHED_FORMULA = 'AND(NOT({Publish?}), NOT({Hide?}))'
 
 // ─── A listing by its record id ─────────────────────────────────────────────
-
-/** The resource tables with the page each one feeds, the busiest first:
- *  the tables a record id from the search box may belong to. */
-const LISTING_TABLES: [table: string, page: string][] = [
-  [EVENTS_TABLE, '/events'],
-  [TRAINING_TABLE, '/training'],
-  [RECURRING_TABLE, '/training'],
-  [MAP_TABLE, '/map'],
-  [COMMUNITIES_TABLE, '/communities'],
-  [SELF_STUDY_TABLE, '/self-study'],
-  [FUNDING_TABLE, '/funding'],
-  [MEDIA_TABLE, '/media-channels'],
-  [ADVISORS_TABLE, '/advisors'],
-  [FOUNDERS_TABLE, '/founders'],
-  [PROJECTS_TABLE, '/projects'],
-]
 
 /** The listing a record id belongs to, as it is in Airtable now, whether or
  *  not the Queue has ever held it: the search box's answer to a pasted id
@@ -4251,6 +4341,27 @@ async function afterFix(
   return withAfter(d, fixes)
 }
 
+/** Who changed a picture on an open item, on its History: the file goes
+ *  straight onto the unpublished listing, which says nothing of who put it
+ *  there. The row is read again, the upload having taken its time. */
+export async function notePicture(
+  id: string,
+  field: string,
+  how: PictureEdit,
+  by: string | null
+): Promise<void> {
+  const item = await getQueueItem(id)
+  if (!item || (item.status !== 'Pending' && item.status !== 'Failed')) return
+  await patchQueueRow(id, {
+    [F.history]: historyWith(item, {
+      at: now(),
+      by,
+      did: 'fix',
+      fields: [pictureLabel(field, how)],
+    }),
+  })
+}
+
 /** A picture dropped on a published addition: from then on the Done view
  *  shows the listing's own, not the one the decision wrote over it (an
  *  attachment link expires within hours, so the new one is not kept). */
@@ -4354,7 +4465,9 @@ export async function editListing(
     }
     await patchRecord(listing.table, record, edits)
     refreshCache()
-    await keepEditLine(record, by, keys)
+    // By the name it has now, when that is what changed.
+    const name = str(edits[primaryNames.get(listing.table) ?? 'Name'])
+    await keepEditLine({ ...listing, name: name || listing.name }, by, keys)
   }
   listingSearchCache.clear()
   const after = await findListing(record)
@@ -4368,25 +4481,35 @@ export async function editListing(
  *  it): its line of history, and the row that published it no longer shows
  *  the picture its decision wrote (forgetRowEdit). */
 export async function afterListingPicture(
-  record: string,
+  listing: EditedListing,
   field: string,
   by: string | null
 ): Promise<void> {
+  const { record } = listing
   const row = await publishedBy(record, () => true)
   if (row) await forgetRowEdit(row, field)
   refreshCache()
-  await keepEditLine(record, by, [field])
+  await keepEditLine(listing, by, [field])
 }
 
+/** What an edit's lines say of the listing it was made on. */
+type EditedListing = Pick<FoundListing, 'table' | 'record' | 'name' | 'page'>
+
 /** The edit is already on the listing, so a line that could not be kept is
- *  logged, never reported as a failed save. */
+ *  logged, never reported as a failed save. One by anyone but the owner is
+ *  also kept for his look back (queue-team-done.ts). */
 async function keepEditLine(
-  record: string,
+  { table, record, name, page }: EditedListing,
   by: string | null,
   fields: string[]
 ): Promise<void> {
   try {
-    await noteListingEdit(record, by, fields)
+    const at = now()
+    await noteListingEdit(record, by, fields, at)
+    const email = actorEmail()
+    if (by && email && !isQueueOwner(email)) {
+      await noteTeamEdit({ table, record, name, page, at, by, fields })
+    }
   } catch (e) {
     console.warn(
       `[admin-queue] ${record}: edit of ${fields.join(', ')} not on its history – ${e instanceof Error ? e.message : e}`
@@ -4629,7 +4752,16 @@ export interface SuggestInput {
   keep: string[]
   publicWording: { choice: PublicChoice; seen: string | null } | null
   reason: string
+  /** Reject: their note for whoever decides, beside the reason. */
+  note?: string | null
+  /** Publish of a /map addition: the page filled in its suggested spot. */
+  spotFilled?: boolean
   rejectReply: string | null
+}
+
+/** A suggestion's reason and, on a Reject, the note beside it, as one. */
+function whyOf(s: Suggestion): string | null {
+  return [s.reason, s.note].filter(Boolean).join(' · ') || null
 }
 
 /** A suggested decision: nothing changes on the listing and the row stays
@@ -4713,6 +4845,30 @@ export async function suggestItem(
   const text = (v: string | null) =>
     (v ?? '').trim().slice(0, FOR_BRYCE_MAX_TEXT) || null
   const stood = fb?.by === by ? standingBack(fb) : null
+  // Every other call carries the note as its reason.
+  const note = input.did === 'reject' ? text(input.note ?? null) : null
+  // Whether its spot on the map is the site's own suggestion. One filled in
+  // by an earlier suggestion of theirs is on the row since (a send-back
+  // keeps the edits), and is still that.
+  const mapSpot =
+    input.did === 'accept' && wantsSpot(item) ? spotOf({}, sent) : null
+  const filled =
+    mapSpot !== null &&
+    (input.spotFilled === true ||
+      (item.history ?? []).some(
+        e => e.spot && e.spot.x === mapSpot.x && e.spot.y === mapSpot.y
+      ))
+  // Not known from a page loaded before it said so, nor for a spot already
+  // on the row when they suggested Publish once before with nothing noted.
+  const onRow = spotOf({}, item.edits ?? {})
+  const unsure =
+    input.spotFilled === undefined ||
+    (mapSpot !== null &&
+      onRow?.x === mapSpot.x &&
+      onRow.y === mapSpot.y &&
+      (item.history ?? []).some(
+        e => e.did === 'suggest' && e.suggested?.did === 'accept' && !e.spot
+      ))
   const suggestion: Suggestion = {
     kind: 'suggest',
     by,
@@ -4720,6 +4876,7 @@ export async function suggestItem(
     did: input.did,
     ...(input.did === 'later' ? keptWeeks(input.weeks) : {}),
     reason: text(input.reason),
+    ...(note ? { note } : {}),
     rejectReply: input.did === 'reject' ? text(input.rejectReply) : null,
     keep: input.did === 'accept' ? input.keep.slice(0, 50) : [],
     publicChoice:
@@ -4741,6 +4898,11 @@ export async function suggestItem(
           }
         : null,
     sentEdits,
+    ...(mapSpot && filled
+      ? { spot: 'suggested' as const }
+      : mapSpot && !unsure
+        ? { spot: 'picked' as const }
+        : {}),
     sentReply: sentReply ?? null,
     // The send-back it answers, so whoever decides it sees what they had
     // asked for. A question about the send-back came between, maybe.
@@ -4754,7 +4916,8 @@ export async function suggestItem(
       by,
       did: 'suggest',
       suggested: suggestedIn(suggestion),
-      note: suggestion.reason,
+      note: whyOf(suggestion),
+      spot: filled ? mapSpot : null,
     }),
   })
 }
@@ -4848,7 +5011,7 @@ export async function sendBackItem(
     note: n,
     suggested: s.did,
     ...keptWeeks(s.weeks),
-    reason: s.reason,
+    reason: whyOf(s),
   }
   await patchQueueRow(item.id, {
     [F.forBryce]: JSON.stringify(back),
@@ -4889,7 +5052,7 @@ export async function noteForItem(
   requireOpen(item)
   if (!teammates.includes(to)) {
     throw new QueueError(
-      'A note goes to someone whose decisions Bryce checks first. Reload the page.',
+      'A note goes to a teammate who works the Queue with you. Reload the page.',
       400
     )
   }

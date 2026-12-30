@@ -11,7 +11,7 @@
   On one of the owner's Discord items, which only he sees
   (queue-owner-only.ts), anyone else gets no threads.
 
-  For anyone who works the Queue ('edit' or 'suggest'); signed out answers
+  For anyone who works the Queue ('edit', 'suggest' or 'choose'); signed out answers
   401, a viewer 403. A person's own copy is left out (their page has the
   thread itself). From the admin's own page only (own-page.ts). One
   Airtable read per call; the panel asks when it opens and about once a
@@ -19,6 +19,7 @@
 */
 
 import { NextRequest } from 'next/server'
+import { worksQueue } from '@/lib/admin/access'
 import { currentAdmin, queueMode } from '@/lib/admin/auth'
 import { notOwnPageRequest } from '@/lib/admin/own-page'
 import { getQueueItem } from '@/lib/admin/queue'
@@ -56,7 +57,7 @@ export async function GET(req: NextRequest) {
   const me = await currentAdmin()
   if (!me) return json({ error: 'unauthorized' }, 401)
   const mode = await queueMode()
-  if (mode !== 'edit' && mode !== 'suggest') {
+  if (!worksQueue(mode)) {
     return json({ error: 'The chat is for people who work the Queue.' }, 403)
   }
   const token = process.env.AIRTABLE_TOKEN

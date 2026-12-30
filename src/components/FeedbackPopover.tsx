@@ -4,6 +4,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { usePathname } from 'next/navigation'
 import Button from '@/components/Button'
+import FeedbackFields, {
+  type FeedbackDraft,
+  type FeedbackStatus,
+} from '@/components/FeedbackFields'
 import Popover, { pageBox } from '@/components/Popover'
 import Select from '@/components/Select'
 import TextField from '@/components/TextField'
@@ -15,6 +19,9 @@ import { loadListingIndex } from '@/lib/listing-index'
 import { findListing, pickableListings } from '@/lib/listing-pick'
 import { quoteForForm, resourceForPath } from '@/lib/selection-feedback'
 import { RESOURCE_CHOICES, type FeedbackKind } from '@/lib/site-feedback'
+import { sendFeedback } from '@/lib/send-feedback'
+import { suggestHref } from '@/lib/suggest-listing'
+import { matchSuggestions } from '@/lib/suggestions'
 import styles from './FeedbackPopover.module.css'
 
 // The site's correction, feedback and contact form, in a <Popover> right
@@ -32,13 +39,9 @@ const TITLES: Record<FeedbackKind, string> = {
   contact: 'Contact us',
 }
 
-interface Draft {
+interface Draft extends FeedbackDraft {
   resource: string
   listingName: string
-  text: string
-  email: string
-  /** Honeypot: hidden from people, filled in by naive bots. */
-  website: string
 }
 
 const EMPTY_DRAFT: Draft = {
@@ -51,8 +54,6 @@ const EMPTY_DRAFT: Draft = {
 
 // Same shape the server accepts for ?view= (src/lib/site-feedback.ts).
 const VIEW_RE = /^[a-z-]{1,40}$/
-
-type Status = 'editing' | 'sending' | 'sent' | 'error' | 'limited'
 
 interface Opened extends FeedbackRequest {
   /** The page it was opened on, as analytics records it. */
@@ -180,7 +181,7 @@ function FeedbackForm({
   onClose: () => void
 }) {
   const [draft, setDraft] = useState(opened.draft)
-  const [status, setStatus] = useState<Status>('editing')
+  const [status, setStatus] = useState<FeedbackStatus>('editing')
   // Send was pressed before the form was ready: each box that needs something
   // says so, until it has it.
   const [tried, setTried] = useState(false)
@@ -195,7 +196,9 @@ function FeedbackForm({
   // "Which listing?" suggests the site's listings as the name is typed, on
   // the page chosen when there is one, and Send takes only one of them.
   const [index, setIndex] = useState<SearchEntry[] | null>(null)
-  const [listingError, setListingError] = useState('')
+  const [listingError, setListingError] = useState<
+    'ambiguous' | 'unlisted' | null
+  >(null)
   useEffect(() => {
     if (!askListing) return
     let live = true
@@ -241,7 +244,7 @@ function FeedbackForm({
     if (match && match !== 'ambiguous') next.resource = match.resource
     setDraft(next)
     onDraft(next)
-    setListingError('')
+    setListingError(null)
   }
 
   async function send(e: React.FormEvent<HTMLFormElement>) {
@@ -261,47 +264,32 @@ function FeedbackForm({
     const picked =
       askListing && index ? findListing(listings, draft.listingName) : undefined
     if (askListing && index && (!picked || picked === 'ambiguous')) {
-      setListingError(
-        picked === 'ambiguous'
-          ? 'Listings on more than one page have this name. Choose the page above.'
-          : 'Choose a listing from the list that shows as you type its name.'
-      )
+      setListingError(picked ?? 'unlisted')
+      if (!picked) trackFeedbackForm('no_match', opened.kind, opened.entry)
       return
     }
     const listing = picked && picked !== 'ambiguous' ? picked : undefined
     setStatus('sending')
-    const track = (stage: 'sent' | 'error') =>
-      trackFeedbackForm(stage, opened.kind, opened.entry, opened.listing?.id)
-    try {
-      const res = await fetch('/api/site-feedback', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          kind: opened.kind,
-          text: draft.text,
-          email: draft.email,
-          quote: opened.quote,
-          path: opened.path,
-          view: opened.view,
-          listingName:
-            opened.listing?.name ?? listing?.title ?? draft.listingName,
-          listingId: opened.listing?.id ?? listing?.id,
-          resource: opened.resource ?? (draft.resource || listing?.resource),
-          website: draft.website,
-        }),
-      })
-      if (res.ok) {
-        setStatus('sent')
-        onSent()
-        track('sent')
-      } else {
-        setStatus(res.status === 429 ? 'limited' : 'error')
-        track('error')
-      }
-    } catch {
-      setStatus('error')
-      track('error')
-    }
+    const result = await sendFeedback({
+      kind: opened.kind,
+      text: draft.text,
+      email: draft.email,
+      quote: opened.quote,
+      path: opened.path,
+      view: opened.view,
+      listingName: opened.listing?.name ?? listing?.title ?? draft.listingName,
+      listingId: opened.listing?.id ?? listing?.id,
+      resource: opened.resource ?? (draft.resource || listing?.resource),
+      website: draft.website,
+    })
+    setStatus(result)
+    if (result === 'sent') onSent()
+    trackFeedbackForm(
+      result === 'sent' ? 'sent' : 'error',
+      opened.kind,
+      opened.entry,
+      opened.listing?.id
+    )
   }
 
   const header = (
@@ -335,16 +323,29 @@ function FeedbackForm({
     )
   }
 
-  const airtableLink = (
-    <a
-      href={opened.fallbackHref}
-      target="_blank"
-      rel="noopener noreferrer"
-      className="link"
-    >
-      the form on Airtable
-    </a>
+  // In the dropdown as they type, and under the box once Send is pressed.
+  const noMatch = (
+    <>
+      No listing on {resource ?? 'the site'} matches.
+      <br />
+      <a
+        href={suggestHref(RESOURCE_CHOICES.find(page => page === resource))}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="link"
+        onClick={() => trackFeedbackForm('suggest', opened.kind, opened.entry)}
+      >
+        Suggest a listing
+      </a>
+    </>
   )
+  const listingMessage =
+    listingError === 'ambiguous'
+      ? 'Listings on more than one page have this name. Choose the page above.'
+      : listingError &&
+        (matchSuggestions(suggestions, draft.listingName).length > 0
+          ? 'Choose a listing from the list that shows as you type its name.'
+          : noMatch)
 
   return (
     <div className={styles.body}>
@@ -387,19 +388,13 @@ function FeedbackForm({
             placeholder="Start typing its name"
             suggestions={suggestions}
             onSuggestion={setListingName}
-            noSuggestions={
-              index
-                ? resource
-                  ? `No listing on ${resource} matches.`
-                  : 'No listing on the site matches.'
-                : undefined
-            }
+            noSuggestions={index && noMatch}
             value={draft.listingName}
             onChange={e => setListingName(e.target.value)}
             error={
               tried && !draft.listingName.trim()
                 ? 'Listing is required.'
-                : listingError || undefined
+                : listingMessage
             }
             maxLength={200}
             required
@@ -407,77 +402,16 @@ function FeedbackForm({
           />
         )}
 
-        <TextField
-          as="textarea"
+        <FeedbackFields
+          kind={opened.kind}
           variant="teal-alt"
-          label={
-            correction
-              ? "What's wrong?"
-              : contact
-                ? 'Your message'
-                : 'Your feedback'
-          }
-          value={draft.text}
-          onChange={set('text')}
-          error={
-            tried && !draft.text.trim()
-              ? correction
-                ? "Say what's wrong."
-                : contact
-                  ? 'Message is required.'
-                  : 'Feedback is required.'
-              : undefined
-          }
-          maxLength={5000}
-          required
-          data-autofocus={!askListing || undefined}
+          draft={draft}
+          set={set}
+          tried={tried}
+          status={status}
+          autoFocus={!askListing}
+          fallbackHref={opened.fallbackHref}
         />
-
-        <TextField
-          variant="teal-alt"
-          type="email"
-          label="Your email"
-          // Optional on every form, but a message to the team wants a reply,
-          // so its box doesn't say so.
-          optional={contact ? undefined : '(optional, for a reply)'}
-          autoComplete="email"
-          value={draft.email}
-          onChange={set('email')}
-          error={(tried && emailError(draft.email)) || undefined}
-          maxLength={320}
-        />
-
-        <div className="visually-hidden" aria-hidden="true">
-          <label htmlFor="feedback-website">Website</label>
-          <input
-            id="feedback-website"
-            type="text"
-            tabIndex={-1}
-            autoComplete="off"
-            value={draft.website}
-            onChange={set('website')}
-          />
-        </div>
-
-        <div className="flex flex-col gap-8px">
-          <div>
-            <Button type="submit" loading={status === 'sending'}>
-              Send
-            </Button>
-          </div>
-          {status === 'error' && (
-            <p className="paragraph-xs color-red-300" role="alert">
-              Something went wrong and it wasn&apos;t sent. Please try again, or
-              use {airtableLink}.
-            </p>
-          )}
-          {status === 'limited' && (
-            <p className="paragraph-xs color-red-300" role="alert">
-              Too many messages from your connection. Please try again in an
-              hour, or use {airtableLink}.
-            </p>
-          )}
-        </div>
       </form>
     </div>
   )

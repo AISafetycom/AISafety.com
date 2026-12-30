@@ -11,7 +11,7 @@ import CallBanner from './CallBanner'
 const standaloneRoutes = ['/poster-map', '/admin', '/work-test']
 
 // The same, but with the menu's logo, as the way home.
-const logoOnlyRoutes = ['/suggest']
+const logoOnlyRoutes = ['/suggest', '/feedback']
 
 function isOneOf(routes: string[], pathname: string) {
   return routes.some(

@@ -1,7 +1,7 @@
-# Local Queue demo: "Bryce checks first" and the team's Fable chat
+# Local Queue demo: a teammate's decisions and the team's Fable chat
 
-Runs this checkout's `/admin/queue` with made-up rows and two made-up
-people, and no Airtable at all, so the suggest → From Rob → confirm flow can
+Runs this checkout's `/admin/queue` with made-up rows and three made-up
+people, and no Airtable at all, so deciding, and the suggest → From Rob → confirm flow, can
 be tried and recorded in a browser without touching the live base. The
 team's Fable chat works too, against a stand-in for its server that gives
 canned replies, so no server and no model are needed either.
@@ -12,7 +12,7 @@ canned replies, so no server and no model are needed either.
   It refuses to load unless the token is the demo placeholder, and the server
   also runs with a placeholder base id, so nothing can reach the real base.
 - `start.sh` sets those placeholders, blanks every other service the admin
-  can reach (Mac agent, mail, Redis, Blob), writes the two people into
+  can reach (Mac agent, mail, Redis, Blob), writes the people into
   `.admin-dev/users.json`, and starts the server. It refuses to run in a
   checkout that has a `.env` file of any kind (`.env`, `.env.local`,
   `.env.development` …).
@@ -28,15 +28,16 @@ canned replies, so no server and no model are needed either.
   `localhost`, and
   stops by itself three minutes after the demo server has gone, or as soon
   as `.admin-dev/fake-team-agent.pid` is deleted or names a newer one.
-- `cookie.mjs` prints the line that signs a browser tab in as one of the two
+- `cookie.mjs` prints the line that signs a browser tab in as one of the
   people.
 
-The people (neither is a real account):
+The people (none is a real account):
 
-| Email                    | Name       | Queue grant                  | Fable chat                        |
-| ------------------------ | ---------- | ---------------------------- | --------------------------------- |
-| `bryce.demo@example.org` | Bryce Demo | can edit (and Admin admin)   | the owner's (a Mac's): none here  |
-| `rob.demo@example.org`   | Rob Demo   | can edit, Bryce checks first | the team's, through the demo site |
+| Email                    | Name       | Queue grant                       | Fable chat                        |
+| ------------------------ | ---------- | --------------------------------- | --------------------------------- |
+| `bryce.demo@example.org` | Bryce Demo | can edit (and Admin admin)        | the owner's (a Mac's): none here  |
+| `rob.demo@example.org`   | Rob Demo   | can edit, Bryce checks when asked | the team's, through the demo site |
+| `sam.demo@example.org`   | Sam Demo   | can edit, Bryce checks first      | the team's, through the demo site |
 
 Bryce Demo is the chat's owner here (`QUEUE_CHAT_OWNERS`), as the real
 owner is on the site: his chat would be the one on his own Mac, which the
@@ -67,7 +68,7 @@ with the "Mac" dot at the top right.
    on 12 November 2026. On Windows, run it from Git Bash. The script hands
    Node `C:/` paths and file URLs there.
 
-2. Print both sign-in lines:
+2. Print the sign-in lines:
 
    ```sh
    node scripts/queue-demo/cookie.mjs rob.demo@example.org
@@ -81,12 +82,22 @@ with the "Mac" dot at the top right.
    line and reload. Cookies don't depend on the port, so two people need two
    browser profiles (or one tab, switching).
 
-4. As Rob: open "Demo: Harbor City AI Safety Unconference", change a field
-   or the reply, type a note, press **Suggest publish** (or A). The item moves
+4. As Rob, whose press decides: apply "Demo: Northgate Policy Talk" on
+   Changes (A), and undo it (U). For the ones he is unsure about he ticks
+   **Bryce checks first** (C) before deciding, which is what the rest of
+   these steps do. (Sam has no tick: every decision of his is checked.)
+
+   Open "Demo: Harbor City AI Safety Unconference", press C, drop in a
+   logo, change a field or the reply, type a note, press **Suggest publish** (or A). The item moves
    to the folded **With Bryce** section, and the card shows "You suggested Publish" with Take back. Try
    **Suggest reject** on "Demo: Crypto and AI Builders" with a reason, and
    **Ask Bryce** on the decided "Demo: Safety Careers Evening" (open it from
    Done today).
+
+   What Rob decides himself, Bryce Demo looks through afterwards: **Rob: 5
+   new** beside "done today" (V) lists it, with five made-up lines to start
+   from. Opening one checks it off, Tab goes to the next new one, and Esc
+   goes back to the list.
 
 5. As Bryce: **From Rob** is the first section on each tab, holding that
    tab's items (Rob's additions under Additions, his changes under Changes,
@@ -165,7 +176,7 @@ with the "Mac" dot at the top right.
    (`[queue-demo] PATCH …`).
 
 8. The team's Fable chat, as Rob. Open "Demo: Harbor City AI Safety
-   Unconference": the chat box is under Fable's verdict (F puts the cursor
+   Unconference" and press C (Bryce checks first): the chat box is under Fable's verdict (F puts the cursor
    in it). Type `Can you shorten the description?` and press Enter. The
    reply streams in, then two cards land by themselves: the new
    Description goes into the item's edit box ("Applied – goes with your
@@ -208,11 +219,11 @@ with the "Mac" dot at the top right.
     not from the words written about them: those sit under "The chat's own
     description". Here the description speaks only of dates, while the
     edits also add a line about times, and the card shows that line.
-    The chat that proposed it is Rob Demo's, so it is his to decide even
-    though Bryce checks his other decisions first: signed in as Rob, its
-    card says "Proposed in your Fable chat, so it's yours to apply" and
-    offers **Apply rule**, not a suggestion. Signed in as Bryce, it reads
-    "Proposed in Rob's Fable chat". A click on the exact wording opens it
+    The chat that proposed it is Rob Demo's, but rules are view-only to a
+    teammate: signed in as Rob, its card has no buttons except **Note for
+    Bryce** (Z). It waits for the decision on its item, so only Rob sees it
+    until then, or until he leaves a note on it. Signed in as Bryce, it
+    reads "Proposed in Rob's Fable chat". A click on the exact wording opens it
     for typing, as it will be written in the file; Enter (or a click
     elsewhere) saves it on the rule, Esc puts the saved words back, and the
     heading then says who edited it. Apply goes with the typed words.
@@ -266,6 +277,16 @@ with the "Mac" dot at the top right.
     note to Rob" and "Rob hasn't read this yet"; its History shows "Note to
     Rob: …". Fix a published item from Done today before Rob reads it, and
     the change is added under "Changed after it went live".
+
+15. One change on several listings: as Rob, open "Demo: Northgate Winter
+    Social" (its logo) on Changes. Under the change is "Same change on 5
+    other listings", with **Suggest apply 5 of 6**: Fable is unsure about
+    the Book Club's, so that one stays behind. Press it, then Take back all
+    in the notice, or leave them. As Bryce, open any of the five and press
+    **Apply 5 of 6**; Undo all (or U) puts every logo back, and Done today
+    still undoes each by itself. The host name on three of the same events
+    is a second group. To see one fail, change its proposal in
+    `.admin-dev/queue-demo.json` by hand after the page has loaded.
 
 /admin/users shows Rob's card with "Bryce checks first" ticked; unticking it
 or ticking it again writes the change to the log with the old and new value.

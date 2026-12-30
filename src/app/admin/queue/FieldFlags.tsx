@@ -25,7 +25,7 @@
   list, so this panel shows only a flag the record refused.
 */
 
-import { useState, type ReactNode } from 'react'
+import { Fragment, useState, type ReactNode } from 'react'
 import {
   flagShown,
   shownFlags,
@@ -292,18 +292,21 @@ function Change({ flag, cap }: { flag: FieldFlag; cap: number | null }) {
     return (
       <p className={own.change}>
         {parts.map((p, i) => (
-          <span
-            key={i}
-            className={
-              p.kind === 'cut'
-                ? own.cut
-                : p.kind === 'new'
-                  ? own.fresh
-                  : undefined
-            }
-          >
-            {p.text}{' '}
-          </span>
+          // The space sits outside, so the line through old words stops
+          // where they do.
+          <Fragment key={i}>
+            <span
+              className={
+                p.kind === 'cut'
+                  ? own.cut
+                  : p.kind === 'new'
+                    ? own.fresh
+                    : undefined
+              }
+            >
+              {p.text}
+            </span>{' '}
+          </Fragment>
         ))}
         {count}
       </p>

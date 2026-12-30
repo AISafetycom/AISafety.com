@@ -25,6 +25,9 @@
   --q-ask-soft: #3d2416;
   --q-sel: #1f2c2a;
   --q-shadow: none;
+  /* The list's width, and the room at each side of the item. */
+  --q-list-w: 360px;
+  --q-side: 40px;
 
   margin: 0;
   /* Height is set from JS to fill the viewport below the admin header. */
@@ -195,8 +198,18 @@
 .split {
   flex: 1;
   display: grid;
-  grid-template-columns: 360px minmax(0, 1fr);
+  grid-template-columns: var(--q-list-w) minmax(0, 1fr);
   min-height: 0;
+}
+
+/* A laptop's width (Rob's window is 1,536px): the list, the margins and
+   Fable's panel each give a little, so the fields still fit beside the
+   site card (.cardRow needs 720px) instead of dropping under it. */
+@media (min-width: 1181px) and (max-width: 1640px) {
+  .queue {
+    --q-list-w: 320px;
+    --q-side: 24px;
+  }
 }
 
 /* The left column: the search box, then the list scrolling beneath it. */
@@ -726,7 +739,7 @@ button.earlierMore {
   min-width: 0;
   min-height: 0;
   overflow-y: auto;
-  padding: 28px 40px 0;
+  padding: 28px var(--q-side) 0;
 }
 
 .detailInner {
@@ -742,6 +755,16 @@ button.earlierMore {
   grid-template-columns: minmax(0, 760px) minmax(300px, 420px);
   column-gap: 40px;
   align-items: start;
+}
+
+@media (min-width: 1181px) and (max-width: 1640px) {
+  .detailTwoCol {
+    /* the panel takes what 720px and the gap leave, up to 380px */
+    grid-template-columns:
+      minmax(0, 760px)
+      clamp(300px, calc(100% - 748px), 380px);
+    column-gap: 28px;
+  }
 }
 
 .detailMain {
@@ -1727,6 +1750,64 @@ a.pageNav:hover {
   color: var(--q-muted);
 }
 
+/* "Same change on 6 other listings" (SameChange.tsx): the button beside the
+   heading, and the listings it covers in one box. A long list scrolls in
+   the box, so the fields under it stay near. */
+.sameHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.sameHead > button {
+  flex: none;
+  white-space: nowrap;
+}
+
+.sameList {
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  max-height: 330px;
+  overflow-y: auto;
+  background: var(--q-panel);
+  border: 1px solid var(--q-border);
+  border-radius: 8px;
+}
+
+.sameRow {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sameRow:hover {
+  background: var(--q-sel);
+}
+
+.sameWas {
+  text-decoration: line-through;
+  overflow-wrap: anywhere;
+}
+
+.sameNew {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--q-muted);
+}
+
 /* Their reply to a decline, on top of the item it brought back, with
    Fable's one line on it (20 Oct 2026). Amber like Unsure: it waits on a
    decision. */
@@ -2226,18 +2307,27 @@ a.pageNav:hover {
   color: var(--q-muted);
 }
 
-/* A listing's history in the Queue (queue-history.ts): who decided or
-   edited what, newest first, under the folding heading the findings use.
-   Quiet, like the search's Earlier rows: what happened reads first, the
-   name and the day stay muted. */
+/* .note comes after .maybe and .no, so without these its gray wins. */
+.note.maybe {
+  color: var(--q-warn);
+}
+
+.note.no {
+  color: var(--q-danger);
+}
+
+/* Everything written and done about a listing in the Queue, oldest first
+   (queue-timeline.ts), under the folding heading the findings use. What was
+   only done is quiet, like the search's Earlier rows; what somebody wrote
+   stands out, laid out as a .message is. */
 .history {
-  margin-top: 4px;
+  margin-bottom: 16px;
 }
 
 .historyList {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 6px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -2248,28 +2338,23 @@ a.pageNav:hover {
   flex-wrap: wrap;
   align-items: baseline;
   gap: 2px 8px;
-  width: 100%;
-  padding: 2px 0;
-  border: none;
-  background: none;
-  text-align: left;
-  font: inherit;
   font-size: 13px;
   color: var(--q-muted);
 }
 
-/* A line from another item of the same listing opens that item. */
-button.historyLine {
-  cursor: pointer;
+.historyWords {
+  display: grid;
+  gap: 4px;
+  padding: 4px 0;
 }
 
-button.historyLine:hover .historyWhat {
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-
-.historyWhat {
+.historyWords .historyWhat {
   color: var(--q-text-2);
+}
+
+.historyWords .historyWho {
+  font-weight: 600;
+  color: var(--q-text);
 }
 
 .historyAll {
@@ -2318,8 +2403,8 @@ button.historyLine:hover .historyWhat {
 .actions {
   position: sticky;
   bottom: 0;
-  margin: 0 -40px 0;
-  padding: 14px 40px 22px;
+  margin: 0 calc(-1 * var(--q-side)) 0;
+  padding: 14px var(--q-side) 22px;
   background: var(--q-bg);
   border-top: 1px solid var(--q-border);
   /* Over what scrolls behind it: the map strip's zoom buttons (z-index 5)
@@ -2638,6 +2723,11 @@ select.input {
   font-weight: 600;
 }
 
+/* Nothing new behind it. */
+.linkButtonQuiet {
+  color: inherit;
+}
+
 /* ─── Done list ──────────────────────────────────────────────────────── */
 
 .doneList {
@@ -2677,6 +2767,28 @@ select.input {
 
 .doneGroupHead:not(:first-child) {
   margin-top: 12px;
+}
+
+/* What the team did without a check (Bryce, 30 Dec 2026): the heading, with
+   Mark all as checked across from it, and the dot on what he has not opened. */
+.teamDoneHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  /* As tall without the button, so the list stays put when it goes. */
+  min-height: 36px;
+}
+
+.newDot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 7px;
+  border-radius: 50%;
+  background: var(--q-accent);
+  vertical-align: 1px;
 }
 
 /* The decision picked in the search results, marked as a list row is. */
@@ -2747,6 +2859,70 @@ select.input {
   }
 }
 
+.toastBreak {
+  display: none;
+}
+
+/* Beside the item, not over it: at the foot of the list, so the buttons
+   for the next item are never covered (Bryce, 29 Dec 2026). What happened
+   is on top, the buttons on a line under it. The list keeps room below its
+   last row for as long as it shows (--q-toast-h, set by the page). */
+@media (min-width: 901px) {
+  .toast {
+    left: 10px;
+    bottom: 10px;
+    transform: none;
+    width: calc(var(--q-list-w) - 20px);
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 10px;
+    animation-name: toastInSide;
+  }
+
+  .toastLeaving {
+    animation-name: toastOutSide;
+  }
+
+  .toastBody {
+    flex: 1 1 0;
+  }
+
+  /* the first button starts the second line */
+  .toastBreak {
+    display: block;
+    flex: 1 0 100%;
+    height: 0;
+    margin-top: -10px;
+  }
+
+  .list {
+    padding-bottom: var(--q-toast-h, 0px);
+    scroll-padding-bottom: var(--q-toast-h, 0px);
+  }
+}
+
+@keyframes toastInSide {
+  from {
+    transform: translateY(calc(100% + 10px));
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+
+@keyframes toastOutSide {
+  from {
+    transform: none;
+    opacity: 1;
+  }
+  to {
+    transform: translateY(calc(100% + 10px));
+    opacity: 0;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .toast,
   .toastLeaving {
@@ -2754,9 +2930,7 @@ select.input {
   }
 }
 
-/* A rule drafted from the decision he just made, shown once as a card in
-   the bottom-left corner: clear of the decision toast (centred) and of
-   the chat (right). */
+/* A rule drafted from the decision he just made, shown once as a card. */
 .rulePop {
   /* Centered over the dimmed page (Bryce, 19 Nov 2026: "it might as well
      pop up centered and bigger"). Inset with auto margins centers it in the
@@ -2784,6 +2958,14 @@ select.input {
   /* over its shade, which is over the admin header (z-index 50) */
   z-index: 53;
   animation: rulePopIn 0.26s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+/* Wide enough that the toast, over the list, never reaches the card. */
+@media (min-width: 1281px) {
+  .rulePop {
+    inset: 24px;
+    max-height: calc(100vh - 48px);
+  }
 }
 
 /* The page behind a rule card, header included, dimmed while it shows
@@ -3089,13 +3271,17 @@ select.input {
     border-bottom: 1px solid var(--q-border);
   }
 
+  .queue {
+    --q-side: 20px;
+  }
+
   .detail {
-    padding: 20px 20px 0;
+    padding-top: 20px;
   }
 
   .actions {
-    margin: 0 -20px 0;
-    padding: 12px 20px 20px;
+    padding-top: 12px;
+    padding-bottom: 20px;
   }
 
   .fieldRow,
@@ -3574,6 +3760,19 @@ select.input {
   content: '·';
 }
 
+/* A new verdict (or flag) from the chat: one small line, its links right
+   after the words (FlagCard). */
+.chatFlagLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+}
+
+.chatFlagLine .chatCardFoot {
+  align-items: baseline;
+}
+
 /* Files in the chat (20 Sept 2026): the dashed frame while one is dragged
    over the panel, the clip in the box, the chips waiting to go, and the
    pictures and files shown under a sent message. */
@@ -3845,6 +4044,13 @@ button.chatFileChip:hover {
   border-color: var(--q-accent);
 }
 
+/* Back to the list on the left, on to the next one to check on the right. */
+.backRow {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+}
+
 .backLink {
   display: inline-flex;
   align-items: center;
@@ -3959,8 +4165,8 @@ button.chatFileChip:hover {
    first, in the accent colour (it is the thing to confirm), then what came
    with it. */
 .forBryce {
-  border-left: 3px solid var(--q-accent);
   margin-bottom: 16px;
+  padding: 14px 16px 16px;
   gap: 8px;
 }
 
@@ -3974,6 +4180,21 @@ button.chatFileChip:hover {
      22px headings, far too tight at this size. */
   letter-spacing: 0;
   color: var(--q-text);
+}
+
+/* What they wrote, as plain words: in a dark box of its own it read as one
+   more box to type in, right above the real one. */
+.forBryce .quote {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--q-text);
+}
+
+/* A key that opens a line starts where the words above it do. */
+.forBryce .note > kbd:first-child {
+  margin-left: 0;
 }
 
 .forBryceText {
@@ -4013,12 +4234,14 @@ button.chatFileChip:hover {
   --tone-soft: var(--q-ask-soft);
 }
 
-/* The card above the fields: tinted all over, like Fable's panel. */
+/* The card above the fields: tinted all over with a thin edge in the same
+   colour, as Fable's verdict box beside it (Bryce, 30 Dec 2026, on the
+   thick stripe it had down its left: "This looks a bit ugly"). */
 .forBryce.toneGo,
 .forBryce.toneNo,
 .forBryce.toneLater,
 .forBryce.toneAsk {
-  border-left: 5px solid var(--tone);
+  border-color: color-mix(in srgb, var(--tone) 45%, transparent);
   background: var(--tone-soft);
 }
 
@@ -4062,15 +4285,84 @@ button.chatFileChip:hover {
   resize: none;
 }
 
+/* "Bryce checks first" on one item (queue-check.ts): a tick box drawn in a
+   button, filled while it is on. */
+.checkBox {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border: 1.5px solid var(--q-border-strong);
+  border-radius: 4px;
+  color: transparent;
+}
+
+.checkFirst[aria-checked='true'] {
+  color: var(--q-text);
+}
+
+.checkFirst[aria-checked='true'] .checkBox {
+  border-color: var(--q-accent);
+  background: var(--q-accent);
+  color: var(--q-accent-text);
+}
+
+/* The tick makes the row one longer: the buttons sit closer, so all of them
+   stay on one line on a laptop, with room for Windows' scroll bar. */
+@media (min-width: 901px) {
+  .buttons:has(.checkFirst) {
+    gap: 6px;
+  }
+
+  .buttons:has(.checkFirst) .button {
+    padding: 0 12px;
+  }
+
+  .buttons:has(.checkFirst) .ghost {
+    gap: 5px;
+    padding: 0 6px;
+  }
+
+  /* The note takes the line above, so the buttons stay together. */
+  .buttons:has(.checkFirst) .suggestNote {
+    flex-basis: 100%;
+    max-width: 560px;
+    margin-right: max(0px, calc(100% - 560px));
+    order: -1;
+  }
+}
+
+/* The same where everything is checked, while it is too narrow for the note
+   and every button on one line. */
+@media (min-width: 901px) and (max-width: 1780px) {
+  .suggestNote {
+    flex-basis: 100%;
+    max-width: 560px;
+    margin-right: max(0px, calc(100% - 560px));
+    order: -1;
+  }
+}
+
 /* The note for whoever suggested it, on their card, that goes with the
    decision (Decided, 9 Dec 2026). */
 .noteForThemBox {
-  max-width: 560px;
+  margin-top: 6px;
 }
 
-.noteForThem {
-  min-height: 56px;
-  background: var(--q-bg);
+/* One line until something is written, the width of the card, and it grows
+   with the words (DictatedBox.tsx): the look of the "Message Fable" box
+   beside it. With no resize grip, the mic goes right into the corner. */
+.wordBoxField .noteForThem {
+  min-height: 38px;
+  padding-right: 40px;
+  font-size: 13.5px;
+  line-height: 20px;
+  resize: none;
+}
+
+.wordBoxField .noteForThem ~ .chatMic {
+  right: 6px;
+  bottom: 6px;
 }
 
 /* A decision back to whoever suggested it: the call they made, when the
@@ -4126,8 +4418,8 @@ button.chatFileChip:hover {
 }
 
 /* A long value that shares too little to read word by word: theirs, then
-   the decided one, each under a name. */
-.decidedValue:has(.decidedWho) {
+   the decided one under it, each under a name where the list gives one. */
+.decidedStacked {
   display: grid;
   gap: 2px;
 }
@@ -4153,6 +4445,31 @@ button.chatFileChip:hover {
   color: var(--q-muted);
 }
 
+/* What a teammate changed before suggesting: the field's name small above
+   what became of it, as in the listing's own fields below. */
+.suggestedChanges {
+  display: grid;
+  gap: 2px;
+  margin: 4px 0 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.suggestedChanges dt {
+  font-size: 12px;
+  color: var(--q-text-2);
+}
+
+.suggestedChanges dd {
+  margin: 0;
+  /* No last word alone on its line. */
+  text-wrap: pretty;
+}
+
+.suggestedChanges dd + dt {
+  margin-top: 8px;
+}
+
 /* Their suggestions decided as suggested: a line at the top of their list,
    in the teal of a Publish. */
 .confirmedLine {
@@ -4171,13 +4488,6 @@ button.chatFileChip:hover {
 
 .confirmedOpen:hover {
   text-decoration: underline;
-}
-
-/* The decider's note on a History line, on a line of its own. */
-.historyNote {
-  flex-basis: 100%;
-  color: var(--q-text-2);
-  white-space: pre-wrap;
 }
 
 /* Why a suggested Publish or Apply should go, in its own panel as a
@@ -4334,6 +4644,11 @@ button.chatFileChip:hover {
   /* The top: the name and the counts, then the three kinds across it. */
   .top {
     padding: 10px 12px;
+  }
+
+  /* No keyboard to press them on, and the line needs the room. */
+  .topMeta kbd {
+    display: none;
   }
 
   .topLeft {

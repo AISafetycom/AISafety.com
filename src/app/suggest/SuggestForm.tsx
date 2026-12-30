@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import Button from '@/components/Button'
 import FeedbackFormLink from '@/components/FeedbackFormLink'
+import FormPage, { FormPageThanks } from '@/components/FormPage'
 import ImageUpload from '@/components/ImageUpload'
 import Select from '@/components/Select'
 import TextField from '@/components/TextField'
@@ -25,7 +26,6 @@ import {
   type LogoOutcome,
   type SuggestPage,
 } from '@/lib/suggest-listing'
-import styles from './SuggestForm.module.css'
 
 const CONTACT_FORM =
   'https://airtable.com/appF8XfZUGXtfi40E/pagUmmzVb8OnVvTZS/form'
@@ -72,7 +72,6 @@ export default function SuggestForm({
   const [index, setIndex] = useState<SearchEntry[] | null>(null)
   const nameRef = useRef<HTMLInputElement>(null)
   const linkRef = useRef<HTMLInputElement>(null)
-  const thanksRef = useRef<HTMLHeadingElement>(null)
   // A logo that was chosen and isn't ready yet.
   const preparing = useRef<Promise<File | null> | null>(null)
   const { page } = draft
@@ -175,11 +174,8 @@ export default function SuggestForm({
       const res = await fetch('/api/suggest', { method: 'POST', body })
       if (res.ok) {
         const saved = (await res.json()) as { logo: LogoOutcome }
-        flushSync(() => {
-          setLogoLost(saved.logo === 'failed')
-          setStatus('sent')
-        })
-        thanksRef.current?.focus()
+        setLogoLost(saved.logo === 'failed')
+        setStatus('sent')
         trackSuggestForm('sent', page)
         return
       }
@@ -224,14 +220,8 @@ export default function SuggestForm({
   if (status === 'sent' && page) {
     const { path, name } = SUGGEST_PAGES[page]
     return (
-      <Column>
-        <h1
-          ref={thanksRef}
-          tabIndex={-1}
-          className={`padding-bottom-16px ${styles.thanks}`}
-        >
-          Thanks!
-        </h1>
+      <FormPage>
+        <FormPageThanks />
         <p className="color-teal-grey-300">
           Your suggestion has been sent.{' '}
           {draft.email.trim()
@@ -246,7 +236,7 @@ export default function SuggestForm({
             Go to {name}
           </Button>
         </div>
-      </Column>
+      </FormPage>
     )
   }
 
@@ -257,7 +247,7 @@ export default function SuggestForm({
   )
 
   return (
-    <Column>
+    <FormPage>
       <h1 className="padding-bottom-16px">Suggest a listing</h1>
       <p className="color-teal-grey-300 padding-bottom-40px">
         See our{' '}
@@ -397,17 +387,6 @@ export default function SuggestForm({
           )}
         </div>
       </form>
-    </Column>
-  )
-}
-
-/** The page itself: one column, under the logo (LayoutShell). */
-function Column({ children }: { children: ReactNode }) {
-  return (
-    <main className="container-default padding-top-56px padding-bottom-104px">
-      <div className="flex justify-center">
-        <div className="width-6-col">{children}</div>
-      </div>
-    </main>
+    </FormPage>
   )
 }

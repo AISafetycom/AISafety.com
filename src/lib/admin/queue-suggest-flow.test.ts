@@ -36,6 +36,7 @@ import {
   listQueue,
   keepNote,
   noteForItem,
+  notePicture,
   rejectItem,
   requireSuggestionSeen,
   saveEdits,
@@ -46,6 +47,7 @@ import {
   type QueueItem,
   type SuggestInput,
 } from './queue'
+import { historyOf } from './queue-history'
 import { reviewAgainAt } from './queue-later'
 import {
   decidedNote,
@@ -57,9 +59,11 @@ import {
   weeksSeed,
   type Decided,
 } from './queue-suggest'
+import { timeline } from './queue-timeline'
 
 const QUEUE = 'tblonlKwIFJ7Aa8QN'
 const EVENTS = 'tblXbN9swwldwq8f7'
+const MAP = 'tblvzbGL9q9dOO9Nc'
 const ID = 'recQUEUEROW000001'
 const RECORD = 'recLISTING0000001'
 const F = {
@@ -390,6 +394,113 @@ describe('confirming a suggestion', () => {
       by: BRYCE,
       suggested: { by: ROB, did: 'reject' },
     })
+  })
+
+  it('a saved reply is in Rob’s Gmail only while it is this decision’s', async () => {
+    const decided = '2026-12-20T10:00:00.000Z'
+    const saved = (since: string) =>
+      JSON.stringify({
+        reply: {
+          to: 'host@example.org',
+          saved: { since, draft: 'r-1', mailbox: 'rob' },
+        },
+      })
+    row[F.status] = 'Applied'
+    row[F.decidedAt] = decided
+    row[F.proposal] = saved(decided)
+    expect((await current()).replyBox).toBe('rob')
+    row[F.proposal] = saved('2026-12-19T10:00:00.000Z')
+    expect((await current()).replyBox).toBe('bryce')
+    // The answer to a question about it is kept as the outcome instead.
+    row[F.proposal] = JSON.stringify({
+      reply: {
+        to: 'host@example.org',
+        outcome: { since: decided, draft: 'r-2', mailbox: 'rob' },
+      },
+    })
+    expect((await current()).replyBox).toBe('rob')
+  })
+
+  it('keeps whether the spot on the map was the suggested one', async () => {
+    row[F.page] = '/map'
+    row[F.targetTable] = MAP
+    row[F.edits] = null
+    const at = { x: 12, y: 8 }
+    const send = async (over: Record<string, unknown>) => {
+      delete row[F.forBryce]
+      await suggestItem(await current(), suggestion(over), ROB)
+      return ((await current()).forBryce as { spot?: string }).spot
+    }
+    expect(await send({ edits: at, spotFilled: true })).toBe('suggested')
+    // Kept through a send-back, it is still the site's; moved since, theirs.
+    expect(await send({ edits: at, spotFilled: false })).toBe('suggested')
+    const moved = { x: 20, y: 8 }
+    expect(await send({ edits: moved, spotFilled: false })).toBe('picked')
+    // A page loaded before it said so can't tell.
+    expect(await send({ edits: { x: 30, y: 8 } })).toBeUndefined()
+  })
+
+  it('never says a spot from before that was kept was picked', async () => {
+    row[F.page] = '/map'
+    row[F.targetTable] = MAP
+    row[F.edits] = JSON.stringify({ x: 12, y: 8 })
+    row[F.history] = JSON.stringify([
+      {
+        at: '2026-12-20T10:00:00.000Z',
+        by: ROB,
+        did: 'suggest',
+        suggested: { by: ROB, did: 'accept' },
+      },
+    ])
+    await suggestItem(
+      await current(),
+      suggestion({ edits: { x: 12, y: 8 }, spotFilled: false }),
+      ROB
+    )
+    expect((await current()).forBryce).not.toHaveProperty('spot')
+  })
+
+  it('a picture changed by hand goes on the History of an open item only', async () => {
+    await notePicture(ID, 'Logo', 'new', ROB)
+    expect(last()).toMatchObject({ by: ROB, did: 'fix', fields: ['Logo'] })
+    await notePicture(ID, 'Logo', 'undone', ROB)
+    expect(last()).toMatchObject({ fields: ['the undone change to Logo'] })
+    row[F.status] = 'Applied'
+    writes.length = 0
+    await notePicture(ID, 'Logo', 'new', ROB)
+    expect(writes).toEqual([])
+  })
+
+  it('Reject: the note goes beside the reason, never in its place', async () => {
+    await suggestItem(
+      await current(),
+      suggestion({
+        did: 'reject',
+        reason: 'Not about AI safety',
+        note: '  Could you check the logo?  ',
+      }),
+      ROB
+    )
+    expect((await current()).forBryce).toMatchObject({
+      reason: 'Not about AI safety',
+      note: 'Could you check the logo?',
+    })
+    expect(last().note).toBe('Not about AI safety · Could you check the logo?')
+  })
+
+  it('Reject: a note goes even with no reason, and no other call has one', async () => {
+    await suggestItem(
+      await current(),
+      suggestion({ did: 'reject', reason: '', note: 'Borderline' }),
+      ROB
+    )
+    expect((await current()).forBryce).toMatchObject({
+      reason: null,
+      note: 'Borderline',
+    })
+    delete row[F.forBryce]
+    await suggestItem(await current(), suggestion({ note: 'Borderline' }), ROB)
+    expect((await current()).forBryce).not.toHaveProperty('note')
   })
 
   it('deciding differently keeps what was suggested', async () => {
@@ -1035,6 +1146,34 @@ describe('sending a suggestion back', () => {
   })
 })
 
+describe('decided by Rob himself ("Bryce checks when asked")', () => {
+  const publish = async () => {
+    const item = await current()
+    await acceptItem(item, item.edits ?? {}, item.replyDraft, [], null, ROB)
+    expect(listing['Publish?']).toBe(true)
+    expect(last()).toMatchObject({ did: 'accept', by: ROB })
+    // Nothing is left on it for either of them.
+    expect((await current()).forBryce).toBeNull()
+  }
+
+  it('goes live with his name on it, and nothing for Bryce', publish)
+
+  it('after Bryce sent his suggestion back', async () => {
+    await suggestItem(await current(), suggestion(), ROB)
+    const item = await current()
+    await sendBackItem(item, 'Check the dates', item.forBryce!.at, BRYCE)
+    await publish()
+  })
+
+  it('after a note from Bryce, or with a question of his own waiting', async () => {
+    await noteForItem(await current(), 'Check the dates', ROB, [ROB], BRYCE)
+    await publish()
+    await undoItem(await current(), ROB)
+    await askItem(await current(), 'Is this in scope?', ROB)
+    await publish()
+  })
+})
+
 describe('a note for Rob (Z)', () => {
   const TEAM = [ROB]
   const noted = async (note = 'Ask them about their x-risk work') => {
@@ -1299,6 +1438,44 @@ describe('Ask Bryce', () => {
       status: 400,
     })
     expect(writes).toEqual([])
+  })
+})
+
+// What the page does with an answer typed on the card when a decision is
+// pressed instead of Answer (sendTypedAnswer, QueueAdmin.tsx): the answer
+// first, then the decision (Rob, 30 Dec 2026).
+describe('an answer that goes ahead of the decision', () => {
+  it('reaches Rob with the decision, and stays in the History', async () => {
+    await askItem(await current(), 'Should I reply, or you?', ROB)
+    await answerItem(await current(), 'You. Say Comb reads it now.', BRYCE)
+    await rejectItem(await current(), 'Duplicates /events', null, BRYCE)
+    expect(await decided()).toMatchObject({
+      by: ROB,
+      did: 'reject',
+      suggested: 'ask',
+      question: 'Should I reply, or you?',
+      answer: 'You. Say Comb reads it now.',
+    })
+    const notes = timeline([
+      {
+        id: ID,
+        type: 'Add',
+        source: 'Form',
+        status: 'Rejected',
+        decidedAt: String(row[F.decidedAt]),
+        declined: false,
+        reviewAgainOn: null,
+        history: historyOf(row[F.history]),
+        written: [],
+        proposed: [],
+        rejectReason: 'Duplicates /events',
+      },
+    ])
+    expect(notes.map(n => [n.did, n.note])).toEqual([
+      ['ask', 'Should I reply, or you?'],
+      ['answer', 'You. Say Comb reads it now.'],
+      ['reject', 'Duplicates /events'],
+    ])
   })
 })
 

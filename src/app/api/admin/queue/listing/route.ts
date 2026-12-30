@@ -6,8 +6,8 @@
        → { listing, item }
 
   Writes straight onto the listing, live or not, so it takes a Queue grant
-  that writes: 'edit', or 'suggest' ("Bryce checks first"), for whom fixing
-  a listing after its decision works the same. `seen` is what the page
+  that writes: 'edit', or a teammate's ('suggest' or 'choose'), for whom
+  fixing a listing after its decision works the same. `seen` is what the page
   showed in each field edited: one that reads differently by now is refused
   (409, with `listing` as it is now). `listing` is the listing as it is after the write; `item` the
   Queue row that published it, when the edit went onto that row too.
