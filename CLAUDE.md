@@ -121,6 +121,7 @@ npm run check:styles
 - Pure logic (ordering, formatting, parsing) goes in a dependency-free `src/lib` module with a vitest test next to it, following `training-order.ts` and `featured.ts`.
 - Browser smoke tests live in `e2e/` (Playwright): every public page renders without runtime errors and with its listings, and every Data API endpoint answers. Run them against a production build with `npm run build && npm run test:e2e`. They need no credentials.
 - Verify visual changes yourself in a real browser on localhost, at desktop and mobile widths. Compare against the design rules, not against the old Webflow site.
+- **Tapping a text box never zooms the page in on an iPhone** (Bryce, 30 December 2026), in Chrome and inside other apps as well as in Safari. `IosZoomLimit` in the root layout does this for every page, new ones included, and `e2e/ios-zoom.spec.ts` checks it. A phone fix that covers only one browser isn't finished.
 - **CI** (`.github/workflows/ci.yml`) runs type-check, lint, unit tests, a production build and the smoke tests on every pull request and every push to `main`, plus the style check on every pull request. A red check means the change is not ready; fix it rather than merging around it.
 
 ## Git and pull requests
