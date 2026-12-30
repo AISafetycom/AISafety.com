@@ -15,6 +15,8 @@ import { loadListingIndex } from '@/lib/listing-index'
 import { findListing, pickableListings } from '@/lib/listing-pick'
 import { quoteForForm, resourceForPath } from '@/lib/selection-feedback'
 import { RESOURCE_CHOICES, type FeedbackKind } from '@/lib/site-feedback'
+import { suggestHref } from '@/lib/suggest-listing'
+import { matchSuggestions } from '@/lib/suggestions'
 import styles from './FeedbackPopover.module.css'
 
 // The site's correction, feedback and contact form, in a <Popover> right
@@ -195,7 +197,9 @@ function FeedbackForm({
   // "Which listing?" suggests the site's listings as the name is typed, on
   // the page chosen when there is one, and Send takes only one of them.
   const [index, setIndex] = useState<SearchEntry[] | null>(null)
-  const [listingError, setListingError] = useState('')
+  const [listingError, setListingError] = useState<
+    'ambiguous' | 'unlisted' | null
+  >(null)
   useEffect(() => {
     if (!askListing) return
     let live = true
@@ -241,7 +245,7 @@ function FeedbackForm({
     if (match && match !== 'ambiguous') next.resource = match.resource
     setDraft(next)
     onDraft(next)
-    setListingError('')
+    setListingError(null)
   }
 
   async function send(e: React.FormEvent<HTMLFormElement>) {
@@ -261,11 +265,8 @@ function FeedbackForm({
     const picked =
       askListing && index ? findListing(listings, draft.listingName) : undefined
     if (askListing && index && (!picked || picked === 'ambiguous')) {
-      setListingError(
-        picked === 'ambiguous'
-          ? 'Listings on more than one page have this name. Choose the page above.'
-          : 'Choose a listing from the list that shows as you type its name.'
-      )
+      setListingError(picked ?? 'unlisted')
+      if (!picked) trackFeedbackForm('no_match', opened.kind, opened.entry)
       return
     }
     const listing = picked && picked !== 'ambiguous' ? picked : undefined
@@ -335,6 +336,30 @@ function FeedbackForm({
     )
   }
 
+  // In the dropdown as they type, and under the box once Send is pressed.
+  const noMatch = (
+    <>
+      No listing on {resource ?? 'the site'} matches.
+      <br />
+      <a
+        href={suggestHref(RESOURCE_CHOICES.find(page => page === resource))}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="link"
+        onClick={() => trackFeedbackForm('suggest', opened.kind, opened.entry)}
+      >
+        Suggest a listing
+      </a>
+    </>
+  )
+  const listingMessage =
+    listingError === 'ambiguous'
+      ? 'Listings on more than one page have this name. Choose the page above.'
+      : listingError &&
+        (matchSuggestions(suggestions, draft.listingName).length > 0
+          ? 'Choose a listing from the list that shows as you type its name.'
+          : noMatch)
+
   const airtableLink = (
     <a
       href={opened.fallbackHref}
@@ -387,19 +412,13 @@ function FeedbackForm({
             placeholder="Start typing its name"
             suggestions={suggestions}
             onSuggestion={setListingName}
-            noSuggestions={
-              index
-                ? resource
-                  ? `No listing on ${resource} matches.`
-                  : 'No listing on the site matches.'
-                : undefined
-            }
+            noSuggestions={index && noMatch}
             value={draft.listingName}
             onChange={e => setListingName(e.target.value)}
             error={
               tried && !draft.listingName.trim()
                 ? 'Listing is required.'
-                : listingError || undefined
+                : listingMessage
             }
             maxLength={200}
             required

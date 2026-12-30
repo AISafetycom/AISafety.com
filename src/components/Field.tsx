@@ -20,8 +20,9 @@ export interface FieldProps {
   variant?: 'teal' | 'teal-alt'
   /** A line of help under the box. */
   helper?: ReactNode
-  /** Shown under the box in red; the box is marked invalid. */
-  error?: string
+  /** Shown under the box in red; the box is marked invalid. It can hold a link
+   *  to what to do instead. */
+  error?: ReactNode
   /** Shown under the box in green. An error wins over it. */
   success?: string
   /** Something worth knowing that isn't wrong, shown under the box in white: a
