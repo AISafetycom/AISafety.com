@@ -187,8 +187,10 @@ export const ALLOWED_EVENT_TYPES = new Set<string>([
   // name and `listingId` its record. Never carries the selected text.
   'selection_menu',
   // The site's correction, feedback and contact form (FeedbackPopover):
-  // `source` is how far it got ('open', 'sent', or 'error' = sending failed),
-  // `label` which form and where it was opened from ('correction/selection',
+  // `source` is how far it got ('open', 'sent', or 'error' = sending failed; on
+  // a correction since 30 December 2026 also 'no_match' = Send was pressed with
+  // a name that no listing has, and 'suggest' = the link to suggest a listing
+  // instead was clicked), `label` which form and where it was opened from ('correction/selection',
   // 'feedback/footer', 'correction/contribute', 'correction/map',
   // 'correction/page' = a link in a page's text, 'feedback/chatbot',
   // 'contact/page', 'contact/chatbot' since 11 December 2026), `page`
