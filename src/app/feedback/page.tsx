@@ -6,9 +6,9 @@ import FeedbackForm from './FeedbackForm'
 // with only the menu's logo (LayoutShell).
 
 export const metadata = {
-  title: 'Give anonymous feedback – AISafety.com',
+  title: 'Give feedback – AISafety.com',
   description:
-    'Tell the AISafety.com team what you think of the site or newsletters.',
+    'Tell the AISafety.com team what you think of the site or newsletters, anonymously if you like.',
   alternates: { canonical: '/feedback' },
 }
 

@@ -77,7 +77,9 @@ export default function FeedbackForm() {
         >
           Thanks!
         </h1>
-        <p className="color-teal-grey-300">Your feedback has been sent.</p>
+        <p className="color-teal-grey-300">
+          Your feedback has been sent. The team reads every message.
+        </p>
         <div className="flex padding-top-40px">
           <Button as={Link} href="/" variant="clear-border">
             Go to the homepage
@@ -89,10 +91,10 @@ export default function FeedbackForm() {
 
   return (
     <Column>
-      <h1 className="padding-bottom-16px">Give anonymous feedback</h1>
+      <h1 className="padding-bottom-16px">Give feedback</h1>
       <p className="color-teal-grey-300 padding-bottom-40px">
-        Tell us what you think of the site or our newsletters. The team reads
-        every message.
+        Tell us what you think of the site or our newsletters. It&apos;s
+        anonymous unless you add your email.
       </p>
 
       <form className="flex flex-col gap-32px" onSubmit={send} noValidate>
