@@ -1,6 +1,10 @@
 import type { ComponentPropsWithoutRef, ElementType, ReactNode } from 'react'
 import Icon from '@/components/Icon'
-import Tooltip, { tooltipAnchor, type TooltipPosition } from './Tooltip'
+import Tooltip, {
+  tooltipAnchor,
+  type TooltipAlign,
+  type TooltipPosition,
+} from './Tooltip'
 import styles from './Button.module.css'
 
 /* The site's button, built from the Figma "Button" component set
@@ -42,6 +46,7 @@ type Look =
       iconSize?: never
       tooltip?: never
       tooltipPosition?: never
+      tooltipAlign?: never
     }
   /** Just an icon, in a circle: small (40px, the default here) with a 24px
       icon, or xs (32px) with a 16px icon (or 12px with iconSize). fill is
@@ -62,6 +67,10 @@ type Look =
       tooltip?: string | false
       /** Which side the tooltip appears on. Default 'below'. */
       tooltipPosition?: TooltipPosition
+      /** 'start' lines a tooltip above or below up with the button's left
+          edge, for a button close to the left edge of its box. Default
+          'center'. */
+      tooltipAlign?: TooltipAlign
       variant?: Variant
       iconColor?: never
     } & (
@@ -111,6 +120,7 @@ export default function Button<C extends ElementType = 'button'>(
     loading = false,
     tooltip,
     tooltipPosition = 'below',
+    tooltipAlign = 'center',
     ...rest
   } = props
   const Component: ElementType = as ?? 'button'
@@ -172,6 +182,7 @@ export default function Button<C extends ElementType = 'button'>(
           text={tooltipText}
           size={size === 'xs' || size === 'xxs' ? 'small' : 'default'}
           position={tooltipPosition}
+          align={tooltipAlign}
           inTag={size === 'xxs'}
         />
       )}

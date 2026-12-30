@@ -53,6 +53,7 @@ function item(over: Partial<QueueItem>): QueueItem {
     rejectChips: [],
     replyDraft: null,
     replyStatus: null,
+    replyBox: 'bryce',
     saidBy: null,
     replyTo: null,
     replyAlso: [],
@@ -356,5 +357,31 @@ describe('a change filed with "Change a listing"', () => {
     })
     expect(hit(filed, 'grayson')?.excerpt?.label).toBe('Filed by')
     expect(hit(item({ type: 'Change', source: 'Form' }), 'grayson')).toBeNull()
+  })
+})
+
+describe('an item whose listing goes by another name now', () => {
+  const doc = searchDoc(
+    itemParts(item({}), {
+      title: 'PauseAI Seoul (Boston)',
+      was: 'PauseAI South Korea',
+      heading: null,
+      page: '/events',
+    }),
+    []
+  )
+  const find = (text: string) => {
+    const q = parseQuery(text)
+    return q && matchDoc(doc, q)
+  }
+
+  it('is found by the name on its row', () => {
+    expect(find('seoul boston')).toEqual({ inName: true, excerpt: null })
+  })
+
+  it('is still found by the name it arrived with, which says so', () => {
+    const hit = find('south korea')
+    expect(hit?.inName).toBe(false)
+    expect(hit?.excerpt?.label).toBe('Earlier name')
   })
 })

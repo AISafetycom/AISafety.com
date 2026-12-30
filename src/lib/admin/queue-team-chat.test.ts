@@ -203,6 +203,12 @@ describe('the name the agent is given', () => {
       mode: 'suggest',
     })
   })
+  it('is told of someone who decides, with a check or without, as edit', () => {
+    // The server's agent knows 'edit' and 'suggest' and refuses the rest.
+    const me = { email: 'rob@example.org', name: 'Rob Grayson' }
+    expect(teamWho(me, 'choose').mode).toBe('edit')
+    expect(teamWho(me, 'edit').mode).toBe('edit')
+  })
 })
 
 describe('budgetOf', () => {

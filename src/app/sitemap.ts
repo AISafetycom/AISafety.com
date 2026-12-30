@@ -19,6 +19,7 @@ const ROUTES = [
   '/communities',
   '/donation-guide',
   '/events',
+  '/feedback',
   '/founders',
   '/funding',
   '/hackathon',
@@ -30,6 +31,7 @@ const ROUTES = [
   '/newsletter',
   '/privacy',
   '/self-study',
+  '/suggest',
   '/training',
 ] as const
 

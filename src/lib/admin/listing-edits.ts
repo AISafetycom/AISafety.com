@@ -10,16 +10,22 @@
  * Airtable cannot say who: every write from the site is made with the same
  * token, so its own revision history names one account for everybody.
  *
- * It is history on the listing, never a list of what one person did.
+ * It is history on the listing. The latest edits by anyone but the owner are
+ * also kept in one list, with the listing's name, for his "Rob: 5 new"
+ * (queue-team-done.ts, 30 Dec 2026).
  */
 
 import { Redis } from '@upstash/redis'
 import { isRecordId } from './airtable'
 import { historyOf, type HistoryEntry } from './queue-history'
+import { teamEditOf, type TeamEdit } from './queue-team-done'
 
 const PREFIX = 'aisafety:queue:listing-edits:'
 /** The most lines kept for one listing; the oldest go first. */
 const MAX_EDITS = 100
+/** Beside the lists of the listings: no record id has a dash. */
+const TEAM_KEY = `${PREFIX}by-the-team`
+const MAX_TEAM_EDITS = 300
 
 // Same env fallbacks as lib/assistant/rate-limit.ts.
 const restUrl =
@@ -33,6 +39,7 @@ const redis =
 // local demo shows them. On globalThis, since each route is its own bundle.
 const held = globalThis as unknown as {
   __listingEdits?: Map<string, unknown[]>
+  __teamEdits?: TeamEdit[]
 }
 
 /** Notes that `by` edited these fields of the listing just now. Throws when
@@ -67,4 +74,26 @@ export async function listingEdits(record: string): Promise<HistoryEntry[]> {
       ? await redis.lrange(PREFIX + record, 0, -1)
       : (held.__listingEdits?.get(record) ?? [])
   )
+}
+
+/** Keeps an edit by someone other than the owner for his list. Throws when
+ *  it cannot, as noteListingEdit does. */
+export async function noteTeamEdit(edit: TeamEdit): Promise<void> {
+  if (redis) {
+    await redis.rpush(TEAM_KEY, edit)
+    await redis.ltrim(TEAM_KEY, -MAX_TEAM_EDITS, -1)
+    return
+  }
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('Upstash Redis is not set up on this server')
+  }
+  held.__teamEdits = [...(held.__teamEdits ?? []), edit].slice(-MAX_TEAM_EDITS)
+}
+
+/** Those edits, oldest first. */
+export async function teamEdits(): Promise<TeamEdit[]> {
+  const all: unknown[] = redis
+    ? await redis.lrange(TEAM_KEY, 0, -1)
+    : (held.__teamEdits ?? [])
+  return all.map(teamEditOf).filter((e): e is TeamEdit => e !== null)
 }

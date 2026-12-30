@@ -1,8 +1,8 @@
 /*
   "Change a listing" (src/lib/admin/change-request.ts has the picture): the
   popup a Queue worker opens from a listing's card on a public page. For
-  anyone with the Queue's "can edit" ticked, with or without "Bryce checks
-  first" ('edit' or 'suggest'; Bryce, 11 December 2026); signed out answers
+  anyone with the Queue's "can edit" ticked, with or without a check
+  by Bryce ('edit', 'suggest' or 'choose'; Bryce, 11 December 2026); signed out answers
   401, a viewer 403. Both calls must come from the site's own pages
   (own-page.ts).
 
@@ -42,6 +42,7 @@ import { NextRequest } from 'next/server'
 import { put } from '@vercel/blob'
 import { Ratelimit } from '@upstash/ratelimit'
 import { Redis } from '@upstash/redis'
+import { worksQueue } from '@/lib/admin/access'
 import { airtableRequest } from '@/lib/admin/airtable'
 import { currentAdmin, queueMode } from '@/lib/admin/auth'
 import { recordFiled } from '@/lib/admin/change-filed'
@@ -124,7 +125,7 @@ async function asker(
   const me = await currentAdmin()
   if (!me) return json({ error: 'unauthorized' }, 401)
   const mode = await queueMode()
-  if (mode !== 'edit' && mode !== 'suggest') {
+  if (!worksQueue(mode)) {
     return json({ error: 'This is for people who work the Queue.' }, 403)
   }
   return { email: me.email, name: cleanName(me.name, me.email) }

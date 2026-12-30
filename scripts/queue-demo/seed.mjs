@@ -33,6 +33,7 @@ export const F = {
   appliedAt: 'fldML8YnyaDYaAmTb',
   history: 'fldjRsqYJAwR6CXpA',
   forBryce: 'fldWFnmC0u06GNC6B',
+  preparedLogo: 'fldDL9JaohN0Kx4CL',
 }
 
 const text = (name, id) => ({ id, name, type: 'singleLineText' })
@@ -40,6 +41,7 @@ const long = (name, id) => ({ id, name, type: 'multilineText' })
 const date = (name, id) => ({ id, name, type: 'date' })
 const box = (name, id) => ({ id, name, type: 'checkbox' })
 const link = (name, id) => ({ id, name, type: 'url' })
+const files = (name, id) => ({ id, name, type: 'multipleAttachments' })
 const num = (name, id, precision = 0) => ({
   id,
   name,
@@ -67,6 +69,7 @@ export const SCHEMA = [
       text('Host name', 'fldDemoEvHost0001'),
       date('Start date', 'fldDemoEvStart001'),
       date('End date', 'fldDemoEvEnd00001'),
+      files('Logo', 'fldDemoEvLogo0001'),
       box('Publish?', 'fldDemoEvPub00001'),
       box('Hide?', 'fldDemoEvHide0001'),
     ],
@@ -79,6 +82,17 @@ export const SCHEMA = [
       text('Name', 'fldDemoCoName0001'),
       link('Link', 'fldDemoCoLink0001'),
       long('Description', 'fldDemoCoDesc0001'),
+      // Its real field id: the Position list finds the category by id
+      // (src/lib/admin/queue-place.ts).
+      {
+        ...choice('Platform', 'fldtB4DH4pavlH2HF', [
+          'In person',
+          'Discord',
+          'Slack',
+        ]),
+        type: 'multipleSelects',
+      },
+      files('Logo', 'fldDemoCoLogo0001'),
       num('Sort', 'fldDemoCoSort0001'),
       box('Publish?', 'fldDemoCoPub00001'),
       box('Hide?', 'fldDemoCoHide0001'),
@@ -141,9 +155,28 @@ const CHIPS = [
   'Too small for the site',
 ]
 
-/** A fresh demo: six items waiting (one of them a change a teammate
- *  proposed in the Fable chat, one a rule from that chat) and one
- *  published earlier today. */
+/** One local group's events, all needing the same two changes: what "Apply
+ *  all" is tried on. */
+const NORTHGATE = [
+  'Northgate Winter Social',
+  'Northgate Evals Night',
+  'Northgate Policy Talk',
+  'Northgate Writing Day',
+  'Northgate Careers Fair',
+  'Northgate Book Club',
+]
+// Two of the site's own pictures, from this very server (start.sh says on
+// which port): Apply takes a web link only.
+const picture = name =>
+  `http://localhost:${process.env.QUEUE_DEMO_PORT || 3471}/images/${name}`
+const NORTHGATE_OLD = picture('favicon.png')
+const NORTHGATE_NEW = picture('pin.svg')
+
+const logo = (id, name) => [{ id, url: picture(name), filename: name }]
+
+/** A fresh demo: some items waiting (among them changes a teammate
+ *  proposed in the Fable chat, six of them the same one, and a rule from
+ *  that chat) and one published earlier today. */
 export function seed(now = Date.now()) {
   const iso = ms => new Date(ms).toISOString()
   const day = ms => iso(ms).slice(0, 10)
@@ -152,6 +185,45 @@ export function seed(now = Date.now()) {
     id,
     { createdTime: iso(now - hoursAgo * 3_600_000), fields },
   ]
+  /** A line of History by Rob Demo, as the site writes one. */
+  const byRob = (hoursAgo, did, more = {}) => ({
+    at: iso(now - hoursAgo * 3_600_000),
+    by: 'Rob Demo',
+    email: 'rob.demo@example.org',
+    did,
+    ...more,
+  })
+  /** One of the Northgate events' rows: a change from the Fable chat, as
+   *  recDEMOQUEUE00006 below. */
+  const sameChange = (id, i, name, { what, verdict, why, change, file }) =>
+    row(id, 5, {
+      [F.title]: `Demo: ${name}: ${what}`,
+      [F.type]: 'Change',
+      [F.source]: 'Queue chat',
+      [F.status]: 'Pending',
+      [F.page]: '/events',
+      [F.targetTable]: EVENTS,
+      [F.targetRecord]: `recDEMONORTHGT00${i + 1}`,
+      [F.verdict]: verdict,
+      [F.reasons]: `- ${why}`,
+      [F.rejectChips]: 'It is fine as it is',
+      [F.sourceExcerpt]: `${why}.`,
+      ...(file ? { [F.preparedLogo]: [file] } : {}),
+      [F.proposal]: JSON.stringify({
+        kind: 'change',
+        table: EVENTS,
+        record: `recDEMONORTHGT00${i + 1}`,
+        page: '/events',
+        name: `Demo: ${name}`,
+        changes: [change],
+        chat: {
+          by: 'Rob Demo',
+          email: 'rob.demo@example.org',
+          row: 'recDEMOQUEUE00001',
+          at: iso(now - 5 * 3_600_000),
+        },
+      }),
+    })
   const unconference = {
     Name: 'Demo: Harbor City AI Safety Unconference',
     URL: 'https://example.org/unconference',
@@ -326,6 +398,51 @@ export function seed(now = Date.now()) {
         },
       }),
     }),
+    // One change asked for on several listings at once ("and the same on all
+    // their other events"): a row each, which "Apply all" takes together
+    // (src/lib/admin/queue-same-change.ts). Six get one new logo, each its
+    // own file; Fable is not sure of the last one, so it stays behind. Three
+    // get one new host name.
+    ...NORTHGATE.map((name, i) =>
+      sameChange(`recDEMOQUEUE0004${i + 1}`, i, name, {
+        what: 'logo',
+        verdict: i === NORTHGATE.length - 1 ? 'Unsure' : 'Fix',
+        why: "The host's site has a new logo",
+        change: {
+          field: 'Logo',
+          from: ['northgate-old.png'],
+          // The row's own file, which the page reads fresh from the row.
+          to: [
+            {
+              url: 'https://example.org/northgate-new.svg',
+              filename: `northgate-${i + 1}.svg`,
+            },
+          ],
+          copy_from: { table: QUEUE, record: `recDEMOQUEUE0004${i + 1}` },
+        },
+        file: {
+          id: `attDEMONORTHG0${i + 1}`,
+          url: NORTHGATE_NEW,
+          filename: `northgate-${i + 1}.svg`,
+          size: 2846,
+          width: 128,
+          height: 140,
+          type: 'image/svg+xml',
+        },
+      })
+    ),
+    ...NORTHGATE.slice(0, 3).map((name, i) =>
+      sameChange(`recDEMOQUEUE0005${i + 1}`, i, name, {
+        what: 'host name',
+        verdict: 'Fix',
+        why: 'The host now goes by its full name',
+        change: {
+          field: 'Host name',
+          from: 'Northgate (demo)',
+          to: 'Northgate AI Safety (demo)',
+        },
+      })
+    ),
     // A rule proposed in a teammate's Fable chat. It carries the mark that
     // only the owner's own Apply, or that teammate's, puts it in
     // (`bryce_applies`; Rob Demo's page offers him Apply rule), so its card
@@ -619,6 +736,107 @@ export function seed(now = Date.now()) {
         },
       }),
     }),
+    // What Rob Demo did himself in the last days, for Bryce Demo's "Rob: 5
+    // new" (src/lib/admin/queue-team-done.ts): published, and one of its
+    // fields changed since; rejected; two fields of a live listing changed;
+    // published; deleted.
+    row('recDEMOQUEUE00061', 60, {
+      [F.title]: 'Demo: Northside Alignment Meetup',
+      [F.type]: 'Add',
+      [F.source]: 'Comb',
+      [F.status]: 'Applied',
+      [F.page]: '/communities',
+      [F.targetTable]: COMMUNITIES,
+      [F.targetRecord]: 'recDEMOCOMMUNITY4',
+      [F.verdict]: 'Publish',
+      [F.decidedAt]: iso(now - 26 * 3_600_000),
+      [F.appliedAt]: iso(now - 26 * 3_600_000),
+      [F.history]: JSON.stringify([
+        byRob(26, 'accept'),
+        byRob(1, 'fix', { fields: ['Description'] }),
+      ]),
+      [F.proposal]: JSON.stringify({
+        kind: 'add',
+        name: 'Demo: Northside Alignment Meetup',
+        fields: { Name: 'Demo: Northside Alignment Meetup' },
+      }),
+    }),
+    row('recDEMOQUEUE00062', 80, {
+      [F.title]: 'Demo: Prompt Engineering Bootcamp',
+      [F.type]: 'Add',
+      [F.source]: 'Comb',
+      [F.status]: 'Rejected',
+      [F.page]: '/events',
+      [F.verdict]: 'Reject',
+      [F.decidedAt]: iso(now - 27 * 3_600_000),
+      [F.history]: JSON.stringify([byRob(27, 'reject')]),
+      [F.proposal]: JSON.stringify({
+        kind: 'add',
+        name: 'Demo: Prompt Engineering Bootcamp',
+        fields: { Name: 'Demo: Prompt Engineering Bootcamp' },
+      }),
+    }),
+    row('recDEMOQUEUE00063', 90, {
+      [F.title]: 'Demo: Northwind Safety Grants: grant size and deadline',
+      [F.type]: 'Change',
+      [F.source]: 'Broom',
+      [F.status]: 'Applied',
+      [F.page]: '/funding',
+      [F.targetTable]: FUNDING,
+      [F.targetRecord]: 'recDEMOFUNDING002',
+      [F.verdict]: 'Fix',
+      [F.decidedAt]: iso(now - 52 * 3_600_000),
+      [F.appliedAt]: iso(now - 52 * 3_600_000),
+      [F.history]: JSON.stringify([
+        byRob(52, 'accept', { fields: ['Grant size (display)', 'Deadline'] }),
+      ]),
+      [F.proposal]: JSON.stringify({
+        kind: 'change',
+        table: FUNDING,
+        record: 'recDEMOFUNDING002',
+        page: '/funding',
+        name: 'Demo: Northwind Safety Grants',
+        changes: [
+          {
+            field: 'Grant size (display)',
+            from: 'Past grants ~$5k – $100k',
+            to: 'Past grants ~$5k – $250k',
+          },
+          { field: 'Deadline', from: inDays(3), to: inDays(30) },
+        ],
+      }),
+    }),
+    row('recDEMOQUEUE00064', 130, {
+      [F.title]: 'Demo: Campus AI Safety Society',
+      [F.type]: 'Add',
+      [F.source]: 'Form',
+      [F.status]: 'Applied',
+      [F.page]: '/communities',
+      [F.targetTable]: COMMUNITIES,
+      [F.targetRecord]: 'recDEMOCOMMUNITY5',
+      [F.verdict]: 'Publish',
+      [F.decidedAt]: iso(now - 100 * 3_600_000),
+      [F.appliedAt]: iso(now - 100 * 3_600_000),
+      [F.history]: JSON.stringify([byRob(100, 'accept')]),
+      [F.proposal]: JSON.stringify({
+        kind: 'add',
+        name: 'Demo: Campus AI Safety Society',
+        fields: { Name: 'Demo: Campus AI Safety Society' },
+      }),
+    }),
+    row('recDEMOQUEUE00065', 150, {
+      [F.title]: 'Demo: Test Event',
+      [F.type]: 'Add',
+      [F.source]: 'Form',
+      [F.status]: 'Closed',
+      [F.page]: '/events',
+      [F.history]: JSON.stringify([byRob(101, 'delete')]),
+      [F.proposal]: JSON.stringify({
+        kind: 'add',
+        name: 'Demo: Test Event',
+        fields: { Name: 'Demo: Test Event' },
+      }),
+    }),
   ])
   const records = {
     [EVENTS]: {
@@ -633,32 +851,61 @@ export function seed(now = Date.now()) {
         'End date': inDays(5),
         'Publish?': true,
       },
+      ...Object.fromEntries(
+        NORTHGATE.map((name, i) => [
+          `recDEMONORTHGT00${i + 1}`,
+          {
+            Name: `Demo: ${name}`,
+            URL: `https://example.org/northgate-${i + 1}`,
+            Description:
+              'An evening on AI safety, run by the same local group.',
+            'Host name': 'Northgate (demo)',
+            'Start date': inDays(20 + i * 7),
+            'End date': inDays(20 + i * 7),
+            Logo: [
+              {
+                id: `attDEMONORTHO0${i + 1}`,
+                url: NORTHGATE_OLD,
+                filename: 'northgate-old.png',
+              },
+            ],
+            'Publish?': true,
+          },
+        ])
+      ),
     },
     [COMMUNITIES]: {
       recDEMOCOMMUNITY1: {
         Name: 'Demo: Crypto and AI Builders',
         Link: 'https://example.org/crypto-ai',
         Description: 'A chat for people building trading bots.',
+        Platform: ['Discord'],
+        Logo: logo('attDEMOCOMMUNITY1', 'pin.svg'),
         Sort: 15,
       },
       recDEMOCOMMUNITY2: {
         Name: 'Demo: Riverside Tech Futures',
         Link: 'https://example.org/riverside',
         Description: 'Monthly talks on where technology is heading.',
+        Platform: ['In person'],
       },
       recDEMOCOMMUNITY3: {
         Name: 'Demo: Lakeside AI Safety Circle',
         Link: 'https://example.org/lakeside',
         Description: 'A local group that meets monthly to discuss AI safety.',
+        Platform: ['In person'],
         Sort: 10,
         'Publish?': true,
       },
       // Communities keeps a manual order (Sort), so an addition there shows
-      // its Position box: these two give it a list to sit in.
+      // its Position box: these two give it a list to sit in, one of them
+      // with no logo.
       recDEMOCOMMUNITY4: {
         Name: 'Demo: Northside Alignment Meetup',
         Link: 'https://example.org/northside',
         Description: 'Evening talks on alignment research, every two weeks.',
+        Platform: ['In person', 'Slack'],
+        Logo: logo('attDEMOCOMMUNITY4', 'favicon.png'),
         Sort: 20,
         'Publish?': true,
       },
@@ -666,6 +913,7 @@ export function seed(now = Date.now()) {
         Name: 'Demo: Campus AI Safety Society',
         Link: 'https://example.org/campus',
         Description: 'A student society running reading groups on AI safety.',
+        Platform: ['Discord'],
         Sort: 30,
         'Publish?': true,
       },
@@ -710,8 +958,9 @@ export function seed(now = Date.now()) {
   return { queue, records }
 }
 
-/** The two people the demo signs in as: one who decides, and one whose
- *  decisions are checked first. Neither is a real account. */
+/** The people the demo signs in as: one who decides, a teammate who decides
+ *  and can have a decision checked, and one whose decisions are all checked
+ *  first. None is a real account. */
 export const DEMO_USERS = [
   {
     email: 'bryce.demo@example.org',
@@ -721,6 +970,11 @@ export const DEMO_USERS = [
   {
     email: 'rob.demo@example.org',
     name: 'Rob Demo',
+    access: { queue: 'choose' },
+  },
+  {
+    email: 'sam.demo@example.org',
+    name: 'Sam Demo',
     access: { queue: 'suggest' },
   },
 ]

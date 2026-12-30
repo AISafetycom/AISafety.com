@@ -17,6 +17,7 @@ import { filterItems, optionCounts } from '@/lib/filter-counts'
 import { foldForSearch } from '@/lib/search'
 import { isPlacedOnMap } from '@/lib/map-images'
 import { SITE_PAGES } from '@/lib/site-pages'
+import { suggestHref } from '@/lib/suggest-listing'
 import styles from './page.module.css'
 
 const D3Map = dynamic(() => import('./D3Map'), {
@@ -76,14 +77,12 @@ interface MapOrg {
 interface MapClientProps {
   orgs: MapOrg[]
   lastUpdatedIso: string | null
-  suggestEntryLink: string
   suggestCorrectionLink: string
 }
 
 export default function MapClient({
   orgs,
   lastUpdatedIso,
-  suggestEntryLink,
   suggestCorrectionLink,
 }: MapClientProps) {
   const [searchQuery, setSearchQuery] = useState('')
@@ -239,7 +238,7 @@ export default function MapClient({
       <h1 className="visually-hidden">{SITE_PAGES.map.title}</h1>
       <div className="padding-bottom-24px">
         <div ref={mapWrapperRef} className={styles['map-wrapper']}>
-          <D3Map orgs={mapOrgs} suggestEntryUrl={suggestEntryLink} />
+          <D3Map orgs={mapOrgs} />
           <Button
             onClick={() => {
               trackCardsButtonClick('Map', 'View cards')
@@ -325,7 +324,7 @@ export default function MapClient({
           <div className="hide-mobile width-3-col">
             <ContributeButtons
               trackingPage="Map"
-              suggestEntryUrl={suggestEntryLink}
+              suggestEntryUrl={suggestHref('Field map')}
               suggestCorrectionUrl={suggestCorrectionLink}
               noun="listing"
               airtableUrl="https://airtable.com/appF8XfZUGXtfi40E/shrLojIEOsNCKg1BL"

@@ -239,15 +239,16 @@ export async function canViewQueue(): Promise<boolean> {
 }
 
 /** May accept, reject or revise proposals. Every accept is a write to the
- *  live base (a publish, a field change, a deletion later). False for a
- *  'suggest' grant ("Bryce checks first"): see queueMode. */
+ *  live base (a publish, a field change, a deletion later). False for the
+ *  'suggest' and 'choose' grants ("Bryce checks first", "Bryce checks when
+ *  asked"): see queueMode. */
 export async function canReviewQueue(): Promise<boolean> {
   return canEdit(await currentAccess(), 'queue')
 }
 
 /** How this session works on the Queue (access.ts, QueueMode); null when it
- *  has no Queue tab. A root admin always decides: the 'suggest' grant is
- *  only ever on a managed person's card. */
+ *  has no Queue tab. A root admin always decides: the grants with a check
+ *  are only ever on a managed person's card. */
 export async function queueMode(): Promise<QueueMode | null> {
   const s = await currentSession()
   if (!s) return null
@@ -255,8 +256,8 @@ export async function queueMode(): Promise<QueueMode | null> {
   return mode && isRootAdmin(s.email) ? 'edit' : mode
 }
 
-/** May write to the Queue at all: decide items ('edit'), or work on them
- *  and suggest decisions ('suggest'). The Queue's route and its picture
+/** May write to the Queue at all: decide items ('edit', 'choose'), or work
+ *  on them and suggest decisions ('suggest'). The Queue's route and its picture
  *  upload take this; the decisions themselves are told apart there. */
 export async function canWorkQueue(): Promise<boolean> {
   return canWorkQueueWith(await currentAccess())

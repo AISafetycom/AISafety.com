@@ -3,7 +3,7 @@ import Icon from '@/components/Icon'
 import styles from './TextField.module.css'
 
 /* What every form field has around its box: the label above it, and the error,
-   success and helper lines and the character count under it. <TextField> and
+   success, notice and helper lines and the character count under it. <TextField> and
    <Select> are built on this. Use those on a page, not this. */
 
 export type Labelled =
@@ -20,10 +20,15 @@ export interface FieldProps {
   variant?: 'teal' | 'teal-alt'
   /** A line of help under the box. */
   helper?: ReactNode
-  /** Shown under the box in red; the box is marked invalid. */
-  error?: string
+  /** Shown under the box in red; the box is marked invalid. It can hold a link
+   *  to what to do instead. */
+  error?: ReactNode
   /** Shown under the box in green. An error wins over it. */
   success?: string
+  /** Something worth knowing that isn't wrong, shown under the box in white: a
+   *  suggested listing that looks like one already on the page. The box itself
+   *  doesn't change. An error or a success wins over it. */
+  notice?: ReactNode
   /** Classes on the field's wrapper, e.g. its place in a grid. */
   className?: string
 }
@@ -57,13 +62,13 @@ export function boxClass({
  *  readers. */
 export function boxAria(
   id: string,
-  { error, success, helper }: FieldProps,
+  { error, success, notice, helper }: FieldProps,
   describedBy?: string,
   counted = false
 ) {
   const ids = join(
     describedBy,
-    (error || success) && `${id}-message`,
+    error || success || notice ? `${id}-message` : undefined,
     helper ? `${id}-helper` : undefined,
     counted && `${id}-count`
   )
@@ -80,6 +85,7 @@ export default function Field({
   helper,
   error,
   success,
+  notice,
   className,
   disabled,
   count,
@@ -94,7 +100,12 @@ export default function Field({
   /** The box. */
   children: ReactNode
 }) {
-  const message = error || success
+  const message = error || success || notice
+  const color = error
+    ? 'color-red-300'
+    : success
+      ? 'color-green-300'
+      : 'color-white'
   return (
     <div
       className={join(
@@ -123,18 +134,21 @@ export default function Field({
           id={`${id}-message`}
           // Read out as it appears.
           role={error ? 'alert' : 'status'}
-          className={`flex items-start gap-4px paragraph-xs ${error ? 'color-red-300' : 'color-green-300'}`}
+          className={`flex items-start gap-4px paragraph-xs ${color}`}
         >
           <span className={`flex items-center ${styles.messageIcon}`}>
             <Icon
               src={
                 error
                   ? '/images/icons/exclamation.svg'
-                  : '/images/icons/check-in-circle.svg'
+                  : success
+                    ? '/images/icons/check-in-circle.svg'
+                    : '/images/icons/info.svg'
               }
             />
           </span>
-          {message}
+          {/* One piece, so the words around a notice's link stay in line. */}
+          <span>{message}</span>
         </p>
       )}
       {(helper || count) && (

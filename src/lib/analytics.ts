@@ -405,20 +405,35 @@ export function trackSelectionMenu(
 }
 
 /** How far a visitor got with the site's correction, feedback or contact
- *  form (FeedbackPopover): it opening, it being sent, or sending failing. */
-export type FeedbackFormStage = 'open' | 'sent' | 'error'
+ *  form (FeedbackPopover): it opening, it being sent, or sending failing. On a
+ *  correction also Send being pressed with a name that no listing has, and a
+ *  click on the link to suggest a listing instead. */
+export type FeedbackFormStage =
+  | 'open'
+  | 'sent'
+  | 'error'
+  | 'no_match'
+  | 'suggest'
 
 /**
  * Track the site's correction, feedback and contact form. `kind` is which form,
  * `entry` where it was opened from (the selection menu, the footer, a page's
  * "Suggest a correction" button, the Field map's "Suggest correction" item,
- * a link in a page's text, the chatbot); `listingId` the card's listing when the
+ * a link in a page's text, the chatbot, or 'link' = the form's own page,
+ * /feedback); `listingId` the card's listing when the
  * text was on one. What the visitor typed is never recorded.
  */
 export function trackFeedbackForm(
   stage: FeedbackFormStage,
   kind: 'correction' | 'feedback' | 'contact',
-  entry: 'selection' | 'footer' | 'contribute' | 'map' | 'page' | 'chatbot',
+  entry:
+    | 'selection'
+    | 'footer'
+    | 'contribute'
+    | 'map'
+    | 'page'
+    | 'chatbot'
+    | 'link',
   listingId?: string
 ): void {
   if (typeof window === 'undefined') return
@@ -429,6 +444,43 @@ export function trackFeedbackForm(
     page: trackedPath(window.location.pathname),
     source: stage,
     label: `${kind}/${entry}`,
+    listingId,
+  })
+}
+
+/** How far a visitor got with the listing suggestion form (/suggest): it
+ *  opening, a notice that the listing looks like one already there and a click
+ *  on that one, it being sent, or sending failing. */
+export type SuggestFormStage =
+  | 'open'
+  | 'notice'
+  | 'notice_click'
+  | 'sent'
+  | 'error'
+
+/**
+ * Track the listing suggestion form (/suggest). `resource` is the page chosen in
+ * it, when one is; `listingId` the listing a notice names. What the visitor
+ * typed is never recorded.
+ */
+export function trackSuggestForm(
+  stage: SuggestFormStage,
+  resource?: string,
+  listingId?: string
+): void {
+  if (typeof window === 'undefined') return
+  if (isTrackingOptedOut()) return
+  window._paq?.push([
+    'trackEvent',
+    'Suggestion form',
+    stage,
+    resource || 'none',
+  ])
+  sendTrackEvent({
+    type: 'suggest_form',
+    page: '/suggest',
+    source: stage,
+    label: resource || undefined,
     listingId,
   })
 }

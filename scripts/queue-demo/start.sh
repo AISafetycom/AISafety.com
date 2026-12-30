@@ -63,6 +63,8 @@ fi
 # and every other service the admin can reach is switched off.
 export AIRTABLE_TOKEN=demo-placeholder-token
 export AIRTABLE_BASE_ID=appQUEUEDEMO00000
+# Where seed.mjs finds the pictures its made-up logos are.
+export QUEUE_DEMO_PORT="$port"
 export ADMIN_SESSION_SECRET=${ADMIN_SESSION_SECRET:-queue-demo-local-placeholder-not-a-secret}
 export QUEUE_AGENT_SECRET=
 export QUEUE_AGENT_PORT=

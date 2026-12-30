@@ -157,6 +157,7 @@ const NEEDED: Record<string, Need[]> = {
     'Platform',
     'Activity level',
     'Focus',
+    'Group type',
     { field: 'Location', when: meetsInPerson },
     { field: 'Latitude', when: onMap },
     { field: 'Longitude', when: onMap },

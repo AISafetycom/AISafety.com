@@ -1,18 +1,12 @@
 'use client'
 
 import Image from 'next/image'
+import Link from 'next/link'
 import Icon from '@/components/Icon'
 import { trackAirtableView, trackContributeClick } from '@/lib/analytics'
 import { isPlainClick, openFeedbackForm } from '@/lib/feedback-form'
 import { CORRECTIONS_FORM } from '@/lib/selection-feedback'
 import styles from './ContributeButtons.module.css'
-
-interface ExtraLink {
-  label: string
-  url: string
-  /** Icon shape in /images/icons/ (rendered via <Icon>). Defaults to the star. */
-  icon?: string
-}
 
 // The "Contribute to this page" card needs all three of these. A page with no
 // suggestion forms (Jobs, synced from 80,000 Hours) leaves all three out and
@@ -26,8 +20,6 @@ type ContributeButtonsProps = ContributeProps & {
   airtableUrl?: string
   /** Extra line under "View data in Airtable", e.g. "(includes past events)". */
   airtableNote?: string
-  /** Extra contribute actions beyond add + suggest correction. */
-  extraLinks?: ExtraLink[]
   /** Render as the listing pages' right column (desktop only, offset to
       align with the listing grid beside it). */
   sidebar?: boolean
@@ -55,11 +47,13 @@ function ActionRow({
   /** It opens a form on the page rather than following href. */
   opensDialog?: boolean
 }) {
+  // A page of the site's own (the suggestion form) opens in place.
+  const external = !href.startsWith('/')
   return (
-    <a
+    <Link
       href={href}
-      target="_blank"
-      rel="noopener noreferrer"
+      target={external ? '_blank' : undefined}
+      rel={external ? 'noopener noreferrer' : undefined}
       aria-haspopup={opensDialog ? 'dialog' : undefined}
       onClick={onClick}
       className={`flex items-center gap-8px link ${styles.row}`}
@@ -68,7 +62,7 @@ function ActionRow({
         <Icon src={icon} size={12} />
       </span>
       <span className="paragraph-xs">{label}</span>
-    </a>
+    </Link>
   )
 }
 
@@ -76,13 +70,11 @@ function ContributeCard({
   suggestEntryUrl,
   suggestCorrectionUrl,
   noun,
-  extraLinks,
   track,
 }: {
   suggestEntryUrl: string
   suggestCorrectionUrl: string
   noun: string
-  extraLinks?: ExtraLink[]
   track: (action: string, label: string, url: string) => void
 }) {
   const addLabel = `Add ${article(noun)} ${noun}`
@@ -124,15 +116,6 @@ function ContributeCard({
             })
           }}
         />
-        {extraLinks?.map(link => (
-          <ActionRow
-            key={link.url}
-            href={link.url}
-            icon={link.icon || '/images/icons/star-small.svg'}
-            label={link.label}
-            onClick={() => track('extra', link.label, link.url)}
-          />
-        ))}
       </div>
     </div>
   )
@@ -144,7 +127,6 @@ export default function ContributeButtons({
   noun,
   airtableUrl = '#',
   airtableNote,
-  extraLinks,
   sidebar,
   trackingPage,
 }: ContributeButtonsProps) {
@@ -159,7 +141,6 @@ export default function ContributeButtons({
           suggestEntryUrl={suggestEntryUrl}
           suggestCorrectionUrl={suggestCorrectionUrl}
           noun={noun}
-          extraLinks={extraLinks}
           track={track}
         />
       )}

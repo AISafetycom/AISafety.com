@@ -25,6 +25,9 @@ interface FilterDropdownProps {
    *  Renamed titles and options keep logging their original names via
    *  lib/filter-tracking, so history stays in one line. */
   trackingPage?: string
+  /** Record this filter under another name than its title, to tell apart two
+   *  filters on one page that share a title. */
+  trackingGroup?: string
   /** Show a search box above the options that narrows them as you type.
    *  For long lists; off by default. With a mouse, the box is ready to
    *  type in as the list opens; on a touch screen the visitor taps it
@@ -40,6 +43,9 @@ interface FilterDropdownProps {
   /** Draw a line above this option, to set the ones from here down apart from
    *  the ones above, where a list holds two different kinds of thing. */
   dividerBefore?: string
+  /** Give the pill a lighter border while it is on. For one over the map,
+   *  whose land is the color the pill turns. */
+  lightBorder?: boolean
 }
 
 // A single pill-shaped filter that opens a checkbox popover. Used in the
@@ -52,10 +58,12 @@ export default function FilterDropdown({
   onToggle,
   icon,
   trackingPage,
+  trackingGroup,
   searchable,
   maxListHeight,
   alwaysOpen,
   dividerBefore,
+  lightBorder,
 }: FilterDropdownProps) {
   const [query, setQuery] = useState('')
 
@@ -73,7 +81,7 @@ export default function FilterDropdown({
 
   const toggle = (option: string) => {
     if (trackingPage) {
-      const group = trackedFilterGroup(trackingPage, title)
+      const group = trackedFilterGroup(trackingPage, trackingGroup ?? title)
       const value = trackedFilterValue(trackingPage, group, option)
       if (selected.includes(option))
         trackFilterRemove(trackingPage, group, value)
@@ -131,6 +139,7 @@ export default function FilterDropdown({
       // The × unticks every value, each recorded as unticking it would be.
       onClear={() => selected.forEach(toggle)}
       icon={icon}
+      lightBorder={lightBorder}
       // Each opening starts from the full list. (A search changes the
       // popover's width; <Popover> re-fits itself to the screen.)
       onOpen={() => setQuery('')}

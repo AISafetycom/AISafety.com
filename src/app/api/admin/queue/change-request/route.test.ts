@@ -18,7 +18,7 @@ const h = vi.hoisted(() => {
   }
   return {
     me: null as { email: string; name: string } | null,
-    mode: null as 'edit' | 'suggest' | 'view' | null,
+    mode: null as 'edit' | 'suggest' | 'choose' | 'view' | null,
     listing: null as Record<string, unknown> | null,
     rows: [] as Record<string, unknown>[],
     links: {} as Record<string, string>,
@@ -157,7 +157,7 @@ describe('who may use it', () => {
   })
 
   it('is for anyone with "can edit" ticked, "Bryce checks first" or not', async () => {
-    for (const mode of ['edit', 'suggest'] as const) {
+    for (const mode of ['edit', 'suggest', 'choose'] as const) {
       h.mode = mode
       expect((await read()).status).toBe(200)
       expect((await send(REQUEST)).status).toBe(200)

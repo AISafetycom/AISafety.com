@@ -51,6 +51,7 @@ import styles from './TextField.module.css'
      Character limit          → characterLimit  stops typing there, and counts
      Completed with error     → error           the message
      Completed with success   → success         the message
+     (not in Figma)           → notice          a message that isn't an error
      Inactive                 → disabled
      Hover, focus             → nothing to pass
 
@@ -119,8 +120,9 @@ type InputField = FieldProps &
     showAllSuggestions?: boolean
     /** Called with a suggestion's value when one is picked. */
     onSuggestion?: (value: string) => void
-    /** Shown in the dropdown when something is typed and nothing matches. */
-    noSuggestions?: string
+    /** Shown in the dropdown when something is typed and nothing matches. It
+     *  can hold a link to what to do instead. */
+    noSuggestions?: ReactNode
   } & Omit<InputHTMLAttributes<HTMLInputElement>, 'className' | 'size'>
 
 type TextAreaField = FieldProps & {
@@ -163,6 +165,7 @@ const OWN_PROPS = [
   'characterLimit',
   'error',
   'success',
+  'notice',
   'className',
   'suggestions',
   'showAllSuggestions',
@@ -282,6 +285,7 @@ export default function TextField(props: TextFieldProps) {
       helper={props.helper}
       error={error}
       success={success}
+      notice={props.notice}
       className={props.className}
       disabled={props.disabled}
       count={limit === undefined ? undefined : { length, limit }}
@@ -424,13 +428,14 @@ function SuggestingInput({
   suggestions: readonly Suggestion[]
   showAll?: boolean
   onSuggestion?: (value: string) => void
-  noSuggestions?: string
+  noSuggestions?: ReactNode
   /** A pick becomes a tag instead of the box's text. */
   picksTags: boolean
 }) {
   const listId = useId()
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(-1)
+  const noneRef = useRef<HTMLDivElement>(null)
   const typed = String(attributes.value ?? '')
   const matches = open ? matchSuggestions(suggestions, typed, showAll) : []
   // Once the box holds exactly the one suggestion left, the list has
@@ -473,6 +478,8 @@ function SuggestingInput({
           }}
           onBlur={e => {
             attributes.onBlur?.(e)
+            // Tab goes on to a link in the line that nothing matches.
+            if (noneRef.current?.contains(e.relatedTarget)) return
             setOpen(false)
           }}
           onKeyDown={e => {
@@ -543,7 +550,16 @@ function SuggestingInput({
       )}
       {none && (
         <div
+          ref={noneRef}
           className={`border-plus-fill drop-shadow-dark ${styles.suggestions}`}
+          // Keeps the focus in the box, so it doesn't close before a click on
+          // a link in it lands.
+          onMouseDown={e => e.preventDefault()}
+          // It stays while the link's new tab is in front, so the focus is
+          // still on the link when they come back.
+          onBlur={e => {
+            if (document.activeElement !== e.target) setOpen(false)
+          }}
         >
           <p className="paragraph-small color-teal-grey-300 padding-top-12px padding-bottom-12px padding-left-16px padding-right-16px">
             {noSuggestions}

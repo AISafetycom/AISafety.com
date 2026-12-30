@@ -10,6 +10,7 @@ import {
   pickClosingFunders,
   pickNewFunders,
   pickNewListings,
+  pickNotOpenFunders,
   startOf,
   withoutWaiting,
 } from './newsletter-lineup'
@@ -294,6 +295,37 @@ describe('pickNewFunders', () => {
         f => f.id
       )
     ).toEqual(['recReopened'])
+  })
+})
+
+describe('pickNotOpenFunders', () => {
+  const funder = (
+    id: string,
+    applicationStatus: string,
+    dateAdded: string,
+    deadline: string | null = null
+  ) => ({ id, name: id, applicationStatus, dateAdded, deadline })
+  const closed = 'Not currently accepting applications'
+  const invite = 'Invite only, no applications'
+  const funders = [
+    funder('recSoon', closed, '2026-12-26'),
+    // An older record, published only after the issue went out.
+    funder('recInvite', invite, '2024-12-03'),
+    funder('recKnown', closed, '2025-03-01'),
+    funder('recOpen', 'Applications open', '2026-12-26'),
+    funder('recOver', closed, '2026-12-26', '2026-12-28'),
+    funder('recBlank', '', '2026-12-26'),
+  ]
+  const takenAt = '2026-12-23T06:00:00.000Z'
+  const pick = (listed?: string[]) =>
+    pickNotOpenFunders(funders, { takenAt, listed }, '2026-12-30').map(
+      f => f.id
+    )
+  it('takes funders new to the site that take no applications yet', () => {
+    expect(pick(['recKnown'])).toEqual(['recSoon', 'recInvite'])
+  })
+  it('goes by the record’s own date when the baseline has no list', () => {
+    expect(pick()).toEqual(['recSoon'])
   })
 })
 

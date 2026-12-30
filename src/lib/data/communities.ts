@@ -10,6 +10,7 @@ import {
   type AirtableRawRecord,
 } from './airtable'
 import { fetchPublicData, hasAirtableCredentials } from './public-api'
+import { groupTypeOption } from '@/lib/group-types'
 
 export const TABLE_ID = 'tbluI5Dll697WiSm8'
 const VIEW_ID = 'viwFIU3lKQHZlpc0b'
@@ -25,6 +26,7 @@ const FIELD = {
   platformWrangled: 'fld4dZD0bxWJn09Uw', // Platform wrangled
   activityLevel: 'fldhmpd6FsN0wAED2', // Activity level
   focus: 'fldmV7OYSEPNKlRAk', // Focus
+  groupType: 'fldSPQS7UsxFuCP0S', // Group type
   link: 'flddg6m5nLsQS48Kw', // Link
   location: 'fldxoaSbAsaLQRKGa', // Location (was "Location (if in-person)")
   size: 'fldwpS0uMsn7KjLw0', // Size
@@ -55,6 +57,9 @@ export interface Community {
   type: string[]
   activityLevel: string
   focus: string
+  /** Independent group, University group, or the network it is a local group
+   *  of (src/lib/group-types.ts). Null until someone fills it in. */
+  groupType: string | null
   joinLink: string
   location: string | null
   size: string | null
@@ -101,6 +106,7 @@ function withCurrentLabels(c: Community): Community {
     platformText: c.platformText.split(', ').map(platformLabel).join(', '),
     scope: scopeOf(c.location),
     type: legacyType(platform),
+    groupType: c.groupType ?? null,
   }
 }
 
@@ -131,6 +137,7 @@ export function communityFromRecord(
     type: [],
     activityLevel: fieldString(f[FIELD.activityLevel]) || '',
     focus: fieldString(f[FIELD.focus]) || '',
+    groupType: fieldString(f[FIELD.groupType]),
     joinLink: fieldString(f[FIELD.link]) || '#',
     location,
     size: fieldString(f[FIELD.size]),
@@ -158,6 +165,14 @@ export async function getCommunities(): Promise<Community[]> {
   for (const record of raw) {
     const community = communityFromRecord(record)
     if (!community) continue
+    if (!groupTypeOption(community.groupType))
+      console.warn(
+        `[communities] "${community.name}" (${community.id}) has ${
+          community.groupType
+            ? `a Group type the filter doesn't know, "${community.groupType}"`
+            : 'no Group type'
+        }, so it disappears whenever that filter is on`
+      )
     results.push(community)
   }
 

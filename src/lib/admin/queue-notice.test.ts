@@ -171,8 +171,14 @@ describe('noticeLabel', () => {
       'Holding a week: drafting the notice'
     )
     expect(noticeLabel(noticeOf({ at: AT, drafted_at: AT })!)).toBe(
-      'Notice in Gmail drafts: send it to start the week'
+      'Notice is a draft in Bryce’s Gmail: send it to start the week'
     )
+    expect(
+      noticeLabel(
+        noticeOf({ at: AT, drafted_at: AT, mailbox: 'rob' })!,
+        'Rob Grayson'
+      )
+    ).toBe('Notice is a draft in your Gmail: send it to start the week')
     expect(
       noticeLabel(
         noticeOf({ at: AT, sent_at: AT, publish_on: '2026-12-17T09:00:00Z' })!

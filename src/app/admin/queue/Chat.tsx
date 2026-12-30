@@ -27,6 +27,7 @@ import Icon from '@/components/Icon'
 import type { AgentInfo, QueueItem } from '@/lib/admin/queue'
 import { panelReplying } from '@/lib/admin/queue-chat-replying'
 import { notesLast } from '@/lib/admin/queue-fields'
+import { queueLinkOf } from '@/lib/admin/queue-listing'
 import { reviewNewerThanChat } from '@/lib/admin/queue-reopen'
 import { insertDictated, isDictationKey } from '@/lib/admin/queue-dictation'
 import { notSentNote, withUnsent } from '@/lib/admin/queue-chat-unsent'
@@ -61,6 +62,7 @@ import {
 } from '@/lib/admin/queue-markdown'
 import styles from './queue.module.css'
 import { useDictation } from './useDictation'
+import { ModKey, isMac, useMac, withMod } from './keys'
 import { usePhone } from './phone'
 import {
   recordSite,
@@ -649,6 +651,7 @@ export default function Chat({
   const endRef = useRef<HTMLDivElement>(null)
   const rowRef = useRef<HTMLDivElement>(null)
   const phone = usePhone()
+  const mac = useMac()
   // The page's current values, readable from inside stream handlers.
   const editsRef = useRef(edits)
   editsRef.current = edits
@@ -1676,6 +1679,11 @@ export default function Chat({
         console.warn('Queue chat: the Mac did not get dictation ready', e)
       )
     },
+    onMic: (on, dictation) => {
+      call('/chat/dictate', { mic: on ? 'on' : 'off', dictation }).catch(e =>
+        console.warn('Queue chat: the Mac did not change its sound', e)
+      )
+    },
     onLive: words => {
       const at = liveAt.current
       if (!at) return
@@ -1774,7 +1782,7 @@ export default function Chat({
   toggleRef.current = toggleDictation
   useEffect(() => {
     if (!dictate) return
-    const mac = /Mac|iPhone|iPad/.test(navigator.platform)
+    const mac = isMac()
     const onKey = (e: KeyboardEvent) => {
       // Taken already: the reject panel's reason box has it.
       if (e.defaultPrevented || !isDictationKey(e, mac)) return
@@ -2165,18 +2173,21 @@ export default function Chat({
             data-tab-moves=""
             className={styles.chatInput}
             rows={1}
+            // Each of these fits one line at the panel's narrowest (300px,
+            // where the mic, the paperclip and F leave 152px): a longer one
+            // wraps, and the one-line box cuts it off (30 Dec 2026).
             placeholder={
               dictation.state === 'transcribing'
-                ? 'Turning your words into text…'
+                ? 'Turning into text…'
                 : listening
                   ? 'Listening…'
                   : quote
                     ? 'Your reply to that…'
                     : files.length
-                      ? 'Anything to add? Enter sends…'
+                      ? 'Enter sends…'
                       : thread.length
                         ? 'Reply…'
-                        : 'Ask Fable, or say what should change…'
+                        : 'Message Fable…'
             }
             value={text}
             // The words show here as he speaks; typing would land in the
@@ -2230,8 +2241,8 @@ export default function Chat({
                 dictation.state === 'transcribing'
                   ? 'Turning your words into text…'
                   : listening
-                    ? 'Stop dictating (⌘D)'
-                    : 'Dictate (⌘D)'
+                    ? `Stop dictating (${withMod(mac, 'D')})`
+                    : `Dictate (${withMod(mac, 'D')})`
               }
               disabled={dictation.state === 'transcribing'}
               // The box keeps the cursor, so the words go where it is.
@@ -2290,13 +2301,13 @@ export default function Chat({
           <p className={styles.chatDictating}>
             {dictation.holding ? (
               <>
-                Let go of <kbd>⌘</kbd> to put the words in · <kbd>Esc</kbd>{' '}
+                Let go of <ModKey /> to put the words in · <kbd>Esc</kbd>{' '}
                 cancels
               </>
             ) : (
               <>
-                <kbd>⌘D</kbd> puts the words in · <kbd>Enter</kbd> sends ·{' '}
-                <kbd>Esc</kbd> cancels
+                <kbd>{withMod(mac, 'D')}</kbd> puts the words in ·{' '}
+                <kbd>Enter</kbd> sends · <kbd>Esc</kbd> cancels
               </>
             )}
           </p>
@@ -2971,7 +2982,14 @@ function shownValue(v: unknown): string {
  *  flag update automatically because I always just press the button"),
  *  and Undo puts back what the row said before; once taken off, a small
  *  link puts it back on. On a decided item it only says whether the
- *  decision was made on it. */
+ *  decision was made on it.
+ *
+ *  One small line, not the verdict and its reasons again: "Fable says" at
+ *  the panel's head has them (Bryce, 30 Dec 2026: "I never actually read
+ *  it. I always just read it from the top"). When it is not on the item
+ *  the head says something else, so Show opens them here. The whole box
+ *  stays where the head keeps the review from before their answer
+ *  (answeredReview): this verdict's reasons are nowhere else then. */
 function FlagCard({
   raw,
   item,
@@ -2990,6 +3008,7 @@ function FlagCard({
 }) {
   const [clickBusy, setBusy] = useState(false)
   const [clickError, setError] = useState<string | null>(null)
+  const [open, setOpen] = useState(false)
   const busy = clickBusy || Boolean(auto?.busy)
   const parsed = parseFlag(raw, item.type)
   if ('error' in parsed) {
@@ -3012,12 +3031,38 @@ function FlagCard({
     setBusy(false)
     if (failed) setError(failed)
   }
-  return (
+  const name = noun === 'flag' ? 'Flag' : 'Verdict'
+  const headIsOlder = answeredReview(item) !== null
+  const foot = decided ? (
+    <DecidedFoot
+      done={shown}
+      text={
+        shown
+          ? `Decided on this ${noun}`
+          : headIsOlder
+            ? 'Not used'
+            : `New ${noun}, not used`
+      }
+    />
+  ) : (
+    <CardFoot
+      applied={shown}
+      appliedText={
+        headIsOlder ? `The item shows this ${noun}` : `${name} updated`
+      }
+      offText={`Not the ${noun} on the item`}
+      waitText={`Updating the ${noun}…`}
+      applyText={`Update ${noun}`}
+      lockedText={`Take back your suggestion to use this ${noun}`}
+      onApply={busy ? undefined : () => void run({ flag })}
+      undo={item.flagUndo && !busy ? () => void run({ undo: true }) : undefined}
+    />
+  )
+  const canShow = !headIsOlder && !shown && !busy
+  const box = (headIsOlder || (canShow && open)) && (
     <div className={styles.chatEdits}>
       <span className={styles.chatWho}>
-        {shown
-          ? `${noun === 'flag' ? 'Flag' : 'Verdict'} updated`
-          : `New ${noun}`}
+        {shown ? `${name} updated` : `New ${noun}`}
       </span>
       <div className={styles.chatEditRow}>
         <span className={styles.label}>Verdict</span>
@@ -3065,26 +3110,29 @@ function FlagCard({
           </ul>
         </div>
       )}
-      {decided ? (
-        <DecidedFoot
-          done={shown}
-          text={shown ? `Decided on this ${noun}` : 'Not used'}
-        />
-      ) : (
-        <CardFoot
-          applied={shown}
-          appliedText={`The item shows this ${noun}`}
-          offText={`Not the ${noun} on the item`}
-          waitText={`Updating the ${noun}…`}
-          applyText={`Update ${noun}`}
-          onApply={busy ? undefined : () => void run({ flag })}
-          undo={
-            item.flagUndo && !busy ? () => void run({ undo: true }) : undefined
-          }
-        />
-      )}
-      {error && <p className={styles.chatError}>{error}</p>}
+      {headIsOlder && foot}
     </div>
+  )
+  return (
+    <>
+      {!headIsOlder && (
+        <div className={styles.chatFlagLine}>
+          {foot}
+          {canShow && (
+            <button
+              type="button"
+              className={styles.chatLink}
+              aria-expanded={open}
+              onClick={() => setOpen(on => !on)}
+            >
+              {open ? 'Hide' : 'Show'}
+            </button>
+          )}
+        </div>
+      )}
+      {box}
+      {error && <p className={styles.chatError}>{error}</p>}
+    </>
   )
 }
 
@@ -3182,6 +3230,7 @@ function CardFoot({
   offText,
   waitText,
   applyText,
+  lockedText = 'Take back your suggestion to use this',
   onApply,
   undoText = 'Undo',
   undo,
@@ -3195,6 +3244,8 @@ function CardFoot({
    *  its reply is still being written, or its write is on the way. */
   waitText: string
   applyText: string
+  /** What an unused card says while their own suggestion waits. */
+  lockedText?: string
   onApply?: () => void
   undoText?: string
   undo?: () => void
@@ -3209,7 +3260,7 @@ function CardFoot({
         <span
           className={`${styles.chatTool}${applied ? '' : ` ${styles.chatNotApplied}`}`}
         >
-          {applied ? appliedText : 'Take back your suggestion to use this'}
+          {applied ? appliedText : lockedText}
         </span>
       </div>
     )
@@ -3333,6 +3384,39 @@ export function Reason({ text }: { text: string }) {
   return <>{drawInline(kids)}</>
 }
 
+/** The ids of the item on show, its own row and its listing: a link to
+ *  either keeps Airtable (queueLinkOf). */
+export const OwnRecords = createContext<readonly (string | null)[]>([])
+
+/** A link in Fable's words, only ever an http(s) address (webAddress). One
+ *  to another listing's Airtable record opens it in the Queue, except an
+ *  address written bare, which goes where it says. `data-auto` marks one
+ *  written bare and `data-href` keeps an address changed here, so a quote
+ *  carries it as Fable wrote it. */
+function InlineLink({
+  href,
+  auto,
+  children,
+}: {
+  href: string
+  auto?: boolean
+  children: React.ReactNode
+}) {
+  const own = useContext(OwnRecords)
+  const here = auto ? null : queueLinkOf(href, own)
+  return (
+    <a
+      href={here ?? href}
+      target="_blank"
+      rel="noopener noreferrer"
+      {...(auto ? { 'data-auto': '' } : {})}
+      {...(here ? { 'data-href': href } : {})}
+    >
+      {children}
+    </a>
+  )
+}
+
 export function drawInline(kids: Inline[]): React.ReactNode[] {
   return kids.map((k, i) => {
     switch (k.t) {
@@ -3349,18 +3433,10 @@ export function drawInline(kids: Inline[]): React.ReactNode[] {
       case 'del':
         return <del key={i}>{drawInline(k.kids)}</del>
       case 'link':
-        // Only ever an http(s) address (webAddress). `data-auto` marks
-        // one written bare, so a quote of it carries the whole address.
         return (
-          <a
-            key={i}
-            href={k.href}
-            target="_blank"
-            rel="noopener noreferrer"
-            {...(k.auto ? { 'data-auto': '' } : {})}
-          >
+          <InlineLink key={i} href={k.href} auto={k.auto}>
             {drawInline(k.kids)}
-          </a>
+          </InlineLink>
         )
       case 'file': {
         // A file on the Mac: a web page cannot open it, so it is its

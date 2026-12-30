@@ -105,25 +105,29 @@ const CARD_MARK_RE = /<!--card:(g\d+):([^<>]+?)-->/g
 
 /** Pure: the highlights line for the email as it is now: the picked cards
  *  still in it, in its order, then how many others it holds ("and N
- *  more"; left off when `more` is false, as for Funding). Null when none
- *  of the picks is left. Since 8 December 2026 the line is every issue's
+ *  more"), the cards of the sections in `skip` (group ids) left out of
+ *  that count; no count at all when `more` is false. Null when none of
+ *  the picks is left. Since 8 December 2026 the line is every issue's
  *  subject (newsletter-subject.ts), so it takes the picks alone. */
 export function abLine(
   html: string,
   test: Pick<AbTest, 'picks'>,
-  more = true
+  more = true,
+  skip: string[] = []
 ): string | null {
   const cards: string[] = []
   const shown: string[] = []
+  let others = 0
   for (const m of html.matchAll(CARD_MARK_RE)) {
     const id = `${m[1]}:${m[2]}`
     if (cards.includes(id)) continue
     cards.push(id)
     const pick = test.picks.find(p => p.k === m[2])
     if (pick && !shown.includes(pick.t)) shown.push(pick.t)
+    else if (!skip.includes(m[1])) others += 1
   }
   if (shown.length === 0) return null
-  return joinLine(shown, more ? cards.length - shown.length : 0)
+  return joinLine(shown, more ? others : 0)
 }
 
 /** Pure: how many cards the email holds, counted as abLine counts them. */

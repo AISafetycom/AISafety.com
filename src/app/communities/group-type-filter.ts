@@ -1,17 +1,17 @@
 'use client'
 
 import { useSyncExternalStore } from 'react'
-import { GROUP_TYPES } from '@/lib/data/mock-chapters'
+import {
+  flipGroupType,
+  flipPillTick,
+  GROUP_TYPE_OPTIONS,
+} from '@/lib/group-types'
 
-/* MOCK-UP ONLY, never for merge. Which kinds of group show, kept outside both
-   components so the box on the map and the pill above the cards stay in step.
+/* Which kinds of group show, kept outside the map and the cards so the filter
+   on one and the filter above the other stay in step. How each one ticks is in
+   src/lib/group-types.ts. */
 
-   They tick differently. The box on the map is always open, so every kind
-   starts ticked and unticking one hides it. The pill works like the page's
-   other pills: nothing ticked means everything shows. So "every kind" here
-   reads as "nothing ticked" on the pill. */
-
-let shown: string[] = GROUP_TYPES
+let shown: string[] = GROUP_TYPE_OPTIONS
 const listeners = new Set<() => void>()
 
 function setShown(next: string[]) {
@@ -23,34 +23,26 @@ function subscribe(listener: () => void) {
   listeners.add(listener)
   return () => {
     listeners.delete(listener)
+    // Off the page: the next visit starts with every kind, as the page's
+    // other filters start empty.
+    if (listeners.size === 0) shown = GROUP_TYPE_OPTIONS
   }
 }
-
-/** In GROUP_TYPES order, whatever order they were ticked in. */
-const flip = (list: string[], value: string) =>
-  GROUP_TYPES.filter(type => (type === value) !== list.includes(type))
-
-const asPill = (list: string[]) =>
-  list.length === GROUP_TYPES.length ? [] : list
 
 /** The kinds that show, as the box on the map ticks them. */
 export function useShownGroupTypes(): string[] {
   return useSyncExternalStore(
     subscribe,
     () => shown,
-    () => GROUP_TYPES
+    () => GROUP_TYPE_OPTIONS
   )
 }
 
-export function toggleShownGroupType(value: string) {
-  setShown(flip(shown, value))
+/** Both build on the latest values, as FilterDropdown's onToggle needs. */
+export function toggleBoxGroupType(option: string) {
+  setShown(flipGroupType(shown, option))
 }
 
-/** The same choice as the pill ticks it. */
-export const pillGroupTypes = asPill
-
-/** Builds on the latest values, as FilterDropdown's onToggle needs. */
-export function togglePillGroupType(value: string) {
-  const next = flip(asPill(shown), value)
-  setShown(next.length === 0 ? GROUP_TYPES : next)
+export function togglePillGroupType(option: string) {
+  setShown(flipPillTick(shown, option))
 }

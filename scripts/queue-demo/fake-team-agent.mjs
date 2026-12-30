@@ -658,7 +658,7 @@ function startMac() {
       case '/chat/status':
         return json(200, { ok: true, rows: chat.status() })
       case '/chat/dictate': {
-        if (body.warm === true) return json(200, { ok: true })
+        if (body.warm === true || body.mic) return json(200, { ok: true })
         const audio = Buffer.from(String(body.audio ?? ''), 'base64')
         await new Promise(done => setTimeout(done, body.partial ? 100 : 700))
         return json(200, { ok: true, text: madeUpWords(audio.length) })

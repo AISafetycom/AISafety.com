@@ -11,6 +11,7 @@ import {
   trackMapSearchQuery,
   type MapSearchOpenMethod,
 } from '@/lib/analytics'
+import { suggestHref } from '@/lib/suggest-listing'
 import styles from './page.module.css'
 
 export interface MapSearchOrg {
@@ -48,7 +49,6 @@ export const NO_MAP_SEARCH_CONTROL: MapSearchControl = {
 interface MapSearchProps {
   className: string
   orgs: MapSearchOrg[]
-  suggestEntryUrl: string
   onPick: (org: MapSearchOrg) => void
   onClear: () => void
   // The map fills this in so it can shut the search, and so it knows to let
@@ -69,7 +69,6 @@ const prefersReducedMotion = () =>
 export default function MapSearch({
   className,
   orgs,
-  suggestEntryUrl,
   onPick,
   onClear,
   controlRef,
@@ -389,7 +388,7 @@ export default function MapSearch({
             <div className={styles['map-search-empty']}>
               Nothing found.{' '}
               <a
-                href={suggestEntryUrl}
+                href={suggestHref('Field map')}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="link"

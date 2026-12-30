@@ -30,6 +30,7 @@ vi.mock('@/lib/assistant/catalog', () => ({ getCatalog: vi.fn() }))
 
 import { getCatalog } from '@/lib/assistant/catalog'
 import {
+  getPageOrder,
   acceptItem,
   asAttachmentPreview,
   asAttachmentWrite,
@@ -111,6 +112,7 @@ function item(over: Partial<QueueItem>): QueueItem {
     rejectChips: [],
     replyDraft: null,
     replyStatus: null,
+    replyBox: 'bryce',
     saidBy: null,
     replyTo: null,
     replyAlso: [],
@@ -378,6 +380,69 @@ describe('asAttachmentWrite', () => {
     )
     expect(asAttachmentWrite(null)).toEqual([])
     expect(asAttachmentWrite([])).toEqual([])
+  })
+})
+
+// The Position list names each listing's category (Bryce, 29 Dec 2026) and
+// shows its logo (30 Dec 2026).
+describe('the order of a page kept by hand', () => {
+  const MEDIA = 'tblCTOMzyH3vILL5I'
+
+  it('carries each listing’s category and logo, read by the names the fields have now', async () => {
+    process.env.AIRTABLE_TOKEN = 'test-token'
+    process.env.AIRTABLE_BASE_ID = 'appTest'
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        Response.json({
+          tables: [
+            {
+              id: MEDIA,
+              primaryFieldId: 'fldName',
+              fields: [
+                { id: 'fldName', name: 'Name', type: 'singleLineText' },
+                { id: 'fldSort', name: 'Sort', type: 'number' },
+                { id: 'fldEnZ1ZYO1849kV1', name: 'Kind', type: 'singleSelect' },
+                { id: 'fldImage', name: 'Image', type: 'multipleAttachments' },
+              ],
+            },
+          ],
+        })
+      )
+    )
+    mocks.listAll.mockReset()
+    mocks.listAll.mockResolvedValue([
+      {
+        id: rid('a'),
+        fields: {
+          Name: 'A',
+          Sort: 10,
+          Kind: 'Podcast',
+          Image: [{ url: 'https://example.org/a.png', type: 'image/png' }],
+        },
+      },
+      { id: rid('b'), fields: { Name: 'B', Sort: 20 } },
+    ])
+    expect(await getPageOrder(MEDIA)).toEqual([
+      {
+        id: rid('a'),
+        name: 'A',
+        sort: 10,
+        featured: false,
+        category: 'Podcast',
+        logo: 'https://example.org/a.png',
+      },
+      {
+        id: rid('b'),
+        name: 'B',
+        sort: 20,
+        featured: false,
+        category: null,
+        logo: null,
+      },
+    ])
+    const params = mocks.listAll.mock.calls[0][1] as URLSearchParams
+    expect(params.getAll('fields[]')).toEqual(['Name', 'Sort', 'Kind', 'Image'])
   })
 })
 
@@ -1343,11 +1408,91 @@ describe('queueTargets', () => {
     })
   })
 
+  it('answers each listing’s name as it is now, from the catalog or its record', async () => {
+    // a table no other test has the fields of
+    const table = 'tblNAMESNAMES0001'
+    process.env.AIRTABLE_TOKEN = 'test-token'
+    process.env.AIRTABLE_BASE_ID = 'appTEST'
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        Response.json({
+          tables: [
+            {
+              id: table,
+              primaryFieldId: 'fldName',
+              fields: [
+                { id: 'fldName', name: 'Name', type: 'singleLineText' },
+                { id: 'fldLogo', name: 'Logo', type: 'multipleAttachments' },
+              ],
+            },
+          ],
+        })
+      )
+    )
+    vi.mocked(getCatalog).mockResolvedValue({
+      listings: [
+        {
+          id: `event:${rid('out')}`,
+          type: 'event',
+          name: 'Published name',
+          logo: 'https://x.public.blob.vercel-storage.com/out.webp',
+          url: 'https://luma.com/x',
+          meta: {},
+        },
+        // a map card's name carries its short name too
+        {
+          id: `org:${rid('lab')}`,
+          type: 'org',
+          name: 'Foundations Lab (FL)',
+          logo: 'https://x.public.blob.vercel-storage.com/lab.webp',
+          url: 'https://example.org',
+          meta: {},
+        },
+      ],
+    } as never)
+    let draft = 'Fable’s name'
+    mocks.listAll.mockImplementation(async () => [
+      { id: rid('draft'), fields: { Name: draft } },
+      {
+        id: rid('lab'),
+        fields: {
+          Name: 'Foundations Lab',
+          Logo: [
+            { url: 'https://x.public.blob.vercel-storage.com/other.webp' },
+          ],
+        },
+      },
+    ])
+    const all = ['out', 'lab', 'draft'].map(n => ({
+      table,
+      record: rid(n),
+    }))
+    const found = await queueTargets(all)
+    expect(found.names).toEqual({
+      [rid('out')]: 'Published name',
+      [rid('lab')]: 'Foundations Lab',
+      [rid('draft')]: 'Fable’s name',
+    })
+    // the site's own picture stands for a published listing
+    expect(found.logos[rid('lab')]).toMatch(/lab\.webp$/)
+
+    // Held for five minutes, unless the record was just written to.
+    draft = 'Renamed since'
+    expect((await queueTargets(all)).names[rid('draft')]).toBe('Fable’s name')
+    expect(mocks.listAll).toHaveBeenCalledTimes(1)
+    const again = await queueTargets([
+      { table, record: rid('draft'), fresh: true },
+    ])
+    expect(again.names[rid('draft')]).toBe('Renamed since')
+    vi.unstubAllGlobals()
+  })
+
   it('is empty when the catalog cannot be built', async () => {
     vi.mocked(getCatalog).mockRejectedValue(new Error('Airtable is down'))
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
     const found = await queueTargets([{ table: EVENTS, record: rid('org') }])
-    expect(found).toEqual({ logos: {}, links: {}, dates: {} })
+    expect(found).toEqual({ names: {}, logos: {}, links: {}, dates: {} })
     spy.mockRestore()
   })
 })
@@ -1413,7 +1558,18 @@ describe('rejectReplyOf', () => {
         { since: decided, text: 'Thanks – not this one.', draft: 'r-1' },
         decided
       )
-    ).toEqual({ text: 'Thanks – not this one.', state: 'saved', error: null })
+    ).toEqual({
+      text: 'Thanks – not this one.',
+      state: 'saved',
+      error: null,
+      box: 'bryce',
+    })
+  })
+  it('says when the draft is in Rob’s Gmail', () => {
+    expect(
+      rejectReplyOf({ since: decided, draft: 'r-1', mailbox: 'rob' }, decided)
+        ?.box
+    ).toBe('rob')
   })
   it('reads a Discord decline kept to copy', () => {
     expect(
@@ -1425,6 +1581,7 @@ describe('rejectReplyOf', () => {
       text: 'From Fable:\n>>> Thanks',
       state: 'ready',
       error: null,
+      box: 'bryce',
     })
   })
   it('reports one being written, or one that failed', () => {
@@ -1433,7 +1590,12 @@ describe('rejectReplyOf', () => {
     ).toBe('writing')
     expect(
       rejectReplyOf({ since: decided, failed: 'Gmail said no' }, decided)
-    ).toEqual({ text: null, state: 'failed', error: 'Gmail said no' })
+    ).toEqual({
+      text: null,
+      state: 'failed',
+      error: 'Gmail said no',
+      box: 'bryce',
+    })
   })
   it('ignores a reply from an earlier rejection (Undo, then Reject again)', () => {
     expect(

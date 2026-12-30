@@ -26,6 +26,7 @@ import {
 } from '@/lib/funding-meta'
 import { filterItems, optionCounts } from '@/lib/filter-counts'
 import { gridListings, placementsById } from '@/lib/placements'
+import { suggestHref } from '@/lib/suggest-listing'
 import { funderCardProps } from './card'
 
 interface FundingClientProps {
@@ -187,7 +188,7 @@ export default function FundingClient({ funders }: FundingClientProps) {
         <div className="hide-mobile width-3-col">
           <ContributeButtons
             trackingPage="Funding"
-            suggestEntryUrl="https://airtable.com/appF8XfZUGXtfi40E/pagBI1UdaBbFplw20/form"
+            suggestEntryUrl={suggestHref('Funding')}
             suggestCorrectionUrl="https://airtable.com/appF8XfZUGXtfi40E/pagndDvdya1DSqoxN/form"
             noun="funder"
             airtableUrl="https://airtable.com/appF8XfZUGXtfi40E/shr9Mki0gKgHFdcbd"

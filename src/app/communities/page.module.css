@@ -76,8 +76,8 @@
   z-index: 3;
 }
 
-/* MOCK-UP ONLY: the Group type filter on the map. Top left on desktop, level
-   with the zoom controls; on mobile a pill under the title takes its place */
+/* The Group type filter on the map. Top left on desktop, level with the zoom
+   controls; on mobile a pill under the title takes its place */
 .mapFilterBox {
   position: absolute;
   top: 24px;

@@ -9,6 +9,17 @@ import { useEffect } from 'react'
 // once. It stands aside whenever the browser could do the job itself (the
 // target is already there on the first look) and the moment the visitor
 // scrolls, so nobody gets yanked down the page.
+//
+// A featured card carries its record id as data-listing-id, not as its id: with
+// a filter on, the same listing is in the grid below too, where the card has
+// the id. It's found by that when nothing on the page has the id.
+function findTarget(id: string): HTMLElement | null {
+  return (
+    document.getElementById(id) ??
+    document.querySelector<HTMLElement>(`[data-listing-id="${CSS.escape(id)}"]`)
+  )
+}
+
 export default function ScrollToHash() {
   useEffect(() => {
     const id = decodeURIComponent(window.location.hash.slice(1))
@@ -23,7 +34,7 @@ export default function ScrollToHash() {
     window.addEventListener('touchstart', cancel, opts)
     window.addEventListener('keydown', cancel, opts)
     const timer = window.setInterval(() => {
-      const el = document.getElementById(id)
+      const el = findTarget(id)
       if (cancelled || ++tries > 40) {
         window.clearInterval(timer)
       } else if (el) {

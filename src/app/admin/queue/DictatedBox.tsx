@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from 'react'
+import { useMac } from './keys'
 import styles from './queue.module.css'
 import {
   DictateContext,
@@ -103,6 +104,7 @@ export default function DictatedBox({
   ...rest
 }: BoxProps) {
   const from = useContext(DictateContext)
+  const mac = useMac()
   const [own, setOwn] = useState(defaultValue)
   const text = value ?? own
   const ref = useRef<HTMLTextAreaElement>(null)
@@ -262,7 +264,8 @@ export default function DictatedBox({
         d={d}
         done={
           <>
-            <kbd>{onSubmit ? '⌘ Enter' : 'Enter'}</kbd> {does}
+            <kbd>{onSubmit ? (mac ? '⌘ Enter' : 'Ctrl+Enter') : 'Enter'}</kbd>{' '}
+            {does}
           </>
         }
       />

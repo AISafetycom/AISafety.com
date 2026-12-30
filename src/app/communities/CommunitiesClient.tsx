@@ -30,21 +30,16 @@ import { trackViewSwitch } from '@/lib/analytics'
 import { filterItems, optionCounts } from '@/lib/filter-counts'
 import { withUtm } from '@/lib/utm'
 import { gridListings, placementsById } from '@/lib/placements'
-import { communityCardProps } from './card'
+import { suggestHref } from '@/lib/suggest-listing'
+import {
+  FIRST_NETWORK_OPTION,
+  GROUP_TYPE_OPTIONS,
+  groupTypeOption,
+  pillTicks,
+} from '@/lib/group-types'
+import { communityCardProps, communityMeta } from './card'
 import { coveredCountries, locationCountries } from './location'
-// MOCK-UP ONLY: the Group type filter.
-import {
-  FIRST_CHAPTER_TYPE,
-  GROUP_TYPES,
-  groupTypeLabel,
-  groupTypeOf,
-  hasMockChapters,
-} from '@/lib/data/mock-chapters'
-import {
-  pillGroupTypes,
-  togglePillGroupType,
-  useShownGroupTypes,
-} from './group-type-filter'
+import { togglePillGroupType, useShownGroupTypes } from './group-type-filter'
 
 interface CommunitiesClientProps {
   communities: Community[]
@@ -66,8 +61,8 @@ const platformOptions = [
 const activityOptions = ['Active', 'Semi-active', 'Inactive']
 const focusOptions = ['Main focus is AI safety', 'Partial focus on AI safety']
 
-// MOCK-UP ONLY: the Group type filter's value under the Online tab.
-const NO_GROUP_TYPES: string[] = []
+// The Group type filter's value under the Online tab, which doesn't have it.
+const NO_FILTER: string[] = []
 
 // No search box on this page, so every community passes the base filter.
 const allPass = () => true
@@ -114,18 +109,13 @@ export default function CommunitiesClient({
   const [activityFilters, setActivityFilters] = useState<string[]>([])
   const [focusFilters, setFocusFilters] = useState<string[]>([])
   const [countryFilters, setCountryFilters] = useState<string[]>([])
-  // MOCK-UP ONLY: shared with the map. Every movement group is local, so it
-  // counts under the Local tab alone.
-  const showGroupTypes = useMemo(
-    () => hasMockChapters(communities),
-    [communities]
-  )
+  // Shared with the map, so it stays on across a tab switch. It counts under
+  // Local alone: the map shows local groups, and so does this filter.
   const shownGroupTypes = useShownGroupTypes()
   const groupTypeFilters = useMemo(
-    () => (tab === 'local' ? pillGroupTypes(shownGroupTypes) : NO_GROUP_TYPES),
+    () => (tab === 'local' ? pillTicks(shownGroupTypes) : NO_FILTER),
     [tab, shownGroupTypes]
   )
-  const noGroupTypes = tab === 'local' && shownGroupTypes.length === 0
 
   // Every country a community names itself, alphabetical so a visitor can
   // find their own in a long list.
@@ -242,12 +232,9 @@ export default function CommunitiesClient({
           coveredById.get(community.id)!.includes(value),
       },
       groupType: {
-        // Every box on the map unticked shows no groups, here as on the map.
-        // An empty list would read as "no filter", so it gets a value that
-        // matches nothing.
-        selected: noGroupTypes ? ['none'] : groupTypeFilters,
+        selected: groupTypeFilters,
         matches: (community: Community, value: string) =>
-          groupTypeOf(community) === value,
+          groupTypeOption(community.groupType) === value,
       },
     }),
     [
@@ -256,7 +243,6 @@ export default function CommunitiesClient({
       focusFilters,
       countryFilters,
       groupTypeFilters,
-      noGroupTypes,
       coveredById,
     ]
   )
@@ -290,7 +276,7 @@ export default function CommunitiesClient({
       ),
       groupType: optionCounts(
         filterItems(tabCommunities, allPass, groups, 'groupType'),
-        GROUP_TYPES,
+        GROUP_TYPE_OPTIONS,
         groups.groupType.matches
       ),
     }),
@@ -334,24 +320,6 @@ export default function CommunitiesClient({
     filtering
   )
 
-  // MOCK-UP ONLY: every Local card says what kind of group it is, in the last
-  // row, as the filter is last in the bar.
-  const cardProps = (community: Community) => {
-    const props = communityCardProps(community, tab)
-    if (tab !== 'local' || !showGroupTypes) return props
-    return {
-      ...props,
-      meta: [
-        ...(props.meta ?? []),
-        {
-          icon: '/images/icons/team.svg',
-          label: 'Group type',
-          value: groupTypeLabel(community),
-        },
-      ],
-    }
-  }
-
   return (
     <>
       <Suspense fallback={null}>
@@ -394,7 +362,7 @@ export default function CommunitiesClient({
               name={community.name}
               description={community.description}
               logo={community.logo ?? undefined}
-              meta={cardProps(community).meta}
+              meta={communityMeta(community, tab)}
               trackingPage="Communities"
               trackingId={community.id}
               trackingPosition={placements.get(community.id)}
@@ -456,13 +424,13 @@ export default function CommunitiesClient({
           counts={filterCounts.focus}
           onToggle={v => toggleFilter(v, setFocusFilters)}
         />
-        {tab === 'local' && showGroupTypes && (
+        {tab === 'local' && (
           <FilterDropdown
             trackingPage="Communities"
             title="Group type"
             icon="/images/icons/team.svg"
-            options={GROUP_TYPES}
-            dividerBefore={FIRST_CHAPTER_TYPE}
+            options={GROUP_TYPE_OPTIONS}
+            dividerBefore={FIRST_NETWORK_OPTION}
             selected={groupTypeFilters}
             counts={filterCounts.groupType}
             onToggle={togglePillGroupType}
@@ -478,7 +446,7 @@ export default function CommunitiesClient({
           {gridCommunities.map(community => (
             <ListingCard
               key={community.id}
-              {...cardProps(community)}
+              {...communityCardProps(community, tab)}
               trackingPage="Communities"
               listingId={community.id}
               placement={placements.get(community.id)}
@@ -540,7 +508,7 @@ export default function CommunitiesClient({
 
           <ContributeButtons
             trackingPage="Communities"
-            suggestEntryUrl="https://airtable.com/appF8XfZUGXtfi40E/pagKhplUqu07DwVqC/form"
+            suggestEntryUrl={suggestHref('Communities')}
             suggestCorrectionUrl="https://airtable.com/appF8XfZUGXtfi40E/pagndDvdya1DSqoxN/form"
             noun="community"
             airtableUrl="https://airtable.com/appF8XfZUGXtfi40E/shrA9iDx7G2roYKwq"
