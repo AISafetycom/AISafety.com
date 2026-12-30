@@ -2981,7 +2981,14 @@ function shownValue(v: unknown): string {
  *  flag update automatically because I always just press the button"),
  *  and Undo puts back what the row said before; once taken off, a small
  *  link puts it back on. On a decided item it only says whether the
- *  decision was made on it. */
+ *  decision was made on it.
+ *
+ *  One small line, not the verdict and its reasons again: "Fable says" at
+ *  the panel's head has them (Bryce, 30 Dec 2026: "I never actually read
+ *  it. I always just read it from the top"). When it is not on the item
+ *  the head says something else, so Show opens them here. The whole box
+ *  stays where the head keeps the review from before their answer
+ *  (answeredReview): this verdict's reasons are nowhere else then. */
 function FlagCard({
   raw,
   item,
@@ -3000,6 +3007,7 @@ function FlagCard({
 }) {
   const [clickBusy, setBusy] = useState(false)
   const [clickError, setError] = useState<string | null>(null)
+  const [open, setOpen] = useState(false)
   const busy = clickBusy || Boolean(auto?.busy)
   const parsed = parseFlag(raw, item.type)
   if ('error' in parsed) {
@@ -3022,12 +3030,38 @@ function FlagCard({
     setBusy(false)
     if (failed) setError(failed)
   }
-  return (
+  const name = noun === 'flag' ? 'Flag' : 'Verdict'
+  const headIsOlder = answeredReview(item) !== null
+  const foot = decided ? (
+    <DecidedFoot
+      done={shown}
+      text={
+        shown
+          ? `Decided on this ${noun}`
+          : headIsOlder
+            ? 'Not used'
+            : `New ${noun}, not used`
+      }
+    />
+  ) : (
+    <CardFoot
+      applied={shown}
+      appliedText={
+        headIsOlder ? `The item shows this ${noun}` : `${name} updated`
+      }
+      offText={`Not the ${noun} on the item`}
+      waitText={`Updating the ${noun}…`}
+      applyText={`Update ${noun}`}
+      lockedText={`Take back your suggestion to use this ${noun}`}
+      onApply={busy ? undefined : () => void run({ flag })}
+      undo={item.flagUndo && !busy ? () => void run({ undo: true }) : undefined}
+    />
+  )
+  const canShow = !headIsOlder && !shown && !busy
+  const box = (headIsOlder || (canShow && open)) && (
     <div className={styles.chatEdits}>
       <span className={styles.chatWho}>
-        {shown
-          ? `${noun === 'flag' ? 'Flag' : 'Verdict'} updated`
-          : `New ${noun}`}
+        {shown ? `${name} updated` : `New ${noun}`}
       </span>
       <div className={styles.chatEditRow}>
         <span className={styles.label}>Verdict</span>
@@ -3075,26 +3109,29 @@ function FlagCard({
           </ul>
         </div>
       )}
-      {decided ? (
-        <DecidedFoot
-          done={shown}
-          text={shown ? `Decided on this ${noun}` : 'Not used'}
-        />
-      ) : (
-        <CardFoot
-          applied={shown}
-          appliedText={`The item shows this ${noun}`}
-          offText={`Not the ${noun} on the item`}
-          waitText={`Updating the ${noun}…`}
-          applyText={`Update ${noun}`}
-          onApply={busy ? undefined : () => void run({ flag })}
-          undo={
-            item.flagUndo && !busy ? () => void run({ undo: true }) : undefined
-          }
-        />
-      )}
-      {error && <p className={styles.chatError}>{error}</p>}
+      {headIsOlder && foot}
     </div>
+  )
+  return (
+    <>
+      {!headIsOlder && (
+        <div className={styles.chatFlagLine}>
+          {foot}
+          {canShow && (
+            <button
+              type="button"
+              className={styles.chatLink}
+              aria-expanded={open}
+              onClick={() => setOpen(on => !on)}
+            >
+              {open ? 'Hide' : 'Show'}
+            </button>
+          )}
+        </div>
+      )}
+      {box}
+      {error && <p className={styles.chatError}>{error}</p>}
+    </>
   )
 }
 
@@ -3192,6 +3229,7 @@ function CardFoot({
   offText,
   waitText,
   applyText,
+  lockedText = 'Take back your suggestion to use this',
   onApply,
   undoText = 'Undo',
   undo,
@@ -3205,6 +3243,8 @@ function CardFoot({
    *  its reply is still being written, or its write is on the way. */
   waitText: string
   applyText: string
+  /** What an unused card says while their own suggestion waits. */
+  lockedText?: string
   onApply?: () => void
   undoText?: string
   undo?: () => void
@@ -3219,7 +3259,7 @@ function CardFoot({
         <span
           className={`${styles.chatTool}${applied ? '' : ` ${styles.chatNotApplied}`}`}
         >
-          {applied ? appliedText : 'Take back your suggestion to use this'}
+          {applied ? appliedText : lockedText}
         </span>
       </div>
     )

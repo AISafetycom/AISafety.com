@@ -3729,6 +3729,19 @@ select.input {
   content: '·';
 }
 
+/* A new verdict (or flag) from the chat: one small line, its links right
+   after the words (FlagCard). */
+.chatFlagLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+}
+
+.chatFlagLine .chatCardFoot {
+  align-items: baseline;
+}
+
 /* Files in the chat (20 Sept 2026): the dashed frame while one is dragged
    over the panel, the clip in the box, the chips waiting to go, and the
    pictures and files shown under a sent message. */
