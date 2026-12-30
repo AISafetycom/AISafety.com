@@ -350,14 +350,10 @@ describe('withoutWaiting', () => {
           { id: 'recD', name: 'D' },
           { id: 'recE', name: 'E' },
         ],
-        notOpen: [
-          { id: 'recH', name: 'H' },
-          { id: 'recI', name: 'I' },
-        ],
       },
     }
     expect(
-      withoutWaiting(lineup, new Set(['recB', 'recC', 'recE', 'recF', 'recH']))
+      withoutWaiting(lineup, new Set(['recB', 'recC', 'recE', 'recF']))
     ).toEqual({
       events: {
         items: [{ id: 'recA', name: 'A' }],
@@ -368,7 +364,6 @@ describe('withoutWaiting', () => {
         items: [],
         since: 'Issue #22, 2026',
         closing: [{ id: 'recD', name: 'D' }],
-        notOpen: [{ id: 'recI', name: 'I' }],
       },
     })
   })

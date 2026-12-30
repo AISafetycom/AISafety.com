@@ -28,6 +28,16 @@ vi.mock('@upstash/redis', () => ({
   },
 }))
 
+// The rest of what readLineup() reads: no events, training or sent issues.
+vi.mock('@/lib/data/airtable', async importOriginal => ({
+  ...(await importOriginal<typeof import('@/lib/data/airtable')>()),
+  fetchAirtableRecords: async () => [],
+}))
+vi.mock('@/lib/admin/newsletter', () => ({
+  cardGroups: () => null,
+  sentIssuesOn: async () => [],
+}))
+
 vi.mock('@/lib/data/funding', () => ({
   getFunders: async () => [
     {
@@ -88,6 +98,23 @@ describe('Funding baseline', () => {
       issue: 'Funding · Issue #23, 2026',
       accepting: ['recRolling', 'recDated'],
       listed: ['recRolling', 'recDated', 'recPassed', 'recClosed', 'recInvite'],
+    })
+  })
+  it('counts the new ones not open yet as new, after the open ones', async () => {
+    strings.set('aisafety:newsletter:funding-baseline', {
+      issue: 'Funding · Issue #31, 2026',
+      takenAt: '2026-12-23T06:00:00.000Z',
+      accepting: ['recDated'],
+      listed: ['recDated', 'recPassed', 'recClosed'],
+    })
+    const { funding } = await m.readLineup('2026-12-30')
+    expect(funding).toEqual({
+      items: [
+        { id: 'recRolling', name: 'Rolling' },
+        { id: 'recInvite', name: 'Invite only' },
+      ],
+      since: 'Issue #31, 2026',
+      closing: [],
     })
   })
 })

@@ -30,11 +30,12 @@
     what goes out next): it was under "Closing in the next two weeks" in a
     Funding issue sent in the last two weeks (remindedFunders). One featured
     only as new can still come back as a reminder, as Pen's rules say.
-  - Funding, not open yet (step 2f): new on the site since the last Funding
-    issue went out, and invite only or not accepting applications yet. Pen
-    lists them last under "Newly announced", with a "We'll let you know"
+  - Funding, new but not open yet (step 2f): on the site since the last
+    Funding issue went out, and invite only or not accepting applications
+    yet. Pen lists them last under "Newly announced", with a "Not open yet"
     line (Rob, 30 Dec 2026: Juniper and Ergo were in Issue #32 but not
-    here). A number of their own: Pen never makes an issue of these alone.
+    here). Counted as new, after the open ones (Bryce, the same day: "no
+    need to differentiate"), though Pen never makes an issue of these alone.
 
   Listings already in a draft waiting for approval are left out: they're in
   that issue. (Pen ticks Newsletter as it drafts, so this only changes the
@@ -107,8 +108,6 @@ export type LineupSection =
       since?: string
       /** Funding only: closing in the next two weeks, not new. */
       closing?: LineupItem[]
-      /** Funding only: new on the site, but not open for applications. */
-      notOpen?: LineupItem[]
       /** Events and Training: on the site, held out of the newsletter until
        *  their details are out. Not counted. */
       held?: HeldItem[]
@@ -366,7 +365,6 @@ export function withoutWaiting(
           ...s,
           items: keep(s.items),
           ...(s.closing ? { closing: keep(s.closing) } : {}),
-          ...(s.notOpen ? { notOpen: keep(s.notOpen) } : {}),
           ...(s.held ? { held: keep(s.held) } : {}),
         }
       : s
@@ -563,11 +561,10 @@ export async function readLineup(
       remindedFunders(today),
     ]).then(
       ([funders, baseline, reminded]): LineupSection => {
-        const items = pickNewFunders(
-          funders,
-          new Set(baseline.accepting),
-          today
-        )
+        const items = [
+          ...pickNewFunders(funders, new Set(baseline.accepting), today),
+          ...pickNotOpenFunders(funders, baseline, today),
+        ]
         return {
           items,
           since: issueLabel(baseline.issue),
@@ -576,7 +573,6 @@ export async function readLineup(
             today,
             new Set([...items.map(i => i.id), ...reminded])
           ),
-          notOpen: pickNotOpenFunders(funders, baseline, today),
         }
       },
       err => failed('funding', err)
