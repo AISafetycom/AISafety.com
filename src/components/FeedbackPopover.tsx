@@ -460,6 +460,7 @@ function FeedbackForm({
           // so its box doesn't say so.
           optional={contact ? undefined : '(optional, for a reply)'}
           autoComplete="email"
+          placeholder="you@example.com"
           value={draft.email}
           onChange={set('email')}
           error={(tried && emailError(draft.email)) || undefined}
