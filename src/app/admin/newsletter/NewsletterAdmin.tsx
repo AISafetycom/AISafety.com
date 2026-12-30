@@ -59,6 +59,10 @@ interface CardInfo {
   fit: string | null
   /** Pen's original line, to show what changed and offer it back. */
   pipelineFit: string | null
+  /** Pen's own line on a funder that takes no applications ('' once it has
+   *  been emptied); null when the card was built without one. */
+  note: string | null
+  pipelineNote: string | null
   /** Every piece of text on the card (title, lines under it, description,
    *  rows at the bottom); empty for drafts built before 25 Sept 2026. */
   fields: CardField[]
@@ -2293,9 +2297,10 @@ export default function NewsletterAdmin({
 
 const keysOf = (groups: CardGroup[]) => groups.map(g => g.cards.map(c => c.key))
 
-/** What the "Consider applying if" box and the section heading box are called
+/** What the boxes for Pen's own lines and the section heading are called
  *  among a card's other boxes (`title`, `m0`, `desc`…). */
 const FIT_BOX = 'fit line'
+const NOTE_BOX = 'note line'
 const HEADING_BOX = 'heading'
 
 /** The text of a card's boxes as the draft has it, by box. */
@@ -2303,8 +2308,15 @@ function boxesOf(card: CardInfo): Record<string, string> {
   return {
     ...Object.fromEntries(editorFields(card).map(f => [f.name, f.value])),
     [FIT_BOX]: card.fit ?? '',
+    [NOTE_BOX]: card.note ?? '',
   }
 }
+
+/** The box Pen's line on a funder that takes no applications goes under: in
+ *  the email it is the paragraph after the description, or the only text
+ *  below the title of a "Recently closed" card. */
+const noteAfter = (card: CardInfo) =>
+  card.fields.some(f => f.name === 'desc') ? 'desc' : 'title'
 
 function findCard(
   groups: CardGroup[],
@@ -2347,6 +2359,51 @@ function GrowingTextarea(
   }, [])
   return (
     <textarea {...props} ref={ref} rows={1} className={styles.fitTextarea} />
+  )
+}
+
+/** The box for a line Pen wrote for the newsletter alone (the site's listing
+ *  has no such line), with Pen's text one press away once it differs. */
+function PenLineBox({
+  label,
+  value,
+  original,
+  autoFocus,
+  onChange,
+  onBlur,
+}: {
+  label: string
+  value: string
+  /** Null for a draft too old to carry it. */
+  original: string | null
+  autoFocus?: boolean
+  onChange: (text: string) => void
+  onBlur: () => void
+}) {
+  return (
+    <div className={styles.fieldBlock}>
+      <label className={styles.fitLabel}>
+        {label}
+        <GrowingTextarea
+          value={value}
+          autoFocus={autoFocus}
+          onChange={e => onChange(e.target.value)}
+          onBlur={onBlur}
+        />
+      </label>
+      {original !== null && value.trim() !== original.trim() && (
+        <div className={styles.fieldActions}>
+          <button
+            type="button"
+            className={styles.rowButton}
+            title={original || 'Pen wrote no line for this card'}
+            onClick={() => onChange(original)}
+          >
+            Pen’s text
+          </button>
+        </div>
+      )}
+    </div>
   )
 }
 
@@ -2552,18 +2609,25 @@ function ReorderPanel({
       const v = cleanText(values[f.name] ?? f.value)
       if (v !== f.value) fields[f.name] = v
     }
-    const fitText = values[FIT_BOX]?.trim()
-    const fit =
-      card.fit !== null && fitText !== undefined && fitText !== card.fit.trim()
-        ? fitText
+    const penLine = (box: string, now: string | null) => {
+      const typed = values[box]?.trim()
+      return now !== null && typed !== undefined && typed !== now.trim()
+        ? typed
         : undefined
-    return { fields, fit }
+    }
+    return {
+      fields,
+      fit: penLine(FIT_BOX, card.fit),
+      note: penLine(NOTE_BOX, card.note),
+    }
   }
 
   const pending = editingCard ? changesFor(editingCard) : null
   const pendingKey =
     pending &&
-    (Object.keys(pending.fields).length > 0 || pending.fit !== undefined)
+    (Object.keys(pending.fields).length > 0 ||
+      pending.fit !== undefined ||
+      pending.note !== undefined)
       ? JSON.stringify(pending)
       : ''
   const emptyField =
@@ -2579,8 +2643,13 @@ function ReorderPanel({
   async function saveCard(): Promise<boolean> {
     if (inFlight.current) await inFlight.current
     if (!editing || !editingCard) return true
-    const { fields, fit } = changesFor(editingCard)
-    if (Object.keys(fields).length === 0 && fit === undefined) return true
+    const { fields, fit, note } = changesFor(editingCard)
+    if (
+      Object.keys(fields).length === 0 &&
+      fit === undefined &&
+      note === undefined
+    )
+      return true
     if (emptyField) return false
     const gid = editing.gid
     const key = editing.key
@@ -2598,6 +2667,7 @@ function ReorderPanel({
             key,
             fields,
             ...(fit !== undefined ? { fit } : {}),
+            ...(note !== undefined ? { note } : {}),
           }),
         })
         const body = (await res.json()) as {
@@ -2617,6 +2687,7 @@ function ReorderPanel({
         setSavedHere({
           ...fields,
           ...(fit !== undefined ? { [FIT_BOX]: fit } : {}),
+          ...(note !== undefined ? { [NOTE_BOX]: note } : {}),
         })
         setSavedOnce(true)
         onSaved(body.cards, '', undefined, undefined, undefined, body.version)
@@ -3411,9 +3482,9 @@ function ReorderPanel({
           <ol className={styles.reorderList}>
             {g.cards.map((c, i) => {
               const open = editing?.gid === g.id && editing.key === c.key
-              const fitText = (open ? values[FIT_BOX] : null) ?? c.fit ?? ''
               const edited =
                 (c.pipelineFit != null && c.fit !== c.pipelineFit) ||
+                c.note !== c.pipelineNote ||
                 c.fields.some(f => f.original !== null)
               return [
                 <li
@@ -3501,7 +3572,7 @@ function ReorderPanel({
                 </li>,
                 <Collapse as="li" key={`${c.key}-edit`} open={open}>
                   <div className={styles.fitEditor}>
-                    {editorFields(c).map((f, n) => {
+                    {editorFields(c).flatMap((f, n) => {
                       const v = (open ? values[f.name] : null) ?? f.value
                       const vPlain = cleanText(v)
                       const onSite =
@@ -3511,7 +3582,7 @@ function ReorderPanel({
                           ? listing.status
                           : null
                       const siteWord = f.site ? SITE_WORDS[f.site] : undefined
-                      return (
+                      return [
                         <div key={f.name} className={styles.fieldBlock}>
                           <label className={styles.fitLabel}>
                             {f.label}
@@ -3594,8 +3665,24 @@ function ReorderPanel({
                                 )}
                               </div>
                             ))}
-                        </div>
-                      )
+                        </div>,
+                        c.note !== null && f.name === noteAfter(c) && (
+                          <PenLineBox
+                            key={NOTE_BOX}
+                            label={
+                              f.name === 'desc'
+                                ? 'Second paragraph'
+                                : 'Description'
+                            }
+                            value={(open ? values[NOTE_BOX] : null) ?? c.note}
+                            original={c.pipelineNote}
+                            onChange={text =>
+                              setValues(vs => ({ ...vs, [NOTE_BOX]: text }))
+                            }
+                            onBlur={() => void saveCard()}
+                          />
+                        ),
+                      ]
                     })}
                     {c.link && (
                       <div className={styles.fieldBlock}>
@@ -3692,43 +3779,16 @@ function ReorderPanel({
                       </div>
                     )}
                     {c.fit !== null && (
-                      <div className={styles.fieldBlock}>
-                        <label className={styles.fitLabel}>
-                          Consider applying if
-                          <GrowingTextarea
-                            value={fitText}
-                            autoFocus={c.fields.length === 0}
-                            onChange={e =>
-                              setValues(vs => ({
-                                ...vs,
-                                [FIT_BOX]: e.target.value,
-                              }))
-                            }
-                            onBlur={() => void saveCard()}
-                          />
-                        </label>
-                        {c.pipelineFit != null &&
-                          fitText.trim() !== c.pipelineFit.trim() && (
-                            <div className={styles.fieldActions}>
-                              <button
-                                type="button"
-                                className={styles.rowButton}
-                                title={
-                                  c.pipelineFit ||
-                                  'Pen wrote no line for this card'
-                                }
-                                onClick={() =>
-                                  setValues(vs => ({
-                                    ...vs,
-                                    [FIT_BOX]: c.pipelineFit ?? '',
-                                  }))
-                                }
-                              >
-                                Pen’s text
-                              </button>
-                            </div>
-                          )}
-                      </div>
+                      <PenLineBox
+                        label="Consider applying if"
+                        value={(open ? values[FIT_BOX] : null) ?? c.fit}
+                        original={c.pipelineFit}
+                        autoFocus={c.fields.length === 0}
+                        onChange={text =>
+                          setValues(vs => ({ ...vs, [FIT_BOX]: text }))
+                        }
+                        onBlur={() => void saveCard()}
+                      />
                     )}
                     <p
                       className={

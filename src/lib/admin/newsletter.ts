@@ -43,7 +43,9 @@
   in the cards' current order and the draft is written back the same way.
   The manifest also carries Pen's original line per card (`fit`), so the page
   can show what was edited and offer it back. Mirrors render.py `set_fit()`;
-  `issue.py build` carries edits over to a rebuild.
+  `issue.py build` carries edits over to a rebuild. Pen's other line, on a
+  funder that takes no applications ("We’ll let you know when applications
+  open."), goes the same way since 30 Dec 2026: `setNoteHtml()`.
 
   Test copies (29 Sept 2026): `sendTestCopy()` mails a draft to the approver
   alone through ActiveCampaign's own test send, so the issue can be read and
@@ -2751,6 +2753,13 @@ export interface CardInfo {
   /** Pen's original line as plain text, from the manifest, so an edit can
    *  be recognised and undone. Null for drafts built before 16 Sept 2026. */
   pipelineFit: string | null
+  /** Pen's own line on a funder that takes no applications, as plain text:
+   *  the second paragraph of a "not open yet" card, the only one of a
+   *  "Recently closed" card. '' once it has been emptied here; null when
+   *  the card was built without one. */
+  note: string | null
+  /** That line as built, so an edit can be recognised and undone. */
+  pipelineNote: string | null
   /** Every piece of text on the card that can be edited, in the order the
    *  email shows it (title, lines under it, description, rows at the
    *  bottom). Empty for drafts built before 25 Sept 2026. */
@@ -2827,6 +2836,8 @@ interface ManifestCard {
   logo?: string | null
   /** Funding cards: Pen's "Consider applying if" HTML ('' when none). */
   fit?: string
+  /** Pen's note line as built (HTML), recorded on its first edit. */
+  note?: string
   /** Funding cards drawn by the site's funderCardProps (render.py, since
    *  28 Oct 2026); absent on Pen-worded cards. */
   site?: boolean
@@ -2963,6 +2974,7 @@ export function cardGroups(html: string): CardGroup[] | null {
       title: string
       logo: string | null
       fit: string | null
+      note: string | null
       site: boolean
       o: Record<string, string>
     }
@@ -2973,6 +2985,7 @@ export function cardGroups(html: string): CardGroup[] | null {
         title: c.title,
         logo: typeof c.logo === 'string' && c.logo ? c.logo : null,
         fit: typeof c.fit === 'string' ? c.fit : null,
+        note: typeof c.note === 'string' ? c.note : null,
         site: c.site === true,
         o: c.o && typeof c.o === 'object' ? c.o : {},
       })
@@ -3006,6 +3019,8 @@ export function cardGroups(html: string): CardGroup[] | null {
     const meta = info.get(`${b.gid}:${b.key}`)
     const fit = FIT_HTML_RE.exec(b.raw)
     const pipelineFit = meta?.fit ?? null
+    const note = findNote(b.raw)
+    const pipelineNote = meta?.note ?? (note?.html || null)
     const kind = cardKind(manifest, b.gid, b.key)
     const fields = cardFields(b.raw, meta?.o ?? {}, kind)
     g.cards.push({
@@ -3014,6 +3029,8 @@ export function cardGroups(html: string): CardGroup[] | null {
       logo: meta?.logo ?? null,
       fit: fit ? stripHtml(fit[1]) : pipelineFit != null ? '' : null,
       pipelineFit: pipelineFit != null ? stripHtml(pipelineFit) : null,
+      note: pipelineNote != null ? stripHtml(note?.html ?? '') : null,
+      pipelineNote: pipelineNote != null ? stripHtml(pipelineNote) : null,
       fields,
       slots: meta ? cardSlots(b.raw, kind, fields) : [],
       site: meta?.site ?? false,
@@ -3832,6 +3849,15 @@ function insertFit(card: string, line: string): string {
   return card.slice(0, at) + line + card.slice(at)
 }
 
+/** Where a line of Pen's goes in a card's plain-text lines: after the
+ *  description, ahead of any sub-links and the card's address. */
+function penLineIndex(lines: string[]): number {
+  const i = lines.findIndex(
+    (l, n) => n > 0 && (/^  (- |https?:\/\/)/.test(l) || l === '')
+  )
+  return i < 0 ? lines.length : i
+}
+
 /** The card's plain-text segment with its fit line replaced, removed
  *  (`plain` empty) or added after the description. */
 function setFitLine(segment: string, plain: string): string {
@@ -3841,11 +3867,7 @@ function setFitLine(segment: string, plain: string): string {
     if (plain) lines[at] = FIT_TEXT_PREFIX + plain
     else lines.splice(at, 1)
   } else if (plain) {
-    let i = lines.findIndex(
-      (l, n) => n > 0 && (/^  (- |https?:\/\/)/.test(l) || l === '')
-    )
-    if (i < 0) i = lines.length
-    lines.splice(i, 0, FIT_TEXT_PREFIX + plain)
+    lines.splice(penLineIndex(lines), 0, FIT_TEXT_PREFIX + plain)
   }
   return lines.join('\n')
 }
@@ -3888,6 +3910,113 @@ export function setFitHtml(
   const order: Record<string, string[]> = {}
   for (const b of cardBlocks(out)) (order[b.gid] ??= []).push(b.key)
   return { html: out, text: rebuildText(manifest, order) }
+}
+
+/* ─── Pen's line on a funder that takes no applications ─────────────── */
+
+// render.py `note_div()`: a paragraph at the end of the description block,
+// like the fit line but with no label. A "Recently closed" card has no
+// description, and `closed_card()` puts the line right under the header.
+// Neither carries an `<!--f:…-->` marker, since the listing check
+// (newsletter-changes.ts) would report a marked line the site's card lacks.
+// Mirrors render.py `set_note()`: change both together.
+const NOTE_OPEN = '<div style="margin-top:12px;">'
+const FIT_LABEL = '<span style="font-weight:600;">Consider applying if</span>:'
+const CLOSED_NOTE_RE = /<\/table>(<div style="font-size:[^"]*">)/
+
+/** The line's text on a card (`start`–`end`, its HTML) and the whole
+ *  paragraph around it (`from`–`to`); null when the card has none. */
+function findNote(card: string): {
+  html: string
+  start: number
+  end: number
+  from: number
+  to: number
+  closed: boolean
+} | null {
+  const at = (open: number, tag: string, closed: boolean) => {
+    const start = open + tag.length
+    const end = divEnd(card, start)
+    return end < 0
+      ? null
+      : {
+          html: card.slice(start, end),
+          start,
+          end,
+          from: open,
+          to: end + '</div>'.length,
+          closed,
+        }
+  }
+  const desc = DESCRIPTION_OPEN_RE.exec(card)
+  if (!desc) {
+    const m = CLOSED_NOTE_RE.exec(card)
+    return m ? at(m.index + '</table>'.length, m[1], true) : null
+  }
+  const stop = divEnd(card, desc.index + desc[0].length)
+  for (
+    let open = card.indexOf(NOTE_OPEN, desc.index);
+    open >= 0 && open < stop;
+    open = card.indexOf(NOTE_OPEN, open + 1)
+  )
+    if (!card.startsWith(FIT_LABEL, open + NOTE_OPEN.length))
+      return at(open, NOTE_OPEN, false)
+  return null
+}
+
+/** The card's plain-text segment with Pen's line `old` replaced, removed
+ *  (`plain` empty) or, when there was none, added after the description. */
+function setNoteLine(segment: string, old: string, plain: string): string {
+  const lines = segment.split('\n')
+  if (old) {
+    const at = lines.findIndex((l, i) => i > 0 && l === '  ' + old)
+    if (at < 0) return segment
+    if (plain) lines[at] = '  ' + plain
+    else lines.splice(at, 1)
+  } else if (plain) {
+    lines.splice(penLineIndex(lines), 0, '  ' + plain)
+  }
+  return lines.join('\n')
+}
+
+/** Pure: the email with Pen's line on one card that takes no applications
+ *  set to `note` (plain text; empty takes it out), the line as built kept in
+ *  the manifest on its first edit, and the plain-text email rebuilt in the
+ *  cards' current order. Throws FitError for a card built without one.
+ *  Mirrors render.py `set_note()`. */
+export function setNoteHtml(
+  html: string,
+  gid: string,
+  key: string,
+  note: string
+): { html: string; text: string } {
+  const manifest = readManifest(html)
+  if (!manifest) throw new FitError('no card manifest in this email')
+  const block = cardBlocks(html).find(b => b.gid === gid && b.key === key)
+  const entry = manifest.groups
+    .find(g => g.id === gid)
+    ?.cards.find(c => c.key === key)
+  if (!block || !entry) throw new FitError(`unknown card ${gid}:${key}`)
+  const now = findNote(block.raw)
+  if (!now?.html && entry.note === undefined)
+    throw new FitError('this card has no second paragraph to edit')
+  const plain = note.replace(/\s+/g, ' ').trim()
+  const line = escapeHtml(plain)
+  if (now?.html === line) return withCard(html, block, block.raw, manifest)
+  entry.note ??= now?.html ?? ''
+  let card: string
+  if (!now) {
+    card = plain ? insertFit(block.raw, `${NOTE_OPEN}${line}</div>`) : block.raw
+  } else if (plain || now.closed) {
+    // A closed card keeps its paragraph when emptied: nothing else on the
+    // card says where it goes or how it looks.
+    card = block.raw.slice(0, now.start) + line + block.raw.slice(now.end)
+  } else {
+    card = block.raw.slice(0, now.from) + block.raw.slice(now.to)
+  }
+  const seg = manifest.text.find(s => s.c === `${gid}:${key}`)
+  if (seg) seg.t = setNoteLine(seg.t, stripHtml(now?.html ?? ''), plain)
+  return withCard(html, block, card, manifest)
 }
 
 /* ─── Card text (title, lines, description, rows) ───────────────────── */
@@ -4728,9 +4857,6 @@ function swapRowIcon(
   return html.slice(0, block.start) + card + html.slice(block.end)
 }
 
-/** Edit text on one card inside a draft — any of its fields, and on funding
- *  cards the "Consider applying if" line — in one write: verify, rewrite
- *  HTML + text, re-stamp, write back, re-check. Returns the cards. */
 /** The cards of a pipeline draft as they read in ActiveCampaign now, after
  *  the same checks as approval: for the listing check on the approval page
  *  (newsletter-changes.ts). Throws DraftProblemError when the draft fails
@@ -4774,15 +4900,23 @@ async function storedCardsHtml(html: string): Promise<string> {
   }
 }
 
+/** Edit text on one card inside a draft — any of its fields, and on funding
+ *  cards Pen's own lines ("Consider applying if", and the one on a funder
+ *  that takes no applications) — in one write: verify, rewrite HTML + text,
+ *  re-stamp, write back, re-check. Returns the cards. */
 export async function editDraftCard(
   draftId: string,
   gid: string,
   key: string,
   values: Record<string, string>,
-  fit?: string,
+  { fit, note }: { fit?: string; note?: string } = {},
   knownMessageId?: string
 ): Promise<DraftCards> {
-  if (Object.keys(values).length === 0 && fit === undefined)
+  if (
+    Object.keys(values).length === 0 &&
+    fit === undefined &&
+    note === undefined
+  )
     throw new FieldError('nothing to change')
   return rewriteDraft(
     draftId,
@@ -4791,11 +4925,13 @@ export async function editDraftCard(
       if (Object.keys(values).length > 0)
         out = setFieldsHtml(out.html, gid, key, values)
       if (fit !== undefined) out = setFitHtml(out.html, gid, key, fit)
+      if (note !== undefined) out = setNoteHtml(out.html, gid, key, note)
       return out
     },
     `card ${gid}:${key} edited (${[
       ...Object.keys(values),
       ...(fit !== undefined ? ['fit'] : []),
+      ...(note !== undefined ? ['note'] : []),
     ].join(', ')})`,
     knownMessageId
   )

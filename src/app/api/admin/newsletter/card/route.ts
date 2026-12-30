@@ -1,7 +1,8 @@
 /*
   POST /api/admin/newsletter/card
        body { campaign, group, key, message?, fields?: { name: text },
-              fit?: text, listing?: text, listingField?: 'desc' | 'title' }
+              fit?: text, note?: text, listing?: text,
+              listingField?: 'desc' | 'title' }
 
   Edits text on one card inside a pipeline draft in ActiveCampaign: any of
   its fields (`title`, `m0`… lines under the title, `desc`, `b0`… rows at the
@@ -9,8 +10,10 @@
   (`bgrant`, `mtime`…, newsletter.ts CARD_SLOT_NAMES; 2 Dec 2026: empty
   boxes in the editor; emptying an added line takes it out again) and, on
   funding cards, the "Consider
-  applying if" line (`fit`; empty removes it). Rebuilds the plain-text
-  version and re-stamps the content marker so the draft still verifies.
+  applying if" line (`fit`; empty removes it) and Pen's line on a funder
+  that takes no applications (`note`, 30 Dec 2026; empty removes it).
+  Rebuilds the plain-text version and re-stamps the content marker so the
+  draft still verifies.
   The page saves by itself as Bryce types (25 Sept 2026), one card at a
   time. `listing` writes that text to the listing in Airtable instead — his
   "Use this description on the site too" button (its Description) or, with
@@ -94,6 +97,7 @@ export async function POST(req: NextRequest) {
     key,
     fields,
     fit,
+    note,
     link,
     listing,
     listingField,
@@ -120,12 +124,15 @@ export async function POST(req: NextRequest) {
     fieldsOk &&
     (fit === undefined ||
       (typeof fit === 'string' && fit.length <= MAX_LENGTH)) &&
+    (note === undefined ||
+      (typeof note === 'string' && note.length <= MAX_LENGTH)) &&
     (link === undefined ||
       (typeof link === 'string' &&
         link.trim() !== '' &&
         link.length <= MAX_LENGTH &&
         fields === undefined &&
         fit === undefined &&
+        note === undefined &&
         listing === undefined)) &&
     (message === undefined ||
       (typeof message === 'string' && /^\d+$/.test(message))) &&
@@ -139,7 +146,7 @@ export async function POST(req: NextRequest) {
     return json(
       {
         error:
-          'body must be { campaign: id, group: gN, key, fields?: { name: text }, fit?: text }, { campaign, group, key, link: address } or { campaign, group, key, listing: text, listingField?: a site line }',
+          'body must be { campaign: id, group: gN, key, fields?: { name: text }, fit?: text, note?: text }, { campaign, group, key, link: address } or { campaign, group, key, listing: text, listingField?: a site line }',
       },
       400
     )
@@ -189,7 +196,10 @@ export async function POST(req: NextRequest) {
       group as string,
       key as string,
       values,
-      fit as string | undefined,
+      {
+        fit: fit as string | undefined,
+        note: note as string | undefined,
+      },
       message as string | undefined
     )
     return json(result)
