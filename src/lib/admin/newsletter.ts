@@ -1902,9 +1902,12 @@ const KNOWN_TAGS = new Set([
 ])
 /** Words a finished issue never contains (the 28 Sept 2026 Training
  *  rehearsal went out with "TEST" and "test" typed into two cards).
- *  Standalone only: "test-time compute" and "Testing" pass. */
+ *  Standalone only: "test-time compute" and "Testing" pass. So does a
+ *  lowercase "test" that runs on into its sentence ("datasets that test how
+ *  well AI…", Funding #32, 30 December 2026): one typed in to try an edit
+ *  stands alone, ends its text or is typed twice. */
 const LEFTOVER_RE =
-  /(?<![\w-])(?:TEST|test|TODO|TBD|FIXME|lorem|Lorem|LOREM|xxx|XXX)(?![\w-])|\{\{|\}\}/g
+  /(?<![\w-])(?:TEST|test(?!\s+(?!test\b)[a-z])|TODO|TBD|FIXME|lorem|Lorem|LOREM|xxx|XXX)(?![\w-])|\{\{|\}\}/g
 const TAG_RE = /%([A-Z][A-Z0-9_-]*)%/g
 /** Card lines that carry an event's dates or an application deadline. */
 const DATE_FIELD_LABELS = new Set([
@@ -1914,6 +1917,21 @@ const DATE_FIELD_LABELS = new Set([
 ])
 /** Older drafts (no field markers): the plain-text lines with a deadline. */
 const DEADLINE_LINE_RE = /^\s+(?:Deadline:|Apply by|Closes\b|Applications? )/i
+
+/** The words around a match, for the approver to find it by: whole words
+ *  only, with "…" where the text goes on. */
+function wordsAround(s: string, at: number, length: number): string {
+  const flat = (t: string) => t.replace(/\s+/g, ' ')
+  const before = flat(s.slice(0, at))
+  const after = flat(s.slice(at + length))
+  let from = Math.max(0, before.length - 40)
+  while (from > 0 && before[from - 1] !== ' ') from--
+  let to = Math.min(after.length, 40)
+  while (to < after.length && after[to] !== ' ') to++
+  const quote = `${before.slice(from)}${s.slice(at, at + length)}${after.slice(0, to)}`
+  const more = (t: string) => (t.trim() ? '…' : '')
+  return more(before.slice(0, from)) + quote.trim() + more(after.slice(to))
+}
 
 function shortHash(s: string): string {
   return createHash('sha256').update(s, 'utf8').digest('hex').slice(0, 10)
@@ -2075,11 +2093,7 @@ export function contentChecks(input: {
     const plain = s.replace(/https?:\/\/\S+/g, ' ')
     for (const m of plain.matchAll(LEFTOVER_RE)) {
       if (!repeats && found.has(m[0])) continue
-      const at = m.index ?? 0
-      const around = plain
-        .slice(Math.max(0, at - 40), at + m[0].length + 40)
-        .replace(/\s+/g, ' ')
-        .trim()
+      const around = wordsAround(plain, m.index ?? 0, m[0].length)
       const key = `${where}|${m[0]}|${around}`
       if (seen.has(key)) continue
       seen.add(key)
