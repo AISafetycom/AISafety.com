@@ -115,16 +115,20 @@ export default function ProjectFilter({ onChange }: ProjectFilterProps) {
     }
   }
 
-  /** What's typed and attached now. With nothing left of either, the full list
-   *  comes back. */
+  /** Brings the full list back. */
+  const turnOff = () => {
+    request.current?.abort()
+    setState('idle')
+    onChange(null)
+  }
+
+  /** What's typed and attached now. With nothing left of either, the filter
+   *  turns off. */
   const change = (text: string, attached: Attachment | undefined) => {
     setProject(text)
     setDocument(attached)
     setFileError('')
-    if (text || attached) return
-    request.current?.abort()
-    setState('idle')
-    onChange(null)
+    if (!text && !attached) turnOff()
   }
 
   const attach = async (files: File[]) => {
@@ -223,19 +227,25 @@ export default function ProjectFilter({ onChange }: ProjectFilterProps) {
           void search()
         }}
         error={fileError || ERRORS[state]}
+        notice={
+          state === 'none'
+            ? 'No funders found for this. Try saying more about what you’d do.'
+            : undefined
+        }
         helper={
           state === 'searching'
             ? 'Finding the funders that fit. This takes a few seconds.'
-            : state === 'none'
-              ? 'No funders found for this. Try saying more about what you’d do.'
-              : document?.truncated
-                ? 'That document is long, so only its first part is read.'
-                : 'Read by Claude, an AI model, and not saved by this site.'
+            : document?.truncated
+              ? 'That document is long, so only its first part is read.'
+              : 'Read by Claude, an AI model, and not saved by this site.'
         }
         clear={{
           label: 'Clear',
           onClick: () => {
+            // A document stays attached for the next search, but the list no
+            // longer shows what the last one found.
             change('', document)
+            turnOff()
             focusBox()
           },
         }}
@@ -290,7 +300,6 @@ export default function ProjectFilter({ onChange }: ProjectFilterProps) {
       {/* The list changes further down the page, so say so out loud. */}
       <p className="visually-hidden" role="status">
         {state === 'found' && 'The list now shows the funders that fit.'}
-        {state === 'none' && 'No funders found.'}
       </p>
     </form>
   )
