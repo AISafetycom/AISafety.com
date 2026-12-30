@@ -8,7 +8,15 @@
 import type { PageBox } from '@/components/Popover'
 import type { FeedbackKind } from '@/lib/site-feedback'
 
-/** Where the form was opened from, for analytics. */
+/** Each form's own page: for linking to from elsewhere, and where a link that
+ *  opens the form as a pop-up leads in a new tab. */
+export const FORM_PAGES: Record<FeedbackKind, string> = {
+  correction: '/correction',
+  feedback: '/feedback',
+  contact: '/contact',
+}
+
+/** Where the form was opened from, for analytics. 'link' is its own page. */
 export type FeedbackEntry =
   | 'selection'
   | 'footer'
@@ -16,6 +24,7 @@ export type FeedbackEntry =
   | 'map'
   | 'page'
   | 'chatbot'
+  | 'link'
 
 export interface FeedbackRequest {
   kind: FeedbackKind
@@ -39,9 +48,6 @@ export interface FeedbackRequest {
   listing?: { name: string; id?: string }
   /** The corrections table's Resource choice, when the page tells it. */
   resource?: string
-  /** The Airtable form the same button used to open: offered if sending
-   *  fails, and still where Cmd-click or a middle click goes. */
-  fallbackHref: string
 }
 
 export const FEEDBACK_FORM_EVENT = 'aisafety:feedback-form'
@@ -53,8 +59,8 @@ export function openFeedbackForm(request: FeedbackRequest): void {
 }
 
 /** A click that should open the form in place: a plain left click. Cmd,
- *  Ctrl, Shift or a middle click keeps the link's own behavior (the Airtable
- *  form in a new tab or window). */
+ *  Ctrl, Shift or a middle click keeps the link's own behavior (its page in a
+ *  new tab or window). */
 export function isPlainClick(e: {
   button: number
   metaKey: boolean

@@ -77,14 +77,9 @@ interface MapOrg {
 interface MapClientProps {
   orgs: MapOrg[]
   lastUpdatedIso: string | null
-  suggestCorrectionLink: string
 }
 
-export default function MapClient({
-  orgs,
-  lastUpdatedIso,
-  suggestCorrectionLink,
-}: MapClientProps) {
+export default function MapClient({ orgs, lastUpdatedIso }: MapClientProps) {
   const [searchQuery, setSearchQuery] = useState('')
   const [selectedCategories, setSelectedCategories] = useState<string[]>([])
   const [showActive, setShowActive] = useState(true)
@@ -325,7 +320,6 @@ export default function MapClient({
             <ContributeButtons
               trackingPage="Map"
               suggestEntryUrl={suggestHref('Field map')}
-              suggestCorrectionUrl={suggestCorrectionLink}
               noun="listing"
               airtableUrl="https://airtable.com/appF8XfZUGXtfi40E/shrLojIEOsNCKg1BL"
             />

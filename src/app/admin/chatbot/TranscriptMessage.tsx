@@ -12,7 +12,7 @@ import {
 } from '@/components/assistant/MessageContent'
 import { cardTypePage } from '@/components/assistant/cardFallback'
 import { cleanCardNote } from '@/lib/assistant/card-note'
-import { suggestFormUrl } from '@/lib/assistant/constants'
+import { openSuggestForm } from '@/lib/assistant/open-suggest-form'
 import styles from '../admin.module.css'
 
 export interface ListingInfo {
@@ -189,12 +189,6 @@ function inlineLink(
   )
 }
 
-/** Open the same submission form the live button would, so a reviewer can
- *  confirm which form the visitor was offered. */
-function openSuggestForm(_query: string, type?: string) {
-  window.open(suggestFormUrl(type), '_blank', 'noopener')
-}
-
 // Global scan (vs the anchored, per-token SUGGEST_TOKEN_RE) for finding any
 // suggest token within a message.
 const SUGGEST_SCAN_RE = /\[\[\s*suggest\s*:([^\]\n]*)\]\]/gi
@@ -234,8 +228,8 @@ function renderInline(
       if (suggest) {
         // Render the actual "Suggest a listing" button the visitor saw, inline
         // where the bot offered it, reusing the live chat's own component so it
-        // looks identical. Clicking opens the same Airtable form the visitor
-        // would have got, so a reviewer can confirm the right form was offered.
+        // looks identical. Clicking opens the same form the visitor would have
+        // got, so a reviewer can confirm the right form was offered.
         // `job` has no submission form, so the live renderer shows no button
         // there — mirror that.
         const { type, query } = parseSuggestToken(suggest[1])
@@ -254,7 +248,9 @@ function renderInline(
               key={`s-${key++}`}
               query={query}
               type={type}
-              onSuggest={openSuggestForm}
+              onSuggest={(_query, type, trigger) =>
+                openSuggestForm(type, trigger)
+              }
               badge={
                 wasPressed ? (
                   <span

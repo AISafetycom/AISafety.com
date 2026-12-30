@@ -186,7 +186,6 @@ export default function AdvisorsClient({ advisors }: AdvisorsClientProps) {
           <ContributeButtons
             trackingPage="Advisors"
             suggestEntryUrl={suggestHref('Advisors')}
-            suggestCorrectionUrl="https://airtable.com/appF8XfZUGXtfi40E/pagndDvdya1DSqoxN/form"
             noun="advisor"
             airtableUrl="https://airtable.com/appF8XfZUGXtfi40E/shr3u6yIAwM9Hi2fL"
           />

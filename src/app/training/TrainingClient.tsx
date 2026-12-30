@@ -56,8 +56,6 @@ const ADD_PROGRAM_URLS: Record<Mode, string> = {
   upcoming: suggestHref('Training programs'),
   recurring: suggestHref('Recurring training programs'),
 }
-const SUGGEST_CORRECTION_URL =
-  'https://airtable.com/appF8XfZUGXtfi40E/pagndDvdya1DSqoxN/form'
 const AIRTABLE_VIEW_URLS: Record<Mode, string> = {
   upcoming:
     'https://airtable.com/appF8XfZUGXtfi40E/shrripC3ZUNDHqZkU/tbli1YSCpIuNY2DvL?viewControls=on',
@@ -522,7 +520,6 @@ export default function TrainingClient({
           trackingPage="Training"
           sidebar
           suggestEntryUrl={ADD_PROGRAM_URLS[mode]}
-          suggestCorrectionUrl={SUGGEST_CORRECTION_URL}
           noun="program"
           airtableUrl={AIRTABLE_VIEW_URLS[mode]}
           airtableNote={

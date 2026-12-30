@@ -14,7 +14,7 @@ import {
 } from '@/lib/analytics'
 import { MAP_FOCUS_EVENT, type MapFocusDetail } from '@/lib/assistant/map-focus'
 import { isPlainClick, openFeedbackForm } from '@/lib/feedback-form'
-import { CORRECTIONS_FORM } from '@/lib/selection-feedback'
+import { correctionHref } from '@/lib/suggest-listing'
 import { withUtm } from '@/lib/utm'
 import { positionTooltip } from '@/lib/mapTooltip'
 import { MAP_BACKGROUND_URL } from '@/lib/map-images'
@@ -403,9 +403,9 @@ export default function D3Map({ orgs }: D3MapProps) {
       const linkEl = itemGroup
         .append(hasLink ? 'a' : 'g')
         .attr('class', 'mapItem')
-      // The "Suggest correction" item opens the site's own correction form
-      // by itself (FeedbackPopover), not the Airtable form in a new tab.
-      const siteForm = !!hasLink && org.link.startsWith(CORRECTIONS_FORM)
+      // The "Suggest correction" item opens the site's correction form by
+      // itself (FeedbackPopover). Its link is that form's own page (map.ts).
+      const siteForm = org.link === correctionHref('Field map')
       if (hasLink) {
         linkEl
           .attr('xlink:href', withUtm(org.link, 'Map'))
@@ -415,8 +415,8 @@ export default function D3Map({ orgs }: D3MapProps) {
           .style('cursor', 'pointer')
           .on('click', event => {
             // The correction form opens on the first click or tap (its
-            // tooltip would only repeat its name). A Cmd-click still opens
-            // the Airtable form.
+            // tooltip would only repeat its name). A Cmd-click opens the
+            // form's own page.
             if (siteForm) {
               trackListingClick(
                 'Map',
@@ -435,7 +435,6 @@ export default function D3Map({ orgs }: D3MapProps) {
                 kind: 'correction',
                 entry: 'map',
                 trigger: event.currentTarget as SVGElement,
-                fallbackHref: org.link,
               })
               return
             }

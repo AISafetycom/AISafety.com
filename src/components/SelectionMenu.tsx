@@ -5,10 +5,9 @@ import { createPortal } from 'react-dom'
 import { usePathname } from 'next/navigation'
 import Button from '@/components/Button'
 import Icon from '@/components/Icon'
-import { trackSelectionMenu, trackedPath } from '@/lib/analytics'
+import { trackSelectionMenu } from '@/lib/analytics'
 import { openFeedbackForm } from '@/lib/feedback-form'
 import { selectionLines, unionBox, type Box } from '@/lib/popover-placement'
-import { selectionFormLink } from '@/lib/selection-feedback'
 import styles from './SelectionMenu.module.css'
 
 // The small menu that appears by text a visitor selects with a mouse or
@@ -46,9 +45,6 @@ interface Menu {
   /** Its first and last lines, in page coordinates: the form's caret
    *  points at one of them. */
   lines?: { first: Box; last: Box }
-  /** The Airtable form with the text filled in: offered by the site's form
-   *  if sending fails. */
-  formHref: string
   /** The listing whose card the text is on, when it is on one. */
   listing?: { name: string; id?: string }
 }
@@ -88,7 +84,7 @@ function onPage(b: Box): Box {
   }
 }
 
-function readSelection(pathname: string): Menu | null {
+function readSelection(): Menu | null {
   const selection = window.getSelection()
   if (!selection || selection.isCollapsed || selection.rangeCount === 0)
     return null
@@ -119,25 +115,10 @@ function readSelection(pathname: string): Menu | null {
   const name = card?.querySelector('h3 a')?.firstChild?.textContent?.trim()
   const listing = card && name ? { name, id: card.id || undefined } : undefined
 
-  const path = trackedPath(pathname)
-  const view = new URLSearchParams(window.location.search).get('view')
-  const link =
-    window.location.origin +
-    path +
-    (view ? `?view=${encodeURIComponent(view)}` : '') +
-    (listing?.id ? `#${listing.id}` : '')
-
   return {
     text,
     box: onPage(rect),
     lines: { first: onPage(lines.first), last: onPage(lines.last) },
-    formHref: selectionFormLink({
-      text,
-      path,
-      view,
-      link,
-      listingName: listing?.name,
-    }),
     listing,
   }
 }
@@ -164,7 +145,7 @@ export default function SelectionMenu() {
     let shownFor = ''
 
     function update() {
-      const next = touchRef.current ? null : readSelection(pathname)
+      const next = touchRef.current ? null : readSelection()
       if (next) {
         setMenu(next)
         setCopied(false)
@@ -339,7 +320,6 @@ export default function SelectionMenu() {
               ? selection.getRangeAt(0).cloneRange()
               : undefined,
             listing: menu.listing,
-            fallbackHref: menu.formHref,
           })
         }}
       >

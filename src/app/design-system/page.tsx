@@ -7,7 +7,6 @@ import FeedbackFormLink from '@/components/FeedbackFormLink'
 import PageLink from '@/components/PageLink'
 import Select from '@/components/Select'
 import TextField from '@/components/TextField'
-import { CORRECTIONS_FORM, FEEDBACK_FORM } from '@/lib/selection-feedback'
 import ListingLogo from '@/components/ListingLogo'
 import BannerDemo from './BannerDemo'
 import ImageUploadDemo from './ImageUploadDemo'
@@ -471,24 +470,19 @@ export default function DesignSystemPage() {
       <p className="paragraph-small color-teal-grey-300 padding-bottom-24px">
         The site&apos;s own form, in a popover by what opened it. Links that
         open it are FeedbackFormLinks: a plain click opens the form, a Cmd-click
-        the Airtable form. Selecting text on a page opens it too. Its boxes and
-        Send button are FeedbackFields, which the form&apos;s own page,{' '}
-        <Link href="/feedback" className="link">
-          /feedback
-        </Link>
-        , shares.
+        its own page (a form page, below). Selecting text on a page opens it
+        too. Both are the same FeedbackForm.
       </p>
       <div className="flex items-center gap-16px">
         <Button
           as={FeedbackFormLink}
           kind="correction"
-          href={CORRECTIONS_FORM}
           variant="clear-border"
           size="small"
         >
           Suggest a correction
         </Button>
-        <FeedbackFormLink kind="feedback" href={FEEDBACK_FORM} className="link">
+        <FeedbackFormLink kind="feedback" className="link">
           Give feedback
         </FeedbackFormLink>
       </div>
@@ -502,8 +496,14 @@ export default function DesignSystemPage() {
         <Link href="/suggest" className="link">
           Suggest a listing
         </Link>
+        <Link href="/correction" className="link">
+          Suggest a correction
+        </Link>
         <Link href="/feedback" className="link">
           Give feedback
+        </Link>
+        <Link href="/contact" className="link">
+          Contact us
         </Link>
       </div>
 

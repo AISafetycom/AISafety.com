@@ -16,6 +16,7 @@ import ContributeButtons from '@/components/ContributeButtons'
 import { Project } from '@/lib/data/projects'
 import { filterItems, optionCounts } from '@/lib/filter-counts'
 import { gridListings, placementsById } from '@/lib/placements'
+import { suggestHref } from '@/lib/suggest-listing'
 
 interface ProjectsClientProps {
   projects: Project[]
@@ -125,8 +126,8 @@ export default function ProjectsClient({ projects }: ProjectsClientProps) {
         <div className="hide-mobile width-3-col">
           <ContributeButtons
             trackingPage="Projects"
-            suggestEntryUrl="https://airtable.com/appF8XfZUGXtfi40E/pagudvyKXZISztcOI/form"
-            suggestCorrectionUrl="https://airtable.com/appF8XfZUGXtfi40E/pagndDvdya1DSqoxN/form"
+            // The form has no choice for this retired page yet.
+            suggestEntryUrl={suggestHref()}
             noun="project"
             airtableUrl="https://airtable.com/appF8XfZUGXtfi40E/shrSOZFEW790ANG0Q"
           />

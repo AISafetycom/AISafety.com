@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { RESOURCE_CHOICES } from '@/lib/site-feedback'
 import {
+  correctionHref,
   pageFromSlug,
   parseSuggestion,
   SUGGEST_PAGES,
@@ -42,6 +43,9 @@ describe('the pages', () => {
       const url = new URL(suggestHref(page), 'https://aisafety.com')
       expect(url.pathname).toBe('/suggest')
       expect(pageFromSlug(url.searchParams.get('page'))).toBe(page)
+      const correction = new URL(correctionHref(page), url)
+      expect(correction.pathname).toBe('/correction')
+      expect(pageFromSlug(correction.searchParams.get('page'))).toBe(page)
     }
     expect(suggestHref()).toBe('/suggest')
   })

@@ -8,9 +8,10 @@
 // forms left it: Comb and the Queue take a new row with an email, or with no
 // comments, for a visitor's suggestion. So nothing here adds a comment.
 //
-// Pure: no fetch, no env. The browser imports suggestHref() and the page
-// choices from here too.
+// Pure: no fetch, no env. The browser imports suggestHref(), correctionHref()
+// and the page choices from here too.
 
+import { FORM_PAGES } from '@/lib/feedback-form'
 import { parseLink } from '@/lib/parse-link'
 import {
   EMAIL_RE,
@@ -179,6 +180,11 @@ export const SUGGEST_PAGES: Record<SuggestPage, PageForm> = {
 /** The form with its page already chosen, for a page's own button. */
 export function suggestHref(page?: SuggestPage): string {
   return page ? `/suggest?page=${SUGGEST_PAGES[page].slug}` : '/suggest'
+}
+
+/** The correction form's own page, with the listing's page already chosen. */
+export function correctionHref(page: SuggestPage): string {
+  return `${FORM_PAGES.correction}?page=${SUGGEST_PAGES[page].slug}`
 }
 
 /** The page a ?page= names, when it names one. */

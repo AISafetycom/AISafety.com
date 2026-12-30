@@ -468,7 +468,6 @@ export default function CommunitiesClient({
           <ContributeButtons
             trackingPage="Communities"
             suggestEntryUrl={suggestHref('Communities')}
-            suggestCorrectionUrl="https://airtable.com/appF8XfZUGXtfi40E/pagndDvdya1DSqoxN/form"
             noun="community"
             airtableUrl="https://airtable.com/appF8XfZUGXtfi40E/shrA9iDx7G2roYKwq"
           />

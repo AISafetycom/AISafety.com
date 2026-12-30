@@ -2,18 +2,17 @@
 
 import Image from 'next/image'
 import Link from 'next/link'
+import FeedbackFormLink from '@/components/FeedbackFormLink'
 import Icon from '@/components/Icon'
 import { trackAirtableView, trackContributeClick } from '@/lib/analytics'
-import { isPlainClick, openFeedbackForm } from '@/lib/feedback-form'
-import { CORRECTIONS_FORM } from '@/lib/selection-feedback'
 import styles from './ContributeButtons.module.css'
 
-// The "Contribute to this page" card needs all three of these. A page with no
-// suggestion forms (Jobs, synced from 80,000 Hours) leaves all three out and
+// The "Contribute to this page" card needs both of these. A page that takes no
+// suggestions (Jobs, synced from 80,000 Hours) leaves them out and
 // gets the "View data in Airtable" card alone.
 type ContributeProps =
-  | { suggestEntryUrl: string; suggestCorrectionUrl: string; noun: string }
-  | { suggestEntryUrl?: never; suggestCorrectionUrl?: never; noun?: never }
+  | { suggestEntryUrl: string; noun: string }
+  | { suggestEntryUrl?: never; noun?: never }
 
 type ContributeButtonsProps = ContributeProps & {
   /** Airtable grid/view URL for the "View data in Airtable" card. */
@@ -33,57 +32,30 @@ function article(noun: string) {
   return /^[aeiou]/i.test(noun) ? 'an' : 'a'
 }
 
-function ActionRow({
-  href,
-  icon,
-  label,
-  onClick,
-  opensDialog,
-}: {
-  href: string
-  icon: string
-  label: string
-  onClick?: (e: React.MouseEvent<HTMLAnchorElement>) => void
-  /** It opens a form on the page rather than following href. */
-  opensDialog?: boolean
-}) {
-  // A page of the site's own (the suggestion form) opens in place.
-  const external = !href.startsWith('/')
+const ROW_CLASS = `flex items-center gap-8px link ${styles.row}`
+
+function RowContent({ icon, label }: { icon: string; label: string }) {
   return (
-    <Link
-      href={href}
-      target={external ? '_blank' : undefined}
-      rel={external ? 'noopener noreferrer' : undefined}
-      aria-haspopup={opensDialog ? 'dialog' : undefined}
-      onClick={onClick}
-      className={`flex items-center gap-8px link ${styles.row}`}
-    >
+    <>
       <span className={`bg-teal-850 ${styles.badge}`}>
         <Icon src={icon} size={12} />
       </span>
       <span className="paragraph-xs">{label}</span>
-    </Link>
+    </>
   )
 }
 
 function ContributeCard({
   suggestEntryUrl,
-  suggestCorrectionUrl,
   noun,
   track,
 }: {
   suggestEntryUrl: string
-  suggestCorrectionUrl: string
   noun: string
-  track: (action: string, label: string, url: string) => void
+  track: (action: string, label: string, url?: string) => void
 }) {
   const addLabel = `Add ${article(noun)} ${noun}`
-  // The Field map reads its link from a row in Airtable, which a dev server
-  // without Airtable access doesn't have ('#'): the corrections form then.
-  const correctionUrl =
-    suggestCorrectionUrl === '#' ? CORRECTIONS_FORM : suggestCorrectionUrl
-  // Only the site-wide corrections form has a form of the site's own.
-  const siteForm = correctionUrl.startsWith(CORRECTIONS_FORM)
+  const correctionLabel = 'Suggest a correction'
   return (
     <div className={`border-only ${styles.card}`}>
       <p className="paragraph-xs color-teal-grey-300 padding-bottom-16px">
@@ -91,31 +63,24 @@ function ContributeCard({
       </p>
 
       <div className="flex flex-col gap-8px">
-        <ActionRow
+        <Link
           href={suggestEntryUrl}
-          icon="/images/icons/plus-small.svg"
-          label={addLabel}
           onClick={() => track('add', addLabel, suggestEntryUrl)}
-        />
-        <ActionRow
-          href={correctionUrl}
-          icon="/images/icons/pencil-small.svg"
-          label="Suggest a correction"
-          opensDialog={siteForm}
-          onClick={e => {
-            track('correction', 'Suggest a correction', correctionUrl)
-            // The site's own form opens by the button (FeedbackPopover); a
-            // Cmd-click or middle click still opens the Airtable form.
-            if (!siteForm || !isPlainClick(e)) return
-            e.preventDefault()
-            openFeedbackForm({
-              kind: 'correction',
-              entry: 'contribute',
-              trigger: e.currentTarget,
-              fallbackHref: correctionUrl,
-            })
-          }}
-        />
+          className={ROW_CLASS}
+        >
+          <RowContent icon="/images/icons/plus-small.svg" label={addLabel} />
+        </Link>
+        <FeedbackFormLink
+          kind="correction"
+          entry="contribute"
+          onClick={() => track('correction', correctionLabel)}
+          className={ROW_CLASS}
+        >
+          <RowContent
+            icon="/images/icons/pencil-small.svg"
+            label={correctionLabel}
+          />
+        </FeedbackFormLink>
       </div>
     </div>
   )
@@ -123,14 +88,13 @@ function ContributeCard({
 
 export default function ContributeButtons({
   suggestEntryUrl,
-  suggestCorrectionUrl,
   noun,
   airtableUrl = '#',
   airtableNote,
   sidebar,
   trackingPage,
 }: ContributeButtonsProps) {
-  const track = (action: string, label: string, url: string) => {
+  const track = (action: string, label: string, url?: string) => {
     if (trackingPage) trackContributeClick(trackingPage, action, label, url)
   }
   const cards = (
@@ -139,7 +103,6 @@ export default function ContributeButtons({
       {noun && (
         <ContributeCard
           suggestEntryUrl={suggestEntryUrl}
-          suggestCorrectionUrl={suggestCorrectionUrl}
           noun={noun}
           track={track}
         />

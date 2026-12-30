@@ -16,7 +16,11 @@ interface Props {
   events: MessageEvent[]
   toolCalls: UIToolCall[]
   citations: CitationRef[]
-  onSuggest?: (query: string, type?: string) => void
+  onSuggest?: (
+    query: string,
+    type: string | undefined,
+    trigger: HTMLElement
+  ) => void
   onCitationClick?: (c: CitationRef) => void
 }
 

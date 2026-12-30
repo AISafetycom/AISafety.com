@@ -145,7 +145,6 @@ export default function MediaChannelsClient({
           <ContributeButtons
             trackingPage="Media channels"
             suggestEntryUrl={suggestHref('Media channels')}
-            suggestCorrectionUrl="https://airtable.com/appF8XfZUGXtfi40E/pagndDvdya1DSqoxN/form"
             noun="media source"
             airtableUrl="https://airtable.com/appF8XfZUGXtfi40E/shrK0YGL591cGcAE1"
           />
