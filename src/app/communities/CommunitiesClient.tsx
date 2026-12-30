@@ -31,8 +31,15 @@ import { filterItems, optionCounts } from '@/lib/filter-counts'
 import { withUtm } from '@/lib/utm'
 import { gridListings, placementsById } from '@/lib/placements'
 import { suggestHref } from '@/lib/suggest-listing'
+import {
+  FIRST_NETWORK_OPTION,
+  GROUP_TYPE_OPTIONS,
+  groupTypeOption,
+  pillTicks,
+} from '@/lib/group-types'
 import { communityCardProps, communityMeta } from './card'
 import { coveredCountries, locationCountries } from './location'
+import { togglePillGroupType, useShownGroupTypes } from './group-type-filter'
 
 interface CommunitiesClientProps {
   communities: Community[]
@@ -53,6 +60,9 @@ const platformOptions = [
 ]
 const activityOptions = ['Active', 'Semi-active', 'Inactive']
 const focusOptions = ['Main focus is AI safety', 'Partial focus on AI safety']
+
+// The Group type filter's value under the Online tab, which doesn't have it.
+const NO_FILTER: string[] = []
 
 // No search box on this page, so every community passes the base filter.
 const allPass = () => true
@@ -99,6 +109,13 @@ export default function CommunitiesClient({
   const [activityFilters, setActivityFilters] = useState<string[]>([])
   const [focusFilters, setFocusFilters] = useState<string[]>([])
   const [countryFilters, setCountryFilters] = useState<string[]>([])
+  // Shared with the map, so it stays on across a tab switch. It counts under
+  // Local alone: the map shows local groups, and so does this filter.
+  const shownGroupTypes = useShownGroupTypes()
+  const groupTypeFilters = useMemo(
+    () => (tab === 'local' ? pillTicks(shownGroupTypes) : NO_FILTER),
+    [tab, shownGroupTypes]
+  )
 
   // Every country a community names itself, alphabetical so a visitor can
   // find their own in a long list.
@@ -214,12 +231,18 @@ export default function CommunitiesClient({
         matches: (community: Community, value: string) =>
           coveredById.get(community.id)!.includes(value),
       },
+      groupType: {
+        selected: groupTypeFilters,
+        matches: (community: Community, value: string) =>
+          groupTypeOption(community.groupType) === value,
+      },
     }),
     [
       platformFilters,
       activityFilters,
       focusFilters,
       countryFilters,
+      groupTypeFilters,
       coveredById,
     ]
   )
@@ -250,6 +273,11 @@ export default function CommunitiesClient({
         filterItems(tabCommunities, allPass, groups, 'country'),
         countryOptions,
         groups.country.matches
+      ),
+      groupType: optionCounts(
+        filterItems(tabCommunities, allPass, groups, 'groupType'),
+        GROUP_TYPE_OPTIONS,
+        groups.groupType.matches
       ),
     }),
     [tabCommunities, groups, countryOptions]
@@ -284,7 +312,8 @@ export default function CommunitiesClient({
     platformFilters.length > 0 ||
     activityFilters.length > 0 ||
     focusFilters.length > 0 ||
-    countryFilters.length > 0
+    countryFilters.length > 0 ||
+    groupTypeFilters.length > 0
   const gridCommunities = gridListings(
     filteredCommunities,
     placements,
@@ -395,6 +424,18 @@ export default function CommunitiesClient({
           counts={filterCounts.focus}
           onToggle={v => toggleFilter(v, setFocusFilters)}
         />
+        {tab === 'local' && (
+          <FilterDropdown
+            trackingPage="Communities"
+            title="Group type"
+            icon="/images/icons/team.svg"
+            options={GROUP_TYPE_OPTIONS}
+            dividerBefore={FIRST_NETWORK_OPTION}
+            selected={groupTypeFilters}
+            counts={filterCounts.groupType}
+            onToggle={togglePillGroupType}
+          />
+        )}
       </FilterBar>
 
       <div className="flex gap-56px">

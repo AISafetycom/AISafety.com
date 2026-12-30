@@ -19,6 +19,8 @@ interface FilterPopoverProps {
   icon?: string
   /** Runs each time the popover opens, e.g. to empty a search box. */
   onOpen?: () => void
+  /** Give the pill a lighter border while it is on. */
+  lightBorder?: boolean
   /** What the popover holds. */
   children: ReactNode
 }
@@ -31,6 +33,7 @@ export default function FilterPopover({
   onClear,
   icon,
   onOpen,
+  lightBorder,
   children,
 }: FilterPopoverProps) {
   const [open, setOpen] = useState(false)
@@ -43,8 +46,8 @@ export default function FilterPopover({
         ref={buttonRef}
         type="button"
         className={`${styles.pill} border-plus-fill paragraph-xs-bold${active ? ` ${styles.pillActive}` : ''}${
-          open ? ` ${styles.pillOpen}` : ''
-        }`}
+          active && lightBorder ? ` ${styles.pillLightBorder}` : ''
+        }${open ? ` ${styles.pillOpen}` : ''}`}
         onClick={() => {
           if (!open) onOpen?.()
           setOpen(o => !o)

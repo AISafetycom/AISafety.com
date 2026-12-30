@@ -63,3 +63,7 @@ Initial release.
   2027") when only rough dates have been announced. `startDate` and `endDate`
   are null on those events; `datesApprox` is null on every other event (24
   December 2026).
+- `communities` gains `groupType`: `Independent group`, `University group`,
+  `PauseAI`, `ControlAI`, `AI Safety Awareness Project`, or `Other network` (a
+  local group of a smaller network), and `null` until it has been filled in.
+  It can be filtered with `?groupType=` (January 2027).

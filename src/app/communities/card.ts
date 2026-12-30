@@ -45,6 +45,17 @@ export function communityMeta(
           },
         ]
       : []),
+    // Last, as its filter is last in the bar, and under Local only, where
+    // that filter is.
+    ...(tab === 'local' && community.groupType
+      ? [
+          {
+            icon: '/images/icons/team.svg',
+            label: 'Group type',
+            value: community.groupType,
+          },
+        ]
+      : []),
   ]
 }
 

@@ -281,8 +281,8 @@ export default function AboutPage() {
           </div>
           <p className="paragraph-small color-teal-grey-300 padding-top-24px padding-bottom-24px">
             We encourage community members to add listings we may have missed
-            through ‘Suggest a listing’ at the bottom of each page, or
-            suggest corrections using the button below.
+            through ‘Suggest a listing’ at the bottom of each page, or suggest
+            corrections using the button below.
           </p>
           <Button
             as={FeedbackFormLink}

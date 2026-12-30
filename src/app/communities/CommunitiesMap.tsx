@@ -1,11 +1,26 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import Script from 'next/script'
 import Button from '@/components/Button'
+import FilterDropdown from '@/components/FilterDropdown'
+import Icon from '@/components/Icon'
 import MapControls from '@/components/MapControls'
+import {
+  togglePillGroupType,
+  toggleBoxGroupType,
+  useShownGroupTypes,
+} from './group-type-filter'
 import styles from './page.module.css'
 import { Community } from '@/lib/data/communities'
+import {
+  FIRST_NETWORK_OPTION,
+  GROUP_TYPE_OPTIONS,
+  groupTypeOption,
+  isEveryType,
+  pillTicks,
+} from '@/lib/group-types'
+import { optionCounts } from '@/lib/filter-counts'
 import { positionTooltip } from '@/lib/mapTooltip'
 import {
   trackListingClick,
@@ -23,6 +38,12 @@ interface CommunitiesMapProps {
 
 const INITIAL_CENTER: [number, number] = [0, 30]
 const INITIAL_ZOOM = 1.5
+// The part of the world with groups in it, west coast of North America to New
+// Zealand (southwest corner, then northeast).
+const ALL_GROUPS = [
+  [-124, -44],
+  [177, 63],
+]
 // The invisible layer that picks up hover and taps on pins (see pinHitArea).
 const PIN_HIT_LAYER = 'community-pin-hits'
 // The invisible box that keeps place names off the title (see
@@ -196,36 +217,38 @@ function keepNamesOffTitle(map: any, title: HTMLElement) {
 
 // The communities that get a pin: local ones (tied to a place, whether they
 // meet in person or online) with coordinates.
+function hasPin(c: Community) {
+  return (
+    c.latitude !== null &&
+    c.longitude !== null &&
+    c.scope === 'Local' &&
+    // Inactive communities are left off the map on purpose; they stay
+    // in the cards below, where the Activity level filter shows them.
+    c.activityLevel !== 'Inactive'
+  )
+}
+
 function toMapPins(communities: Community[]) {
-  return communities
-    .filter(
-      c =>
-        c.latitude !== null &&
-        c.longitude !== null &&
-        c.scope === 'Local' &&
-        // Inactive communities are left off the map on purpose; they stay
-        // in the cards below, where the Activity level filter shows them.
-        c.activityLevel !== 'Inactive'
-    )
-    .map(c => {
-      const typeStr = c.type.join(' ').toLowerCase()
-      let locationType = 'city'
-      if (typeStr.includes('country')) locationType = 'country'
-      else if (typeStr.includes('continent') || typeStr.includes('global'))
-        locationType = 'continent'
-      return {
-        // Airtable record id — lets analytics join map interactions back
-        // to the exact source record.
-        id: c.id,
-        name: c.name,
-        description: c.description,
-        type: locationType,
-        coordinates: [c.longitude!, c.latitude!] as [number, number],
-        location: c.location || '',
-        link: c.joinLink,
-        logo: c.logo || '',
-      }
-    })
+  return communities.filter(hasPin).map(c => {
+    const typeStr = c.type.join(' ').toLowerCase()
+    let locationType = 'city'
+    if (typeStr.includes('country')) locationType = 'country'
+    else if (typeStr.includes('continent') || typeStr.includes('global'))
+      locationType = 'continent'
+    return {
+      // Airtable record id — lets analytics join map interactions back
+      // to the exact source record.
+      id: c.id,
+      name: c.name,
+      description: c.description,
+      type: locationType,
+      coordinates: [c.longitude!, c.latitude!] as [number, number],
+      location: c.location || '',
+      link: c.joinLink,
+      logo: c.logo || '',
+      groupType: c.groupType || '',
+    }
+  })
 }
 
 type MapPin = ReturnType<typeof toMapPins>[number]
@@ -248,6 +271,7 @@ function toFeatureCollection(pins: MapPin[]) {
         link: pin.link,
         location: pin.location,
         logo: pin.logo,
+        groupType: pin.groupType,
         hover: false,
       },
       geometry: {
@@ -258,11 +282,42 @@ function toFeatureCollection(pins: MapPin[]) {
   }
 }
 
-export default function CommunitiesMap({ communities }: CommunitiesMapProps) {
+export default function CommunitiesMap({
+  communities: allCommunities,
+}: CommunitiesMapProps) {
+  // The pins follow the Group type filter. With every kind ticked it filters
+  // nothing, so a group whose Group type is still blank has its pin.
+  const shownGroupTypes = useShownGroupTypes()
+  const communities = useMemo(
+    () =>
+      isEveryType(shownGroupTypes)
+        ? allCommunities
+        : allCommunities.filter(c => {
+            const option = groupTypeOption(c.groupType)
+            return option !== null && shownGroupTypes.includes(option)
+          }),
+    [allCommunities, shownGroupTypes]
+  )
+  // Counted over the groups with a pin, so each number matches what ticking
+  // it shows.
+  const groupTypeCounts = useMemo(
+    () =>
+      optionCounts(
+        allCommunities.filter(hasPin),
+        GROUP_TYPE_OPTIONS,
+        (c, option) => groupTypeOption(c.groupType) === option
+      ),
+    [allCommunities]
+  )
+
   const mapContainerRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<any>(null)
   const titleRef = useRef<HTMLHeadingElement>(null)
   const tooltipRef = useRef<HTMLDivElement>(null)
+  const filterBoxRef = useRef<HTMLDivElement>(null)
+  // The tooltip is built as an HTML string, so its Group type icon is drawn
+  // once, hidden, and copied in.
+  const groupTypeIconRef = useRef<HTMLSpanElement>(null)
   const cleanupRef = useRef<(() => void) | null>(null)
   // Keeps preloaded logo images alive after their bytes + decoded bitmaps are
   // ready. Without these refs the browser may garbage-collect the decoded
@@ -277,6 +332,30 @@ export default function CommunitiesMap({ communities }: CommunitiesMapProps) {
   const [pinsLoaded, setPinsLoaded] = useState(false)
   // True when Mapbox couldn't start in this browser (no WebGL).
   const [mapFailed, setMapFailed] = useState(false)
+
+  // Where the map starts, and goes back to. Beside the Group type box, it
+  // zooms out just enough to fit every group in the space beside
+  // the box: at the usual zoom the box would hide Seattle and Vancouver on a
+  // laptop, and most of North America in a smaller window. On mobile the box is
+  // hidden and measures 0, so the map starts where it always has.
+  function startView(map: any) {
+    const box = filterBoxRef.current
+    const boxRight = box ? box.offsetLeft + box.offsetWidth : 0
+    if (boxRight === 0)
+      return {
+        center: INITIAL_CENTER,
+        zoom: INITIAL_ZOOM,
+        padding: { top: 0, right: 0, bottom: 0, left: 0 },
+      }
+    // The top leaves room for the title.
+    const padding = { top: 88, right: 24, bottom: 24, left: boxRight + 24 }
+    return {
+      ...map.cameraForBounds(ALL_GROUPS, { padding, maxZoom: INITIAL_ZOOM }),
+      // The camera's center is the middle of the groups; this puts that middle
+      // in the space that is left, not in the middle of the window.
+      padding,
+    }
+  }
 
   function initMap() {
     if (
@@ -321,6 +400,8 @@ export default function CommunitiesMap({ communities }: CommunitiesMapProps) {
       return
     }
     mapRef.current = map
+
+    map.jumpTo(startView(map))
 
     // Read live so behavior adapts when the viewport is resized (e.g.
     // dev tools mobile mode toggled after load).
@@ -660,7 +741,11 @@ export default function CommunitiesMap({ communities }: CommunitiesMapProps) {
         const locationLine = location
           ? `<span class="location-text"><svg class="location-icon" width="12" height="12" viewBox="0 0 12 12" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M6 1C7 1 7.96 1.43 8.66 2.19C9.36 2.95 9.75 3.98 9.75 5.04C9.75 6.96 8.69 8.66 7.85 9.72C7.36 10.33 6.82 10.89 6.25 11.4C6.11 11.53 5.89 11.53 5.75 11.4C5.18 10.89 4.64 10.33 4.15 9.72C3.31 8.66 2.25 6.96 2.25 5.04C2.25 3.98 2.64 2.95 3.34 2.19C4.04 1.43 5 1 6 1Z" stroke="currentColor" stroke-linejoin="round"/><circle cx="6" cy="4.9" r="1.9" stroke="currentColor" stroke-linejoin="round"/></svg>${escapeAttr(location)}</span>`
           : ''
-        return `<div class="tooltip-header">${headerImage}<div class="tooltip-title-block"><strong class="paragraph-small-bold">${escapeAttr(name)}</strong>${locationLine}</div></div>${escapeAttr(description)}`
+        const groupType = props?.groupType
+        const groupTypeLine = groupType
+          ? `<span class="location-text">${groupTypeIconRef.current?.innerHTML ?? ''}${escapeAttr(groupType)}</span>`
+          : ''
+        return `<div class="tooltip-header">${headerImage}<div class="tooltip-title-block"><strong class="paragraph-small-bold">${escapeAttr(name)}</strong>${locationLine}${groupTypeLine}</div></div>${escapeAttr(description)}`
       }
 
       function updateTooltipPosition(
@@ -1005,9 +1090,9 @@ export default function CommunitiesMap({ communities }: CommunitiesMapProps) {
   }
 
   function handleResetView() {
-    mapRef.current?.flyTo({
-      center: INITIAL_CENTER,
-      zoom: INITIAL_ZOOM,
+    if (!mapRef.current) return
+    mapRef.current.flyTo({
+      ...startView(mapRef.current),
       bearing: 0,
       pitch: 0,
       duration: 500,
@@ -1096,6 +1181,47 @@ export default function CommunitiesMap({ communities }: CommunitiesMapProps) {
       <h2 ref={titleRef} className={`${styles.mapTitleOverlay} shadow-text`}>
         Local AI safety communities
       </h2>
+      {/* The Group type filter. Both sit beside the map, not in it, where Mapbox's own
+          font would show and the map would cut the pill's open list off on a
+          short screen. The box is desktop only: on mobile it would cover the
+          title and much of the map, so the pill takes its place. */}
+      {!mapFailed && (
+        <>
+          <div
+            ref={filterBoxRef}
+            className={`${styles.mapFilterBox} hide-mobile`}
+          >
+            <FilterDropdown
+              trackingPage="Communities"
+              trackingGroup="Group type (map)"
+              title="Group type"
+              options={GROUP_TYPE_OPTIONS}
+              dividerBefore={FIRST_NETWORK_OPTION}
+              selected={shownGroupTypes}
+              counts={groupTypeCounts}
+              onToggle={toggleBoxGroupType}
+              alwaysOpen
+            />
+          </div>
+          <div className={styles.mapFilterPill}>
+            <FilterDropdown
+              trackingPage="Communities"
+              trackingGroup="Group type (map, mobile)"
+              title="Group type"
+              icon="/images/icons/team.svg"
+              options={GROUP_TYPE_OPTIONS}
+              dividerBefore={FIRST_NETWORK_OPTION}
+              selected={pillTicks(shownGroupTypes)}
+              counts={groupTypeCounts}
+              onToggle={togglePillGroupType}
+              lightBorder
+            />
+          </div>
+        </>
+      )}
+      <span ref={groupTypeIconRef} className="hidden">
+        <Icon src="/images/icons/team-small.svg" size={12} />
+      </span>
       <div
         ref={tooltipRef}
         id="mapbox-tooltip"

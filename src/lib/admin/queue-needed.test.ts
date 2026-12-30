@@ -292,8 +292,13 @@ describe('missingFields', () => {
       Platform: ['Discord'],
       'Activity level': 'High',
       Focus: 'General',
+      'Group type': 'Independent group',
     }
     expect(missingFields('/communities', community)).toEqual([])
+    // The Group type filter and the card's row both need it.
+    expect(
+      missingFields('/communities', { ...community, 'Group type': '' })
+    ).toEqual(['Group type'])
     expect(
       missingFields('/communities', { ...community, Platform: ['In person'] })
     ).toEqual(['Location', 'Latitude', 'Longitude'])
@@ -321,6 +326,7 @@ describe('missingFields', () => {
       Platform: ['WhatsApp'],
       'Activity level': 'Active',
       Focus: 'Main focus is AI safety',
+      'Group type': 'Independent group',
       Location: 'Peru',
     }
     expect(missingFields('/communities', community)).toEqual([

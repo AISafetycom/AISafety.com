@@ -25,8 +25,8 @@
 
 .mapButton {
   position: absolute;
-  left: 16px;
-  bottom: 16px;
+  left: 24px;
+  bottom: 24px;
   z-index: 10;
   box-shadow: 0 12px 24px color-mix(in srgb, var(--teal-900) 50%, transparent);
 }
@@ -74,6 +74,19 @@
   top: 24px;
   right: 24px;
   z-index: 3;
+}
+
+/* The Group type filter on the map. Top left on desktop, level with the zoom
+   controls; on mobile a pill under the title takes its place */
+.mapFilterBox {
+  position: absolute;
+  top: 24px;
+  left: 24px;
+  z-index: 6;
+}
+
+.mapFilterPill {
+  display: none;
 }
 
 /* Mapbox tooltip */
@@ -190,5 +203,16 @@
   .mapControls {
     top: auto;
     bottom: 24px;
+  }
+
+  .mapFilterPill {
+    display: block;
+    position: absolute;
+    top: 80px;
+    left: 24px;
+    /* A long label wraps before it reaches the map's right edge */
+    max-width: calc(100% - 48px);
+    /* Over the View online communities button (10) */
+    z-index: 11;
   }
 }
