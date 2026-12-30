@@ -419,13 +419,21 @@ export type FeedbackFormStage =
  * Track the site's correction, feedback and contact form. `kind` is which form,
  * `entry` where it was opened from (the selection menu, the footer, a page's
  * "Suggest a correction" button, the Field map's "Suggest correction" item,
- * a link in a page's text, the chatbot); `listingId` the card's listing when the
+ * a link in a page's text, the chatbot, or 'link' = the form's own page,
+ * /feedback); `listingId` the card's listing when the
  * text was on one. What the visitor typed is never recorded.
  */
 export function trackFeedbackForm(
   stage: FeedbackFormStage,
   kind: 'correction' | 'feedback' | 'contact',
-  entry: 'selection' | 'footer' | 'contribute' | 'map' | 'page' | 'chatbot',
+  entry:
+    | 'selection'
+    | 'footer'
+    | 'contribute'
+    | 'map'
+    | 'page'
+    | 'chatbot'
+    | 'link',
   listingId?: string
 ): void {
   if (typeof window === 'undefined') return

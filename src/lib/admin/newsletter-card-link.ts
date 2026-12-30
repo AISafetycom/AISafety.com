@@ -17,7 +17,10 @@
   tags the old one had, so the destination's analytics still sees the
   newsletter.
 
-  The pipeline knows nothing of this: a rebuild draws each card's link from
+  A link added to the intro (30 Dec 2026) gets a list of its own the same
+  way (newTextHref below), and a rebuild keeps it with the edited intro.
+
+  The pipeline knows nothing of a card's: a rebuild draws each card's link from
   the listing again. So the editor offers "Use this link on the site too"
   beside it (newsletter-listing.ts), after which a rebuild draws the new
   link anyway.
@@ -171,4 +174,51 @@ export async function newCardHref(
   })
   await keepLinkList(file)
   return `${ref.base}${file.id}/0`
+}
+
+/** Whether an address is a page of the site. */
+const onSite = (url: string) =>
+  /^https?:\/\/(?:[a-z0-9-]+\.)*aisafety\.com(?=[:/?#]|$)/i.test(url)
+
+/** The href a link added to the email's text gets (the intro, 30 Dec 2026):
+ *  a counter link of its own when the email's links are counted, under the
+ *  issue's campaign name with `label` as its words, else the address
+ *  itself. It carries the tracking tags of the email's other links of its
+ *  kind (to the site, or elsewhere). An email address stays as it is. */
+export async function newTextHref(
+  html: string,
+  address: string,
+  label: string
+): Promise<string> {
+  if (address.startsWith('mailto:')) return address
+  const hrefs = [...html.matchAll(/<a\b[^>]*?\shref="([^"]*)"/gi)].map(m =>
+    m[1].replace(/&amp;/g, '&')
+  )
+  const refs = hrefs.flatMap(h => counterRef(h) ?? [])
+  const lists = await Promise.all(
+    [...new Set(refs.map(r => r.list))].map(id => loadLinkList(id))
+  )
+  const list = lists.find(l => l !== null)
+  if (refs.length > 0 && !list)
+    throw new LinkError(
+      'the click counter’s list for this email couldn’t be read; try again in a minute'
+    )
+  const others = list
+    ? lists.flatMap(l => l?.links.map(link => link.u) ?? [])
+    : hrefs
+  // Substack links go untagged, as in the pipeline (sitecards.py tag_url).
+  const alike = /^https?:\/\/(?:[^/?#]+\.)?substack\.com(?=[:/?#]|$)/i.test(
+    address
+  )
+    ? undefined
+    : others.find(u => onSite(u) === onSite(address) && /[?&]utm_/i.test(u))
+  const url = alike ? withTagsOf(address, alike) : address
+  if (!list) return url
+  const file = linkListFile(list.c, {
+    u: url,
+    k: 'page',
+    t: label.slice(0, 200),
+  })
+  await keepLinkList(file)
+  return `${refs[0].base}${file.id}/0`
 }

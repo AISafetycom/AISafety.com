@@ -666,7 +666,10 @@ function domText(
     inner += domText(child, here)
   }
   if (tag === 'A') {
-    const href = node.getAttribute?.('href') ?? ''
+    // A link the page sends elsewhere (a listing's Airtable record, opened
+    // in the Queue) goes back as it was written.
+    const href =
+      node.getAttribute?.('data-href') ?? node.getAttribute?.('href') ?? ''
     const words = inner.trim()
     if (!/^https?:\/\//i.test(href) || !words) return inner
     // An address shown bare goes back as the full address.

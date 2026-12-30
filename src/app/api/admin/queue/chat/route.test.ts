@@ -11,7 +11,7 @@ import { NextRequest } from 'next/server'
 
 const h = vi.hoisted(() => ({
   me: null as { email: string; name: string } | null,
-  mode: null as 'edit' | 'suggest' | 'view' | null,
+  mode: null as 'edit' | 'suggest' | 'choose' | 'view' | null,
   relay: null as unknown,
 }))
 vi.mock('@/lib/admin/auth', () => ({
@@ -161,7 +161,7 @@ describe('who may use the team chat', () => {
     expect((await read('request-id-00000001')).status).toBe(403)
   })
   it('takes anyone who works the Queue: full edit, or checked first', async () => {
-    for (const mode of ['edit', 'suggest'] as const) {
+    for (const mode of ['edit', 'suggest', 'choose'] as const) {
       h.mode = mode
       const got = await send({ path: '/chat/history', body: { id: 'recA' } })
       expect(got.status).toBe(200)

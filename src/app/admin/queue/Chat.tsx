@@ -27,6 +27,7 @@ import Icon from '@/components/Icon'
 import type { AgentInfo, QueueItem } from '@/lib/admin/queue'
 import { panelReplying } from '@/lib/admin/queue-chat-replying'
 import { notesLast } from '@/lib/admin/queue-fields'
+import { queueLinkOf } from '@/lib/admin/queue-listing'
 import { reviewNewerThanChat } from '@/lib/admin/queue-reopen'
 import { insertDictated, isDictationKey } from '@/lib/admin/queue-dictation'
 import { notSentNote, withUnsent } from '@/lib/admin/queue-chat-unsent'
@@ -3383,6 +3384,39 @@ export function Reason({ text }: { text: string }) {
   return <>{drawInline(kids)}</>
 }
 
+/** The ids of the item on show, its own row and its listing: a link to
+ *  either keeps Airtable (queueLinkOf). */
+export const OwnRecords = createContext<readonly (string | null)[]>([])
+
+/** A link in Fable's words, only ever an http(s) address (webAddress). One
+ *  to another listing's Airtable record opens it in the Queue, except an
+ *  address written bare, which goes where it says. `data-auto` marks one
+ *  written bare and `data-href` keeps an address changed here, so a quote
+ *  carries it as Fable wrote it. */
+function InlineLink({
+  href,
+  auto,
+  children,
+}: {
+  href: string
+  auto?: boolean
+  children: React.ReactNode
+}) {
+  const own = useContext(OwnRecords)
+  const here = auto ? null : queueLinkOf(href, own)
+  return (
+    <a
+      href={here ?? href}
+      target="_blank"
+      rel="noopener noreferrer"
+      {...(auto ? { 'data-auto': '' } : {})}
+      {...(here ? { 'data-href': href } : {})}
+    >
+      {children}
+    </a>
+  )
+}
+
 export function drawInline(kids: Inline[]): React.ReactNode[] {
   return kids.map((k, i) => {
     switch (k.t) {
@@ -3399,18 +3433,10 @@ export function drawInline(kids: Inline[]): React.ReactNode[] {
       case 'del':
         return <del key={i}>{drawInline(k.kids)}</del>
       case 'link':
-        // Only ever an http(s) address (webAddress). `data-auto` marks
-        // one written bare, so a quote of it carries the whole address.
         return (
-          <a
-            key={i}
-            href={k.href}
-            target="_blank"
-            rel="noopener noreferrer"
-            {...(k.auto ? { 'data-auto': '' } : {})}
-          >
+          <InlineLink key={i} href={k.href} auto={k.auto}>
             {drawInline(k.kids)}
-          </a>
+          </InlineLink>
         )
       case 'file': {
         // A file on the Mac: a web page cannot open it, so it is its

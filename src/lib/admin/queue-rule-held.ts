@@ -9,8 +9,7 @@
 // lets it out by writing `instant` on it (it pops up at once, as a rule
 // drafted from his decision does), or closes it when the decision went the
 // other way. Until then only the teammate whose chat proposed it sees it,
-// and nobody applies it: not even them, or the decision could no longer
-// change it. They can still turn it down.
+// and nobody applies it, or the decision could no longer change it.
 //
 // Held = an open Rule whose `bryce_applies` mark holds a teammate's address
 // (`chat`) and the item (`rows`, a row other than the rule itself: a rule

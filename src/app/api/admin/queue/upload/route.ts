@@ -1,7 +1,7 @@
 /*
   Queue image upload (sessions whose Queue grant writes: 'edit', or
-  'suggest', "can edit, Bryce checks first", for whom it works the same:
-  a picture on an open addition is part of working on the item).
+  a teammate's, 'suggest' or 'choose', for whom it works the same: a
+  picture on an open addition is part of working on the item).
 
   POST /api/admin/queue/upload
        body { id, field, filename, contentType, data }   data = base64
@@ -28,6 +28,7 @@
 
 import { NextRequest } from 'next/server'
 import { canWorkQueue, currentAdmin } from '@/lib/admin/auth'
+import { actingAs } from '@/lib/admin/queue-actor'
 import {
   afterListingPicture,
   clearImage,
@@ -93,7 +94,9 @@ export async function POST(req: NextRequest) {
             contentType,
             base64: data,
           })
-      await afterListingPicture(listing, field, me?.name || me?.email || null)
+      await actingAs(me?.email, () =>
+        afterListingPicture(found, field, me?.name || me?.email || null)
+      )
       console.log(
         `[admin-queue] image ${field} ${clear ? 'cleared' : 'replaced'} on ${listing} (${found.name}) by ${me?.name ?? '?'}`
       )

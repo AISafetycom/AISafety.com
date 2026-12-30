@@ -251,6 +251,8 @@ export const OWNER_MAIL_SUBJECTS = {
 const OTHER_PAGE_NAMES: Record<string, string> = {
   '/': 'Home page',
   '/developers': 'Data API',
+  // The feedback form's own page: not about any one page.
+  '/feedback': 'General',
   '/media': 'Press and media',
   '/newsletter': 'Newsletters',
 }

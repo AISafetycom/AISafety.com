@@ -1,4 +1,5 @@
 import type { AttachmentInfo, FieldInfo } from './queue'
+import { QUEUE_TABLE_ID } from './queue-prepared'
 import type { SearchExcerpt } from './queue-search'
 
 // A listing found by its record id from the Queue's search box (Bryce,
@@ -73,6 +74,62 @@ export const LISTING_STATE_NOTE: Record<ListingState, string> = {
 
 // Recurring programs live under /training's "recurring" view.
 const RECURRING_TABLE = 'tblEEIbj6dW5oS4cX'
+
+/** The resource tables with the page each one feeds, the busiest first:
+ *  the tables whose listings the Queue can show (findListing in queue.ts). */
+export const LISTING_TABLES: readonly [table: string, page: string][] = [
+  ['tblXbN9swwldwq8f7', '/events'],
+  ['tbli1YSCpIuNY2DvL', '/training'],
+  [RECURRING_TABLE, '/training'],
+  ['tblvzbGL9q9dOO9Nc', '/map'],
+  ['tbluI5Dll697WiSm8', '/communities'],
+  ['tblRNYJ0m1cmJXKKk', '/self-study'],
+  ['tblzMTLDZWZKqTxrq', '/funding'],
+  ['tblCTOMzyH3vILL5I', '/media-channels'],
+  ['tblf3KKYnmgcjVGhD', '/advisors'],
+  ['tbl59Ye8oxvPjoVJv', '/founders'],
+  ['tblHT29QNgMYKB8iW', '/projects'],
+]
+const LISTING_TABLE_IDS = new Set(LISTING_TABLES.map(([table]) => table))
+
+// A listing named in the address: "#listing-rec…", beside an item's
+// "#rec…". The two are told apart because Airtable reads a record by its id
+// from any table, so a listing's id asked for as an item comes back as one.
+const LISTING_HASH_RE = /^#listing-(rec[A-Za-z0-9]{14})$/
+
+/** Pure: the address bar's hash for a listing. */
+export function listingHash(record: string): string {
+  return `#listing-${record}`
+}
+
+/** Pure: the listing a hash names, or null. */
+export function listingInHash(hash: string): string | null {
+  return LISTING_HASH_RE.exec(hash)?.[1] ?? null
+}
+
+const AIRTABLE_RECORD_RE =
+  /^https?:\/\/(?:www\.)?airtable\.com\/app[A-Za-z0-9]{14}\/(tbl[A-Za-z0-9]{14})\/(?:viw[A-Za-z0-9]{14}\/)?(rec[A-Za-z0-9]{14})\/?(?:[?#].*)?$/
+
+/** Pure: where in the Queue a link to an Airtable record goes, or null when
+ *  it stays as it is (Bryce, 30 Dec 2026, on a review whose "2026" opened
+ *  the record of a published round: "It should not link to Airtable unless
+ *  really necessary, link to Queue instead"). A listing opens as its waiting
+ *  item, or as the listing itself when nothing waits on it; a Queue row
+ *  opens as that item. A record of any other table has no view here, and
+ *  `own`, the ids of the item the link is read on, would only open the same
+ *  item again: both keep Airtable. */
+export function queueLinkOf(
+  href: string,
+  own: readonly (string | null | undefined)[] = []
+): string | null {
+  const m = AIRTABLE_RECORD_RE.exec(href)
+  if (!m) return null
+  const [, table, record] = m
+  if (own.includes(record)) return null
+  if (table === QUEUE_TABLE_ID) return `/admin/queue#${record}`
+  if (!LISTING_TABLE_IDS.has(table)) return null
+  return `/admin/queue${listingHash(record)}`
+}
 
 /** The page as the Queue words it: recurring programs say so. */
 export function listingPageLabel(

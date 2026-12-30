@@ -146,7 +146,7 @@ const NAMED: Record<string, string> = {
 }
 
 /** Pure: HTML text to plain characters. */
-function decode(s: string): string {
+export function decode(s: string): string {
   return s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (all, ent: string) => {
     if (ent[0] === '#') {
       const n =
@@ -162,10 +162,13 @@ function decode(s: string): string {
 }
 
 /** Pure: an email paragraph's inside as runs, keeping only text, links
- *  (http(s) only; one to an ActiveCampaign tag keeps just its words), bold,
- *  italics and line breaks. Every other tag is dropped; no HTML survives as
- *  HTML. */
-export function parseInline(html: string): Run[] {
+ *  (http(s) only, unless `links` allows more; one to an ActiveCampaign tag
+ *  keeps just its words), bold, italics and line breaks. Every other tag is
+ *  dropped; no HTML survives as HTML. */
+export function parseInline(
+  html: string,
+  links: RegExp = /^https?:\/\//i
+): Run[] {
   const runs: Run[] = []
   let href: string | undefined
   let strong = 0
@@ -201,7 +204,7 @@ export function parseInline(html: string): Run[] {
     if (t === 'a') {
       const found = close ? null : /\bhref\s*=\s*"([^"]*)"/i.exec(m[3])
       const url = found ? decode(found[1]) : ''
-      href = /^https?:\/\//i.test(url) ? url : undefined
+      href = links.test(url) ? url : undefined
     } else if (t === 'br') {
       if (!close) add('\n')
     } else if (t === 'strong' || t === 'b')

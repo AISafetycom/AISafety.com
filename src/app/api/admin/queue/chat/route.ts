@@ -2,8 +2,8 @@
   The page's side of the team's Fable chat (queue-team-chat.ts has the
   picture). The chat itself runs on a server that takes no inbound
   connections, so the page leaves its request here and reads the answer
-  back in pieces. For anyone who can work the Queue ('edit' or 'suggest');
-  signed out answers 401, a viewer 403. Off (503) while
+  back in pieces. For anyone who can work the Queue ('edit', 'suggest' or
+  'choose'); signed out answers 401, a viewer 403. Off (503) while
   QUEUE_TEAM_AGENT_SECRET is not set. Both calls must come from the admin's
   own page (own-page.ts): a write as JSON, and neither from another site
   nor from another host under the same domain.
@@ -14,7 +14,8 @@
        panel would send the owner's Mac agent, at most 3.5 MB for a
        message with its files and 64 KB for the rest. Any `token`
        or `who` in it is dropped: the agent is told who asked (`who`:
-       email, a cleaned name and 'edit' or 'suggest') from the session,
+       email, a cleaned name and 'edit' or 'suggest', where 'choose' is
+       told as 'edit') from the session,
        beside the body, and the request is signed so that only the site
        could have made it (signRequest). Per person and minute: 30
        messages, 240 other requests, 30 MB.
@@ -31,6 +32,7 @@
 */
 
 import { NextRequest } from 'next/server'
+import { worksQueue } from '@/lib/admin/access'
 import { currentAdmin, queueMode } from '@/lib/admin/auth'
 import { notOwnPageRequest } from '@/lib/admin/own-page'
 import {
@@ -79,7 +81,7 @@ async function asker(
   const me = await currentAdmin()
   if (!me) return json({ error: 'unauthorized' }, 401)
   const mode = await queueMode()
-  if (mode !== 'edit' && mode !== 'suggest') {
+  if (!worksQueue(mode)) {
     return json({ error: 'The chat is for people who work the Queue.' }, 403)
   }
   if (!teamAgentSecret()) {

@@ -7,6 +7,10 @@
   can also ask a question on any item ("Ask Bryce"), decided ones included,
   which someone with full edit answers on the card.
 
+  Since 30 Dec 2026 a teammate can also decide items themselves and make a
+  suggestion only of the ones they tick (the 'choose' grant,
+  queue-check.ts). A suggestion is the same whichever grant it came from.
+
   Both live in one field of the Queue row, For Bryce (fldWFnmC0u06GNC6B,
   queue.ts), as JSON: a suggestion or a question, never both. Its own field
   rather than a key in the Proposal, so no bot that rewrites the Proposal
@@ -841,6 +845,9 @@ export function rowNote(fb: ForBryce, type: 'Add' | 'Change' | 'Rule'): string {
       : `${firstName(fb.sentBy)} sent it back`
   }
   if (fb.answer) return `${firstName(fb.answeredBy)} answered`
+  // What a teammate leaves on a rule is a note, not a question: the rest is
+  // view-only to them (queue-check.ts).
+  if (type === 'Rule') return `Note from ${firstName(fb.by)}`
   return `${firstName(fb.by)} asked`
 }
 
