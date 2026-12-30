@@ -234,7 +234,6 @@ export default function FundingClient({ funders }: FundingClientProps) {
         <FilterDropdown
           trackingPage="Funding"
           title="Where you're based"
-          hint="Where you live, or where your organization is registered"
           icon="/images/icons/pin.svg"
           options={COUNTRIES}
           selected={countryFilters}
@@ -242,9 +241,8 @@ export default function FundingClient({ funders }: FundingClientProps) {
           onToggle={v => toggleFilter(v, setCountryFilters)}
           searchable
           searchAliases={COUNTRY_ALIASES}
-          // Makes the popover as tall as the Country one on /communities, hint
-          // included.
-          maxListHeight={320}
+          // As tall as the Country one on /communities.
+          maxListHeight={386}
         />
       </FilterBar>
 
