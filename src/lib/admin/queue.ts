@@ -764,6 +764,27 @@ const faceCache = new Map<
 >()
 const LOGO_TTL_MS = 5 * 60 * 1000
 
+/** The names of the fields a table keeps its listings' logos in. */
+function logoFields(
+  schema: readonly { name: string; type: string }[]
+): string[] {
+  return schema
+    .filter(f => f.type === 'multipleAttachments' && /logo|image/i.test(f.name))
+    .map(f => f.name)
+}
+
+/** The first picture a record has in those fields. */
+function logoIn(fields: RawFields, names: string[]): string | null {
+  for (const name of names) {
+    const v = fields[name]
+    const first: unknown = Array.isArray(v) ? v[0] : null
+    if (!isRecord(first)) continue
+    const shown = pictureUrl(first)
+    if (typeof shown === 'string') return shown
+  }
+  return null
+}
+
 /** Names and logos for records the catalog does not cover (unpublished Add
  *  targets): one list read per table, the name and the attachment fields
  *  only, in chunks of 40 ids, cached five minutes (`fresh` reads one again
@@ -789,9 +810,7 @@ async function targetFaces(
   await Promise.all(
     [...byTable].map(async ([table, records]) => {
       try {
-        const fields = (await getTableSchema(table)).filter(
-          f => f.type === 'multipleAttachments' && /logo|image/i.test(f.name)
-        )
+        const fields = logoFields(await getTableSchema(table))
         // Filled with the schema just read.
         const primary = primaryNames.get(table)
         if (!fields.length && !primary) return
@@ -803,23 +822,12 @@ async function targetFaces(
             `OR(${chunk.map(r => `RECORD_ID()='${r}'`).join(',')})`
           )
           if (primary) params.append('fields[]', primary)
-          for (const f of fields) params.append('fields[]', f.name)
+          for (const f of fields) params.append('fields[]', f)
           const seen = new Set<string>()
           for (const r of await listAll<RawFields>(table, params)) {
-            let url: string | null = null
-            for (const f of fields) {
-              const v = r.fields[f.name]
-              const first: unknown = Array.isArray(v) ? v[0] : null
-              if (!isRecord(first)) continue
-              const shown = pictureUrl(first)
-              if (typeof shown === 'string') {
-                url = shown
-                break
-              }
-            }
             const face = {
               name: primary ? str(r.fields[primary]) : null,
-              url,
+              url: logoIn(r.fields, fields),
               at: now,
             }
             faceCache.set(r.id, face)
@@ -1840,6 +1848,7 @@ export async function getPageOrder(table: string): Promise<Placed[] | null> {
   const name = primaryNames.get(table) ?? 'Name'
   const featured = schema.some(f => f.name === 'Featured')
   const category = categoryField(table, schema)
+  const logos = logoFields(schema)
   const params = new URLSearchParams({
     filterByFormula: 'AND({Publish?}, NOT({Hide?}))',
     'sort[0][field]': SORT_FIELD,
@@ -1849,6 +1858,7 @@ export async function getPageOrder(table: string): Promise<Placed[] | null> {
   params.append('fields[]', SORT_FIELD)
   if (featured) params.append('fields[]', 'Featured')
   if (category) params.append('fields[]', category)
+  for (const f of logos) params.append('fields[]', f)
   let rows: AirtableRow<RawFields>[]
   try {
     rows = await listAll<RawFields>(table, params)
@@ -1865,6 +1875,7 @@ export async function getPageOrder(table: string): Promise<Placed[] | null> {
       typeof r.fields[SORT_FIELD] === 'number' ? r.fields[SORT_FIELD] : null,
     featured: Boolean(str(r.fields.Featured)),
     category: category ? categoryText(r.fields[category]) : null,
+    logo: logoIn(r.fields, logos),
   }))
 }
 
