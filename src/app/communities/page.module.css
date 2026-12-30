@@ -210,6 +210,8 @@
     position: absolute;
     top: 80px;
     left: 24px;
+    /* A long label wraps before it reaches the map's right edge */
+    max-width: calc(100% - 48px);
     /* Over the View online communities button (10) */
     z-index: 11;
   }
