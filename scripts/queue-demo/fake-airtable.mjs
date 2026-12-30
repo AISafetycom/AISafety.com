@@ -71,8 +71,8 @@ function merge(fields, patch) {
 const DAY_MS = 86_400_000
 
 /** The rows a Queue list asks for, from the few formulas the site uses
- *  (src/lib/admin/queue.ts): one listing's rows, every decided row, or the
- *  page's list (open rows, today's decisions, and anything For Bryce). */
+ *  (src/lib/admin/queue.ts): one listing's rows, every decided row, what
+ *  anyone but the owner did (queue-team-done.ts), or the page's list (open rows, today's decisions, and anything For Bryce). */
 function queueRows(state, formula) {
   const rows = Object.entries(state.queue).map(([id, r]) => ({ id, ...r }))
   const target = /\{fldszXtLdUijgFG4l\}='(rec[A-Za-z0-9]{14})'/.exec(formula)
@@ -81,6 +81,15 @@ function queueRows(state, formula) {
     return rows
       .filter(r => r.fields[F.decidedAt])
       .sort((a, b) => (a.fields[F.decidedAt] < b.fields[F.decidedAt] ? 1 : -1))
+  }
+  const line = /REGEX_MATCH\(.*,'(.+)'\)\)$/.exec(formula)?.[1]
+  if (line) {
+    const owners = [...formula.matchAll(/'("email":"[^"']+")',''/g)]
+    return rows.filter(r => {
+      let text = r.fields[F.history] ?? ''
+      for (const [, owner] of owners) text = text.replaceAll(owner, '')
+      return new RegExp(line).test(text)
+    })
   }
   const now = Date.now()
   return rows.filter(r => {

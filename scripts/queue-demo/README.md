@@ -94,6 +94,11 @@ with the "Mac" dot at the top right.
    **Ask Bryce** on the decided "Demo: Safety Careers Evening" (open it from
    Done today).
 
+   What Rob decides himself, Bryce Demo looks through afterwards: **Rob: 5
+   new** beside "done today" (V) lists it, with five made-up lines to start
+   from. Opening one checks it off, Tab goes to the next new one, and Esc
+   goes back to the list.
+
 5. As Bryce: **From Rob** is the first section on each tab, holding that
    tab's items (Rob's additions under Additions, his changes under Changes,
    his rules under Rules). Open each item: the card

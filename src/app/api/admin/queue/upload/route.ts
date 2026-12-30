@@ -28,6 +28,7 @@
 
 import { NextRequest } from 'next/server'
 import { canWorkQueue, currentAdmin } from '@/lib/admin/auth'
+import { actingAs } from '@/lib/admin/queue-actor'
 import {
   afterListingPicture,
   clearImage,
@@ -93,7 +94,9 @@ export async function POST(req: NextRequest) {
             contentType,
             base64: data,
           })
-      await afterListingPicture(listing, field, me?.name || me?.email || null)
+      await actingAs(me?.email, () =>
+        afterListingPicture(found, field, me?.name || me?.email || null)
+      )
       console.log(
         `[admin-queue] image ${field} ${clear ? 'cleared' : 'replaced'} on ${listing} (${found.name}) by ${me?.name ?? '?'}`
       )
