@@ -7,7 +7,9 @@
 
   Writes straight onto the listing, live or not, so it takes a Queue grant
   that writes: 'edit', or a teammate's ('suggest' or 'choose'), for whom
-  fixing a listing after its decision works the same. `seen` is what the page
+  fixing a listing after its decision works the same. Hide? is the one
+  exception: taking a listing off the site is a decision, so 'suggest' is
+  refused it. `seen` is what the page
   showed in each field edited: one that reads differently by now is refused
   (409, with `listing` as it is now). `listing` is the listing as it is after the write; `item` the
   Queue row that published it, when the edit went onto that row too.
@@ -15,7 +17,7 @@
 */
 
 import { NextRequest } from 'next/server'
-import { canWorkQueue, currentAdmin } from '@/lib/admin/auth'
+import { canWorkQueue, currentAdmin, queueMode } from '@/lib/admin/auth'
 import { notOwnPageRequest } from '@/lib/admin/own-page'
 import {
   editListing,
@@ -25,6 +27,8 @@ import {
   sanitiseEdits,
 } from '@/lib/admin/queue'
 import { actingAs } from '@/lib/admin/queue-actor'
+import { HIDE_REFUSAL } from '@/lib/admin/queue-check'
+import { HIDE_FIELD } from '@/lib/admin/queue-fields'
 import { isQueueOwner, ownerOnly } from '@/lib/admin/queue-owner-only'
 
 export const runtime = 'nodejs'
@@ -63,6 +67,9 @@ export async function POST(req: NextRequest) {
     return json({ error: 'Nothing to save.' }, 400)
   }
   const { edits, seen } = body
+  if (HIDE_FIELD in edits && (await queueMode()) === 'suggest') {
+    return json({ error: HIDE_REFUSAL }, 403)
+  }
   const me = await currentAdmin()
   const by = me?.name || me?.email || null
   const owner = isQueueOwner(me?.email)
@@ -70,7 +77,7 @@ export async function POST(req: NextRequest) {
     const { listing, row } = await actingAs(me?.email, () =>
       editListing(
         record,
-        sanitiseEdits(edits),
+        sanitiseEdits(edits, { hide: true }),
         seen,
         by,
         item => owner || !ownerOnly(item)

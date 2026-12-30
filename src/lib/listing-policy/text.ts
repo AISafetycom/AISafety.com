@@ -60,7 +60,7 @@ Each page adds its own bar, and seriousness is a separate gate: on topic isn't t
 
 **/map** – the field map of key organizations, programs, funders, media, and resources.
 - The bar is higher here than for any of our other pages.
-- For a young organization, a substantive first piece of work and ties to the field (collaborators, funders, or uptake of its work) may be enough.
+- For a young organization, a substantive first piece of work and ties to the field (collaborators or uptake of its work) may be enough.
 - A one-person effort can be listed as a resource if the work is substantial.
 - We mostly don't list tools and infrastructure for doing research, such as a platform that gives researchers access to models. A tool the field already relies on can still be listed.
 - Too narrow a focus fails: a campaign for one plan, a project built around one named system, or an organization whose whole mission is one country's public or policymakers. A research organization with one focused agenda is fine though. There are 200 countries, so exceptions are possible only for the ones that matter most for frontier AI, such as the USA, China, and the UK. National groups belong on /communities.
