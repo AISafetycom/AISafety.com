@@ -204,7 +204,8 @@ Its options use the same names as the Figma "Text inputs / Pill" and "Text area"
 - `tags`, text boxes only: values already picked, each in a `<Tag>` with a × (the cities in "Find events near you")
 - `suggestions`, text boxes only: a dropdown under the box with what matches as someone types ("Which listing?" in the correction form). `onSuggestion` says which one was picked, and `noSuggestions` is the line shown when nothing matches. Add `showAllSuggestions` when the list is short enough to look through, and it opens in full before anything is typed (the city filter on `/events`).
 - `actions`, text areas only: buttons at the right end. The text area then starts one line tall and grows (the chatbot's message box).
-- `clear`, text boxes only: a × that shows once something is typed
+- `clear`, text boxes, and text areas with `actions`: a × that shows once something is typed
+- `dropping`, text areas only: the ring `<ImageUpload>` has, while a file is held over the box
 - `helper`: a line of help under the box
 - `characterLimit`, text boxes and text areas: stops typing at that many characters and counts them under the box
 - `error` and `success`: a message under the box, and a red or green ring around the box

@@ -242,6 +242,12 @@ export const ALLOWED_EVENT_TYPES = new Set<string>([
   'map_search_open',
   'map_search_query',
   'map_search_pick',
+  // /funding's "Describe your project" box: `source` is 'open' (the cursor
+  // first put in the box, once per page load), 'searched' (`results` = how
+  // many funders fit, 0 when none did), 'limit' (the day's searches used up)
+  // or 'error'. Never carries the description. A click on a funder in the
+  // results is a listing_click with the source 'project-filter'.
+  'project_filter',
   // The Field map moving to an organization because a chatbot reply showed
   // its card: `label` its title, `url` its link, `listingId` its record id.
   'map_chat_focus',
@@ -737,6 +743,23 @@ export interface MapSearchPanelData {
   picked: ListingRow[]
 }
 
+/** /funding's "Describe your project" box. */
+export interface ProjectFilterPanelData {
+  /** Unique users at each step. */
+  funnel: {
+    opened: number
+    searched: number
+    clicked: number
+  }
+  /** Distinct visitors who opened it vs the Funding page's distinct visitors.
+   *  Null when the Funding page isn't selected. */
+  openShare: VisitorShare | null
+  /** How the searches ended ('Found funders', 'No funders fit', …). */
+  outcomes: Counted[]
+  /** Documents attached, by kind, and files that couldn't be. */
+  documents: Counted[]
+}
+
 export interface PressPanelData {
   /** Clicks per action ('Copy', 'Download', 'Contact', 'Jump'), busiest
    *  first. Built from the same clicks as `byItem`, so both add up to the
@@ -1045,6 +1068,9 @@ export interface DashboardData {
   /** The Map tab's search-box panels (opens, queries, picks). Empty on every
    *  other page — only the Field map has the box. */
   mapSearch: MapSearchPanelData
+  /** The Funding tab's "Describe your project" panel. Empty on every other
+   *  page. */
+  projectFilter: ProjectFilterPanelData
   /** The privacy page's analytics switch, one bucket per browser by its latest
    *  toggle in range: `off` = switched analytics off and hasn't switched it
    *  back, `on` = switched it back on. Changing your mind moves a browser
@@ -1201,6 +1227,12 @@ const EMPTY: Omit<DashboardData, 'source'> = {
     topQueries: [],
     noResultQueries: [],
     picked: [],
+  },
+  projectFilter: {
+    funnel: { opened: 0, searched: 0, clicked: 0 },
+    openShare: null,
+    outcomes: [],
+    documents: [],
   },
   optOuts: { off: 0, on: 0 },
   visits: {
@@ -1501,6 +1533,7 @@ type PageFields = Pick<
   | 'anyHoverShare'
   | 'areaClicks'
   | 'mapSearch'
+  | 'projectFilter'
   | 'pageTrends'
   | 'org'
 >
@@ -2319,6 +2352,12 @@ function aggregatePage(
       ? mapSearchPanels(inRange, unique, anyOnPage)
       : EMPTY.mapSearch
 
+  // Like the map's search panels: one page has the box, never source-narrowed.
+  const projectFilter: ProjectFilterPanelData =
+    selectedPage === 'Funding'
+      ? projectFilterPanel(inRange, unique, anyOnPage)
+      : EMPTY.projectFilter
+
   // The page's tiles over time, counted like the site's (siteTrends).
   const { frame } = site.fields.trends
   const tiles = site.pageTiles
@@ -2396,6 +2435,7 @@ function aggregatePage(
     anyHoverShare,
     areaClicks,
     mapSearch,
+    projectFilter,
     pageTrends,
     org: org
       ? orgLookup(inRange, org, unique, site.viewVidsByPage, site.range)
@@ -4051,6 +4091,65 @@ function mapSearchPanels(
       unique
     ),
     picked: listingRows(picks),
+  }
+}
+
+/** The source of a click on a funder in the "Describe your project" results. */
+const PROJECT_FILTER_SOURCE = 'project-filter'
+
+/** /funding's "Describe your project" panel. The funnel always counts unique
+ *  users; the outcomes follow `unique` like every table. Exported for the unit
+ *  test. */
+export function projectFilterPanel(
+  inRange: AnalyticsEvent[],
+  unique: boolean,
+  anyOnPage: (hits: AnalyticsEvent[], name: string) => VisitorShare | null
+): ProjectFilterPanelData {
+  const events = inRange.filter(e => e.type === 'project_filter')
+  // Dropping a file on the box uses it without a click into it.
+  const opens = events.filter(e =>
+    ['open', 'attached', 'file-error'].includes(e.source ?? '')
+  )
+  const searches = events.filter(e =>
+    ['searched', 'limit', 'error'].includes(e.source ?? '')
+  )
+  const files = events.filter(
+    e => e.source === 'attached' || e.source === 'file-error'
+  )
+  const clicks = inRange.filter(
+    e => e.type === 'listing_click' && e.source === PROJECT_FILTER_SOURCE
+  )
+  return {
+    funnel: {
+      opened: uniqueUsers(opens),
+      searched: uniqueUsers(searches),
+      clicked: uniqueUsers(clicks),
+    },
+    openShare: anyOnPage(opens, 'Describe your project'),
+    outcomes: tallyBy(
+      searches,
+      e =>
+        e.source === 'limit'
+          ? 'Daily limit reached'
+          : e.source === 'error'
+            ? 'Didn’t work'
+            : e.results
+              ? 'Found funders'
+              : 'No funders fit',
+      unique
+    ),
+    documents: tallyBy(
+      files,
+      e =>
+        e.source === 'file-error'
+          ? 'Couldn’t be attached'
+          : e.label === 'pdf'
+            ? 'PDF'
+            : e.label === 'docx'
+              ? 'Word document'
+              : 'Text file',
+      unique
+    ),
   }
 }
 

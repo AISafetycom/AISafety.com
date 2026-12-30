@@ -110,6 +110,17 @@ export default function PrivacyPage() {
             Microsoft) and never to us.
           </p>
 
+          <h3 className="padding-bottom-16px">Describe your project</h3>
+          <p className="color-teal-grey-300 padding-bottom-40px">
+            The box on the Funding page that finds funders for your project is
+            powered by Claude too. What you type is sent to Anthropic to find
+            the funders that fit, and Anthropic doesn&apos;t train its models on
+            it. If you add a document, your browser reads it and sends only its
+            text; the file itself never leaves your computer. We don&apos;t save
+            any of it – our analytics only counts how often the box is used, how
+            many funders it found, and what kind of file was added.
+          </p>
+
           <h3 className="padding-bottom-16px">Newsletters</h3>
           <p className="color-teal-grey-300 padding-bottom-40px">
             When you sign up for the AI Safety Events, AI Safety Training, AI
@@ -139,9 +150,9 @@ export default function PrivacyPage() {
           <p className="color-teal-grey-300 padding-bottom-40px">
             The site runs on Vercel (hosting), Matomo Cloud (analytics),
             Airtable (our listings database, forms, and chatbot logs), Anthropic
-            (Claude, the AI model behind the chatbot), ipapi.co (the
-            approximate-location lookup for chatbot conversations),
-            ActiveCampaign (the newsletters), and Substack (the
+            (Claude, the AI model behind the chatbot and the box on the Funding
+            page), ipapi.co (the approximate-location lookup for chatbot
+            conversations), ActiveCampaign (the newsletters), and Substack (the
             newsletters&apos; issues from before they moved).
           </p>
 
@@ -164,7 +175,7 @@ export default function PrivacyPage() {
           </p>
 
           <p className="paragraph-small color-teal-grey-300 padding-bottom-80px">
-            Last updated: 10 December 2026
+            Last updated: 28 December 2026
           </p>
         </div>
       </div>

@@ -1,6 +1,7 @@
 'use client'
 
 import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react'
+import AttachmentChip from '@/components/AttachmentChip'
 import Button from '@/components/Button'
 import TextField from '@/components/TextField'
 import {
@@ -11,7 +12,6 @@ import {
   dictationShortcutLabel,
   isDictationShortcut,
 } from '@/lib/assistant/dictation'
-import AttachmentChip from './AttachmentChip'
 import { useDictation } from './useDictation'
 import styles from './Assistant.module.css'
 

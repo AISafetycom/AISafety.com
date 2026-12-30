@@ -1678,6 +1678,56 @@ async function AnalyticsView({
                   linkFor={name => pickUrlByName.get(name)}
                 />
               )}
+              {data.selectedPage === 'Funding' && (
+                <div className={styles.grid}>
+                  <Panel title="Describe your project · funnel">
+                    <Funnel
+                      stages={[
+                        {
+                          label: 'Clicked into the box or added a file',
+                          value: data.projectFilter.funnel.opened,
+                        },
+                        {
+                          label: 'Searched',
+                          value: data.projectFilter.funnel.searched,
+                        },
+                        {
+                          label: 'Clicked a funder it found',
+                          value: data.projectFilter.funnel.clicked,
+                        },
+                      ]}
+                    />
+                    <p className={styles.caption}>
+                      Unique users at each step;{' '}
+                      {shareCell(data.projectFilter.openShare ?? undefined)} of
+                      the page&apos;s visitors did the first at all. What they
+                      type or attach is never recorded.
+                    </p>
+                  </Panel>
+                  <Panel title="Describe your project · results">
+                    <CountTable
+                      rows={data.projectFilter.outcomes}
+                      labelHead="Result"
+                      countHead={unique ? 'Users' : 'Searches'}
+                      total={data.projectFilter.outcomes.reduce(
+                        (s, r) => s + r.count,
+                        0
+                      )}
+                    />
+                  </Panel>
+                  <Panel title="Describe your project · documents">
+                    <CountTable
+                      rows={data.projectFilter.documents}
+                      labelHead="File"
+                      countHead={unique ? 'Users' : 'Files'}
+                      total={data.projectFilter.documents.reduce(
+                        (s, r) => s + r.count,
+                        0
+                      )}
+                    />
+                  </Panel>
+                </div>
+              )}
               {data.viewSwitches.length > 0 && (
                 <div className={styles.grid}>
                   <Panel title="Tab switches">

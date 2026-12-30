@@ -12,6 +12,7 @@ import Field, {
 import Icon from '@/components/Icon'
 import { tooBig, WONT_OPEN } from '@/lib/image-file'
 import { imageToSend } from '@/lib/image-to-send'
+import { hasFile, useRefuseStrayFiles } from '@/lib/use-refuse-stray-files'
 import styles from './TextField.module.css'
 
 /* An image upload, for a listing's logo in a form. A square as big as the logo
@@ -46,9 +47,6 @@ function hold(input: HTMLInputElement | null, file: File | null) {
   if (file) files.items.add(file)
   input.files = files.files
 }
-
-const hasFile = (e: { dataTransfer: DataTransfer | null }) =>
-  !!e.dataTransfer?.types.includes('Files')
 
 /** The file as an address an <img> can show. */
 function usePreview(file: File | null) {
@@ -97,22 +95,8 @@ export default function ImageUpload({
     []
   )
 
-  // The square is small, and a browser opens a file dropped anywhere else on
-  // the page in place of the page, losing what was typed. So nothing happens
-  // on a near miss.
-  useEffect(() => {
-    function refuse(e: globalThis.DragEvent) {
-      if (e.defaultPrevented || !e.dataTransfer || !hasFile(e)) return
-      e.preventDefault()
-      e.dataTransfer.dropEffect = 'none'
-    }
-    window.addEventListener('dragover', refuse)
-    window.addEventListener('drop', refuse)
-    return () => {
-      window.removeEventListener('dragover', refuse)
-      window.removeEventListener('drop', refuse)
-    }
-  }, [])
+  // The square is small, so a near miss is likely.
+  useRefuseStrayFiles()
 
   function choose(file: File | undefined) {
     const mine = ++choice.current
