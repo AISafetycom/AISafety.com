@@ -4,6 +4,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { usePathname } from 'next/navigation'
 import Button from '@/components/Button'
+import FeedbackFields, {
+  type FeedbackDraft,
+  type FeedbackStatus,
+} from '@/components/FeedbackFields'
 import Popover, { pageBox } from '@/components/Popover'
 import Select from '@/components/Select'
 import TextField from '@/components/TextField'
@@ -15,6 +19,7 @@ import { loadListingIndex } from '@/lib/listing-index'
 import { findListing, pickableListings } from '@/lib/listing-pick'
 import { quoteForForm, resourceForPath } from '@/lib/selection-feedback'
 import { RESOURCE_CHOICES, type FeedbackKind } from '@/lib/site-feedback'
+import { sendFeedback } from '@/lib/send-feedback'
 import { suggestHref } from '@/lib/suggest-listing'
 import { matchSuggestions } from '@/lib/suggestions'
 import styles from './FeedbackPopover.module.css'
@@ -34,13 +39,9 @@ const TITLES: Record<FeedbackKind, string> = {
   contact: 'Contact us',
 }
 
-interface Draft {
+interface Draft extends FeedbackDraft {
   resource: string
   listingName: string
-  text: string
-  email: string
-  /** Honeypot: hidden from people, filled in by naive bots. */
-  website: string
 }
 
 const EMPTY_DRAFT: Draft = {
@@ -53,8 +54,6 @@ const EMPTY_DRAFT: Draft = {
 
 // Same shape the server accepts for ?view= (src/lib/site-feedback.ts).
 const VIEW_RE = /^[a-z-]{1,40}$/
-
-type Status = 'editing' | 'sending' | 'sent' | 'error' | 'limited'
 
 interface Opened extends FeedbackRequest {
   /** The page it was opened on, as analytics records it. */
@@ -182,7 +181,7 @@ function FeedbackForm({
   onClose: () => void
 }) {
   const [draft, setDraft] = useState(opened.draft)
-  const [status, setStatus] = useState<Status>('editing')
+  const [status, setStatus] = useState<FeedbackStatus>('editing')
   // Send was pressed before the form was ready: each box that needs something
   // says so, until it has it.
   const [tried, setTried] = useState(false)
@@ -271,38 +270,26 @@ function FeedbackForm({
     }
     const listing = picked && picked !== 'ambiguous' ? picked : undefined
     setStatus('sending')
-    const track = (stage: 'sent' | 'error') =>
-      trackFeedbackForm(stage, opened.kind, opened.entry, opened.listing?.id)
-    try {
-      const res = await fetch('/api/site-feedback', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          kind: opened.kind,
-          text: draft.text,
-          email: draft.email,
-          quote: opened.quote,
-          path: opened.path,
-          view: opened.view,
-          listingName:
-            opened.listing?.name ?? listing?.title ?? draft.listingName,
-          listingId: opened.listing?.id ?? listing?.id,
-          resource: opened.resource ?? (draft.resource || listing?.resource),
-          website: draft.website,
-        }),
-      })
-      if (res.ok) {
-        setStatus('sent')
-        onSent()
-        track('sent')
-      } else {
-        setStatus(res.status === 429 ? 'limited' : 'error')
-        track('error')
-      }
-    } catch {
-      setStatus('error')
-      track('error')
-    }
+    const result = await sendFeedback({
+      kind: opened.kind,
+      text: draft.text,
+      email: draft.email,
+      quote: opened.quote,
+      path: opened.path,
+      view: opened.view,
+      listingName: opened.listing?.name ?? listing?.title ?? draft.listingName,
+      listingId: opened.listing?.id ?? listing?.id,
+      resource: opened.resource ?? (draft.resource || listing?.resource),
+      website: draft.website,
+    })
+    setStatus(result)
+    if (result === 'sent') onSent()
+    trackFeedbackForm(
+      result === 'sent' ? 'sent' : 'error',
+      opened.kind,
+      opened.entry,
+      opened.listing?.id
+    )
   }
 
   const header = (
@@ -360,17 +347,6 @@ function FeedbackForm({
           ? 'Choose a listing from the list that shows as you type its name.'
           : noMatch)
 
-  const airtableLink = (
-    <a
-      href={opened.fallbackHref}
-      target="_blank"
-      rel="noopener noreferrer"
-      className="link"
-    >
-      the form on Airtable
-    </a>
-  )
-
   return (
     <div className={styles.body}>
       <form className="flex flex-col gap-16px" onSubmit={send} noValidate>
@@ -426,77 +402,16 @@ function FeedbackForm({
           />
         )}
 
-        <TextField
-          as="textarea"
+        <FeedbackFields
+          kind={opened.kind}
           variant="teal-alt"
-          label={
-            correction
-              ? "What's wrong?"
-              : contact
-                ? 'Your message'
-                : 'Your feedback'
-          }
-          value={draft.text}
-          onChange={set('text')}
-          error={
-            tried && !draft.text.trim()
-              ? correction
-                ? "Say what's wrong."
-                : contact
-                  ? 'Message is required.'
-                  : 'Feedback is required.'
-              : undefined
-          }
-          maxLength={5000}
-          required
-          data-autofocus={!askListing || undefined}
+          draft={draft}
+          set={set}
+          tried={tried}
+          status={status}
+          autoFocus={!askListing}
+          fallbackHref={opened.fallbackHref}
         />
-
-        <TextField
-          variant="teal-alt"
-          type="email"
-          label="Your email"
-          // Optional on every form, but a message to the team wants a reply,
-          // so its box doesn't say so.
-          optional={contact ? undefined : '(optional, for a reply)'}
-          autoComplete="email"
-          value={draft.email}
-          onChange={set('email')}
-          error={(tried && emailError(draft.email)) || undefined}
-          maxLength={320}
-        />
-
-        <div className="visually-hidden" aria-hidden="true">
-          <label htmlFor="feedback-website">Website</label>
-          <input
-            id="feedback-website"
-            type="text"
-            tabIndex={-1}
-            autoComplete="off"
-            value={draft.website}
-            onChange={set('website')}
-          />
-        </div>
-
-        <div className="flex flex-col gap-8px">
-          <div>
-            <Button type="submit" loading={status === 'sending'}>
-              Send
-            </Button>
-          </div>
-          {status === 'error' && (
-            <p className="paragraph-xs color-red-300" role="alert">
-              Something went wrong and it wasn&apos;t sent. Please try again, or
-              use {airtableLink}.
-            </p>
-          )}
-          {status === 'limited' && (
-            <p className="paragraph-xs color-red-300" role="alert">
-              Too many messages from your connection. Please try again in an
-              hour, or use {airtableLink}.
-            </p>
-          )}
-        </div>
       </form>
     </div>
   )
