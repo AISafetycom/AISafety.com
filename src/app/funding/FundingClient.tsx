@@ -21,10 +21,12 @@ import {
   GRANT_LABELS,
   GRANT_TOP,
   WHO_CAN_APPLY,
+  coversFocus,
   grantBars,
   grantOverlaps,
   grantRangeActive,
   grantRangeSummary,
+  groupByCountryRule,
   openToCountry,
 } from '@/lib/funding-meta'
 import { setPageContext } from '@/lib/assistant/page-context'
@@ -81,7 +83,7 @@ export default function FundingClient({ funders }: FundingClientProps) {
       focus: {
         selected: focusFilters,
         matches: (funder: Funder, value: string) =>
-          funder.focus.includes(value),
+          coversFocus(funder.focus, value),
       },
     }),
     [statusFilters, whoFilters, countryFilters, focusFilters]
@@ -153,7 +155,7 @@ export default function FundingClient({ funders }: FundingClientProps) {
     const state: Record<string, unknown> = {}
     if (statusFilters.length) state.applicationStatus = statusFilters
     if (whoFilters.length) state.whoCanApply = whoFilters
-    if (countryFilters.length) state.yourCountry = countryFilters
+    if (countryFilters.length) state.basedIn = countryFilters
     if (focusFilters.length) state.focus = focusFilters
     if (grantActive)
       state.grantSize = grantRangeSummary(grantRange[0], grantRange[1])
@@ -183,6 +185,12 @@ export default function FundingClient({ funders }: FundingClientProps) {
     grantActive
   const gridFunders = gridListings(filteredFunders, placements, filtering)
 
+  // One list, or two labelled ones once the visitor has picked a country.
+  const sections =
+    countryFilters.length > 0
+      ? groupByCountryRule(gridFunders)
+      : [{ label: null, funders: gridFunders }]
+
   return (
     <>
       <FilterBar count={count} noun="funder">
@@ -204,28 +212,6 @@ export default function FundingClient({ funders }: FundingClientProps) {
           counts={filterCounts.who}
           onToggle={v => toggleFilter(v, setWhoFilters)}
         />
-        <FilterDropdown
-          trackingPage="Funding"
-          title="Your country"
-          icon="/images/icons/pin.svg"
-          options={COUNTRIES}
-          selected={countryFilters}
-          counts={filterCounts.country}
-          onToggle={v => toggleFilter(v, setCountryFilters)}
-          searchable
-          searchAliases={COUNTRY_ALIASES}
-          // The same height as the Country list on /communities.
-          maxListHeight={386}
-        />
-        <FilterDropdown
-          trackingPage="Funding"
-          title="Focus"
-          icon="/images/icons/target.svg"
-          options={focusOptions}
-          selected={focusFilters}
-          counts={filterCounts.focus}
-          onToggle={v => toggleFilter(v, setFocusFilters)}
-        />
         <FilterRange
           trackingPage="Funding"
           title="Grant size"
@@ -236,31 +222,63 @@ export default function FundingClient({ funders }: FundingClientProps) {
           summary={grantRangeSummary(grantRange[0], grantRange[1])}
           onChange={changeGrantRange}
         />
+        <FilterDropdown
+          trackingPage="Funding"
+          title="Focus"
+          icon="/images/icons/target.svg"
+          options={focusOptions}
+          selected={focusFilters}
+          counts={filterCounts.focus}
+          onToggle={v => toggleFilter(v, setFocusFilters)}
+        />
+        <FilterDropdown
+          trackingPage="Funding"
+          title="Where you're based"
+          hint="Where you live, or where your organization is registered"
+          icon="/images/icons/pin.svg"
+          options={COUNTRIES}
+          selected={countryFilters}
+          counts={filterCounts.country}
+          onToggle={v => toggleFilter(v, setCountryFilters)}
+          searchable
+          searchAliases={COUNTRY_ALIASES}
+          // The same height as the Country list on /communities.
+          maxListHeight={386}
+        />
       </FilterBar>
 
       <div className="flex gap-56px">
-        <ul
-          role="list"
-          className="collection-list padding-bottom-40px width-9-col"
-        >
-          {gridFunders.map(funder => (
-            <ListingCard
-              key={funder.id}
-              {...funderCardProps(funder)}
-              trackingPage="Funding"
-              listingId={funder.id}
-              placement={placements.get(funder.id)}
-              trackingSource="cards"
-            />
+        <div className="width-9-col padding-bottom-40px">
+          {sections.map((section, i) => (
+            <div
+              key={section.label}
+              className={i === 0 ? undefined : 'padding-top-32px'}
+            >
+              {section.label && (
+                <p className="paragraph-small color-teal-grey-300 padding-bottom-24px">
+                  {section.label}
+                </p>
+              )}
+              <ul role="list" className="collection-list">
+                {section.funders.map(funder => (
+                  <ListingCard
+                    key={funder.id}
+                    {...funderCardProps(funder, countryFilters)}
+                    trackingPage="Funding"
+                    listingId={funder.id}
+                    placement={placements.get(funder.id)}
+                    trackingSource="cards"
+                  />
+                ))}
+              </ul>
+            </div>
           ))}
           {filteredFunders.length === 0 && (
-            <li>
-              <p className="paragraph-small color-teal-grey-300">
-                Nothing found.
-              </p>
-            </li>
+            <p className="paragraph-small color-teal-grey-300">
+              Nothing found.
+            </p>
           )}
-        </ul>
+        </div>
 
         <div className="hide-mobile width-3-col">
           <ContributeButtons

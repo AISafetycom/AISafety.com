@@ -89,7 +89,7 @@ export interface Funder {
   featuredTagline: string | null
 }
 
-/** A Countries cell ("USA & UK") as a list. A name the Your country filter
+/** A Countries cell ("USA & UK") as a list. A name the Where you're based filter
  *  doesn't have would never match a visitor's choice, so it warns. */
 function countryList(funder: string, value: unknown): string[] {
   const names = (fieldString(value) ?? '')
@@ -99,7 +99,7 @@ function countryList(funder: string, value: unknown): string[] {
   for (const n of names) {
     if (n !== ANY_COUNTRY && !isCountry(n)) {
       console.warn(
-        `[funding] "${funder}" names a country the Your country filter doesn't have: "${n}" (see src/lib/countries.ts).`
+        `[funding] "${funder}" names a country the Where you're based filter doesn't have: "${n}" (see src/lib/countries.ts).`
       )
     }
   }

@@ -1,5 +1,5 @@
 /**
- * Every country a visitor can pick on the Funding page's Your country filter,
+ * Every country a visitor can pick on the Funding page's Where you're based filter,
  * as the site spells them ("USA", "UK", "Turkey"). A full list rather than
  * only the countries funders name: someone in Kenya needs to find Kenya, even
  * though no funder mentions it. Hong Kong and Taiwan are separate because
