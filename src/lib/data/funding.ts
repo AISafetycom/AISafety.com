@@ -164,24 +164,12 @@ export function funderFromRecord(record: AirtableRawRecord): Funder | null {
   }
 }
 
-const NOT_YET_IN_PUBLIC_API: Pick<
-  Funder,
-  'focus' | 'countries' | 'excludedCountries'
-> = { focus: [], countries: [], excludedCountries: [] }
-
 // Funders already warned about for having no Application status, so the many
 // getFunders() calls in one build log each name once.
 const warnedNoStatus = new Set<string>()
 
 export async function getFunders(): Promise<Funder[]> {
-  if (!hasAirtableCredentials()) {
-    const funders = await fetchPublicData<Funder>('funding')
-    // The live Data API serves these only once this change has deployed.
-    // Until then, fill them in empty so contributor mode (and CI, which
-    // builds that way) still renders. Delete this once /api/v1/funding
-    // returns them.
-    return funders.map(f => ({ ...NOT_YET_IN_PUBLIC_API, ...f }))
-  }
+  if (!hasAirtableCredentials()) return fetchPublicData<Funder>('funding')
   const raw = await fetchAirtableRecords({
     tableId: TABLE_ID,
     viewId: VIEW_ID,
