@@ -220,13 +220,13 @@
   overflow-y: auto;
 }
 
-/* A suggestion lights up under the pointer or the arrow keys. */
+/* One suggestion is lit at a time, by the pointer or the arrow keys: the one
+   Enter picks. Not :hover, which would light a second one. */
 .suggestion {
   padding: 12px 16px;
   border-radius: 8px;
 }
 
-.suggestion:hover,
 .suggestionActive {
   background-color: color-mix(in srgb, var(--teal-400) 10%, transparent);
 }

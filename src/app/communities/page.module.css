@@ -192,3 +192,9 @@
     bottom: 24px;
   }
 }
+
+/* "Find communities near you" box, as on /events; its border comes from the
+   global .border-only. */
+.nearYou {
+  border-radius: 16px;
+}

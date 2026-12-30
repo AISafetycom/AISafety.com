@@ -120,6 +120,9 @@ type InputField = FieldProps &
     showAllSuggestions?: boolean
     /** Called with a suggestion's value when one is picked. */
     onSuggestion?: (value: string) => void
+    /** The first match starts out highlighted, so Enter picks it, for a box
+     *  where someone types the whole name (a city). */
+    enterPicksFirst?: boolean
     /** Shown in the dropdown when something is typed and nothing matches. */
     noSuggestions?: string
   } & Omit<InputHTMLAttributes<HTMLInputElement>, 'className' | 'size'>
@@ -169,6 +172,7 @@ const OWN_PROPS = [
   'suggestions',
   'showAllSuggestions',
   'onSuggestion',
+  'enterPicksFirst',
   'noSuggestions',
 ] as const
 
@@ -268,6 +272,7 @@ export default function TextField(props: TextFieldProps) {
         suggestions={props.suggestions}
         showAll={props.showAllSuggestions}
         onSuggestion={props.onSuggestion}
+        enterPicksFirst={props.enterPicksFirst}
         noSuggestions={props.noSuggestions}
         picksTags={!!props.tags}
       />
@@ -418,6 +423,7 @@ function SuggestingInput({
   suggestions,
   showAll = false,
   onSuggestion,
+  enterPicksFirst = false,
   noSuggestions,
   picksTags,
 }: {
@@ -427,6 +433,7 @@ function SuggestingInput({
   suggestions: readonly Suggestion[]
   showAll?: boolean
   onSuggestion?: (value: string) => void
+  enterPicksFirst?: boolean
   noSuggestions?: string
   /** A pick becomes a tag instead of the box's text. */
   picksTags: boolean
@@ -434,6 +441,9 @@ function SuggestingInput({
   const listId = useId()
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(-1)
+  // Whether the mouse is what's moving through the list. When it's lying
+  // still, rows that appear or scroll past under it don't light up.
+  const mouseInUse = useRef(false)
   const typed = String(attributes.value ?? '')
   const matches = open ? matchSuggestions(suggestions, typed, showAll) : []
   // Once the box holds exactly the one suggestion left, the list has
@@ -444,6 +454,8 @@ function SuggestingInput({
     matches[0].value.toLowerCase() === typed.trim().toLowerCase()
       ? []
       : matches
+  // The highlighted row, which is the one Enter picks.
+  const current = active < 0 && enterPicksFirst ? 0 : active
   const none = open && !!noSuggestions && !!typed.trim() && matches.length === 0
 
   function pick(s: Suggestion) {
@@ -462,16 +474,18 @@ function SuggestingInput({
           aria-expanded={shown.length > 0}
           aria-controls={listId}
           aria-activedescendant={
-            shown[active] ? `${listId}-${active}` : undefined
+            shown[current] ? `${listId}-${current}` : undefined
           }
           autoComplete="off"
           onChange={e => {
             attributes.onChange?.(e)
             setOpen(true)
             setActive(-1)
+            mouseInUse.current = false
           }}
           onFocus={e => {
             attributes.onFocus?.(e)
+            mouseInUse.current = false
             setOpen(true)
           }}
           onBlur={e => {
@@ -480,8 +494,10 @@ function SuggestingInput({
           }}
           onKeyDown={e => {
             attributes.onKeyDown?.(e)
+            if (e.defaultPrevented) return
             const arrow = e.key === 'ArrowDown' || e.key === 'ArrowUp'
             if (e.key === 'Escape') setOpen(false)
+            if (arrow) mouseInUse.current = false
             if (arrow && !open) {
               e.preventDefault()
               setOpen(true)
@@ -492,16 +508,16 @@ function SuggestingInput({
               e.preventDefault()
               const step = e.key === 'ArrowDown' ? 1 : -1
               // From none, up goes to the last one.
-              const from = active < 0 && step < 0 ? 0 : active
+              const from = current < 0 && step < 0 ? 0 : current
               const next = (from + step + shown.length) % shown.length
               setActive(next)
               document
                 .getElementById(`${listId}-${next}`)
                 ?.scrollIntoView({ block: 'nearest' })
-            } else if (e.key === 'Enter' && shown[active]) {
+            } else if (e.key === 'Enter' && shown[current]) {
               // Picks the suggestion instead of sending the form.
               e.preventDefault()
-              pick(shown[active])
+              pick(shown[current])
             }
           }}
         />
@@ -511,21 +527,31 @@ function SuggestingInput({
           id={listId}
           role="listbox"
           className={`border-plus-fill drop-shadow-dark ${styles.suggestions}`}
+          onWheel={() => {
+            mouseInUse.current = true
+          }}
         >
           {shown.map((s, i) => (
             <div
               key={`${s.value}\n${s.detail ?? ''}`}
               id={`${listId}-${i}`}
               role="option"
-              aria-selected={i === active}
+              aria-selected={i === current}
               className={`flex items-center ${s.icon ? 'gap-8px' : 'gap-12px'} cursor-pointer ${styles.suggestion}${
-                i === active ? ` ${styles.suggestionActive}` : ''
+                i === current ? ` ${styles.suggestionActive}` : ''
               }`}
               // Keeps the focus in the box, so it doesn't close the list
               // before the click lands.
               onPointerDown={e => e.preventDefault()}
               onMouseDown={e => e.preventDefault()}
-              onMouseEnter={() => setActive(i)}
+              onMouseMove={() => {
+                mouseInUse.current = true
+                if (i !== active) setActive(i)
+              }}
+              // Scrolling brings another row under the mouse.
+              onMouseEnter={() => {
+                if (mouseInUse.current) setActive(i)
+              }}
               onClick={() => pick(s)}
             >
               {s.icon && <Icon src={s.icon} className="color-teal-grey-300" />}

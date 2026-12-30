@@ -33,6 +33,8 @@ import { gridListings, placementsById } from '@/lib/placements'
 import { suggestHref } from '@/lib/suggest-listing'
 import { communityCardProps, communityMeta } from './card'
 import { coveredCountries, locationCountries } from './location'
+import { communitiesNear, nearSummary, type City } from './near'
+import NearYou from './NearYou'
 
 interface CommunitiesClientProps {
   communities: Community[]
@@ -53,9 +55,6 @@ const platformOptions = [
 ]
 const activityOptions = ['Active', 'Semi-active', 'Inactive']
 const focusOptions = ['Main focus is AI safety', 'Partial focus on AI safety']
-
-// No search box on this page, so every community passes the base filter.
-const allPass = () => true
 
 // The tab names as visitors see them, also what a tab switch is recorded as.
 const TAB_LABELS: Record<CommunityTab, string> = {
@@ -99,6 +98,8 @@ export default function CommunitiesClient({
   const [activityFilters, setActivityFilters] = useState<string[]>([])
   const [focusFilters, setFocusFilters] = useState<string[]>([])
   const [countryFilters, setCountryFilters] = useState<string[]>([])
+  // The city picked in "Find communities near you", on the Local tab.
+  const [nearCity, setNearCity] = useState<City | null>(null)
 
   // Every country a community names itself, alphabetical so a visitor can
   // find their own in a long list.
@@ -119,22 +120,27 @@ export default function CommunitiesClient({
 
   const toggleAnchorRef = useRef<HTMLDivElement>(null)
 
-  // Each tab has its own filter: Platform under Online, Country under Local.
-  // Switching drops the other tab's one, so no hidden filter is left on.
-  const clearOtherTabFilter = (next: CommunityTab) => {
-    if (next === 'online') setCountryFilters([])
-    else setPlatformFilters([])
-  }
+  // Each tab has its own filters: Platform under Online, Country and the city
+  // under Local. Switching drops the other tab's, so no hidden filter is left
+  // on.
+  const clearOtherTabFilter = useCallback((next: CommunityTab) => {
+    if (next === 'online') {
+      setCountryFilters([])
+      setNearCity(null)
+    } else setPlatformFilters([])
+  }, [])
 
   // URL -> state, fed by ViewParamSync below. Only ?view=local selects the
   // local set; anything else resolves to Online. A deep link doesn't
   // auto-scroll the way a click does, and isn't recorded as a switch.
-  const applyViewParam = useCallback((view: string | null) => {
-    const next: CommunityTab = view === 'local' ? 'local' : 'online'
-    if (next === 'online') setCountryFilters([])
-    else setPlatformFilters([])
-    setTab(next)
-  }, [])
+  const applyViewParam = useCallback(
+    (view: string | null) => {
+      const next: CommunityTab = view === 'local' ? 'local' : 'online'
+      clearOtherTabFilter(next)
+      setTab(next)
+    },
+    [clearOtherTabFilter]
+  )
 
   // Switching sets replaces the whole grid, so jump back to the top of the
   // listings (just below the global nav) for the new set. The new tab is
@@ -158,13 +164,13 @@ export default function CommunitiesClient({
   // switch (the button click is recorded on its own).
   useEffect(() => {
     const showOnline = () => {
-      setCountryFilters([])
+      clearOtherTabFilter('online')
       setTab('online')
       syncViewParam('online')
     }
     window.addEventListener(SHOW_ONLINE_EVENT, showOnline)
     return () => window.removeEventListener(SHOW_ONLINE_EVENT, showOnline)
-  }, [])
+  }, [clearOtherTabFilter])
 
   // The communities under the open tab, in page order.
   const tabCommunities = useMemo(
@@ -188,6 +194,25 @@ export default function CommunitiesClient({
     () => placementsById(tabCommunities),
     [tabCommunities]
   )
+
+  // The communities near the picked city, and the ones for its whole country.
+  const nearby = useMemo(
+    () => (nearCity ? communitiesNear(tabCommunities, nearCity) : null),
+    [tabCommunities, nearCity]
+  )
+
+  // What every community has to pass before the filters: being in the picked
+  // city's area, if there is one.
+  const areaIds = useMemo(
+    () =>
+      nearby && new Set([...nearby.near, ...nearby.countrywide].map(c => c.id)),
+    [nearby]
+  )
+  const inArea = useCallback(
+    (community: Community) => !areaIds || areaIds.has(community.id),
+    [areaIds]
+  )
+  const nothingNearby = areaIds?.size === 0
 
   // Live counts (the shared filter-counts idiom): each dropdown's numbers are
   // computed over the communities passing every OTHER group, so a count
@@ -225,34 +250,34 @@ export default function CommunitiesClient({
   )
 
   const filteredCommunities = useMemo(
-    () => filterItems(tabCommunities, allPass, groups),
-    [tabCommunities, groups]
+    () => filterItems(tabCommunities, inArea, groups),
+    [tabCommunities, inArea, groups]
   )
 
   const filterCounts = useMemo(
     () => ({
       platform: optionCounts(
-        filterItems(tabCommunities, allPass, groups, 'platform'),
+        filterItems(tabCommunities, inArea, groups, 'platform'),
         platformOptions,
         groups.platform.matches
       ),
       activity: optionCounts(
-        filterItems(tabCommunities, allPass, groups, 'activity'),
+        filterItems(tabCommunities, inArea, groups, 'activity'),
         activityOptions,
         groups.activity.matches
       ),
       focus: optionCounts(
-        filterItems(tabCommunities, allPass, groups, 'focus'),
+        filterItems(tabCommunities, inArea, groups, 'focus'),
         focusOptions,
         groups.focus.matches
       ),
       country: optionCounts(
-        filterItems(tabCommunities, allPass, groups, 'country'),
+        filterItems(tabCommunities, inArea, groups, 'country'),
         countryOptions,
         groups.country.matches
       ),
     }),
-    [tabCommunities, groups, countryOptions]
+    [tabCommunities, inArea, groups, countryOptions]
   )
 
   const savedScrollY = useRef<number | null>(null)
@@ -284,12 +309,18 @@ export default function CommunitiesClient({
     platformFilters.length > 0 ||
     activityFilters.length > 0 ||
     focusFilters.length > 0 ||
-    countryFilters.length > 0
-  const gridCommunities = gridListings(
-    filteredCommunities,
-    placements,
-    filtering
-  )
+    countryFilters.length > 0 ||
+    nearCity !== null
+  const inPageOrder = gridListings(filteredCommunities, placements, filtering)
+  // With a city picked, the communities near it come before the countrywide
+  // ones.
+  const nearIds = new Set(nearby?.near.map(c => c.id))
+  const gridCommunities = nearby
+    ? [
+        ...inPageOrder.filter(c => nearIds.has(c.id)),
+        ...inPageOrder.filter(c => !nearIds.has(c.id)),
+      ]
+    : inPageOrder
 
   return (
     <>
@@ -397,6 +428,23 @@ export default function CommunitiesClient({
         />
       </FilterBar>
 
+      {tab === 'local' && (
+        <NearYou
+          city={nearCity}
+          summary={
+            nearCity && nearby
+              ? nearSummary(
+                  nearby.near.length,
+                  nearby.countrywide.length,
+                  nearCity
+                )
+              : ''
+          }
+          found={!!nearby && nearby.near.length > 0}
+          onPick={setNearCity}
+        />
+      )}
+
       <div className="flex gap-56px">
         <ul
           role="list"
@@ -412,7 +460,8 @@ export default function CommunitiesClient({
               trackingSource="cards"
             />
           ))}
-          {filteredCommunities.length === 0 && (
+          {/* A city with nothing near it: the box above already says so. */}
+          {filteredCommunities.length === 0 && !nothingNearby && (
             <li>
               <p className="paragraph-small color-teal-grey-300">
                 Nothing found.
