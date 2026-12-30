@@ -40,8 +40,7 @@ export interface AssistantClickEvent {
 
 export interface AssistantOpenEvent {
   kind: 'open'
-  /** 'page' = a question asked in a box on the page (ask-chatbot.ts). */
-  trigger: 'pill' | 'chip' | 'keyboard' | 'page'
+  trigger: 'pill' | 'chip' | 'keyboard'
   currentPage: string
 }
 

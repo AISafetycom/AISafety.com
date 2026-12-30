@@ -245,10 +245,9 @@
   border: none;
 }
 
-/* A file held over it, or over a text area that takes files. */
+/* A file held over it. */
 .dragging,
-.dragging:hover,
-.dragging:has(.input:focus) {
+.dragging:hover {
   background-color: var(--teal-900);
   outline: 2px solid var(--teal-300);
 }

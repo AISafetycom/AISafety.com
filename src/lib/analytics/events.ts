@@ -239,11 +239,6 @@ export const ALLOWED_EVENT_TYPES = new Set<string>([
   'map_search_open',
   'map_search_query',
   'map_search_pick',
-  // /funding's "Describe your project" box: `source` is 'open' (the cursor
-  // first put in it, once per page load), 'attached' or 'file-error' (a
-  // document), or 'asked' (it opened the chatbot, whose own events follow).
-  // Never carries the description.
-  'describe_project',
   // The Field map moving to an organization because a chatbot reply showed
   // its card: `label` its title, `url` its link, `listingId` its record id.
   'map_chat_focus',
@@ -739,22 +734,6 @@ export interface MapSearchPanelData {
   picked: ListingRow[]
 }
 
-/** /funding's "Describe your project" box, which opens the chatbot. */
-export interface DescribeProjectPanelData {
-  /** Unique users at each step. */
-  funnel: {
-    opened: number
-    asked: number
-    /** Then opened a listing or link from the chatbot's answer. */
-    clicked: number
-  }
-  /** Distinct visitors who opened it vs the Funding page's distinct visitors.
-   *  Null when the Funding page isn't selected. */
-  openShare: VisitorShare | null
-  /** Documents attached, by kind, and files that couldn't be. */
-  documents: Counted[]
-}
-
 export interface PressPanelData {
   /** Clicks per action ('Copy', 'Download', 'Contact', 'Jump'), busiest
    *  first. Built from the same clicks as `byItem`, so both add up to the
@@ -1063,9 +1042,6 @@ export interface DashboardData {
   /** The Map tab's search-box panels (opens, queries, picks). Empty on every
    *  other page — only the Field map has the box. */
   mapSearch: MapSearchPanelData
-  /** The Funding tab's "Describe your project" panel. Empty on every other
-   *  page. */
-  describeProject: DescribeProjectPanelData
   /** The privacy page's analytics switch, one bucket per browser by its latest
    *  toggle in range: `off` = switched analytics off and hasn't switched it
    *  back, `on` = switched it back on. Changing your mind moves a browser
@@ -1222,11 +1198,6 @@ const EMPTY: Omit<DashboardData, 'source'> = {
     topQueries: [],
     noResultQueries: [],
     picked: [],
-  },
-  describeProject: {
-    funnel: { opened: 0, asked: 0, clicked: 0 },
-    openShare: null,
-    documents: [],
   },
   optOuts: { off: 0, on: 0 },
   visits: {
@@ -1527,7 +1498,6 @@ type PageFields = Pick<
   | 'anyHoverShare'
   | 'areaClicks'
   | 'mapSearch'
-  | 'describeProject'
   | 'pageTrends'
   | 'org'
 >
@@ -2346,12 +2316,6 @@ function aggregatePage(
       ? mapSearchPanels(inRange, unique, anyOnPage)
       : EMPTY.mapSearch
 
-  // Like the map's search panels: one page has the box, never source-narrowed.
-  const describeProject: DescribeProjectPanelData =
-    selectedPage === 'Funding'
-      ? describeProjectPanel(inRange, unique, anyOnPage)
-      : EMPTY.describeProject
-
   // The page's tiles over time, counted like the site's (siteTrends).
   const { frame } = site.fields.trends
   const tiles = site.pageTiles
@@ -2429,7 +2393,6 @@ function aggregatePage(
     anyHoverShare,
     areaClicks,
     mapSearch,
-    describeProject,
     pageTrends,
     org: org
       ? orgLookup(inRange, org, unique, site.viewVidsByPage, site.range)
@@ -4085,56 +4048,6 @@ function mapSearchPanels(
       unique
     ),
     picked: listingRows(picks),
-  }
-}
-
-/** /funding's "Describe your project" panel. The funnel always counts unique
- *  users; the documents follow `unique` like every table. Exported for the
- *  unit test. */
-export function describeProjectPanel(
-  inRange: AnalyticsEvent[],
-  unique: boolean,
-  anyOnPage: (hits: AnalyticsEvent[], name: string) => VisitorShare | null
-): DescribeProjectPanelData {
-  const events = inRange.filter(e => e.type === 'describe_project')
-  const files = events.filter(
-    e => e.source === 'attached' || e.source === 'file-error'
-  )
-  // Dropping a file on the box uses it without a click into it.
-  const opens = [...files, ...events.filter(e => e.source === 'open')]
-  // When each visitor first asked, to tell what they opened afterwards.
-  const askedAt = new Map<string, string>()
-  for (const e of events) {
-    if (e.source !== 'asked' || !e.vid) continue
-    const first = askedAt.get(e.vid)
-    if (!first || e.ts < first) askedAt.set(e.vid, e.ts)
-  }
-  const clicks = inRange.filter(
-    e =>
-      e.type === 'chatbot_click' &&
-      chatbotPage(e) === '/funding' &&
-      e.vid !== undefined &&
-      e.ts >= (askedAt.get(e.vid) ?? '\uffff')
-  )
-  return {
-    funnel: {
-      opened: uniqueUsers(opens),
-      asked: askedAt.size,
-      clicked: uniqueUsers(clicks),
-    },
-    openShare: anyOnPage(opens, 'Describe your project'),
-    documents: tallyBy(
-      files,
-      e =>
-        e.source === 'file-error'
-          ? 'Couldn’t be attached'
-          : e.label === 'pdf'
-            ? 'PDF'
-            : e.label === 'docx'
-              ? 'Word document'
-              : 'Text file',
-      unique
-    ),
   }
 }
 

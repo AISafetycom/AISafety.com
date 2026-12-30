@@ -160,7 +160,6 @@ export async function POST(req: NextRequest) {
     geo: readGeo(req, body.geoFallback),
     utm: body.utm ?? null,
     pageDates,
-    noGreeting: body.messages[0]?.fromProjectBox === true,
     // Only the visitor's typed words in this message: not their approximate
     // location, and not attached documents (a CV names every past city).
     namedPlaces: placesWithCommunities(

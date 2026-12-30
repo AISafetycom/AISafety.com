@@ -45,7 +45,6 @@ import styles from './TextField.module.css'
      (not in Figma)           → tags            picked values, before the text
      (not in Figma)           → actions         buttons at the end of a text
                                                 area that starts one line tall
-     (not in Figma)           → dropping        a file is held over a text area
      Label                    → label, or an aria-label for a box without one,
                                 or aria-labelledby when it's elsewhere
      Helper text              → helper
@@ -80,7 +79,7 @@ interface FieldButton {
   loading?: boolean
 }
 
-/** The × at the right end of a box, there once it holds something. */
+/** The × at the right end of a text box, there once it holds something. */
 interface FieldClear {
   /** Read out for it, and its tooltip. */
   label: string
@@ -133,11 +132,6 @@ type TextAreaField = FieldProps & {
    *  starts one line tall, in the pill, and scrolls once it's a few lines
    *  (the chatbot's message box). */
   actions?: ReactNode
-  /** With `actions`: a × before them. */
-  clear?: FieldClear
-  /** A file is being held over it, to drop there: shows the ring an
-   *  <ImageUpload> has then. */
-  dropping?: boolean
   /** The most characters it takes, counted under the box ("16 / 2000"). */
   characterLimit?: number
 } & Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'className'>
@@ -165,7 +159,6 @@ const OWN_PROPS = [
   'clear',
   'tags',
   'actions',
-  'dropping',
   'inputRef',
   'helper',
   'characterLimit',
@@ -212,12 +205,11 @@ export default function TextField(props: TextFieldProps) {
     ...boxAria(id, props, props['aria-describedby'], limit !== undefined),
   }
   const type = typeClass(size)
-  const dropping = props.as === 'textarea' && props.dropping
-  const boxClasses = boxClass({ variant, size, error, success, dropping })
+  const boxClasses = boxClass({ variant, size, error, success })
 
   let box: ReactNode
   if (props.as === 'textarea') {
-    const { onInput, actions, clear } = props
+    const { onInput, actions } = props
     const areaAttributes: ComponentPropsWithRef<'textarea'> = {
       ...attributes,
       ref: areaRef,
@@ -228,12 +220,7 @@ export default function TextField(props: TextFieldProps) {
       },
     }
     box = actions ? (
-      <InputBox
-        className={boxClasses}
-        actions={actions}
-        clear={length > 0 ? clear : undefined}
-        disabled={props.disabled}
-      >
+      <InputBox className={boxClasses} actions={actions}>
         <textarea
           rows={1}
           {...areaAttributes}
@@ -342,19 +329,6 @@ function InputBox({
   const iconEl = beside(
     icon && <Icon src={icon} className="color-teal-grey-300" />
   )
-  const clearEl = clear && (
-    <Button
-      variant="clear"
-      size="xs"
-      icon="/images/icons/x.svg"
-      iconPosition="only"
-      aria-label={clear.label}
-      // Leaves the cursor where it is.
-      onMouseDown={e => e.preventDefault()}
-      onClick={clear.onClick}
-      disabled={disabled}
-    />
-  )
   return (
     <div
       className={join(
@@ -397,10 +371,23 @@ function InputBox({
         children
       )}
       {iconPosition === 'right' && iconEl}
-      {!actions && beside(clearEl)}
+      {beside(
+        clear && (
+          <Button
+            variant="clear"
+            size="xs"
+            icon="/images/icons/x.svg"
+            iconPosition="only"
+            aria-label={clear.label}
+            // Leaves the cursor where it is.
+            onMouseDown={e => e.preventDefault()}
+            onClick={clear.onClick}
+            disabled={disabled}
+          />
+        )
+      )}
       {actions && (
         <div className={`flex items-center gap-4px ${styles.actions}`}>
-          {clearEl}
           {actions}
         </div>
       )}

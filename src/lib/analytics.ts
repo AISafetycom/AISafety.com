@@ -661,31 +661,6 @@ export function trackMapSearchPick(
   })
 }
 
-/** /funding's "Describe your project" box: the cursor first put in it
- *  ('open'), a document attached or one that couldn't be ('attached',
- *  'file-error'), or the chatbot asked ('asked'). */
-export type DescribeProjectStage = 'open' | 'attached' | 'file-error' | 'asked'
-
-/**
- * Track the "Describe your project" box on /funding, which opens the chatbot;
- * what happens there is in the chatbot's own events. `label` is the kind of
- * file attached ('pdf', 'docx', 'text'), why one couldn't be, or 'document' on
- * a question that had one. Never carries the description, the file's name, or
- * anything in it.
- */
-export function trackDescribeProject(
-  stage: DescribeProjectStage,
-  label?: string
-): void {
-  if (typeof window === 'undefined') return
-  sendTrackEvent({
-    type: 'describe_project',
-    page: 'Funding',
-    source: stage,
-    label,
-  })
-}
-
 /**
  * Track an arbitrary first-party event (e.g. a chatbot open, newsletter signup,
  * or donate click). Send-only — does not touch Matomo. Lets us start capturing

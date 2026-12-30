@@ -302,17 +302,12 @@ function forLog(m: ChatMessage): ChatMessage {
  *  the log shows (and its search finds) which messages were spoken. */
 export const DICTATED_LOG_NOTE = '[Dictated with the microphone.]'
 
-/** The note it adds to one sent from the "Describe your project" box. */
-export const PROJECT_BOX_LOG_NOTE =
-  '[Sent from the "Describe your project" box on the Funding page.]'
-
 /** A message's text as the log stores it: what the visitor wrote or said,
- *  then a note if they dictated it, one if it came from the project box, and
- *  one for any documents (their names and lengths, never their text). */
+ *  then a note if they dictated it and one for any documents (their names
+ *  and lengths, never their text). */
 export function logContent(m: ChatMessage): string {
   const notes = [
     m.dictated ? DICTATED_LOG_NOTE : '',
-    m.fromProjectBox ? PROJECT_BOX_LOG_NOTE : '',
     attachmentLogNote(m.attachments ?? []),
   ].filter(Boolean)
   return [m.content, ...notes].filter(Boolean).join('\n\n')
@@ -349,7 +344,6 @@ function cleanMessagesIndexed(messages: unknown): {
       content?: unknown
       attachments?: unknown
       dictated?: unknown
-      fromProjectBox?: unknown
     }
     if (msg.role !== 'user' && msg.role !== 'assistant') continue
     if (typeof msg.content !== 'string') continue
@@ -371,9 +365,6 @@ function cleanMessagesIndexed(messages: unknown): {
       content: msg.content,
       ...(attachments.length > 0 ? { attachments } : {}),
       ...(dictated ? { dictated: true } : {}),
-      ...(msg.role === 'user' && msg.fromProjectBox === true
-        ? { fromProjectBox: true }
-        : {}),
     })
     indices.push(i)
   }
@@ -400,23 +391,10 @@ const NO_TEXT_WITH_DOCUMENT =
 export const DICTATED_PROMPT_NOTE =
   '[Dictated with the microphone: a word may be misheard.]'
 
-/** Put before a message from the "Describe your project" box on /funding.
- *  Without it, a few words such as "a training program for engineers" could as
- *  well be from someone looking for one to join. The prompt explains it under
- *  "Messages from the project box". */
-export const PROJECT_BOX_PROMPT_NOTE =
-  '[Sent from the Funding page\'s "Describe your project to find funders that fit" box.]'
-
-/** A visitor's words as the model reads them: with a note in front when they
- *  spoke them, or sent them from the project box. */
-function wordsForModel(m: ChatMessage): string {
-  return [
-    m.fromProjectBox ? PROJECT_BOX_PROMPT_NOTE : '',
-    m.dictated ? DICTATED_PROMPT_NOTE : '',
-    m.content || NO_TEXT_WITH_DOCUMENT,
-  ]
-    .filter(Boolean)
-    .join('\n')
+/** A visitor's words as the model reads them: with the dictation note in
+ *  front when they spoke them. */
+function wordsForModel(m: ChatMessage, words: string): string {
+  return m.dictated ? `${DICTATED_PROMPT_NOTE}\n${words}` : words
 }
 
 /** Builds the Anthropic message list, prepending the context line to the
@@ -439,13 +417,16 @@ export function buildApiMessages(
   })
   return messages.map((m, idx) => {
     const isLast = idx === messages.length - 1 && m.role === 'user'
-    const words = wordsForModel(m)
     if (!m.attachments?.length) {
+      const words = wordsForModel(m, m.content)
       return {
         role: m.role,
         content: isLast ? `${contextLine}\n\n${words}` : words,
       }
     }
+    const typed = m.content
+      ? wordsForModel(m, m.content)
+      : NO_TEXT_WITH_DOCUMENT
     const blocks: Anthropic.TextBlockParam[] = m.attachments.map(a => ({
       type: 'text',
       text: attachmentPromptBlock(a),
@@ -455,7 +436,7 @@ export function buildApiMessages(
     }
     blocks.push({
       type: 'text',
-      text: isLast ? `${contextLine}\n\n${words}` : words,
+      text: isLast ? `${contextLine}\n\n${typed}` : typed,
     })
     return { role: m.role, content: blocks }
   })

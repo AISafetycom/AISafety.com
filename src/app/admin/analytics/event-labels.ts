@@ -81,14 +81,6 @@ export function labelFor(e: {
     return e.label
       ? `Picked “${e.label}” from the map search`
       : 'Picked a map search result'
-  if (e.type === 'describe_project')
-    return e.source === 'open'
-      ? 'Opened “Describe your project”'
-      : e.source === 'attached'
-        ? 'Attached a document to “Describe your project”'
-        : e.source === 'file-error'
-          ? 'Couldn’t attach a file to “Describe your project”'
-          : 'Asked the chatbot from “Describe your project”'
   if (e.type === 'filter_apply') {
     // Renamed filters log their original names; show the current wording.
     const page = e.page ?? ''

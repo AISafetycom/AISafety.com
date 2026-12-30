@@ -1,7 +1,6 @@
 import Link from 'next/link'
 import FeedbackFormLink from '@/components/FeedbackFormLink'
 import AnalyticsOptOut from './AnalyticsOptOut'
-import { withUtm } from '@/lib/utm'
 
 export const metadata = {
   title: 'Privacy – AISafety.com',
@@ -96,12 +95,12 @@ export default function PrivacyPage() {
             country, estimated from your IP address, which we don&apos;t keep).
             Conversations may be reviewed by the AISafety.com team and trusted
             partners, and we use Claude to summarize the common topics people
-            ask about. You&apos;ll see a notice about this in the chat window.
-            Please don&apos;t share sensitive personal information in the chat,
-            and if you&apos;d like a conversation deleted, contact us using the
-            form below.
+            ask about. You&apos;ll see a notice about this in the chat window
+            before you type anything. Please don&apos;t share sensitive personal
+            information in the chat, and if you&apos;d like a conversation
+            deleted, contact us using the form below.
           </p>
-          <p className="color-teal-grey-300 padding-bottom-24px">
+          <p className="color-teal-grey-300 padding-bottom-40px">
             If you attach a document, your browser reads it and sends only its
             text, which goes to Anthropic along with your message. The file
             itself never leaves your computer, and the saved conversation keeps
@@ -109,18 +108,6 @@ export default function PrivacyPage() {
             microphone button, your browser turns your speech into text – the
             audio goes to the company that makes your browser (Google, Apple, or
             Microsoft) and never to us.
-          </p>
-          <p className="color-teal-grey-300 padding-bottom-40px">
-            The past grants the chatbot mentions come from{' '}
-            <a
-              href={withUtm('https://aisafety.fund', 'Privacy')}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="link"
-            >
-              AISafety.fund
-            </a>{' '}
-            (CC BY-NC-SA 4.0).
           </p>
 
           <h3 className="padding-bottom-16px">Newsletters</h3>
@@ -177,7 +164,7 @@ export default function PrivacyPage() {
           </p>
 
           <p className="paragraph-small color-teal-grey-300 padding-bottom-80px">
-            Last updated: 28 December 2026
+            Last updated: 10 December 2026
           </p>
         </div>
       </div>

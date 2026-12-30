@@ -56,9 +56,6 @@ export interface ChatMessage {
   /** The visitor used the microphone for some or all of this message's
    *  words (user messages only). */
   dictated?: boolean
-  /** It came from the "Describe your project" box on /funding, so it
-   *  describes something the visitor wants funded (user messages only). */
-  fromProjectBox?: boolean
 }
 
 export interface AssistantRequest {

@@ -33,7 +33,6 @@ import { filterItems, optionCounts } from '@/lib/filter-counts'
 import { gridListings, placementsById } from '@/lib/placements'
 import { suggestHref } from '@/lib/suggest-listing'
 import { funderCardProps } from './card'
-import DescribeProject from './DescribeProject'
 
 interface FundingClientProps {
   funders: Funder[]
@@ -186,8 +185,6 @@ export default function FundingClient({ funders }: FundingClientProps) {
 
   return (
     <>
-      <DescribeProject />
-
       <FilterBar count={count} noun="funder">
         <FilterDropdown
           trackingPage="Funding"

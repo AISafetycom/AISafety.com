@@ -1678,46 +1678,6 @@ async function AnalyticsView({
                   linkFor={name => pickUrlByName.get(name)}
                 />
               )}
-              {data.selectedPage === 'Funding' && (
-                <div className={styles.grid}>
-                  <Panel title="Describe your project · funnel">
-                    <Funnel
-                      stages={[
-                        {
-                          label: 'Clicked into the box or added a file',
-                          value: data.describeProject.funnel.opened,
-                        },
-                        {
-                          label: 'Asked the chatbot',
-                          value: data.describeProject.funnel.asked,
-                        },
-                        {
-                          label: 'Opened something in its answer',
-                          value: data.describeProject.funnel.clicked,
-                        },
-                      ]}
-                    />
-                    <p className={styles.caption}>
-                      Unique users at each step;{' '}
-                      {shareCell(data.describeProject.openShare ?? undefined)}{' '}
-                      of the page&apos;s visitors did the first at all. What
-                      they asked is in the chatbot log, without any
-                      document&apos;s text.
-                    </p>
-                  </Panel>
-                  <Panel title="Describe your project · documents">
-                    <CountTable
-                      rows={data.describeProject.documents}
-                      labelHead="File"
-                      countHead={unique ? 'Users' : 'Files'}
-                      total={data.describeProject.documents.reduce(
-                        (s, r) => s + r.count,
-                        0
-                      )}
-                    />
-                  </Panel>
-                </div>
-              )}
               {data.viewSwitches.length > 0 && (
                 <div className={styles.grid}>
                   <Panel title="Tab switches">
