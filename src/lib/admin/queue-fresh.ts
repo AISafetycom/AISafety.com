@@ -57,3 +57,37 @@ export function movedEdits(
     })
     .map(i => i.id)
 }
+
+/** What of a row moves when the listing behind it was written to somewhere
+ *  else: Fable's field check notes the fields it changed, a review looks at
+ *  the record again, and an edit or a fix goes into the History. */
+interface FiledRow {
+  id: string
+  targetRecord?: string | null
+  fieldFlags?: unknown
+  reviewedAt?: string | null
+  history?: readonly unknown[] | null
+}
+
+/** The records of the items whose row says so since the page last read it:
+ *  their names and pictures are asked for again (queue-face.ts). */
+export function movedRecords(
+  before: readonly FiledRow[],
+  now: readonly FiledRow[]
+): Set<string> {
+  const was = new Map(before.map(i => [i.id, i]))
+  const print = (i: FiledRow) =>
+    stableJson([
+      i.fieldFlags ?? null,
+      i.reviewedAt ?? null,
+      i.history?.length ?? 0,
+    ])
+  const out = new Set<string>()
+  for (const i of now) {
+    const old = was.get(i.id)
+    if (old && i.targetRecord && print(old) !== print(i)) {
+      out.add(i.targetRecord)
+    }
+  }
+  return out
+}
