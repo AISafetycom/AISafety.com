@@ -4,9 +4,10 @@
 
   Rewrites the intro of a pipeline draft in ActiveCampaign, in any of the
   four newsletters (30 Dec 2026, Bryce: "please make the intro paragraph
-  editable", "Same for all newsletters"). Plain text, not empty; a line break
-  starts a new paragraph. Its links stay links while their words are there,
-  and the inbox preview line follows its first sentence. Rebuilds the
+  editable", "Same for all newsletters"). `intro` is its paragraphs, each a
+  list of { text, href?, strong?, em? } (lib/admin/newsletter-intro.ts), not
+  empty; `href` is where the link goes, and a new one gets a counted link of
+  its own. The inbox preview line follows its first sentence. Rebuilds the
   plain-text version and re-stamps the content marker so the draft still
   verifies; a rebuild keeps the edit unless the intro is built differently
   since (~/Newsletter render.py merge_intro). `message` (the id the page
@@ -27,12 +28,39 @@ import {
   FieldError,
   isNewsletterConfigured,
 } from '@/lib/admin/newsletter'
+import type { Intro } from '@/lib/admin/newsletter-intro'
+import type { Run } from '@/lib/newsletter-text'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
-/** Far longer than any intro; a guard, not a house style. */
+/** Far longer than any intro; guards, not a house style. */
 const MAX_LENGTH = 3000
+const MAX_RUNS = 200
+const MAX_LINK = 2000
+
+function isRun(raw: unknown): raw is Run {
+  const r = (raw ?? {}) as Record<string, unknown>
+  return (
+    typeof r.text === 'string' &&
+    (r.href === undefined ||
+      (typeof r.href === 'string' && r.href.length <= MAX_LINK)) &&
+    (r.strong === undefined || typeof r.strong === 'boolean') &&
+    (r.em === undefined || typeof r.em === 'boolean')
+  )
+}
+
+/** The posted intro, its runs' own keys only; null when it isn't one. */
+function introFrom(raw: unknown): Intro | null {
+  if (!Array.isArray(raw) || !raw.every(Array.isArray)) return null
+  const runs = raw.flat() as unknown[]
+  if (runs.length > MAX_RUNS || !runs.every(isRun)) return null
+  const length = runs.reduce((n, r) => n + r.text.length, 0)
+  if (length > MAX_LENGTH || !runs.some(r => r.text.trim())) return null
+  return (raw as Run[][]).map(p =>
+    p.map(({ text, href, strong, em }) => ({ text, href, strong, em }))
+  )
+}
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -61,30 +89,25 @@ export async function POST(req: NextRequest) {
   } catch {
     return json({ error: 'body must be JSON' }, 400)
   }
-  const { campaign, intro, message } = (body ?? {}) as Record<string, unknown>
+  const { campaign, message, ...rest } = (body ?? {}) as Record<string, unknown>
+  const intro = introFrom(rest.intro)
   const campaignId = String(campaign ?? '')
   const valid =
     /^\d+$/.test(campaignId) &&
-    typeof intro === 'string' &&
-    intro.trim() !== '' &&
-    intro.length <= MAX_LENGTH &&
+    intro !== null &&
     (message === undefined ||
       (typeof message === 'string' && /^\d+$/.test(message)))
   if (!valid) {
     return json(
       {
-        error: `body must be { campaign: id, intro: text (1–${MAX_LENGTH} characters), message?: id }`,
+        error: `body must be { campaign: id, intro: [[{ text, href?, strong?, em? }]] (1–${MAX_LENGTH} characters), message?: id }`,
       },
       400
     )
   }
   try {
     return json(
-      await editDraftIntro(
-        campaignId,
-        intro as string,
-        message as string | undefined
-      )
+      await editDraftIntro(campaignId, intro, message as string | undefined)
     )
   } catch (err) {
     if (err instanceof DraftProblemError) {

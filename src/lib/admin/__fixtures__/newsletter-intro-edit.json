@@ -6,59 +6,35 @@
       "text": null,
       "cases": [
         {
-          "intro": "New & closing-soon funding for reducing AI risk! See AISafety.com/funding.\n\nNew: R&D grants, on the map.",
-          "expectedHtmlSha256": "6259f5b8fce7f0ffe7ff930138a61d7a2146072eae47c5e1794216f4c1b3a13b",
-          "expectedText": "ISSUE #25, 2026\n28 October 2026\n\nNew & closing-soon funding for reducing AI risk! See AISafety.com/funding.\n\nNew: R&D grants, on the map.\n\n== NEWLY ANNOUNCED ==\n\n* BlueDot Impact: Seed Grants\n  Applications on a rolling basis · Who can apply: individuals · Grant size: $20k – $200k\n  Funds the first 6–12 months of a new AI safety project or organization.\n  Consider applying if: you're you are a founder.\n  https://bluedot.org/grants/seed?utm_source=aisafety.com&utm_medium=email&utm_campaign=funding-newsletter\n\nFull directory: https://aisafety.com/funding?utm_source=funding-newsletter&utm_medium=email\n\nUnsubscribe: %UNSUBSCRIBELINK%\nManage subscriptions: https://aisafety.com/newsletter#k=%MANAGE_KEY%\nView in browser: https://aisafety.com/newsletter/funding/issue-25-2026\nText version: https://aisafety.com/newsletter/funding/issue-25-2026/text\n%SENDER-INFO-SINGLELINE%\n",
-          "expectedNow": [
+          "intro": [
             "New &amp; closing-soon funding for reducing AI risk! See <a style=\"color:#a6dad9;text-decoration:underline;text-decoration-color:#325354;\" href=\"https://aisafety.com/funding?utm_source=funding-newsletter&amp;utm_medium=email\">AISafety.com/funding</a>.",
-            "New: <strong>R&amp;D grants</strong>, on <a style=\"color:#a6dad9;text-decoration:underline;text-decoration-color:#325354;\" href=\"https://aisafety.com/map\">the map</a>."
+            "New: <strong>R&amp;D grants</strong>. <a style=\"color:#a6dad9;text-decoration:underline;text-decoration-color:#325354;\" href=\"https://aisafety.com/api/nl/0123456789abcdef/0\">Apply &amp; <strong>win</strong></a> by Friday."
           ],
-          "expectedLinks": [
-            "AISafety.com/funding",
-            "the map"
-          ],
+          "expectedHtmlSha256": "fb8ff99469b77864e58a4f50fa8714350cdf0185ca05804519f2fb47a7c0ce48",
+          "expectedText": "ISSUE #25, 2026\n28 October 2026\n\nNew & closing-soon funding for reducing AI risk! See AISafety.com/funding.\n\nNew: R&D grants. Apply & win by Friday.\n\n== NEWLY ANNOUNCED ==\n\n* BlueDot Impact: Seed Grants\n  Applications on a rolling basis · Who can apply: individuals · Grant size: $20k – $200k\n  Funds the first 6–12 months of a new AI safety project or organization.\n  Consider applying if: you're you are a founder.\n  https://bluedot.org/grants/seed?utm_source=aisafety.com&utm_medium=email&utm_campaign=funding-newsletter\n\nFull directory: https://aisafety.com/funding?utm_source=funding-newsletter&utm_medium=email\n\nUnsubscribe: %UNSUBSCRIBELINK%\nManage subscriptions: https://aisafety.com/newsletter#k=%MANAGE_KEY%\nView in browser: https://aisafety.com/newsletter/funding/issue-25-2026\nText version: https://aisafety.com/newsletter/funding/issue-25-2026/text\n%SENDER-INFO-SINGLELINE%\n",
           "expectedPreview": "New & closing-soon funding for reducing AI risk!"
         },
         {
-          "intro": "Hello.\n\nSee AISafety.com/funding-guide or the list.\n\nNew: grants, on the map",
-          "expectedHtmlSha256": "913d1e7f8e724ecc64bc66aa0015582d82a05b99ba68c9f58a3f56f7559eeb3f",
-          "expectedText": "ISSUE #25, 2026\n28 October 2026\n\nHello.\n\nSee AISafety.com/funding-guide or the list.\n\nNew: grants, on the map\n\n== NEWLY ANNOUNCED ==\n\n* BlueDot Impact: Seed Grants\n  Applications on a rolling basis · Who can apply: individuals · Grant size: $20k – $200k\n  Funds the first 6–12 months of a new AI safety project or organization.\n  Consider applying if: you're you are a founder.\n  https://bluedot.org/grants/seed?utm_source=aisafety.com&utm_medium=email&utm_campaign=funding-newsletter\n\nFull directory: https://aisafety.com/funding?utm_source=funding-newsletter&utm_medium=email\n\nUnsubscribe: %UNSUBSCRIBELINK%\nManage subscriptions: https://aisafety.com/newsletter#k=%MANAGE_KEY%\nView in browser: https://aisafety.com/newsletter/funding/issue-25-2026\nText version: https://aisafety.com/newsletter/funding/issue-25-2026/text\n%SENDER-INFO-SINGLELINE%\n",
-          "expectedNow": [
-            "Hello.",
-            "See AISafety.com/funding-guide or the list.",
-            "New: grants, on <a style=\"color:#a6dad9;text-decoration:underline;text-decoration-color:#325354;\" href=\"https://aisafety.com/map\">the map</a>"
-          ],
-          "expectedLinks": [
-            "AISafety.com/funding",
-            "the map"
-          ],
+          "intro": ["Hello.", "Nothing is linked here.", "Bye"],
+          "expectedHtmlSha256": "2c1cab8177fbeffed3bf19e9f4feed052c5887f348a781404e4b9da9dc938811",
+          "expectedText": "ISSUE #25, 2026\n28 October 2026\n\nHello.\n\nNothing is linked here.\n\nBye\n\n== NEWLY ANNOUNCED ==\n\n* BlueDot Impact: Seed Grants\n  Applications on a rolling basis · Who can apply: individuals · Grant size: $20k – $200k\n  Funds the first 6–12 months of a new AI safety project or organization.\n  Consider applying if: you're you are a founder.\n  https://bluedot.org/grants/seed?utm_source=aisafety.com&utm_medium=email&utm_campaign=funding-newsletter\n\nFull directory: https://aisafety.com/funding?utm_source=funding-newsletter&utm_medium=email\n\nUnsubscribe: %UNSUBSCRIBELINK%\nManage subscriptions: https://aisafety.com/newsletter#k=%MANAGE_KEY%\nView in browser: https://aisafety.com/newsletter/funding/issue-25-2026\nText version: https://aisafety.com/newsletter/funding/issue-25-2026/text\n%SENDER-INFO-SINGLELINE%\n",
           "expectedPreview": "Hello."
         },
         {
-          "intro": "This newsletter lists what is open. The map and the map: AISafety.com/funding, <b>really</b>.",
-          "expectedHtmlSha256": "20b66159cd72659832abb671cac2fbc83be12aa17b7d9db8f0b54769544c9200",
-          "expectedText": "ISSUE #25, 2026\n28 October 2026\n\nThis newsletter lists what is open. The map and the map: AISafety.com/funding, <b>really</b>.\n\n== NEWLY ANNOUNCED ==\n\n* BlueDot Impact: Seed Grants\n  Applications on a rolling basis · Who can apply: individuals · Grant size: $20k – $200k\n  Funds the first 6–12 months of a new AI safety project or organization.\n  Consider applying if: you're you are a founder.\n  https://bluedot.org/grants/seed?utm_source=aisafety.com&utm_medium=email&utm_campaign=funding-newsletter\n\nFull directory: https://aisafety.com/funding?utm_source=funding-newsletter&utm_medium=email\n\nUnsubscribe: %UNSUBSCRIBELINK%\nManage subscriptions: https://aisafety.com/newsletter#k=%MANAGE_KEY%\nView in browser: https://aisafety.com/newsletter/funding/issue-25-2026\nText version: https://aisafety.com/newsletter/funding/issue-25-2026/text\n%SENDER-INFO-SINGLELINE%\n",
-          "expectedNow": [
-            "This newsletter lists what is open. The map and <a style=\"color:#a6dad9;text-decoration:underline;text-decoration-color:#325354;\" href=\"https://aisafety.com/map\">the map</a>: <a style=\"color:#a6dad9;text-decoration:underline;text-decoration-color:#325354;\" href=\"https://aisafety.com/funding?utm_source=funding-newsletter&amp;utm_medium=email\">AISafety.com/funding</a>, &lt;b&gt;really&lt;/b&gt;."
+          "intro": [
+            "This newsletter lists what is open: <a style=\"color:#a6dad9;text-decoration:underline;text-decoration-color:#325354;\" href=\"https://aisafety.com/funding?utm_source=funding-newsletter&amp;utm_medium=email\">AISafety.com/funding</a>, &lt;b&gt;really&lt;/b&gt;."
           ],
-          "expectedLinks": [
-            "AISafety.com/funding",
-            "the map"
-          ],
-          "expectedPreview": "What is open."
+          "expectedHtmlSha256": "509c2db2fbce328e3c0c0df859cb5778877d3604514b48be74d9d3728c7e3030",
+          "expectedText": "ISSUE #25, 2026\n28 October 2026\n\nThis newsletter lists what is open: AISafety.com/funding, <b>really</b>.\n\n== NEWLY ANNOUNCED ==\n\n* BlueDot Impact: Seed Grants\n  Applications on a rolling basis · Who can apply: individuals · Grant size: $20k – $200k\n  Funds the first 6–12 months of a new AI safety project or organization.\n  Consider applying if: you're you are a founder.\n  https://bluedot.org/grants/seed?utm_source=aisafety.com&utm_medium=email&utm_campaign=funding-newsletter\n\nFull directory: https://aisafety.com/funding?utm_source=funding-newsletter&utm_medium=email\n\nUnsubscribe: %UNSUBSCRIBELINK%\nManage subscriptions: https://aisafety.com/newsletter#k=%MANAGE_KEY%\nView in browser: https://aisafety.com/newsletter/funding/issue-25-2026\nText version: https://aisafety.com/newsletter/funding/issue-25-2026/text\n%SENDER-INFO-SINGLELINE%\n",
+          "expectedPreview": "What is open: AISafety.com/funding, <b>really</b>."
         },
         {
-          "intro": "This newsletter lists new and closing-soon funding opportunities for addressing existential risk from AI. Visit AISafety.com/funding for the full list of funders in AI safety.\n\nNew: R&D grants, on the map.",
-          "expectedHtmlSha256": "8642a4378bf0bd1d8e63c906e8956207b5a35cd10eb7862f5dad9e79c8b88a33",
-          "expectedText": "ISSUE #25, 2026\n28 October 2026\n\nThis newsletter lists new and closing-soon funding opportunities for addressing existential risk from AI. Visit AISafety.com/funding for the full list of funders in AI safety.\n\nNew: R&D grants, on the map.\n\n== NEWLY ANNOUNCED ==\n\n* BlueDot Impact: Seed Grants\n  Applications on a rolling basis · Who can apply: individuals · Grant size: $20k – $200k\n  Funds the first 6–12 months of a new AI safety project or organization.\n  Consider applying if: you're you are a founder.\n  https://bluedot.org/grants/seed?utm_source=aisafety.com&utm_medium=email&utm_campaign=funding-newsletter\n\nFull directory: https://aisafety.com/funding?utm_source=funding-newsletter&utm_medium=email\n\nUnsubscribe: %UNSUBSCRIBELINK%\nManage subscriptions: https://aisafety.com/newsletter#k=%MANAGE_KEY%\nView in browser: https://aisafety.com/newsletter/funding/issue-25-2026\nText version: https://aisafety.com/newsletter/funding/issue-25-2026/text\n%SENDER-INFO-SINGLELINE%\n",
-          "expectedNow": [
+          "intro": [
             "This newsletter lists new and closing-soon funding opportunities for addressing existential risk from AI. Visit <a style=\"color:#a6dad9;text-decoration:underline;text-decoration-color:#325354;\" href=\"https://aisafety.com/funding?utm_source=funding-newsletter&amp;utm_medium=email\">AISafety.com/funding</a> for the full list of funders in AI safety.",
             "New: <strong>R&amp;D grants</strong>, on <a style=\"color:#a6dad9;text-decoration:underline;text-decoration-color:#325354;\" href=\"https://aisafety.com/map\">the map</a>."
           ],
-          "expectedLinks": [
-            "AISafety.com/funding",
-            "the map"
-          ],
+          "expectedHtmlSha256": "8642a4378bf0bd1d8e63c906e8956207b5a35cd10eb7862f5dad9e79c8b88a33",
+          "expectedText": "ISSUE #25, 2026\n28 October 2026\n\nThis newsletter lists new and closing-soon funding opportunities for addressing existential risk from AI. Visit AISafety.com/funding for the full list of funders in AI safety.\n\nNew: R&D grants, on the map.\n\n== NEWLY ANNOUNCED ==\n\n* BlueDot Impact: Seed Grants\n  Applications on a rolling basis · Who can apply: individuals · Grant size: $20k – $200k\n  Funds the first 6–12 months of a new AI safety project or organization.\n  Consider applying if: you're you are a founder.\n  https://bluedot.org/grants/seed?utm_source=aisafety.com&utm_medium=email&utm_campaign=funding-newsletter\n\nFull directory: https://aisafety.com/funding?utm_source=funding-newsletter&utm_medium=email\n\nUnsubscribe: %UNSUBSCRIBELINK%\nManage subscriptions: https://aisafety.com/newsletter#k=%MANAGE_KEY%\nView in browser: https://aisafety.com/newsletter/funding/issue-25-2026\nText version: https://aisafety.com/newsletter/funding/issue-25-2026/text\n%SENDER-INFO-SINGLELINE%\n",
           "expectedPreview": "New and closing-soon funding opportunities for addressing existential risk from AI."
         }
       ]
@@ -68,28 +44,20 @@
       "text": "NEW CHATBOT AND A REDESIGNED FUNDING PAGE\nAISafety.com Updates · Issue #5, 2026 · 1 December 2026\n\nThis newsletter goes out when we launch a major new feature on AISafety.com – about a few times a year.\n\n== NEW FEATURES ==\n\n* Chatbot\n  Ask it anything about the field. See the post (https://example.org/post?a=1).\n  https://aisafety.com/chat?utm_source=updates-newsletter&utm_medium=email&utm_campaign=updates-2026-5#top\n\n* Funding\n  A new design.\n  https://www.aisafety.com/funding?view=open&utm_source=mine\n\n* Faster pages\n  Everything loads quicker.\n\nReply to this email with feedback.\n\nUnsubscribe: %UNSUBSCRIBELINK%\nManage subscriptions: https://aisafety.com/newsletter#k=%MANAGE_KEY%\nView in browser: https://aisafety.com/newsletter/updates/issue-5-2026\nText version: https://aisafety.com/newsletter/updates/issue-5-2026/text\n%SENDER-INFO-SINGLELINE%\n",
       "cases": [
         {
-          "intro": "Two launches on AISafety.com this time.\n\nReply to tell us what you think.",
-          "expectedHtmlSha256": "6b79b8923094d9cc612fc6fed54bb9e21511c10d229470c488628a488366d4ea",
-          "expectedText": "NEW CHATBOT AND A REDESIGNED FUNDING PAGE\nAISafety.com Updates · Issue #5, 2026 · 1 December 2026\n\nTwo launches on AISafety.com this time.\n\nReply to tell us what you think.\n\n== NEW FEATURES ==\n\n* Chatbot\n  Ask it anything about the field. See the post (https://example.org/post?a=1).\n  https://aisafety.com/chat?utm_source=updates-newsletter&utm_medium=email&utm_campaign=updates-2026-5#top\n\n* Funding\n  A new design.\n  https://www.aisafety.com/funding?view=open&utm_source=mine\n\n* Faster pages\n  Everything loads quicker.\n\nReply to this email with feedback.\n\nUnsubscribe: %UNSUBSCRIBELINK%\nManage subscriptions: https://aisafety.com/newsletter#k=%MANAGE_KEY%\nView in browser: https://aisafety.com/newsletter/updates/issue-5-2026\nText version: https://aisafety.com/newsletter/updates/issue-5-2026/text\n%SENDER-INFO-SINGLELINE%\n",
-          "expectedNow": [
-            "Two launches on <a style=\"color:#a6dad9;text-decoration:underline;text-decoration-color:#325354;\" href=\"https://aisafety.com?utm_source=updates-newsletter&amp;utm_medium=email&amp;utm_campaign=updates-2026-5\">AISafety.com</a> this time.",
-            "Reply to tell us what you think."
+          "intro": [
+            "Two launches this time.",
+            "<a style=\"color:#a6dad9;text-decoration:underline;text-decoration-color:#325354;\" href=\"https://aisafety.com/api/nl/0123456789abcdef/0\">Apply &amp; <strong>win</strong></a>, or reply to tell us what you think."
           ],
-          "expectedLinks": [
-            "AISafety.com"
-          ],
-          "expectedPreview": "Two launches on AISafety.com this time."
+          "expectedHtmlSha256": "0c0d92b82e6971e5bed94b3490d8eaa510e250e4892fb2621d6ea3d26083a955",
+          "expectedText": "NEW CHATBOT AND A REDESIGNED FUNDING PAGE\nAISafety.com Updates · Issue #5, 2026 · 1 December 2026\n\nTwo launches this time.\n\nApply & win, or reply to tell us what you think.\n\n== NEW FEATURES ==\n\n* Chatbot\n  Ask it anything about the field. See the post (https://example.org/post?a=1).\n  https://aisafety.com/chat?utm_source=updates-newsletter&utm_medium=email&utm_campaign=updates-2026-5#top\n\n* Funding\n  A new design.\n  https://www.aisafety.com/funding?view=open&utm_source=mine\n\n* Faster pages\n  Everything loads quicker.\n\nReply to this email with feedback.\n\nUnsubscribe: %UNSUBSCRIBELINK%\nManage subscriptions: https://aisafety.com/newsletter#k=%MANAGE_KEY%\nView in browser: https://aisafety.com/newsletter/updates/issue-5-2026\nText version: https://aisafety.com/newsletter/updates/issue-5-2026/text\n%SENDER-INFO-SINGLELINE%\n",
+          "expectedPreview": "Two launches this time."
         },
         {
-          "intro": "This newsletter goes out when we launch a major new feature on AISafety.com – about a few times a year.",
-          "expectedHtmlSha256": "1425dcfb5bce6b6c7895eaccc9d7f4f2849df9b09131c1866d36b1a33552e062",
-          "expectedText": "NEW CHATBOT AND A REDESIGNED FUNDING PAGE\nAISafety.com Updates · Issue #5, 2026 · 1 December 2026\n\nThis newsletter goes out when we launch a major new feature on AISafety.com – about a few times a year.\n\n== NEW FEATURES ==\n\n* Chatbot\n  Ask it anything about the field. See the post (https://example.org/post?a=1).\n  https://aisafety.com/chat?utm_source=updates-newsletter&utm_medium=email&utm_campaign=updates-2026-5#top\n\n* Funding\n  A new design.\n  https://www.aisafety.com/funding?view=open&utm_source=mine\n\n* Faster pages\n  Everything loads quicker.\n\nReply to this email with feedback.\n\nUnsubscribe: %UNSUBSCRIBELINK%\nManage subscriptions: https://aisafety.com/newsletter#k=%MANAGE_KEY%\nView in browser: https://aisafety.com/newsletter/updates/issue-5-2026\nText version: https://aisafety.com/newsletter/updates/issue-5-2026/text\n%SENDER-INFO-SINGLELINE%\n",
-          "expectedNow": [
+          "intro": [
             "This newsletter goes out when we launch a major new feature on <a style=\"color:#a6dad9;text-decoration:underline;text-decoration-color:#325354;\" href=\"https://aisafety.com?utm_source=updates-newsletter&amp;utm_medium=email&amp;utm_campaign=updates-2026-5\">AISafety.com</a> – about a few times a year."
           ],
-          "expectedLinks": [
-            "AISafety.com"
-          ],
+          "expectedHtmlSha256": "1425dcfb5bce6b6c7895eaccc9d7f4f2849df9b09131c1866d36b1a33552e062",
+          "expectedText": "NEW CHATBOT AND A REDESIGNED FUNDING PAGE\nAISafety.com Updates · Issue #5, 2026 · 1 December 2026\n\nThis newsletter goes out when we launch a major new feature on AISafety.com – about a few times a year.\n\n== NEW FEATURES ==\n\n* Chatbot\n  Ask it anything about the field. See the post (https://example.org/post?a=1).\n  https://aisafety.com/chat?utm_source=updates-newsletter&utm_medium=email&utm_campaign=updates-2026-5#top\n\n* Funding\n  A new design.\n  https://www.aisafety.com/funding?view=open&utm_source=mine\n\n* Faster pages\n  Everything loads quicker.\n\nReply to this email with feedback.\n\nUnsubscribe: %UNSUBSCRIBELINK%\nManage subscriptions: https://aisafety.com/newsletter#k=%MANAGE_KEY%\nView in browser: https://aisafety.com/newsletter/updates/issue-5-2026\nText version: https://aisafety.com/newsletter/updates/issue-5-2026/text\n%SENDER-INFO-SINGLELINE%\n",
           "expectedPreview": "This newsletter goes out when we launch a major new feature on AISafety.com – about a few times a year."
         }
       ]

@@ -31,7 +31,6 @@ import {
   setFieldsHtml,
   setFitHtml,
   setNoteHtml,
-  introOf,
   setHeadingHtml,
   setIntroHtml,
   slotIcon,
@@ -1087,48 +1086,19 @@ describe('the intro (mirrors ~/Newsletter/render.py set_intro)', () => {
         ;({ html, text } = setIntroHtml(html, c.intro, text))
         expect(sha(html)).toBe(c.expectedHtmlSha256)
         expect(text).toBe(c.expectedText)
-        expect(introOf(html)).toMatchObject({
-          value: c.intro,
-          links: c.expectedLinks,
-        })
         expect(previewText(html)).toBe(c.expectedPreview)
       }
+      expect(cardGroups(html)).toEqual(cardGroups(email.input))
     }
   })
 
-  it('shows the intro, and the text as built once it was edited', () => {
-    const before = introOf(funding.input)!
-    expect(before.original).toBeNull()
-    expect(before.links).toEqual(['AISafety.com/funding', 'the map'])
-    const { html } = setIntroHtml(funding.input, 'Hello there.', '')
-    expect(introOf(html)).toEqual({
-      value: 'Hello there.',
-      original: before.value,
-      links: before.links,
-    })
-    // Put back as built: not edited, and the cards never moved.
-    const back = setIntroHtml(html, before.value, '').html
-    expect(introOf(back)).toEqual(before)
-    expect(cardGroups(back)).toEqual(cardGroups(funding.input))
-  })
-
-  it('starts a new paragraph at a line break', () => {
-    const { html, text } = setIntroHtml(
-      updates.input,
-      ' One.\nTwo.\r\n\n\n',
-      updates.text!
-    )
-    expect(introOf(html)?.value).toBe('One.\n\nTwo.')
-    expect(text).toContain('\n\nOne.\n\nTwo.\n\n== NEW FEATURES ==')
-  })
-
   it('refuses an empty intro, an email without one, and a text version without it', () => {
-    expect(() => setIntroHtml(funding.input, ' \n ', '')).toThrow(/empty/)
-    expect(() => setIntroHtml('<p>x</p>', 'Hi.', '')).toThrow(/no intro/)
-    expect(() => setIntroHtml(updates.input, 'Hi.', 'other\n')).toThrow(
+    expect(() => setIntroHtml(funding.input, [], '')).toThrow(/empty/)
+    expect(() => setIntroHtml(funding.input, ['x', ' '], '')).toThrow(/empty/)
+    expect(() => setIntroHtml('<p>x</p>', ['Hi.'], '')).toThrow(/no intro/)
+    expect(() => setIntroHtml(updates.input, ['Hi.'], 'other\n')).toThrow(
       /plain-text/
     )
-    expect(introOf('<p>x</p>')).toBeNull()
   })
 })
 

@@ -165,8 +165,14 @@ import {
   storeCards,
 } from '@/lib/newsletter-cards-store'
 import { siteRowOf, type SiteRow } from '@/lib/admin/newsletter-site-rows'
-import { LinkError, newCardHref } from '@/lib/admin/newsletter-card-link'
-import { findWords, introParagraphs } from '@/lib/admin/newsletter-take-in'
+import {
+  LinkError,
+  linkTarget,
+  newCardHref,
+  newTextHref,
+} from '@/lib/admin/newsletter-card-link'
+import { cleanIntro, introLink, type Intro } from '@/lib/admin/newsletter-intro'
+import { decode, parseInline } from '@/lib/newsletter-text'
 import {
   EditBusyError,
   inTurn,
@@ -2434,7 +2440,7 @@ export async function listDrafts(): Promise<DraftSummary[]> {
       deletable: deleteRefusal(listIds) == null && wavesStillToGo(sent) == null,
       editLock,
       preview: previewText(msg.html ?? ''),
-      intro: introOf(msg.html ?? ''),
+      intro: await introOf(msg.html ?? ''),
       subjectEdit: subjectEditOf(msg.html ?? ''),
       abTest: abTestShown(msg),
       designChangedSince: designSince,
@@ -4030,30 +4036,32 @@ export function setNoteHtml(
 // editable", then "Same for all newsletters". The paragraphs above the first
 // section are found by their markup (the <p>s that open the body cell), so
 // an email built before this can be edited too, and so can one without cards
-// (AISafety.com Updates). The page sends plain text, a line break between
-// paragraphs; what is a link (or bold) in the intro stays one while its
-// words are still there. The first sentence is also the inbox preview line,
-// which follows the edit. The paragraphs as built sit in
-// `<!--aisafety-intro:BASE64(JSON)-->` right before them from the first edit
-// on. `setIntroHtml()` is render.py `set_intro()` byte for byte: change both
-// together (fixture __fixtures__/newsletter-intro-edit.json, ~/Newsletter
+// (AISafety.com Updates). The page sends text runs with the addresses their
+// links go to (newsletter-intro.ts); a new address gets a counted link of its
+// own (Bryce, the same day, on adding links: "I need to be able to"). The
+// first sentence is also the inbox preview line, which follows the edit. The
+// paragraphs as built sit in `<!--aisafety-intro:BASE64(JSON)-->` right
+// before them from the first edit on. `setIntroHtml()` is render.py
+// `set_intro()` byte for byte: change both together (fixture
+// __fixtures__/newsletter-intro-edit.json, ~/Newsletter
 // tests/make_intro_fixture.py).
 const INTRO_CELL_RE = /<td\b[^>]*\bclass="inner"[^>]*>/
 const INTRO_P_RE = /(<p\b[^>]*>)([\s\S]*?)<\/p>/g
 const INTRO_BUILT_RE = /<!--aisafety-intro:([A-Za-z0-9+/=]+)-->/
-const INTRO_TAG_RE = /<(\/?)([A-Za-z][A-Za-z0-9]*)\b[^>]*>/g
+const INTRO_LINK_RE = /<a\b[^>]*?\shref="([^"]*)"[^>]*>/gi
+/** A link in the email's text (render.py link_style()), for an intro that has
+ *  none to copy. */
+const INTRO_LINK_STYLE =
+  'color:#a6dad9;text-decoration:underline;text-decoration-color:#325354;'
 const PREHEADER_PAD_RE = /&nbsp;|&zwnj;|&#8204;|\u00a0|\u200c/
 const PREHEADER_LEAD_RE =
   /^This (?:is a (?:weekly )?newsletter that lists|newsletter lists)\s+/i
 
 /** The intro as the page's box shows it. */
 export interface IntroInfo {
-  /** Its paragraphs as plain text, a blank line between them. */
-  value: string
-  /** The text as built, once it was edited since; null when it wasn't. */
-  original: string | null
-  /** The words of its links, now or as built. */
-  links: string[]
+  value: Intro
+  /** As built, once it was edited since; null when it wasn't. */
+  original: Intro | null
 }
 
 /** The intro in the email: its paragraphs (HTML) now and as built, the first
@@ -4090,53 +4098,106 @@ function findIntro(html: string): {
   }
 }
 
-/** The links and other marked-up pieces of a paragraph, with their words. */
-function introPieces(fragment: string): Array<{ words: string; html: string }> {
-  const out: Array<{ words: string; html: string }> = []
-  let depth = 0
-  let start = 0
-  for (const m of fragment.matchAll(INTRO_TAG_RE)) {
-    if (['br', 'img'].includes(m[2].toLowerCase())) continue
-    if (!m[1]) {
-      if (depth === 0) start = m.index
-      depth++
-    } else if (depth > 0 && --depth === 0) {
-      const html = fragment.slice(start, m.index + m[0].length)
-      const words = stripHtml(html)
-      if (words) out.push({ words, html })
-    }
-  }
-  return out
+/** Where the intro's links send the reader: each href in it → that address,
+ *  without tracking tags. A counter link whose list can't be read stands for
+ *  itself. */
+async function introLinks(paragraphs: string[]): Promise<Map<string, string>> {
+  const hrefs = paragraphs.flatMap(h =>
+    [...h.matchAll(INTRO_LINK_RE)].map(m => decode(m[1]))
+  )
+  return new Map(
+    await Promise.all(
+      [...new Set(hrefs)].map(async (href): Promise<[string, string]> => {
+        const url = await linkTarget(href).then(
+          t => t.url,
+          () => href
+        )
+        return [href, introLink(url) ?? href]
+      })
+    )
+  )
 }
 
-/** A paragraph of plain text as HTML: exactly a source paragraph when it
- *  reads the same, else escaped, with the sources' links and bold put back
- *  around their words (each once). */
-function introHtml(paragraph: string, sources: string[]): string {
-  const same = sources.find(h => stripHtml(h) === paragraph)
-  if (same !== undefined) return same
-  const left: Array<{ words: string; html: string }> = []
-  for (const piece of sources.flatMap(introPieces))
-    if (!left.some(p => p.words === piece.words)) left.push(piece)
-  let out = ''
-  let pos = 0
-  for (;;) {
-    let best: { at: number; i: number } | null = null
-    for (let i = 0; i < left.length; i++) {
-      const at = findWords(paragraph, left[i].words, pos)
-      if (
-        at >= 0 &&
-        (best === null ||
-          at < best.at ||
-          (at === best.at && left[i].words.length > left[best.i].words.length))
+/** Paragraphs of the email as the page's box holds them. */
+function introRuns(paragraphs: string[], links: Map<string, string>): Intro {
+  return cleanIntro(
+    paragraphs.map(h =>
+      parseInline(h, /^(?:https?:\/\/|mailto:)/i).map(run =>
+        run.href ? { ...run, href: links.get(run.href) ?? run.href } : run
       )
-        best = { at, i }
-    }
-    if (best === null) return out + escapeHtml(paragraph.slice(pos))
-    const [piece] = left.splice(best.i, 1)
-    out += escapeHtml(paragraph.slice(pos, best.at)) + piece.html
-    pos = best.at + piece.words.length
+    )
+  )
+}
+
+/** The page's paragraphs as the email's HTML: exactly a paragraph it has (or
+ *  had, as built) when nothing in it changed, else escaped, with the email's
+ *  own link for an address it links already and a new one for any other.
+ *  Throws FieldError when a new link can't be made. */
+async function introHtml(
+  html: string,
+  intro: { now: string[]; built: string[] },
+  next: Intro
+): Promise<string[]> {
+  const sources = [...intro.now, ...intro.built]
+  const links = await introLinks(sources)
+  const same = new Map<string, string>()
+  for (const h of sources) {
+    const key = JSON.stringify(introRuns([h], links))
+    if (!same.has(key)) same.set(key, h)
   }
+  const anchors = new Map<string, string>()
+  for (const m of sources.join('').matchAll(INTRO_LINK_RE)) {
+    const address = links.get(decode(m[1]))
+    if (address && !anchors.has(address)) anchors.set(address, m[0])
+  }
+  const model = anchors.values().next().value
+  const out: string[] = []
+  for (const paragraph of next) {
+    const kept = same.get(JSON.stringify([paragraph]))
+    if (kept !== undefined) {
+      out.push(kept)
+      continue
+    }
+    let made = ''
+    let open: string | undefined
+    for (const [i, run] of paragraph.entries()) {
+      if (run.href !== open) {
+        if (open) made += '</a>'
+        open = run.href
+        if (open) {
+          let anchor = anchors.get(open)
+          if (!anchor) {
+            const rest = paragraph.slice(i)
+            const end = rest.findIndex(r => r.href !== open)
+            const words = end < 0 ? rest : rest.slice(0, end)
+            let href: string
+            try {
+              href = await newTextHref(
+                html,
+                open,
+                words.map(r => r.text).join('')
+              )
+            } catch (err) {
+              if (err instanceof LinkError) throw new FieldError(err.detail)
+              throw err
+            }
+            const attr = `href="${escapeAttr(href)}"`
+            anchor = model
+              ? model.replace(/(\s)href="[^"]*"/i, (_, gap) => gap + attr)
+              : `<a style="${INTRO_LINK_STYLE}" ${attr}>`
+            anchors.set(open, anchor)
+          }
+          made += anchor
+        }
+      }
+      let piece = escapeHtml(run.text)
+      if (run.em) piece = `<em>${piece}</em>`
+      if (run.strong) piece = `<strong>${piece}</strong>`
+      made += piece
+    }
+    out.push(open ? `${made}</a>` : made)
+  }
+  return out
 }
 
 const squash = (s: string) => s.replace(/\s+/g, '')
@@ -4196,38 +4257,58 @@ function setPreheader(html: string, old: string, next: string): string {
 }
 
 /** The email's intro for the page; null when it has none. */
-export function introOf(html: string): IntroInfo | null {
+export async function introOf(html: string): Promise<IntroInfo | null> {
   const intro = findIntro(html)
   if (!intro) return null
-  const value = intro.now.map(stripHtml).join('\n\n')
-  const built = intro.built.map(stripHtml).join('\n\n')
-  const links = [...intro.built, ...intro.now]
-    .flatMap(introPieces)
-    .filter(p => /^<a\b/i.test(p.html))
-    .map(p => p.words)
+  const links = await introLinks([...intro.now, ...intro.built])
+  const edited =
+    intro.now.length !== intro.built.length ||
+    intro.now.some((h, i) => h !== intro.built[i])
   return {
-    value,
-    original: built === value ? null : built,
-    links: [...new Set(links)],
+    value: introRuns(intro.now, links),
+    original: edited ? introRuns(intro.built, links) : null,
   }
 }
 
-/** Pure: the email with its intro set to `text` (plain, a line break between
- *  paragraphs), the paragraphs as built kept in the marker, the preview line
- *  following, and the plain-text email: rebuilt from the card manifest, or
- *  `plainText` changed in an email without one. Throws FieldError for an
- *  empty intro and for an email that has none. */
+/** The email with its intro as the page sends it (setIntroHtml(), its links
+ *  made first). Throws FieldError for an empty intro, for an address that
+ *  isn't one, and for an email that has no intro. */
+export async function editIntro(
+  html: string,
+  typed: Intro,
+  plainText: string
+): Promise<{ html: string; text: string }> {
+  const next = cleanIntro(
+    typed.map(paragraph =>
+      paragraph.map(run => {
+        if (!run.href) return run
+        const href = introLink(run.href)
+        if (!href) throw new FieldError(`“${run.href}” isn’t a web address`)
+        return { ...run, href }
+      })
+    )
+  )
+  const intro = findIntro(html)
+  if (!intro) throw new FieldError('this email has no intro to edit')
+  return setIntroHtml(html, await introHtml(html, intro, next), plainText)
+}
+
+/** Pure: the email with its intro set to `next` (each paragraph's HTML), the
+ *  paragraphs as built kept in the marker, the preview line following, and
+ *  the plain-text email: rebuilt from the card manifest, or `plainText`
+ *  changed in an email without one. Throws FieldError for an empty intro and
+ *  for an email that has none. */
 export function setIntroHtml(
   html: string,
-  text: string,
+  next: string[],
   plainText: string
 ): { html: string; text: string } {
-  const paragraphs = introParagraphs(text)
-  if (paragraphs.length === 0) throw new FieldError('the intro can’t be empty')
+  const paragraphs = next.map(stripHtml)
+  if (!paragraphs.length || paragraphs.some(p => !p))
+    throw new FieldError('the intro can’t be empty')
   const intro = findIntro(html)
   if (!intro) throw new FieldError('this email has no intro to edit')
   const manifest = readManifest(html)
-  const next = paragraphs.map(p => introHtml(p, [...intro.now, ...intro.built]))
   if (
     next.some((h, i) => h !== intro.now[i]) ||
     next.length !== intro.now.length
@@ -5235,28 +5316,28 @@ export async function editDraftHeading(
  *  preview line follows its first sentence. */
 export async function editDraftIntro(
   draftId: string,
-  text: string,
+  intro: Intro,
   knownMessageId?: string
 ): Promise<Omit<DraftContent, 'subjectEdit'>> {
   // Filled by the change below (a holder, so TypeScript follows it).
   const made: { html: string } = { html: '' }
   const out = await rewriteDraft(
     draftId,
-    (body, plainText) => {
-      const next = setIntroHtml(body, text, plainText)
+    async (body, plainText) => {
+      const next = await editIntro(body, intro, plainText)
       made.html = next.html
       return next
     },
     'intro edited',
     knownMessageId
   )
-  const intro = introOf(made.html)
-  if (!intro) throw new Error('the intro is missing after the edit')
+  const saved = await introOf(made.html)
+  if (!saved) throw new Error('the intro is missing after the edit')
   return {
     ...out,
     cards: cardGroups(made.html),
     preview: previewText(made.html),
-    intro,
+    intro: saved,
   }
 }
 
@@ -5608,7 +5689,7 @@ export async function draftContent(
     subject: msg.subject ?? '',
     version: contentDigest(html),
     preview: previewText(html),
-    intro: introOf(html),
+    intro: await introOf(html),
     subjectEdit: subjectEditOf(html),
   }
 }

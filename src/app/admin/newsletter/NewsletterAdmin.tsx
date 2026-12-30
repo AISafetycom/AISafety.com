@@ -39,17 +39,22 @@ import type {
 } from '@/lib/admin/newsletter-listing'
 import {
   cleanText,
-  introParagraphs,
   keepTyped,
-  linksLost,
   takeInCards,
 } from '@/lib/admin/newsletter-take-in'
+import {
+  cleanIntro,
+  introText,
+  sameIntro,
+  type Intro,
+} from '@/lib/admin/newsletter-intro'
 import { webPath } from '@/lib/newsletter-web'
 import adminStyles from '../admin.module.css'
 import { Collapse } from '../Collapse'
 import { holdOnScreen, useClosing } from '../motion'
 import motion from '../motion.module.css'
 import styles from './newsletter.module.css'
+import IntroEditor from './IntroEditor'
 import NewsletterAlerts from './NewsletterAlerts'
 
 interface CardInfo {
@@ -172,6 +177,9 @@ const SITE_WORDS: Record<string, string> = {
   focus: 'focus',
 }
 
+/** One list for every render, for a draft without an intro. */
+const NO_INTRO: Intro = []
+
 /** How long after the last keystroke the editor saves by itself. */
 const AUTOSAVE_DELAY_MS = 900
 /** How long after a card is dropped (or moved with the arrow keys) the new
@@ -258,10 +266,9 @@ interface Draft {
   editLock: string | null
   /** The inbox preview line (hidden preheader), as Gmail shows it. */
   preview: string | null
-  /** The paragraphs above the first section (30 Dec 2026): the text, the
-   *  text as built when it was edited since, and the words of its links.
-   *  Null when the email has none. */
-  intro: { value: string; original: string | null; links: string[] } | null
+  /** The paragraphs above the first section (30 Dec 2026), and as built when
+   *  they were edited since. Null when the email has none. */
+  intro: { value: Intro; original: Intro | null } | null
   /** The subject can be rewritten here (an issue whose subject is its
    *  highlights line): whether it has been, and the subject the cards
    *  make. Null when it can't. */
@@ -2541,24 +2548,21 @@ function ReorderPanel({
    *  and the draft's text as this panel last took it in. Saves itself like
    *  card text. */
   const [introOpen, setIntroOpen] = useState(false)
-  const [introText, setIntroText] = useState<string | null>(null)
-  const [introTaken, setIntroTaken] = useState(draft.intro?.value ?? '')
+  const [introTyped, setIntroTyped] = useState<Intro | null>(null)
+  const [introTaken, setIntroTaken] = useState<Intro>(draft.intro?.value ?? [])
+  /** What the last save sent: never sent twice, whatever came back. */
+  const [introSent, setIntroSent] = useState<Intro | null>(null)
   const [savingIntro, setSavingIntro] = useState(false)
   const [introError, setIntroError] = useState<string | null>(null)
   /** At least one intro save went through since its editor opened. */
   const [introSavedOnce, setIntroSavedOnce] = useState(false)
-  const introNow = draft.intro?.value ?? ''
-  if (!savingIntro && introNow !== introTaken) {
+  const introNow = draft.intro?.value ?? NO_INTRO
+  if (!savingIntro && !sameIntro(introNow, introTaken)) {
     // Rewritten on someone else's computer: typed text not saved yet stays.
     setIntroTaken(introNow)
-    if (introText !== null)
-      setIntroText(
-        keepTyped(
-          { intro: introText },
-          { intro: introTaken },
-          { intro: introNow }
-        ).intro ?? null
-      )
+    setIntroSent(null)
+    if (introTyped !== null && sameIntro(introTyped, introTaken))
+      setIntroTyped(null)
   }
 
   /* ─── Taking in the draft (24 Dec 2026) ───
@@ -3008,18 +3012,21 @@ function ReorderPanel({
     if (await saveHeading()) setHeadingOpen(null)
   }
 
-  const introShown = introText ?? introNow
-  const introClean = introParagraphs(introShown).join('\n\n')
-  const pendingIntro =
-    draft.intro && introClean !== introNow ? introClean : null
-  const introLinksLost = linksLost(introShown, draft.intro?.links ?? [])
+  const introShown = introTyped ?? introNow
+  const introEmpty = cleanIntro(introShown).length === 0
+  const introPending =
+    draft.intro != null &&
+    introTyped !== null &&
+    !sameIntro(introTyped, introNow) &&
+    !(introSent && sameIntro(introTyped, introSent))
 
   /** Write the intro into the draft. Resolves true when there was nothing to
    *  save or the save went through. */
   async function saveIntro(): Promise<boolean> {
     if (inFlight.current) await inFlight.current
-    if (pendingIntro === null) return true
-    if (!pendingIntro) return false
+    if (!introPending) return true
+    if (introEmpty) return false
+    const sent = cleanIntro(introShown)
     const run = (async () => {
       setSavingIntro(true)
       setIntroError(null)
@@ -3030,7 +3037,7 @@ function ReorderPanel({
           body: JSON.stringify({
             campaign: draft.id,
             message: draft.messageId ?? undefined,
-            intro: pendingIntro,
+            intro: sent,
           }),
         })
         const body = (await res.json()) as Partial<DraftContent> & {
@@ -3046,6 +3053,7 @@ function ReorderPanel({
         }
         // The box keeps what's in it: it may already be ahead of this save.
         setIntroTaken(body.intro.value)
+        setIntroSent(sent)
         setIntroSavedOnce(true)
         onIntroSaved(body)
         return true
@@ -3068,13 +3076,13 @@ function ReorderPanel({
   })
   useEffect(() => {
     // A refused text isn't sent again until it changes.
-    if (!pendingIntro || savingIntro || introError) return
+    if (!introPending || introEmpty || savingIntro || introError) return
     const timer = window.setTimeout(
       () => void saveIntroRef.current(),
       AUTOSAVE_DELAY_MS
     )
     return () => window.clearTimeout(timer)
-  }, [pendingIntro, savingIntro, introError])
+  }, [introTyped, introPending, introEmpty, savingIntro, introError])
 
   async function toggleIntro() {
     if (introOpen) {
@@ -3082,7 +3090,8 @@ function ReorderPanel({
       return
     }
     setIntroOpen(true)
-    setIntroText(null)
+    setIntroTyped(null)
+    setIntroSent(null)
     setIntroError(null)
     setIntroSavedOnce(false)
   }
@@ -3467,7 +3476,7 @@ function ReorderPanel({
   const unsaved =
     Boolean(pendingKey) ||
     pendingHeading !== null ||
-    pendingIntro !== null ||
+    introPending ||
     dirty ||
     saving ||
     savingCard ||
@@ -3524,41 +3533,33 @@ function ReorderPanel({
           <Collapse open={introOpen}>
             <div className={styles.fitEditor}>
               <div className={styles.fieldBlock}>
-                <GrowingTextarea
-                  aria-label="Intro"
+                <IntroEditor
                   value={introShown}
-                  autoFocus
-                  onChange={e => {
-                    setIntroText(e.target.value)
+                  onChange={intro => {
+                    setIntroTyped(intro)
                     setIntroError(null)
                   }}
-                  onBlur={() => void saveIntro()}
-                />
-                {draft.intro.original !== null &&
-                  introClean !== draft.intro.original && (
-                    <div className={styles.fieldActions}>
+                  onBlur={() => void saveIntroRef.current()}
+                >
+                  {draft.intro.original !== null &&
+                    !sameIntro(introShown, draft.intro.original) && (
                       <button
                         type="button"
                         className={styles.rowButton}
-                        title={draft.intro.original}
+                        title={introText(draft.intro.original)}
                         onClick={() =>
-                          setIntroText(draft.intro?.original ?? '')
+                          setIntroTyped(draft.intro?.original ?? null)
                         }
                       >
                         As built
                       </button>
-                    </div>
-                  )}
+                    )}
+                </IntroEditor>
               </div>
-              {introLinksLost.length > 0 && (
-                <p className={styles.notice}>
-                  No longer a link: “{introLinksLost.join('”, “')}”.
-                </p>
-              )}
               {introOpen && (
                 <p
                   className={
-                    introError || !introClean
+                    introError || introEmpty
                       ? styles.noticeError
                       : styles.notice
                   }
@@ -3567,11 +3568,11 @@ function ReorderPanel({
                 >
                   {introError
                     ? `Not saved: ${introError}`
-                    : !introClean
+                    : introEmpty
                       ? 'Not saved yet: the intro can’t be empty.'
                       : savingIntro
                         ? `Saving…${slowNote}`
-                        : pendingIntro
+                        : introPending
                           ? 'Saves when you pause typing.'
                           : introSavedOnce
                             ? 'All changes saved to the draft.'
