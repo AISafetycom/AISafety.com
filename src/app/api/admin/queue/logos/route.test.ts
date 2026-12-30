@@ -45,4 +45,22 @@ describe('POST /api/admin/queue/logos', () => {
     expect(r.body.error).toMatch(/400/)
     expect(h.targets).not.toHaveBeenCalled()
   })
+
+  it('passes on which records to read again, and nothing else', async () => {
+    await POST(
+      new NextRequest('http://localhost/api/admin/queue/logos', {
+        method: 'POST',
+        body: JSON.stringify({
+          targets: [
+            { table: 'tbl', record: 'rec1', fresh: true, other: 1 },
+            { table: 'tbl', record: 'rec2', fresh: 'yes' },
+          ],
+        }),
+      })
+    )
+    expect(h.targets).toHaveBeenCalledWith([
+      { table: 'tbl', record: 'rec1', fresh: true },
+      { table: 'tbl', record: 'rec2', fresh: false },
+    ])
+  })
 })
