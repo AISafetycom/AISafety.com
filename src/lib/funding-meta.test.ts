@@ -179,7 +179,7 @@ describe('countries', () => {
       ['silent1', 'silent2'],
     ])
     expect(groupByCountryRule([any]).map(g => g.label)).toEqual([
-      'Funders that accept applicants from your country',
+      "Funders that accept applicants from where you're based",
     ])
     expect(groupByCountryRule([])).toEqual([])
   })

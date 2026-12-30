@@ -242,8 +242,9 @@ export default function FundingClient({ funders }: FundingClientProps) {
           onToggle={v => toggleFilter(v, setCountryFilters)}
           searchable
           searchAliases={COUNTRY_ALIASES}
-          // The same height as the Country list on /communities.
-          maxListHeight={386}
+          // Makes the popover as tall as the Country one on /communities, hint
+          // included.
+          maxListHeight={330}
         />
       </FilterBar>
 
@@ -255,9 +256,9 @@ export default function FundingClient({ funders }: FundingClientProps) {
               className={i === 0 ? undefined : 'padding-top-32px'}
             >
               {section.label && (
-                <p className="paragraph-small color-teal-grey-300 padding-bottom-24px">
+                <h2 className="paragraph-small color-teal-grey-300 padding-bottom-24px">
                   {section.label}
-                </p>
+                </h2>
               )}
               <ul role="list" className="collection-list">
                 {section.funders.map(funder => (

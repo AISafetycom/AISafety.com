@@ -134,7 +134,7 @@ export function groupByCountryRule<T extends CountryRules>(
 ): { label: string; funders: T[] }[] {
   return [
     {
-      label: 'Funders that accept applicants from your country',
+      label: "Funders that accept applicants from where you're based",
       funders: funders.filter(statesCountries),
     },
     {
