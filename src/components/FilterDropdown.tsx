@@ -6,6 +6,7 @@ import SearchBar from './SearchBar'
 import { useState } from 'react'
 import { trackFilterApply, trackFilterRemove } from '@/lib/analytics'
 import { trackedFilterGroup, trackedFilterValue } from '@/lib/filter-tracking'
+import { searchOptions } from '@/lib/option-search'
 import styles from './FilterDropdown.module.css'
 
 interface FilterDropdownProps {
@@ -30,6 +31,8 @@ interface FilterDropdownProps {
    *  type in as the list opens; on a touch screen the visitor taps it
    *  first, so the keyboard doesn't cover the list. */
   searchable?: boolean
+  /** Other names the search box finds an option by ("England" for UK). */
+  searchAliases?: Record<string, string[]>
   /** Cap the option list at this many pixels tall and scroll inside it.
    *  For long lists; off by default. */
   maxListHeight?: number
@@ -46,14 +49,12 @@ export default function FilterDropdown({
   icon,
   trackingPage,
   searchable,
+  searchAliases,
   maxListHeight,
 }: FilterDropdownProps) {
   const [query, setQuery] = useState('')
 
-  const needle = query.trim().toLowerCase()
-  const visibleOptions = needle
-    ? options.filter(option => option.toLowerCase().includes(needle))
-    : options
+  const visibleOptions = searchOptions(options, query, searchAliases)
 
   const label =
     selected.length === 0
@@ -89,7 +90,7 @@ export default function FilterDropdown({
           value={query}
           onChange={setQuery}
           placeholder="Search"
-          aria-label={`Search ${title.toLowerCase()} options`}
+          aria-label={`Search options for ${title.toLowerCase()}`}
           // The popover is teal itself.
           variant="teal-alt"
           className="margin-bottom-16px"

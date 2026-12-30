@@ -185,6 +185,7 @@ export const ENDPOINTS: EndpointDef[] = [
       'acceptingApplications',
       'applicationStatus',
       'whoCanApply',
+      'focus',
     ],
     fields: [
       'id',
@@ -197,6 +198,9 @@ export const ENDPOINTS: EndpointDef[] = [
       'applicationStatus',
       'deadline',
       'whoCanApply',
+      'focus',
+      'countries',
+      'excludedCountries',
       'grantSize',
       'grantMinUsd',
       'grantMaxUsd',

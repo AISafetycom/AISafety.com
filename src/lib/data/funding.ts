@@ -11,7 +11,10 @@ import {
   type AirtableRawRecord,
 } from './airtable'
 import { fetchPublicData, hasAirtableCredentials } from './public-api'
+import { isCountry } from '@/lib/countries'
 import {
+  ANY_COUNTRY,
+  FOCUSES,
   WHO_CAN_APPLY,
   isApplicationStatus,
   resolveApplicationStatus,
@@ -38,6 +41,9 @@ const FIELD = {
   applicationStatus: 'fldD8GVcdVy4Vonaa', // Application status
   deadline: 'fldv6IKA9WMDJNTbT', // Deadline
   whoCanApply: 'fldubjbVV9Df9MXbk', // Who can apply
+  focus: 'fldvXWxtdw64MHQsm', // Focus
+  countries: 'fldBUkGMgLKo4OXZQ', // Countries
+  excludedCountries: 'fldh5En5Bov8491O4', // Countries excluded
   grantSize: 'flddVCzyFr56x9NLs', // Grant size (display)
   grantMin: 'fldcbweKlHR4h2znS', // Grant min (USD)
   grantMax: 'fldbp5nQ1Zzn9KH4D', // Grant max (USD)
@@ -66,6 +72,13 @@ export interface Funder {
   /** Closing date (YYYY-MM-DD) of an open funder; null means rolling. */
   deadline: string | null
   whoCanApply: string[]
+  /** What it pays for, from FOCUSES; empty when it doesn't say. */
+  focus: string[]
+  /** Where applicants must be: country names, or just "Any" when the funder
+   *  says anywhere. Empty when it doesn't say. */
+  countries: string[]
+  /** Countries it says it can't fund. */
+  excludedCountries: string[]
   /** The funder's own wording ("Up to £1m"); '' hides the card line. */
   grantSize: string
   /** The numbers behind the Grant size slider, converted to USD. */
@@ -74,6 +87,23 @@ export interface Funder {
   url: string
   featured: '1' | '2' | null
   featuredTagline: string | null
+}
+
+/** A Countries cell ("USA & UK") as a list. A name the Where you're based filter
+ *  doesn't have would never match a visitor's choice, so it warns. */
+function countryList(funder: string, value: unknown): string[] {
+  const names = (fieldString(value) ?? '')
+    .split(' & ')
+    .map(n => n.trim())
+    .filter(Boolean)
+  for (const n of names) {
+    if (n !== ANY_COUNTRY && !isCountry(n)) {
+      console.warn(
+        `[funding] "${funder}" names a country the Where you're based filter doesn't have: "${n}" (see src/lib/countries.ts).`
+      )
+    }
+  }
+  return names
 }
 
 /**
@@ -122,6 +152,9 @@ export function funderFromRecord(record: AirtableRawRecord): Funder | null {
       fieldStringArray(f[FIELD.whoCanApply]),
       WHO_CAN_APPLY
     ),
+    focus: inOptionOrder(fieldStringArray(f[FIELD.focus]), FOCUSES),
+    countries: countryList(name, f[FIELD.countries]),
+    excludedCountries: countryList(name, f[FIELD.excludedCountries]),
     grantSize: fieldString(f[FIELD.grantSize]) || '',
     grantMinUsd: fieldNumber(f[FIELD.grantMin]),
     grantMaxUsd: fieldNumber(f[FIELD.grantMax]),
@@ -131,13 +164,23 @@ export function funderFromRecord(record: AirtableRawRecord): Funder | null {
   }
 }
 
+const NOT_YET_IN_PUBLIC_API: Pick<
+  Funder,
+  'focus' | 'countries' | 'excludedCountries'
+> = { focus: [], countries: [], excludedCountries: [] }
+
 // Funders already warned about for having no Application status, so the many
 // getFunders() calls in one build log each name once.
 const warnedNoStatus = new Set<string>()
 
 export async function getFunders(): Promise<Funder[]> {
   if (!hasAirtableCredentials()) {
-    return fetchPublicData<Funder>('funding')
+    const funders = await fetchPublicData<Funder>('funding')
+    // The live Data API serves these only once this change has deployed.
+    // Until then, fill them in empty so contributor mode (and CI, which
+    // builds that way) still renders. Delete this once /api/v1/funding
+    // returns them.
+    return funders.map(f => ({ ...NOT_YET_IN_PUBLIC_API, ...f }))
   }
   const raw = await fetchAirtableRecords({
     tableId: TABLE_ID,

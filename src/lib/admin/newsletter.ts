@@ -4711,6 +4711,7 @@ const SLOTS: Record<CardKind, Slot[]> = {
       icons: ['grant-size'],
       icon: () => 'grant-size',
     },
+    { name: 'bfocus', label: 'Focus', icons: ['target'], icon: () => 'target' },
   ],
   events: [
     PLACE_SLOT,

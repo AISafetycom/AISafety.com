@@ -971,8 +971,11 @@ describe('lines a card lacks (mirrors ~/Newsletter/render.py add_rows)', () => {
     ])
     expect(lightcone.slots).toEqual([
       { name: 'bgrant', label: 'Grant size', at: 4 },
+      { name: 'bfocus', label: 'Focus', at: 4 },
     ])
-    expect(cardOf(fixture.funding.input, 'recMjI8b5pKstyGHP').slots).toEqual([])
+    expect(cardOf(fixture.funding.input, 'recMjI8b5pKstyGHP').slots).toEqual([
+      { name: 'bfocus', label: 'Focus', at: 5 },
+    ])
     const training = cardOf(fixture.training.input, 'rec5Nm1iL4lUnEytz')
     expect(training.fields.map(f => f.name)).toEqual([
       'title',
@@ -1002,7 +1005,7 @@ describe('lines a card lacks (mirrors ~/Newsletter/render.py add_rows)', () => {
       bgrant: 'Grant size: Up to $1M & more',
     })
     const card = cardOf(out.html, c.key)
-    expect(card.slots).toEqual([])
+    expect(card.slots).toEqual([{ name: 'bfocus', label: 'Focus', at: 5 }])
     expect(card.fields.at(-1)).toEqual({
       name: 'bgrant',
       label: 'Grant size',

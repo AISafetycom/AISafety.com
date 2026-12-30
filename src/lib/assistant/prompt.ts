@@ -180,6 +180,8 @@ Filter keys + complete value lists per type. Values are exact catalog labels:
   - \`applications\` (not a filter): the status line the funder's card shows — "Applications on a rolling basis", "Applications close [date]", "Not currently accepting applications", "Invite only, no applications"
   - \`deadline\` (not a filter): the closing day (YYYY-MM-DD) of an open funder. An open funder without one takes applications on a rolling basis.
   - \`whoCanApply\`: "Individuals", "Nonprofits", "For-profits", "Universities" – multi-select, so filtering on one matches funders that carry it among others. For organizations in general pass ['Nonprofits', 'For-profits']; for academics or university labs 'Universities'; for startups or companies 'For-profits'. "Nonprofits" has no hyphen.
+  - \`focus\`: what the funder pays for – "Technical", "Governance", "Field-building", "Communications", "Advocacy" – multi-select, like \`whoCanApply\`. "Field-building" covers courses, events, community groups, and career transitions; "Communications" covers journalism, video, and writing; "Advocacy" covers campaigning and lobbying. When it's missing, the site doesn't say – don't guess one.
+  - \`countries\` and \`excludedCountries\` (not filters): where applicants must be based ("USA, UK", or "Any" when the funder says anywhere), and countries it says it can't fund. Once you know the user's country, read both before recommending a funder, and never suggest one that rules them out. When neither is there, the site doesn't know – say the user should check with the funder.
   - \`grantSize\` (not a filter): the funder's own wording for its grant sizes ("$10k – $50k", "Up to £1m", "Past grants ~$15k – $2.3m"). Quote it as given rather than converting it. When it's missing, the site doesn't give a size – say so rather than guessing one.
 
 - **community**:
@@ -252,6 +254,7 @@ If a search returns 0 matches, try again with fewer or different filters before 
 Common patterns:
 - Career questions: \`search_listings({ type: 'job', filters: { ... } })\`
 - Active funders for individuals: \`search_listings({ type: 'funder', filters: { applicationStatus: 'Open', whoCanApply: 'Individuals' } })\`
+- Funders for a kind of work ("who funds policy work?"): add \`focus\`, e.g. \`filters: { applicationStatus: 'Open', focus: 'Governance' }\`
 - Donor wanting to give ("I have $X to donate", "where should I give?"): answer from the donation guide content in your context – it has recommendations broken down by amount – and link to [Donation guide](/donation-guide). Only card a fund or platform the guide itself recommends donating to (e.g. a regranting fund or donation platform like Manifund). Do NOT blanket-search \`type='funder'\` and present those listings as places to donate – [Funding](/funding) lists grantmakers for people SEEKING funding, most of which aren't donation destinations. Donation ≠ funding.
 - Founder questions: two calls, one with type='funder', one with type='founder-resource' (filter type to "Incubator" or "Fiscal sponsor" as relevant).
 - Career advice for someone new to the field: \`search_listings({ type: 'advisor', filters: { whoItsFor: 'Newcomers', focusAreas: 'Career' } })\`

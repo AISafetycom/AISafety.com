@@ -20,6 +20,15 @@ export const WHO_CAN_APPLY = [
   'Universities',
 ] as const
 
+/** The Focus options in Airtable (what a funder pays for), in filter order. */
+export const FOCUSES = [
+  'Technical',
+  'Governance',
+  'Field-building',
+  'Communications',
+  'Advocacy',
+] as const
+
 export function isApplicationStatus(value: string): boolean {
   return (APPLICATION_STATUSES as readonly string[]).includes(value)
 }
@@ -65,6 +74,107 @@ export function whoCanApplyLabel(who: string[]): string | null {
   return who.length > 0
     ? `Who can apply: ${who.map(w => w.toLowerCase()).join(', ')}`
     : null
+}
+
+/** "Focus: technical, governance" — lowercase, in the order given
+ *  (funderFromRecord puts them in FOCUSES order) — or "Focus: all" for a
+ *  funder that covers every one. */
+export function focusLabel(focus: string[]): string | null {
+  if (focus.length === 0) return null
+  if (FOCUSES.every(f => focus.includes(f))) return 'Focus: all'
+  return `Focus: ${focus.map(f => f.toLowerCase()).join(', ')}`
+}
+
+/**
+ * Whether a funder stays listed for a kind of work. One with no Focus stays
+ * whatever is picked, like a funder with no country rule or grant size:
+ * hiding it would turn people away from a funder that might fit.
+ */
+export function coversFocus(focus: string[], value: string): boolean {
+  return focus.length === 0 || focus.includes(value)
+}
+
+// --- Countries --------------------------------------------------------------
+
+/** The Countries value of a funder that takes applicants from anywhere. */
+export const ANY_COUNTRY = 'Any'
+
+interface CountryRules {
+  countries: string[]
+  excludedCountries: string[]
+}
+
+/**
+ * Whether a funder stays listed for someone in `country`. Only a rule the
+ * funder states can hide it: one that says nothing about countries always
+ * stays, like a funder with no stated grant size (grantOverlaps below).
+ */
+export function openToCountry(funder: CountryRules, country: string): boolean {
+  if (funder.excludedCountries.includes(country)) return false
+  return (
+    funder.countries.length === 0 ||
+    funder.countries.includes(ANY_COUNTRY) ||
+    funder.countries.includes(country)
+  )
+}
+
+/** Whether a funder says anything about which countries it funds. */
+function statesCountries(funder: CountryRules): boolean {
+  return funder.countries.length > 0 || funder.excludedCountries.length > 0
+}
+
+/**
+ * The list once a visitor has picked where they're based: the funders that
+ * say they accept that country come first, and those that don't say follow
+ * under a line of their own. Each part keeps the order it was given in, and
+ * an empty one is left out. Pass funders that already passed openToCountry.
+ */
+export function groupByCountryRule<T extends CountryRules>(
+  funders: T[]
+): { label: string; funders: T[] }[] {
+  return [
+    {
+      label: "Funders that accept applicants from where you're based",
+      funders: funders.filter(statesCountries),
+    },
+    {
+      label: "Funders that don't say which countries they accept",
+      funders: funders.filter(f => !statesCountries(f)),
+    },
+  ].filter(group => group.funders.length > 0)
+}
+
+/** The most countries a card names. A longer list is summed up ("33", "most")
+ *  with the visitor's own country named after it. */
+const MAX_NAMED_COUNTRIES = 3
+
+/** "Countries: any", "Countries: USA & UK", "Countries: any except India &
+ *  Russia", "Countries: most, including Kenya", or null when the funder
+ *  doesn't say. `picked` is where the visitor said they're based. */
+export function countriesLabel(
+  funder: CountryRules,
+  picked: string[]
+): string | null {
+  const { countries, excludedCountries } = funder
+  const named = (names: string[]) => names.length <= MAX_NAMED_COUNTRIES
+  const accepted = picked.filter(country => openToCountry(funder, country))
+  const including =
+    accepted.length > 0 && named(accepted)
+      ? `, including ${accepted.join(' & ')}`
+      : ''
+  if (countries.length > 0 && !countries.includes(ANY_COUNTRY)) {
+    return `Countries: ${
+      named(countries)
+        ? countries.join(' & ')
+        : `${countries.length}${including}`
+    }`
+  }
+  if (excludedCountries.length > 0) {
+    return named(excludedCountries)
+      ? `Countries: any except ${excludedCountries.join(' & ')}`
+      : `Countries: most${including}`
+  }
+  return countries.length > 0 ? 'Countries: any' : null
 }
 
 /** "Grant size: …" from the funder's own wording, or null to hide the line. */
