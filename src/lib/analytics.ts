@@ -405,8 +405,15 @@ export function trackSelectionMenu(
 }
 
 /** How far a visitor got with the site's correction, feedback or contact
- *  form (FeedbackPopover): it opening, it being sent, or sending failing. */
-export type FeedbackFormStage = 'open' | 'sent' | 'error'
+ *  form (FeedbackPopover): it opening, it being sent, or sending failing. On a
+ *  correction also Send being pressed with a name that no listing has, and a
+ *  click on the link to suggest a listing instead. */
+export type FeedbackFormStage =
+  | 'open'
+  | 'sent'
+  | 'error'
+  | 'no_match'
+  | 'suggest'
 
 /**
  * Track the site's correction, feedback and contact form. `kind` is which form,
