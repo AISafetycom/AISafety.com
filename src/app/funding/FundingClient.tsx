@@ -244,7 +244,7 @@ export default function FundingClient({ funders }: FundingClientProps) {
           searchAliases={COUNTRY_ALIASES}
           // Makes the popover as tall as the Country one on /communities, hint
           // included.
-          maxListHeight={330}
+          maxListHeight={320}
         />
       </FilterBar>
 
