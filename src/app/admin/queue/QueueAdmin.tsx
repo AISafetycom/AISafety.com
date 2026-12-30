@@ -15011,7 +15011,7 @@ function ItemDetail({
               onClick={() => setD({ mode: 'later' })}
             >
               <Icon src={ICON.clock} size={12} />
-              {suggestLabel(mode, 'Review again in…')} <kbd>W</kbd>
+              {suggestLabel(mode, 'Review again')} <kbd>W</kbd>
             </button>
             {waitChoice(item) && (
               <button
