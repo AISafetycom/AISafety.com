@@ -37,7 +37,6 @@ export default function FooterLink({
       <FeedbackFormLink
         kind={form}
         entry="footer"
-        className="link"
         onClick={() => trackFooterClick(section, label)}
       >
         {label}

@@ -471,7 +471,7 @@ export default function DesignSystemPage() {
         The site&apos;s own form, in a popover by what opened it. Links that
         open it are FeedbackFormLinks: a plain click opens the form, a Cmd-click
         its own page (a form page, below). Selecting text on a page opens it
-        too. Both are the same FeedbackForm.
+        too. The pop-up and the page are the same FeedbackForm.
       </p>
       <div className="flex items-center gap-16px">
         <Button
@@ -511,7 +511,7 @@ export default function DesignSystemPage() {
       <p className="paragraph-small color-teal-grey-300 padding-bottom-24px">
         A link to a page on this site. When it&apos;s the page you&apos;re
         already on, it scrolls back to the top. The footer&apos;s links are
-        PageLinks.
+        PageLinks, except for the two that open a form.
       </p>
       <PageLink href="/design-system" className="link">
         Design system
