@@ -96,7 +96,9 @@ export function teamDone(row: HistoryRow, me: string | null): TeamDone | null {
     fields: string[] = []
   ): TeamDone => ({ at, by: e.by as string, did, fields })
 
-  const decision = standing(row)
+  // A row the Mac closed after the decision (a rule it wrote again as another
+  // row, say) stands for nothing, so only a delete shows from a closed one.
+  const decision = row.status === 'Closed' ? null : standing(row)
   if (decision) {
     const fixes = row.history.filter(
       e =>
