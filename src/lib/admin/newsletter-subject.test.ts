@@ -27,12 +27,12 @@ const H: SubjectHighlights = {
   base: 'Week 50, 2026',
 }
 
-function card(key: string): string {
-  return `<!--card:g0:${key}--><table><tr><td>${key}</td></tr></table><!--/card-->`
+function card(key: string, group = 'g0'): string {
+  return `<!--card:${group}:${key}--><table><tr><td>${key}</td></tr></table><!--/card-->`
 }
 
 function email(keys: string[], d: unknown = { v: 1, ...H }): string {
-  return `<html><body>${keys.map(card).join('')}${marker(d)}</body></html>`
+  return `<html><body>${keys.map(k => card(k)).join('')}${marker(d)}</body></html>`
 }
 
 const HTML = email(['recA', 'recB', 'recC', 'recD'])
@@ -59,6 +59,8 @@ describe('subjectHighlightsOf', () => {
       { v: 1, picks: [{ k: 'recA', t: ' ' }], base: H.base },
       { v: 1, picks: 'recA', base: H.base },
       { v: 1, ...H, more: 'no' },
+      { v: 1, ...H, skip: 'g2' },
+      { v: 1, ...H, skip: ['Always open'] },
     ])
       expect(subjectHighlightsOf(marker(d))).toBe('malformed')
   })
@@ -78,7 +80,57 @@ describe('subjectHighlightsOf', () => {
   })
 })
 
-describe('Funding: the picks alone, no count', () => {
+describe('Funding: the count is of the new and closing funders', () => {
+  // #32 (Bryce, 30 December 2026): two picks, three more new funders and
+  // two closing; the closed one and "Always open" don't count.
+  const F = { ...H, base: 'Issue #32, 2026', skip: ['g2', 'g3'] }
+  const funding = (news: string[], closing = ['recF', 'recG']) =>
+    `<html><body>${[
+      ...news.map(k => card(k)),
+      ...closing.map(k => card(k, 'g1')),
+      card('recH', 'g2'),
+      ...['recI', 'recJ', 'recK'].map(k => card(k, 'g3')),
+    ].join('')}${marker({ v: 1, ...F })}</body></html>`
+  const FUNDING = funding(['recA', 'recB', 'recC', 'recD', 'recE'])
+  const SUBJECT =
+    'AI Safety Career Fair in SF, PauseAI in Parliament, and 5 more'
+
+  it('counts the other new and closing funders only', () => {
+    expect(subjectHighlightsOf(FUNDING)).toEqual(F)
+    expect(subjectFor(FUNDING, F)).toBe(SUBJECT)
+    expect(subjectProblems(SUBJECT, FUNDING)).toEqual([])
+  })
+
+  it('has no count when nothing else is new or closing', () => {
+    expect(subjectFor(funding(['recA', 'recC'], []), F)).toBe(
+      'AI Safety Career Fair in SF and PauseAI in Parliament'
+    )
+  })
+
+  it('follows a new or closing funder taken out on the page, not the others', () => {
+    expect(
+      subjectAfterEdit(SUBJECT, funding(['recA', 'recB', 'recC', 'recD']))
+    ).toBe('AI Safety Career Fair in SF, PauseAI in Parliament, and 4 more')
+    expect(
+      subjectAfterEdit(SUBJECT, FUNDING.replace(card('recF', 'g1'), ''))
+    ).toBe('AI Safety Career Fair in SF, PauseAI in Parliament, and 4 more')
+    for (const [key, group] of [
+      ['recH', 'g2'],
+      ['recK', 'g3'],
+    ])
+      expect(
+        subjectAfterEdit(SUBJECT, FUNDING.replace(card(key, group), ''))
+      ).toBeNull()
+  })
+
+  it('keeps the sections through a subject written on the page', () => {
+    const mine = setSubjectEdit(FUNDING, 'Two new funders')!
+    expect(subjectHighlightsOf(mine)).toMatchObject({ skip: F.skip })
+    expect(setSubjectEdit(mine, null)).toBe(FUNDING)
+  })
+})
+
+describe('Funding drafts built 9 to 30 December 2026: no count', () => {
   // #29 (Rob, 9 December 2026): two new funders picked, four other cards
   // (mostly "Always open"): the subject names the two and nothing else.
   const F = { ...H, base: 'Issue #29, 2026', more: false as const }
