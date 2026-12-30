@@ -2172,18 +2172,21 @@ export default function Chat({
             data-tab-moves=""
             className={styles.chatInput}
             rows={1}
+            // Each of these fits one line at the panel's narrowest (300px,
+            // where the mic, the paperclip and F leave 152px): a longer one
+            // wraps, and the one-line box cuts it off (30 Dec 2026).
             placeholder={
               dictation.state === 'transcribing'
-                ? 'Turning your words into text…'
+                ? 'Turning into text…'
                 : listening
                   ? 'Listening…'
                   : quote
                     ? 'Your reply to that…'
                     : files.length
-                      ? 'Anything to add? Enter sends…'
+                      ? 'Enter sends…'
                       : thread.length
                         ? 'Reply…'
-                        : 'Ask Fable, or say what should change…'
+                        : 'Message Fable…'
             }
             value={text}
             // The words show here as he speaks; typing would land in the
