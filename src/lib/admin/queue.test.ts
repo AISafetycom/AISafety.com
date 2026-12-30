@@ -1390,11 +1390,91 @@ describe('queueTargets', () => {
     })
   })
 
+  it('answers each listing’s name as it is now, from the catalog or its record', async () => {
+    // a table no other test has the fields of
+    const table = 'tblNAMESNAMES0001'
+    process.env.AIRTABLE_TOKEN = 'test-token'
+    process.env.AIRTABLE_BASE_ID = 'appTEST'
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        Response.json({
+          tables: [
+            {
+              id: table,
+              primaryFieldId: 'fldName',
+              fields: [
+                { id: 'fldName', name: 'Name', type: 'singleLineText' },
+                { id: 'fldLogo', name: 'Logo', type: 'multipleAttachments' },
+              ],
+            },
+          ],
+        })
+      )
+    )
+    vi.mocked(getCatalog).mockResolvedValue({
+      listings: [
+        {
+          id: `event:${rid('out')}`,
+          type: 'event',
+          name: 'Published name',
+          logo: 'https://x.public.blob.vercel-storage.com/out.webp',
+          url: 'https://luma.com/x',
+          meta: {},
+        },
+        // a map card's name carries its short name too
+        {
+          id: `org:${rid('lab')}`,
+          type: 'org',
+          name: 'Foundations Lab (FL)',
+          logo: 'https://x.public.blob.vercel-storage.com/lab.webp',
+          url: 'https://example.org',
+          meta: {},
+        },
+      ],
+    } as never)
+    let draft = 'Fable’s name'
+    mocks.listAll.mockImplementation(async () => [
+      { id: rid('draft'), fields: { Name: draft } },
+      {
+        id: rid('lab'),
+        fields: {
+          Name: 'Foundations Lab',
+          Logo: [
+            { url: 'https://x.public.blob.vercel-storage.com/other.webp' },
+          ],
+        },
+      },
+    ])
+    const all = ['out', 'lab', 'draft'].map(n => ({
+      table,
+      record: rid(n),
+    }))
+    const found = await queueTargets(all)
+    expect(found.names).toEqual({
+      [rid('out')]: 'Published name',
+      [rid('lab')]: 'Foundations Lab',
+      [rid('draft')]: 'Fable’s name',
+    })
+    // the site's own picture stands for a published listing
+    expect(found.logos[rid('lab')]).toMatch(/lab\.webp$/)
+
+    // Held for five minutes, unless the record was just written to.
+    draft = 'Renamed since'
+    expect((await queueTargets(all)).names[rid('draft')]).toBe('Fable’s name')
+    expect(mocks.listAll).toHaveBeenCalledTimes(1)
+    const again = await queueTargets([
+      { table, record: rid('draft'), fresh: true },
+    ])
+    expect(again.names[rid('draft')]).toBe('Renamed since')
+    vi.unstubAllGlobals()
+  })
+
   it('is empty when the catalog cannot be built', async () => {
     vi.mocked(getCatalog).mockRejectedValue(new Error('Airtable is down'))
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
     const found = await queueTargets([{ table: EVENTS, record: rid('org') }])
-    expect(found).toEqual({ logos: {}, links: {}, dates: {} })
+    expect(found).toEqual({ names: {}, logos: {}, links: {}, dates: {} })
     spy.mockRestore()
   })
 })

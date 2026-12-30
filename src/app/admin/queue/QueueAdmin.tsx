@@ -216,7 +216,19 @@ import {
   type Replying,
   type Seen,
 } from '@/lib/admin/queue-chat-replying'
-import { dueAgain, movedEdits, OPENED_MS } from '@/lib/admin/queue-fresh'
+import {
+  listFace,
+  recordFace,
+  withFaces,
+  type ListFace,
+  type RecordFace,
+} from '@/lib/admin/queue-face'
+import {
+  dueAgain,
+  movedEdits,
+  movedRecords,
+  OPENED_MS,
+} from '@/lib/admin/queue-fresh'
 import {
   RECORD_NOT_READ,
   publishWaits,
@@ -857,6 +869,12 @@ function splitTitle(item: QueueItem): { name: string | null; heading: string } {
     return { name: item.title.slice(0, at), heading: item.title.slice(at + 2) }
   }
   return { name: item.name, heading: item.title }
+}
+
+/** The name an item arrived with. Its listing may go by another now, which
+ *  is what the list shows (faceOf, queue-face.ts). */
+function storedName(item: QueueItem): string {
+  return splitTitle(item).name ?? item.title
 }
 
 /** Broom writes its finding as a one-paragraph summary followed by the
@@ -1781,41 +1799,51 @@ function proposedEdits(
     : {}
 }
 
-/** What the lookup answers: a logo, the listing's own link and (published
- *  events and training) its dates, each by target record, for the records
- *  that have one. */
+/** What the lookup answers: a listing's name as it is now, its logo, its own
+ *  link and (published events and training) its dates, each by target
+ *  record, for the records that have one. */
 interface TargetLookup {
+  names: Record<string, string>
   logos: Record<string, string>
   links: Record<string, string>
   dates: Record<string, ListingDates>
 }
-const NO_TARGETS: TargetLookup = { logos: {}, links: {}, dates: {} }
+const NO_TARGETS: TargetLookup = { names: {}, logos: {}, links: {}, dates: {} }
 
-/** The list arrives without most logos, and a Change row without its
- *  listing's link (its proposal names only the fields it edits), so it
- *  lands at once; this asks for the pictures and links of the rows that
- *  came without one (the site's catalog, then the records themselves for
- *  unpublished targets) and answers with each by target record. Best
- *  effort: no logo or link is not worth an error. */
-/** Records whose picture and link have been asked for already, so a
+/** Records whose name, picture and link have been asked for already, so a
  *  refresh of the list asks only for the rows that are new to it. */
 const askedTargets = new Set<string>()
 
-async function loadTargets(items: QueueItem[]): Promise<TargetLookup> {
-  const targets: { table: string; record: string }[] = []
-  for (const i of items) {
-    if ((i.logo && i.url) || !i.targetTable || !i.targetRecord) continue
-    if (askedTargets.has(i.targetRecord)) continue
-    askedTargets.add(i.targetRecord)
-    targets.push({ table: i.targetTable, record: i.targetRecord })
+/** The list arrives without most logos, with each listing's name as it was
+ *  when its item was filed, and a Change row without its listing's link (its
+ *  proposal names only the fields it edits), so it lands at once; this asks
+ *  for the names, pictures and links (the site's catalog, then the records
+ *  themselves for unpublished targets) and answers with each by target
+ *  record. `moved` names the records written to since, which are asked for
+ *  again. Best effort: no logo or link is not worth an error. */
+async function loadTargets(
+  items: QueueItem[],
+  moved: ReadonlySet<string> = new Set()
+): Promise<TargetLookup> {
+  const targets = new Map<
+    string,
+    { table: string; record: string; fresh?: true }
+  >()
+  for (const { targetTable: table, targetRecord: record } of items) {
+    if (!table || !record || targets.has(record)) continue
+    const fresh = moved.has(record)
+    if (askedTargets.has(record) && !fresh) continue
+    askedTargets.add(record)
+    targets.set(record, { table, record, ...(fresh ? { fresh } : {}) })
   }
-  if (!targets.length) return NO_TARGETS
-  const all: TargetLookup = { logos: {}, links: {}, dates: {} }
+  if (!targets.size) return NO_TARGETS
+  const all: TargetLookup = { names: {}, logos: {}, links: {}, dates: {} }
   // One part after another: the first has the site's catalog read, and the
   // rest find it ready.
-  for (const part of inCalls(targets)) {
+  for (const part of inCalls([...targets.values()])) {
     const found = await askTargets(part)
     if (found) {
+      Object.assign(all.names, found.names)
       Object.assign(all.logos, found.logos)
       Object.assign(all.links, found.links)
       Object.assign(all.dates, found.dates)
@@ -1829,7 +1857,7 @@ async function loadTargets(items: QueueItem[]): Promise<TargetLookup> {
 
 /** The lookup itself; null when it was not answered. */
 async function askTargets(
-  targets: { table: string; record: string }[]
+  targets: { table: string; record: string; fresh?: true }[]
 ): Promise<TargetLookup | null> {
   try {
     const res = await fetch(`${API}/logos`, {
@@ -1840,6 +1868,7 @@ async function askTargets(
     const data = (await res.json()) as Partial<TargetLookup>
     if (res.ok && (data.logos || data.links || data.dates)) {
       return {
+        names: data.names ?? {},
         logos: data.logos ?? {},
         links: data.links ?? {},
         dates: data.dates ?? {},
@@ -1886,7 +1915,8 @@ interface OriginLogo {
 function useOriginLogo(
   items: QueueItem[] | null,
   rule: QueueItem | null | undefined,
-  logoDied: (item: QueueItem) => void
+  faceOf: (item: QueueItem) => ListFace,
+  logoDied: (item: QueueItem, shown: string | null) => void
 ): OriginLogo | null {
   const row = rule?.ruleOrigin?.row ?? null
   const listed = row ? items?.find(i => i.id === row) : undefined
@@ -1910,10 +1940,11 @@ function useOriginLogo(
   }, [unread])
   if (!row) return null
   if (listed) {
+    const { logo } = faceOf(listed)
     return {
       item: listed,
-      src: listed.logo,
-      onDead: () => logoDied(listed),
+      src: logo,
+      onDead: () => logoDied(listed, logo),
     }
   }
   return {
@@ -2002,7 +2033,11 @@ function pageLabel(item: QueueItem): string | null {
 /** One of the other listings with the same change waiting, as its line
  *  shows it (SameChange.tsx): what it holds now, and any file it would
  *  get. */
-function sameChangeRow(item: QueueItem, alone: string | null): SameChangeRow {
+function sameChangeRow(
+  item: QueueItem,
+  name: string,
+  alone: string | null
+): SameChangeRow {
   const pictures: SameChangeRow['pictures'] = []
   const was: string[] = []
   for (const c of item.changes) {
@@ -2014,7 +2049,7 @@ function sameChangeRow(item: QueueItem, alone: string | null): SameChangeRow {
   }
   return {
     id: item.id,
-    name: splitTitle(item).name ?? item.title,
+    name,
     page: pageLabel(item),
     logo: item.logo,
     was: was.length ? was.join(' · ') : null,
@@ -2057,13 +2092,14 @@ function PageTagBody({
   )
 }
 
-/** What search looks through for one item. */
-function searchDocOf(item: QueueItem): SearchDoc {
-  const { name, heading } = splitTitle(item)
+/** What search looks through for one item; `name` is what its row goes by
+ *  now. */
+function searchDocOf(item: QueueItem, name: string): SearchDoc {
   return searchDoc(
     itemParts(item, {
-      title: name ?? item.title,
-      heading,
+      title: name,
+      was: storedName(item),
+      heading: splitTitle(item).heading,
       page: pageLabel(item),
       source:
         item.source === 'Comb' && item.sourceExcerpt
@@ -2072,6 +2108,34 @@ function searchDocOf(item: QueueItem): SearchDoc {
     }),
     [item.id, item.targetRecord ?? '']
   )
+}
+
+/** What search looks through, per item. Built again only when the list or a
+ *  name in it changes, so each key typed just runs the words over it. */
+function useSearchDocs(
+  list: QueueItem[] | null,
+  faceOf: (item: QueueItem) => ListFace
+): Map<string, SearchDoc> {
+  // As text, so an edit that renames nothing leaves the documents be.
+  const renamed = useMemo(
+    () =>
+      JSON.stringify(
+        (list ?? [])
+          .map(i => [i.id, faceOf(i).name, storedName(i)])
+          .filter(([, now, was]) => now !== was)
+          .map(([id, now]) => [id, now])
+      ),
+    [list, faceOf]
+  )
+  return useMemo(() => {
+    const names = new Map(JSON.parse(renamed) as [string, string][])
+    return new Map(
+      (list ?? []).map(i => [
+        i.id,
+        searchDocOf(i, names.get(i.id) ?? storedName(i)),
+      ])
+    )
+  }, [list, renamed])
 }
 
 // Their reply to a decline brought the item back, or they answered the
@@ -2115,10 +2179,8 @@ function livePageUrl(
 
 /** The listing's name goes to the clipboard on the way to the live page,
  *  ready to paste into the site search or Airtable. */
-function copyListingName(item: QueueItem): void {
-  navigator.clipboard
-    ?.writeText(splitTitle(item).name ?? item.title)
-    .catch(() => {})
+function copyListingName(name: string): void {
+  navigator.clipboard?.writeText(name).catch(() => {})
 }
 
 function acceptLabel(
@@ -3242,6 +3304,44 @@ function QueueInbox({
   // The same, for a decision pressed now to say what it was made on.
   const liveRef = useRef(live)
   liveRef.current = live
+  // The name and picture each listing's record held when last read, by record
+  // id: what an item goes by in the list (faceOf), whatever its row says.
+  const [recordFaces, setRecordFaces] = useState<
+    Readonly<Record<string, RecordFace>>
+  >({})
+  const noteFaces = useCallback(
+    (read: Record<string, RecordFace>) =>
+      setRecordFaces(prev => withFaces(prev, read)),
+    []
+  )
+  /** What the lookup found goes onto the page. A record in `moved` was
+   *  written to since its picture was last read, so the picture found takes
+   *  that one's place; any other row keeps the one it has. */
+  const takeTargets = useCallback(
+    (found: TargetLookup, moved: ReadonlySet<string> = new Set()) => {
+      if (Object.keys(found.dates).length) {
+        setListingDates(prev => ({ ...prev, ...found.dates }))
+      }
+      noteFaces(
+        Object.fromEntries(
+          Object.entries(found.names).map(([record, name]) => [
+            record,
+            moved.has(record) && found.logos[record]
+              ? { name, logo: found.logos[record] }
+              : { name },
+          ])
+        )
+      )
+      if (
+        !Object.keys(found.logos).length &&
+        !Object.keys(found.links).length
+      ) {
+        return
+      }
+      setItems(prev => (prev ? prev.map(i => withTarget(i, found)) : prev))
+    },
+    [noteFaces]
+  )
   /** Read this item's record again quietly, unless that was just done
    *  (queue-fresh.ts): the effect that reads records sees the mark. */
   const againLive = useCallback((id: string) => {
@@ -3626,25 +3726,16 @@ function QueueInbox({
         setTeamTick(n => n + 1)
         // The list is on screen now; the pictures, the links and the cards
         // follow in the background, each filled in as it arrives. A refresh
-        // asks only for what is new to it.
-        void loadTargets(next).then(found => {
-          if (Object.keys(found.dates).length) {
-            setListingDates(prev => ({ ...prev, ...found.dates }))
-          }
-          if (
-            !Object.keys(found.logos).length &&
-            !Object.keys(found.links).length
-          )
-            return
-          setItems(prev => (prev ? prev.map(i => withTarget(i, found)) : prev))
-        })
+        // asks only for what is new to it, or was written to since.
+        const moved = movedRecords(before ?? [], next)
+        void loadTargets(next, moved).then(found => takeTargets(found, moved))
         void preloadCards(before ? fresh : next)
       } catch (e) {
         if (itemsRef.current) return
         setLoadError(e instanceof Error ? e.message : String(e))
       }
     },
-    [againLive]
+    [againLive, takeTargets]
   )
 
   // The first read is the quick one, so the list is on screen at once;
@@ -4028,16 +4119,14 @@ function QueueInbox({
           const added = joining.filter(i => !have.has(i.id))
           return added.length ? [...prev, ...added] : prev
         })
-        void loadTargets(joining).then(found =>
-          setItems(prev => (prev ? prev.map(i => withTarget(i, found)) : prev))
-        )
+        void loadTargets(joining).then(takeTargets)
       })
       .catch(e => {
         // Asked again with the next reading of the chats.
         for (const id of ids) delete pastAskedRef.current[id]
         console.warn('[queue] past decisions with a Fable chat not read', e)
       })
-  }, [items, chatOn, chatRows, chatSeen, heldFor])
+  }, [items, chatOn, chatRows, chatSeen, heldFor, takeTargets])
 
   // The past decision opened from the section: it stays there while it is
   // open, though opening it reads its reply, so its row does not vanish
@@ -4055,24 +4144,46 @@ function QueueInbox({
     return mark
   }
 
+  /** The name and picture an item goes by in the list: what its card shows
+   *  (queue-face.ts). An item still to be decided goes by the edits typed
+   *  here, else the ones saved on its row; a decided one by what went out
+   *  with it, and a rejected one by the listing alone. */
+  const faceOf = useCallback(
+    (item: QueueItem): ListFace => {
+      const waits = isOpen(item) || Boolean(setAsideUntil(item))
+      const typed = waits ? drafts[item.id] : undefined
+      const out = waits || !isRejected(item)
+      return listFace(
+        {
+          name: storedName(item),
+          logo: item.logo,
+          changes: out && item.type === 'Change' ? item.changes : [],
+          edits: out ? (typed?.edits ?? item.edits ?? {}) : {},
+          leftOut: typed?.leftOut ?? item.leftOut ?? [],
+          kept: waits
+            ? // Read with `fableIds`, which moves as it is first filled in.
+              fableIds[item.id]
+              ? fableFieldsRef.current[item.id]
+              : []
+            : (item.keptByFable ?? []),
+          record: item.targetRecord
+            ? recordFaces[item.targetRecord]
+            : undefined,
+        },
+        url => deadLogos.has(url)
+      )
+    },
+    [drafts, recordFaces, fableIds]
+  )
+
   // One flat, ordered list of open items: what can't wait, requests, Broom,
   // rules, then Comb with Fable's Publish verdicts first, each section
   // (Urgent aside) split by resource page and oldest first within it, so
   // the old pile rises instead of sinking under each day's new finds. W/Q
   // and auto-advance walk it, opening a folded page as they reach it; a
   // folded section is passed over.
-  // What search looks through, per item. Built again only when the list
-  // changes, so each key typed just runs the words over it.
-  const searchDocs = useMemo(() => {
-    const docs = new Map<string, SearchDoc>()
-    for (const item of items ?? []) docs.set(item.id, searchDocOf(item))
-    return docs
-  }, [items])
-  const earlierDocs = useMemo(() => {
-    const docs = new Map<string, SearchDoc>()
-    for (const item of earlier ?? []) docs.set(item.id, searchDocOf(item))
-    return docs
-  }, [earlier])
+  const searchDocs = useSearchDocs(items, faceOf)
+  const earlierDocs = useSearchDocs(earlier, faceOf)
 
   // The decisions before today, read the first time a search is typed. A
   // read that failed is tried again with the next search.
@@ -4824,6 +4935,16 @@ function QueueInbox({
           if (last?.shown && !last.stale && last.shown !== shown) {
             forgetCard(selected)
           }
+          // An addition's record is all there is of it, so one with no
+          // picture has none; a published listing may show the site's own.
+          if (selected.targetRecord) {
+            noteFaces({
+              [selected.targetRecord]: recordFace(
+                fields,
+                selected.type === 'Add'
+              ),
+            })
+          }
           const at = Date.now()
           setLive(prev => {
             const cur = prev[id]
@@ -4862,7 +4983,7 @@ function QueueInbox({
         }
       }
     })()
-  }, [selected, live, fableIds])
+  }, [selected, live, fableIds, noteFaces])
 
   /** Read this item's row again by itself, unless the list or the row was
    *  just read (queue-fresh.ts). Dropped when the page's own copy moved
@@ -4915,6 +5036,8 @@ function QueueInbox({
   const setLiveField = useCallback(
     (id: string, field: string, value: unknown) => {
       movedLive(id)
+      const record = itemsRef.current?.find(i => i.id === id)?.targetRecord
+      if (record) noteFaces({ [record]: recordFace({ [field]: value }) })
       setLive(prev => {
         const cur = prev[id]
         if (!cur) return prev
@@ -4931,7 +5054,7 @@ function QueueInbox({
         }
       })
     },
-    [movedLive]
+    [movedLive, noteFaces]
   )
 
   // A chat reply on the item has ended, and may have changed its record:
@@ -4966,15 +5089,17 @@ function QueueInbox({
     [movedLive]
   )
 
-  // A row's picture link has stopped working (Airtable links last a few
-  // hours): show the plain box and ask for a fresh link.
-  const logoDied = useCallback((item: QueueItem) => {
-    if (item.logo) deadLogos.add(item.logo)
+  // A row's picture link, `shown`, has stopped working (Airtable links last
+  // a few hours): show the plain box and ask for a fresh link.
+  const logoDied = useCallback((item: QueueItem, shown: string | null) => {
+    if (shown) deadLogos.add(shown)
     const setLogo = (logo: string | null) =>
       setItems(prev =>
         prev ? prev.map(i => (i.id === item.id ? { ...i, logo } : i)) : prev
       )
-    setLogo(null)
+    // The one on screen may be an edit's or the record's own (faceOf): the
+    // row's is next in line then, until the lookup below answers.
+    setLogo(shown === item.logo ? null : item.logo)
     // The load-time lookup already asked for this record; ask once more.
     if (item.targetRecord) askedTargets.delete(item.targetRecord)
     void loadTargets([{ ...item, logo: null }]).then(found => {
@@ -6144,6 +6269,7 @@ function QueueInbox({
   const showPicture = useCallback(
     (listing: FoundListing, field: string, urls: string[]) => {
       noteMapLogo(listing.record, field, urls)
+      noteFaces({ [listing.record]: recordFace({ [field]: urls }) })
       setListings(prev => {
         const cur = prev[listing.record]
         if (!cur || cur === 'failed') return prev
@@ -6152,7 +6278,7 @@ function QueueInbox({
       })
       listingWritten(listing)
     },
-    [listingWritten]
+    [listingWritten, noteFaces]
   )
 
   /** A found listing as it is after an edit to it, wherever the page shows
@@ -6161,6 +6287,7 @@ function QueueInbox({
   const showListing = useCallback(
     (listing: FoundListing, row: QueueItem | null) => {
       const { record, name, state } = listing
+      noteFaces({ [record]: { ...recordFace(listing.fields), name } })
       setListings(prev =>
         prev[record] ? { ...prev, [record]: listing } : prev
       )
@@ -6191,7 +6318,7 @@ function QueueInbox({
       setItems(swap)
       setEarlier(swap)
     },
-    [listingWritten]
+    [listingWritten, noteFaces]
   )
 
   /** Keeps what was typed on a listing and did not reach it. */
@@ -6346,9 +6473,7 @@ function QueueInbox({
         // it, and its picture comes the usual way.
         keptRef.current.delete(back.id)
         askedTargets.delete(back.targetRecord ?? '')
-        void loadTargets([back]).then(found =>
-          setItems(prev => (prev ? prev.map(i => withTarget(i, found)) : prev))
-        )
+        void loadTargets([back]).then(takeTargets)
         // Still on it: it opens as the open item it is now. Moved on: it
         // waits in the list, and the toast says so.
         if (selectedIdRef.current === back.id) {
@@ -6409,7 +6534,7 @@ function QueueInbox({
         )
       }
     },
-    [agent, forgetLive, select]
+    [agent, forgetLive, select, takeTargets]
   )
 
   /** Open a listing from the search's Listings group in the pane: read in
@@ -7597,7 +7722,7 @@ function QueueInbox({
         return
       }
       if (failed.length) {
-        const names = failed.map(x => splitTitle(x).name ?? x.title)
+        const names = failed.map(x => faceOf(x).name)
         setToast({
           item: failed[0],
           no: false,
@@ -7639,6 +7764,7 @@ function QueueInbox({
     },
     [
       canEdit,
+      faceOf,
       kind,
       searching,
       ordered.walk,
@@ -7688,8 +7814,8 @@ function QueueInbox({
   // The page dims behind the card while it shows, so the card is all that
   // stands out (Bryce, 19 Nov 2026: "Otherwise, things look a bit messy").
   const [shadeShown, shadeClosing] = useClosing(!!popUp)
-  const popLogo = useOriginLogo(items, popUp, logoDied)
-  const selectedLogo = useOriginLogo(items, selected, logoDied)
+  const popLogo = useOriginLogo(items, popUp, faceOf, logoDied)
+  const selectedLogo = useOriginLogo(items, selected, faceOf, logoDied)
   // A rule pops up with its test done. How it came about is missing when
   // the Mac has yet to write it: the list is read again until it is there,
   // so it fills in on the card.
@@ -8335,7 +8461,7 @@ function QueueInbox({
           // Sept 2026: "Make D open this link").
           if (item?.page && !isRule(item)) {
             e.preventDefault()
-            copyListingName(item)
+            copyListingName(faceOf(item).name)
             window.open(livePageUrl(item), '_blank', 'noopener')
           }
           break
@@ -8537,7 +8663,9 @@ function QueueInbox({
   const same: React.ComponentProps<typeof SameChange> | null =
     sameGroup.length > 0
       ? {
-          others: sameGroup.slice(1).map(m => sameChangeRow(m.item, m.alone)),
+          others: sameGroup
+            .slice(1)
+            .map(m => sameChangeRow(m.item, faceOf(m.item).name, m.alone)),
           label: suggestLabel(
             sameMode,
             sameGo.length === sameGroup.length || !sameGo.length
@@ -8925,6 +9053,9 @@ function QueueInbox({
               {!searching && confirmed.length > 0 && (
                 <ConfirmedLine
                   items={confirmed}
+                  nameOf={item =>
+                    item.type === 'Add' ? faceOf(item).name : item.title
+                  }
                   busy={clearing.busy}
                   error={clearing.error}
                   onOpen={pick}
@@ -9043,6 +9174,7 @@ function QueueInbox({
                             <EarlierRow
                               key={item.id}
                               item={item}
+                              name={faceOf(item).name}
                               active={item.id === selectedId && showDone}
                               search={search}
                               onClick={() => openEarlier(item)}
@@ -9091,7 +9223,8 @@ function QueueInbox({
                           search={search}
                           hit={ordered.hits.get(item.id)}
                           onClick={() => pick(item)}
-                          onLogoError={() => logoDied(item)}
+                          face={faceOf(item)}
+                          onLogoError={shown => logoDied(item, shown)}
                         />
                       ))}
                     </div>
@@ -9153,7 +9286,8 @@ function QueueInbox({
                                 urgency={urgencyIn(section, item)}
                                 underName={section === 'fromTeam' && fromOne}
                                 onClick={() => pick(item)}
-                                onLogoError={() => logoDied(item)}
+                                face={faceOf(item)}
+                                onLogoError={shown => logoDied(item, shown)}
                               />
                             ))}
                             {ordered.pages[section].map(page => {
@@ -9216,7 +9350,10 @@ function QueueInbox({
                                           section === 'fromTeam' && fromOne
                                         }
                                         onClick={() => pick(item)}
-                                        onLogoError={() => logoDied(item)}
+                                        face={faceOf(item)}
+                                        onLogoError={shown =>
+                                          logoDied(item, shown)
+                                        }
                                       />
                                     ))}
                                   </Collapse>
@@ -9247,7 +9384,8 @@ function QueueInbox({
                                   : undefined
                               }
                               onClick={() => pick(item)}
-                              onLogoError={() => logoDied(item)}
+                              face={faceOf(item)}
+                              onLogoError={shown => logoDied(item, shown)}
                             />
                           ))
                         )}
@@ -9304,6 +9442,8 @@ function QueueInbox({
                 onReopen={canEdit ? item => void act(item, 'reopen') : null}
                 onOpen={showDecided}
                 fable={fableMarks}
+                faceOf={faceOf}
+                onLogoError={logoDied}
               />
             ) : pane === 'detail' && selected ? (
               <Detail
@@ -9331,6 +9471,7 @@ function QueueInbox({
                     }
                   : {})}
                 item={selected}
+                name={faceOf(selected).name}
                 originLogo={selectedLogo}
                 onOpenRow={openRow}
                 onFlag={body => updateFlag(selected, body)}
@@ -9513,7 +9654,7 @@ function QueueInbox({
             ) : null}
           </span>
           <SafeImg
-            src={toast.item.logo}
+            src={faceOf(toast.item).logo}
             className={styles.rowLogo}
             empty={
               <span className={`${styles.rowLogo} ${styles.rowLogoEmpty}`} />
@@ -9521,9 +9662,7 @@ function QueueInbox({
           />
           <span className={styles.toastBody}>
             <span className={styles.rowTitle}>
-              {toast.together?.title ??
-                splitTitle(toast.item).name ??
-                toast.item.title}
+              {toast.together?.title ?? faceOf(toast.item).name}
             </span>
             <span className={styles.rowMeta}>
               <span>{toast.text}</span>
@@ -10155,12 +10294,14 @@ function TakenOutLine({
 const CONFIRMED_SHOWN = 8
 function ConfirmedLine({
   items,
+  nameOf,
   busy,
   error,
   onOpen,
   onGotIt,
 }: {
   items: QueueItem[]
+  nameOf: (item: QueueItem) => string
   busy: boolean
   error: string | null
   onOpen: (item: QueueItem) => void
@@ -10191,7 +10332,7 @@ function ConfirmedLine({
                 className={styles.confirmedOpen}
                 onClick={() => onOpen(item)}
               >
-                {item.title}
+                {nameOf(item)}
               </button>
               {fb?.kind === 'decided' && (
                 <span className={styles.note}>
@@ -10215,6 +10356,7 @@ function ConfirmedLine({
 
 function Row({
   item,
+  face,
   active,
   working,
   waits = false,
@@ -10232,6 +10374,8 @@ function Row({
   onLogoError,
 }: {
   item: QueueItem
+  /** The name and picture it goes by now, as its card shows them. */
+  face: ListFace
   active: boolean
   /** The decision on its way to Airtable, if one is. */
   working: Decision | null
@@ -10260,8 +10404,8 @@ function Row({
    *  call alone, and Fable's verdict only when that differs. */
   underName?: boolean
   onClick: () => void
-  /** The picture's link has stopped working. */
-  onLogoError: () => void
+  /** The link of the picture shown has stopped working. */
+  onLogoError: (shown: string | null) => void
 }) {
   const me = useContext(MeContext)
   const theirs =
@@ -10274,15 +10418,15 @@ function Row({
       className={`${styles.row} ${active ? styles.rowActive : ''} ${working ? styles.rowBusy : ''} ${fable ? styles.rowFable : ''} ${fable === 'answering' ? styles.rowFableLive : ''}`}
       onClick={onClick}
     >
-      {item.logo ? (
+      {face.logo ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img
           className={styles.rowLogo}
-          src={item.logo}
+          src={face.logo}
           alt=""
           // An expired link: the list drops the picture (the plain box
           // shows) and asks for a fresh one.
-          onError={onLogoError}
+          onError={() => onLogoError(face.logo)}
         />
       ) : (
         <span className={`${styles.rowLogo} ${styles.rowLogoEmpty}`}>
@@ -10292,11 +10436,7 @@ function Row({
       <span className={styles.rowBody}>
         <span className={styles.rowTitle}>
           <Marked
-            text={
-              bareRule
-                ? bareRuleTitle(item)
-                : (splitTitle(item).name ?? item.title)
-            }
+            text={bareRule ? bareRuleTitle(item) : face.name}
             search={search}
           />
         </span>
@@ -10414,11 +10554,14 @@ function Row({
  *  above stay the loud part. */
 function EarlierRow({
   item,
+  name,
   active,
   search,
   onClick,
 }: {
   item: QueueItem
+  /** What it goes by now (faceOf). */
+  name: string
   active: boolean
   search: SearchQuery | null
   onClick: () => void
@@ -10432,7 +10575,7 @@ function EarlierRow({
       title={`${KIND_WORD[item.type]}${item.page ? ` · ${pageLabel(item)}` : ''}`}
     >
       <span className={styles.earlierName}>
-        <Marked text={splitTitle(item).name ?? item.title} search={search} />
+        <Marked text={name} search={search} />
       </span>
       <span className={styles.earlierWhat}>
         {doneLabel(item, me)} · {ago(decidedAtOf(item))}
@@ -12189,6 +12332,7 @@ function Detail(props: React.ComponentProps<typeof ItemDetail>) {
 
 function ItemDetail({
   item,
+  name,
   originLogo = null,
   live,
   onImage,
@@ -12245,6 +12389,8 @@ function ItemDetail({
   same = null,
 }: {
   item: QueueItem
+  /** What it goes by in the list (faceOf). */
+  name: string
   /** A rule's: the logo of the listing it came from. */
   originLogo?: OriginLogo | null
   live: { fields: Record<string, unknown>; schema: FieldInfo[] } | null
@@ -13752,7 +13898,7 @@ function ItemDetail({
                 target="_blank"
                 rel="noreferrer"
                 title="Opens the live card and copies the listing's name"
-                onClick={() => copyListingName(item)}
+                onClick={() => copyListingName(name)}
               >
                 {nav ? (
                   <PageTagBody
@@ -13842,7 +13988,11 @@ function ItemDetail({
               (or the record's name), so it is left out. */}
           {!showsCard && (
             <h2 className={styles.title}>
-              {isRule(item) ? bareRuleTitle(item) : splitTitle(item).heading}
+              {isRule(item)
+                ? bareRuleTitle(item)
+                : item.type === 'Add'
+                  ? name
+                  : splitTitle(item).heading}
             </h2>
           )}
         </div>
@@ -13962,7 +14112,7 @@ function ItemDetail({
                 key={item.id}
                 table={item.targetTable}
                 record={item.targetRecord}
-                name={splitTitle(item).name ?? item.title}
+                name={name}
                 category={ownCategory}
                 value={SORT_FIELD in d.edits ? d.edits[SORT_FIELD] : sortWas}
                 edited={SORT_FIELD in d.edits}
@@ -14009,11 +14159,7 @@ function ItemDetail({
                 key="map-spot"
                 item={item.id}
                 record={item.targetRecord}
-                {...pinOf(
-                  shownFields,
-                  d.edits,
-                  splitTitle(item).name ?? item.title
-                )}
+                {...pinOf(shownFields, d.edits, name)}
                 spot={saveSpot ? spotNow : spotOf(shownFields, activeEdits(d))}
                 stored={spotStored}
                 edited={!saveSpot && ('x' in d.edits || 'y' in d.edits)}
@@ -14255,7 +14401,7 @@ function ItemDetail({
             key={`place:${item.id}`}
             table={item.targetTable}
             record={item.targetRecord}
-            name={splitTitle(item).name ?? item.title}
+            name={name}
             category={ownCategory}
             value={
               SORT_FIELD in extraEdits
@@ -14294,7 +14440,7 @@ function ItemDetail({
             key="map-spot-change"
             item={item.id}
             record={item.targetRecord}
-            {...pinOf(spotAfter, {}, splitTitle(item).name ?? item.title)}
+            {...pinOf(spotAfter, {}, name)}
             spot={spotOf(spotAfter, {})}
             stored={spotStored}
             edited={
@@ -17779,6 +17925,8 @@ function DoneList({
   onReopen,
   onOpen,
   fable,
+  faceOf,
+  onLogoError,
 }: {
   items: QueueItem[]
   /** The tab it was opened from: its section comes first. */
@@ -17801,6 +17949,9 @@ function DoneList({
    *  active or unread, a bit like our normal system it should be
    *  separated out so I can see it"). Once read, back in their place. */
   fable: Record<string, FableMark>
+  /** The name and picture each goes by now. */
+  faceOf: (item: QueueItem) => ListFace
+  onLogoError: (item: QueueItem, shown: string | null) => void
 }) {
   const me = useContext(MeContext)
   const listRef = useRef<HTMLDivElement>(null)
@@ -17847,9 +17998,14 @@ function DoneList({
         }
       }}
     >
-      {item.logo ? (
+      {faceOf(item).logo ? (
         // eslint-disable-next-line @next/next/no-img-element
-        <img className={styles.rowLogo} src={item.logo} alt="" />
+        <img
+          className={styles.rowLogo}
+          src={faceOf(item).logo ?? undefined}
+          alt=""
+          onError={() => onLogoError(item, faceOf(item).logo)}
+        />
       ) : (
         <span className={`${styles.rowLogo} ${styles.rowLogoEmpty}`}>
           <Icon src={rowIcon(item)} />
@@ -17858,11 +18014,7 @@ function DoneList({
       <span className={styles.rowBody}>
         <span className={styles.rowTitle}>
           <Marked
-            text={
-              isRule(item)
-                ? bareRuleTitle(item)
-                : (splitTitle(item).name ?? item.title)
-            }
+            text={isRule(item) ? bareRuleTitle(item) : faceOf(item).name}
             search={search}
           />
         </span>
