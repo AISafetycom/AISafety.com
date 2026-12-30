@@ -55,7 +55,7 @@ Advancing capabilities counts against a listing. The field map shows the major A
 
 ## What's the bar for the page I submitted to?
 
-Each page adds its own bar, and seriousness is a separate gate: on topic isn't the same as ready. If the only public link is an application form, with nothing that describes the program, that counts a little against it. A form that describes the program in detail counts as its page when we can check who runs it.
+Each page adds its own bar, and seriousness is a separate gate: on topic isn't the same as ready.
 
 **/map** – the field map of key organizations, programs, and projects.
 - The bar is higher here than for any of our other pages.
@@ -75,6 +75,7 @@ Each page adds its own bar, and seriousness is a separate gate: on topic isn't t
 - Side events of an already-listed conference are generally out.
 - A local hub of a hackathon that runs across many sites isn't listed on its own. The main hackathon's listing covers it.
 - An event needs a date, or at least the month it runs. A season or a year on its own is too early.
+- If an event has no public page beyond a sign-up or application form, we don't list it, unless the form describes the event in detail and we can check who runs it.
 - Save-the-dates are fine. The page can still be missing its program or speakers, as long as the host, the series, or the title already makes the x-risk link clear. If that depends on a program nobody has seen yet, we wait for it. A save-the-date goes in our newsletter once the details are out, or straight away if it has a deadline or people can already sign up to be notified about it.
 - Protests are listed, including a local chapter's own. A local one goes on the site but not in our newsletter.
 - A community's first meetup can be listed. After that, its next meetup, in person or online, can go on the site, but not in our newsletter, if it's open to anyone.
@@ -89,6 +90,7 @@ Each page adds its own bar, and seriousness is a separate gate: on topic isn't t
 - If it's really a job (a manager, an open-ended role, or a single position on a careers page), it belongs on /jobs, not here.
 - A salary alone doesn't make it a job. A research residency people apply to in intake rounds, where residents pursue their own research for a fixed term, is listed here even when paid.
 - A volunteer drive for a campaign isn't listed here, even when it starts with a short training. A program that teaches advocacy or organizing skills is judged normally.
+- If a program has no public page beyond its application form, we don't list it, unless the form describes the program in detail and we can check who runs it.
 - A program that's only gathering expressions of interest, with no round confirmed yet, is too early.
 - So is a program with no dates yet. A confirmed cohort whose applications open later can be listed, even if all it has so far is an interest form, but only once we know when it starts or when applications close. If the program already has a Recurring listing, that listing covers the next round until it has exact dates, a deadline, or open applications.
 - A call for mentors isn't a listing on its own. If the program's participant round has dates, we list that round instead, even before its applications open. The round has to be announced to participants – dates that appear only in the mentor call are too early.
