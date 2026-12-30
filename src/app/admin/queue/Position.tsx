@@ -118,7 +118,7 @@ function RowLogo({ logo }: { logo: string | null }) {
       lazy
       empty={
         <span className={`${box} ${styles.rowLogoEmpty}`}>
-          <Icon src="/images/icons/table.svg" size={12} />
+          <Icon src="/images/icons/table.svg" />
         </span>
       }
     />
