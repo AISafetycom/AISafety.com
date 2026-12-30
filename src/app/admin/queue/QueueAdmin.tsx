@@ -11452,12 +11452,13 @@ const HISTORY_SHOWN = 6
  *  done is a quiet line between (Bryce, 18 Nov 2026: "Stamp each change with
  *  who made it … a name and an undo on each record"): every Publish, Apply,
  *  Reject, edit after the decision and Undo, and every change Fable made
- *  from an item's chat. Right under the card, and unfolded only when it has
- *  words the card does not show. A line from another item of the same
- *  listing opens that item, where its Undo or Reopen is. A decision with
- *  nobody on record (made before 18 Nov 2026, or outside the page) shows
- *  without a name. It is history on the listing, never a list of what one
- *  person did. Nothing shows until there is a line to show. */
+ *  from an item's chat. Last on the item, under the listing (Bryce, 30 Dec
+ *  2026: "move it back to the bottom"), and unfolded only when it has words
+ *  the card does not show. A line from another item of the same listing
+ *  opens that item, where its Undo or Reopen is. A decision with nobody on
+ *  record (made before 18 Nov 2026, or outside the page) shows without a
+ *  name. It is history on the listing, never a list of what one person did.
+ *  Nothing shows until there is a line to show. */
 function History({
   item,
   record,
@@ -14612,18 +14613,6 @@ function ItemDetail({
               : undefined
           }
         />
-        <History
-          key={`history:${item.id}`}
-          item={item}
-          record={listingRecord}
-          boxOpen={
-            askingFor === item.id ||
-            (checkMode === 'edit' &&
-              item.forBryce?.kind === 'ask' &&
-              isWaiting(item.forBryce))
-          }
-          onOpen={onOpenRow}
-        />
         {askedBlock}
         {waitedBlock}
         {item.passed && isOpen(item) && (
@@ -15131,6 +15120,19 @@ function ItemDetail({
             {fixNow?.error ?? d.error ?? item.error}
           </p>
         )}
+
+        <History
+          key={`history:${item.id}`}
+          item={item}
+          record={listingRecord}
+          boxOpen={
+            askingFor === item.id ||
+            (checkMode === 'edit' &&
+              item.forBryce?.kind === 'ask' &&
+              isWaiting(item.forBryce))
+          }
+          onOpen={onOpenRow}
+        />
       </div>
 
       {showAside && (

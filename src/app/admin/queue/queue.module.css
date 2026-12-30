@@ -2321,7 +2321,7 @@ a.pageNav:hover {
    only done is quiet, like the search's Earlier rows; what somebody wrote
    stands out, laid out as a .message is. */
 .history {
-  margin-bottom: 16px;
+  margin-top: 4px;
 }
 
 .historyList {
