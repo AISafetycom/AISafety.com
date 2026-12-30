@@ -127,6 +127,8 @@ import {
 import {
   LISTING_STATE_LABEL,
   LISTING_STATE_NOTE,
+  listingHash,
+  listingInHash,
   listingPageLabel,
   listingSiteUrl,
   type FoundListing,
@@ -295,6 +297,7 @@ import Chat, {
   CharCount,
   descriptionCap,
   drawInline,
+  OwnRecords,
   Reason,
   type Decided,
 } from './Chat'
@@ -3291,6 +3294,8 @@ function QueueInbox({
   // Bumped when A can't accept yet: the "first" note flashes red.
   const [blockedFlash, setBlockedFlash] = useState(0)
   const wantedRef = useRef<string | null>(null)
+  // The listing it names instead ("#listing-rec…").
+  const wantedListingRef = useRef<string | null>(null)
   // The focused item's record as it is in Airtable now, plus the table's
   // field list, so empty fields (a missing logo) show as empty. By item id.
   const [live, setLive] = useState<Record<string, LiveRecord>>({})
@@ -3735,6 +3740,7 @@ function QueueInbox({
   // the synced one follows right behind it and corrects the count.
   useEffect(() => {
     wantedRef.current = hashId()
+    wantedListingRef.current = listingInHash(window.location.hash)
     void load().then(() => load({ sync: true }))
   }, [load])
 
@@ -3780,8 +3786,27 @@ function QueueInbox({
   // it came from) opens that item; one already decided opens among the
   // decisions. The same happens when the hash changes while the page is
   // open.
+  // A "#listing-rec…" is a listing Fable's words link (queueLinkOf): the
+  // item waiting on it when there is one, else the listing itself, found by
+  // its id as if it had been pasted in the search box.
   useEffect(() => {
-    if (!items || !wantedRef.current) return
+    if (!items) return
+    const record = wantedListingRef.current
+    if (record) {
+      wantedListingRef.current = null
+      const waiting = items.find(i => isOpen(i) && i.targetRecord === record)
+      if (waiting) {
+        wantedRef.current = waiting.id
+        setQuery('')
+      } else {
+        beforeSearchRef.current = selectedIdRef.current
+        setQuery(record)
+        setListingOpenFor(record)
+        openPane(true)
+        return
+      }
+    }
+    if (!wantedRef.current) return
     const id = wantedRef.current
     const hit = items.find(i => i.id === id)
     if (!hit) {
@@ -3826,32 +3851,18 @@ function QueueInbox({
   useEffect(() => {
     const onHash = () => {
       const id = hashId()
-      if (!id) return
+      const record = listingInHash(window.location.hash)
+      if (!id && !record) return
       wantedRef.current = id
+      wantedListingRef.current = record
       // A search could hide the linked item.
-      setQuery('')
+      if (id) setQuery('')
       // Re-run the effect above with the items already loaded.
       setItems(prev => (prev ? [...prev] : prev))
     }
     window.addEventListener('hashchange', onHash)
     return () => window.removeEventListener('hashchange', onHash)
   }, [])
-
-  // The address bar follows the item in focus, so a link to one specific
-  // suggestion can be copied and sent. Replaced, not pushed: W/Q through
-  // the list must not fill the back button.
-  useEffect(() => {
-    if (!items) return
-    // On a phone's list no item is open, so a reload stays on the list.
-    const want = selectedId && !showDone && !listOnly ? `#${selectedId}` : ''
-    if (window.location.hash === want) return
-    if (!want && !window.location.hash) return
-    window.history.replaceState(
-      null,
-      '',
-      window.location.pathname + window.location.search + want
-    )
-  }, [items, selectedId, showDone, listOnly])
 
   useEffect(() => {
     if (!agent) {
@@ -4780,6 +4791,30 @@ function QueueInbox({
         !selected &&
         !showDone &&
         !(ordered.flat.length === 0 && ordered.doneHits.length > 0)))
+
+  // The address bar follows the item in focus, or the listing on show, so a
+  // link to one specific suggestion can be copied and sent. Replaced, not
+  // pushed: W/Q through the list must not fill the back button.
+  const shownRecord = listingShown ? foundListing.record : null
+  useEffect(() => {
+    if (!items) return
+    // On a phone's list no item is open, so a reload stays on the list.
+    const want = listOnly
+      ? ''
+      : shownRecord
+        ? listingHash(shownRecord)
+        : selectedId && !showDone
+          ? `#${selectedId}`
+          : ''
+    if (window.location.hash === want) return
+    if (!want && !window.location.hash) return
+    window.history.replaceState(
+      null,
+      '',
+      window.location.pathname + window.location.search + want
+    )
+  }, [items, selectedId, showDone, listOnly, shownRecord])
+
   // What the pane on the right shows, worked out once for the page and for
   // the keys: a shortcut that decides acts only on an item whose detail is
   // there (17 Nov 2026: with Done today, a found listing or the "?" card
@@ -12432,12 +12467,16 @@ function ChangedValue({
 /** The item on show, its text boxes with a mic while the Mac can turn speech
  *  into text (DictatedBox.tsx). */
 function Detail(props: React.ComponentProps<typeof ItemDetail>) {
+  const { id, targetRecord } = props.item
+  const own = useMemo(() => [id, targetRecord], [id, targetRecord])
   return (
     <DictateProvider
       agent={props.chatDictate ? props.chatAgent : null}
       itemId={props.item.id}
     >
-      <ItemDetail {...props} />
+      <OwnRecords.Provider value={own}>
+        <ItemDetail {...props} />
+      </OwnRecords.Provider>
     </DictateProvider>
   )
 }

@@ -80,6 +80,7 @@ import { heldRuleOf, neededRuleOf, type NeededRule } from './queue-rule-held'
 import { queueOwners } from './queue-owner-only'
 import { parseRejectDrafts } from './queue-decline'
 import {
+  LISTING_TABLES,
   listingState,
   type FoundListing,
   type ListingMatch,
@@ -2944,22 +2945,6 @@ const SUGGESTION_TABLES = new Set([
 const UNPUBLISHED_FORMULA = 'AND(NOT({Publish?}), NOT({Hide?}))'
 
 // ─── A listing by its record id ─────────────────────────────────────────────
-
-/** The resource tables with the page each one feeds, the busiest first:
- *  the tables a record id from the search box may belong to. */
-const LISTING_TABLES: [table: string, page: string][] = [
-  [EVENTS_TABLE, '/events'],
-  [TRAINING_TABLE, '/training'],
-  [RECURRING_TABLE, '/training'],
-  [MAP_TABLE, '/map'],
-  [COMMUNITIES_TABLE, '/communities'],
-  [SELF_STUDY_TABLE, '/self-study'],
-  [FUNDING_TABLE, '/funding'],
-  [MEDIA_TABLE, '/media-channels'],
-  [ADVISORS_TABLE, '/advisors'],
-  [FOUNDERS_TABLE, '/founders'],
-  [PROJECTS_TABLE, '/projects'],
-]
 
 /** The listing a record id belongs to, as it is in Airtable now, whether or
  *  not the Queue has ever held it: the search box's answer to a pasted id
