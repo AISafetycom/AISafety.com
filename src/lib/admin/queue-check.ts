@@ -15,6 +15,8 @@
 */
 
 import { isTeammateMode, type QueueMode } from './access'
+import { ruleWaitNote } from './queue-rule-held'
+import type { RuleTesting } from './queue-rule-tested'
 import { openSuggestion, standingBack, type ForBryce } from './queue-suggest'
 
 /** What this reads of an item. */
@@ -22,12 +24,16 @@ export interface Checkable {
   type: string
   forBryce?: ForBryce | null
   ruleMark?: { own?: boolean } | null
+  ruleHeld?: boolean
+  ruleTesting?: RuleTesting
 }
 
-/** A rule their own Fable chat did not draft: Bryce's to apply whatever is
- *  ticked, since the Mac takes it from nobody else. */
-function rulesAreChecked(item: Checkable): boolean {
-  return item.type === 'Rule' && !item.ruleMark?.own
+/** A rule their own Fable chat drafted that Bryce's page doesn't list yet:
+ *  it waits for the decision on its item, or for its test. A suggestion on
+ *  it would sit where he can't see it, and nobody can apply it, so turning
+ *  it down is theirs alone. */
+function onlyTheirs(item: Checkable): boolean {
+  return Boolean(item.ruleMark?.own) && ruleWaitNote(item) !== null
 }
 
 /** Whether the tick is on: as they left it, else off, except on a suggestion
@@ -37,13 +43,11 @@ export function checkTicked(item: Checkable, ticked: boolean | null): boolean {
   return ticked ?? Boolean(standingBack(item.forBryce)?.suggested)
 }
 
-/** Whether the item offers the tick at all: not on a rule Bryce checks
- *  anyway, nor while a suggestion on it waits. */
+/** Whether the item offers the tick at all: not on a rule, which Bryce
+ *  checks anyway, nor while a suggestion on it waits. */
 export function canTickCheck(item: Checkable, mode: QueueMode): boolean {
   return (
-    mode === 'choose' &&
-    !rulesAreChecked(item) &&
-    !openSuggestion(item.forBryce)
+    mode === 'choose' && item.type !== 'Rule' && !openSuggestion(item.forBryce)
   )
 }
 
@@ -51,22 +55,19 @@ export function canTickCheck(item: Checkable, mode: QueueMode): boolean {
  *  'suggest' when it is a suggestion for Bryce to confirm. `ticked` is
  *  "Bryce checks first" as they left it on the item, null when untouched.
  *
- *  A rule their own Fable chat drafted is theirs to apply or turn down, even
- *  while Bryce checks their other decisions first (the API marks it
- *  `ruleMark.own`, queue-rule-edits.ts; since 7 Dec 2026). An item with a
- *  suggestion waiting is Bryce's until it is taken back, whoever made it. */
+ *  A rule is Bryce's to apply, one their own Fable chat drafted too: once
+ *  they decide the listings themselves he would otherwise never see it
+ *  (Bryce, 30 Dec 2026; from 7 Dec 2026 they applied their own chat's). An
+ *  item with a suggestion waiting is his until it is taken back. */
 export function modeFor(
   item: Checkable | null | undefined,
   mode: QueueMode,
   ticked: boolean | null = null
 ): QueueMode {
   if (!item || !isTeammateMode(mode)) return mode
-  if (mode === 'suggest') return item.ruleMark?.own ? 'edit' : 'suggest'
-  return rulesAreChecked(item) ||
-    openSuggestion(item.forBryce) ||
-    checkTicked(item, ticked)
-    ? 'suggest'
-    : 'edit'
+  if (openSuggestion(item.forBryce)) return 'suggest'
+  if (item.type === 'Rule') return onlyTheirs(item) ? 'edit' : 'suggest'
+  return mode === 'suggest' || checkTicked(item, ticked) ? 'suggest' : 'edit'
 }
 
 /** The tick as the browser keeps it past a reload (queue-kept-words.ts):

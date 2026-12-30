@@ -22,9 +22,9 @@
 // should have an option of having his decision checked by me before it goes
 // live if he's unsure"). Their press decides, as with 'edit', until they
 // tick "Bryce checks first" on an item: then their decision on that one is
-// a suggestion, exactly as with 'suggest'. A rule for Fable still goes to
-// Bryce whatever is ticked, unless their own chat drafted it, because the
-// Mac that runs the rules takes them from nobody else.
+// a suggestion, exactly as with 'suggest'. A rule for Fable always goes to
+// Bryce, whatever is ticked and whoever's chat drafted it, and the Mac that
+// runs the rules takes them from nobody else.
 //
 // Both are grant values rather than a separate setting so they fail closed:
 // canEdit() is false for them, and code that does not know the value (an

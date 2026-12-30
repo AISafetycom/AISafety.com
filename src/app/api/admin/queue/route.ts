@@ -132,8 +132,9 @@
   delete and later decide, as with 'edit', and suggest hands that one item's
   decision to Bryce first. Two things it does not decide: an item with a
   suggestion waiting on it (409: it waits for Bryce until it is taken
-  back), and a rule its own chat did not draft (403, as with 'suggest': the
-  Mac would not take it). In everything else it is a teammate, as 'suggest'
+  back), and a rule, which is Bryce's to apply whoever's chat drafted it
+  (403, as with 'suggest'; its drafter can still turn it down). In
+  everything else it is a teammate, as 'suggest'
   is: no answer, sendBack or note, and only its own withdraw.
 
   Every action that decides, edits or undoes something (all but edit, flag
@@ -380,8 +381,8 @@ export async function GET(req: NextRequest) {
       const closed = new Set(await closeHandledRows(items))
       if (closed.size) items = items.filter(i => !closed.has(i.id))
     }
-    // A rule this person's own Fable chat drafted is theirs to apply, so
-    // its mark says so (queue-rule-edits.ts, ownChatRule). One that waits
+    // A rule this person's own Fable chat drafted says so on its mark
+    // (queue-rule-edits.ts, ownChatRule). One that waits
     // for the decision on its item is theirs alone to see until then
     // (queue-rule-held.ts).
     items = withOwnRules(
@@ -503,11 +504,9 @@ async function decide(
     }
     // A rule waiting for the decision on its item is applied by nobody
     // until the Mac has checked it against that decision and let it out
-    // (queue-rule-held.ts). Turning it down stays open to its proposer.
-    if (
-      item.ruleHeld &&
-      (action === 'accept' || (action === 'suggest' && body.did === 'accept'))
-    ) {
+    // (queue-rule-held.ts). Turning it down stays open to its proposer, and
+    // directly: a suggestion would wait where Bryce can't see it yet.
+    if (item.ruleHeld && (action === 'accept' || action === 'suggest')) {
       return json({ error: HELD_RULE_REFUSAL }, 409)
     }
     // Nor one whose test is still running, or went against Bryce and is
@@ -516,7 +515,9 @@ async function decide(
     if (
       item.ruleTesting &&
       !isQueueOwner(me?.email) &&
-      (action === 'accept' || (action === 'suggest' && body.did === 'accept'))
+      (action === 'accept' ||
+        (action === 'suggest' &&
+          (body.did === 'accept' || item.ruleTesting === 'hidden')))
     ) {
       return json({ error: RULE_TESTING_REFUSAL }, 409)
     }
@@ -526,13 +527,11 @@ async function decide(
     const teammate = isTeammateMode(mode)
     // Whose decision on this item Bryce checks whatever the page sent: all
     // of them with 'suggest', a rule with 'choose'. One exception: a rule
-    // this person's own Fable chat drafted is theirs to apply or turn down,
-    // as Bryce's own are his. The Mac lets it in on their own Apply alone,
-    // and checks any code in it first (Queue's worker.py and codecheck.py,
-    // 7 Dec 2026).
+    // this person's own Fable chat drafted is theirs to turn down. Its Apply
+    // is not (Bryce, 30 Dec 2026), and the Mac takes it from him alone.
     const checkFirst =
       (mode === 'suggest' || (mode === 'choose' && item.type === 'Rule')) &&
-      !ownChatRule(item, me?.email)
+      (action === 'accept' || !ownChatRule(item, me?.email))
     if (
       (checkFirst && DECISIONS.has(action)) ||
       (teammate &&
@@ -547,7 +546,7 @@ async function decide(
                 ? `Only ${CHECKER_NAME} or someone else with full Queue edit sends a suggestion back.`
                 : action === 'note'
                   ? `Notes for the team come from ${CHECKER_NAME} or someone else with full Queue edit. Ask ${CHECKER_NAME} instead.`
-                  : `${CHECKER_NAME} checks ${mode === 'choose' ? 'rules' : 'your decisions'} first, so nothing was decided. Reload the page, then send it as a suggestion.`,
+                  : `${CHECKER_NAME} checks ${item.type === 'Rule' ? 'rules' : 'your decisions'} first, so nothing was decided. Reload the page, then send it as a suggestion.`,
         },
         403
       )

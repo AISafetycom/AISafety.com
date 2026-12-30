@@ -28,17 +28,17 @@ export type RuleEdit = PolicyEdit
 
 /** The mark on a rule that goes in only on the owner's own Apply
  *  (`bryce_applies`, written by the Mac): whether it came from a
- *  teammate's chat, and the name beside it when the row carries one.
- *  Since 7 December 2026 a rule from a teammate's chat is that teammate's
- *  to decide too (Bryce: "I want Rob to be able to fix things himself"). */
+ *  teammate's chat, and the name beside it when the row carries one. From
+ *  7 to 30 December 2026 the teammate whose chat it was could apply it too;
+ *  now every rule is Bryce's to apply (queue-check.ts). */
 export interface RuleMark {
   /** Proposed or rewritten in a teammate's Fable chat. Otherwise: drafted
    *  from a decision a teammate made. */
   chat: boolean
   name: string | null
-  /** The signed-in person's own chat proposed it: theirs to decide, with
-   *  "Bryce checks first" on or off (ownChatRule). Set for each reader by
-   *  the API (withOwnRules), never stored. */
+  /** The signed-in person's own chat proposed it (ownChatRule): theirs to
+   *  turn down, and Bryce's to apply. Set for each reader by the API
+   *  (withOwnRules), never stored. */
   own?: boolean
 }
 
@@ -54,11 +54,10 @@ export function ruleChatByOf(v: unknown): string | null {
   return a.includes('@') ? a : null
 }
 
-/** A rule this person's own Fable chat proposed or rewrote (7 December
- *  2026): its Apply, Reject or Delete is theirs to make even while Bryce
- *  checks their other decisions first. The Mac takes their Apply on it by
- *  the same address (worker.applied_by_person) and checks code from a chat
- *  before it goes in (codecheck.py). */
+/** A rule this person's own Fable chat proposed or rewrote: they see it
+ *  before anyone else does (queue-rule-held.ts), and turning it down is
+ *  theirs. Its Apply is Bryce's, here and on the Mac
+ *  (worker.applied_by_person). */
 export function ownChatRule(
   item: { type?: string | null; [RULE_CHAT_BY]?: string | null },
   email: string | null | undefined
@@ -69,8 +68,7 @@ export function ownChatRule(
 }
 
 /** The items as this person's page gets them: a rule their own chat
- *  proposed says so (`ruleMark.own`), so the page offers Apply rather than
- *  a suggestion. New objects: the ones read stay as they were. */
+ *  proposed says so (`ruleMark.own`), so the card can say whose it is. New objects: the ones read stay as they were. */
 export function withOwnRules<
   T extends {
     type?: string | null

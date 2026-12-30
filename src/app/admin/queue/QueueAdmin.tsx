@@ -8266,7 +8266,6 @@ function QueueInbox({
             // Anywhere else, for someone who decides items themselves: have
             // Bryce check this one first, or not (queue-check.ts).
             item &&
-            item.type !== 'Rule' &&
             isOpen(item) &&
             item.status !== 'Revising' &&
             canTickCheck(item, mode) &&
@@ -12454,10 +12453,9 @@ function ItemDetail({
   // Bryce checks first (queue-suggest.ts): decisions here are suggestions,
   // and an item whose suggestion from this person waits is theirs to take
   // back, not to change.
-  // A rule this person's own Fable chat drafted is theirs to decide, and so
-  // is any item for someone who decides them, unless "Bryce checks first" is
-  // ticked on it (modeFor): the buttons are then those of full edit. Asking
-  // Bryce stays as it is.
+  // For someone who decides items themselves the buttons are those of full
+  // edit, unless "Bryce checks first" is ticked on this one or it is a rule
+  // (modeFor). Asking Bryce stays as it is.
   const checkMode = useContext(ModeContext)
   const mode = modeFor(item, checkMode, d.check)
   // With the tick in the bar saying so, only its two main buttons say
@@ -15022,13 +15020,7 @@ function ItemDetail({
                 <span className={styles.checkBox}>
                   <Icon src={ICON.check} size={12} />
                 </span>
-                {SUGGEST_LABEL}
-                {item.type !== 'Rule' && (
-                  <>
-                    {' '}
-                    <kbd>C</kbd>
-                  </>
-                )}
+                {SUGGEST_LABEL} <kbd>C</kbd>
               </button>
             )}
             {mode === 'suggest' && (
@@ -16969,7 +16961,7 @@ function ruleMarkLine(mark: RuleMark, held = false): string {
   if (mark.own) {
     return held
       ? 'Proposed in your Fable chat.'
-      : 'Proposed in your Fable chat, so it’s yours to apply.'
+      : `Proposed in your Fable chat. ${CHECKER_NAME} applies it.`
   }
   return mark.chat
     ? `Proposed in ${whose} Fable chat.`
