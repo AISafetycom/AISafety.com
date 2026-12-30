@@ -35,7 +35,7 @@
     yet. Pen lists them last under "Newly announced", with a "Not open yet"
     line (Rob, 30 Dec 2026: Juniper and Ergo were in Issue #32 but not
     here). Counted as new, after the open ones (Bryce, the same day: "no
-    need to differentiate"), though Pen never makes an issue of these alone.
+    need to differentiate"); Pen makes an issue even of these alone.
 
   Listings already in a draft waiting for approval are left out: they're in
   that issue. (Pen ticks Newsletter as it drafts, so this only changes the
