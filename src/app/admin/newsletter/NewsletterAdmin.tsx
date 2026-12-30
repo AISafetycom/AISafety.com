@@ -423,6 +423,8 @@ type LineupSection =
       since?: string
       /** Funding only: closing in the next two weeks (not new). */
       closing?: Array<{ id: string; name: string }>
+      /** Funding only: new on the site, but not open for applications. */
+      notOpen?: Array<{ id: string; name: string }>
       /** Events and Training: held until their details are out, with when
        *  they start; `soon` = within four weeks. Not counted. */
       held?: Array<{
@@ -4550,9 +4552,10 @@ const STOP_LABELS: Record<StopAction, string> = {
  *  them, always shown (Bryce, 25 Nov 2026: no "Show listings" toggle). Each
  *  name opens its card on the live page in a new tab: every site card
  *  carries its record id as an anchor, which ScrollToHash finds once the
- *  page has rendered. Funding has a second number: closing in the next two
- *  weeks. Events and Training name the listings on hold too, uncounted, so
- *  one that starts soon isn't forgotten (24 Dec 2026). */
+ *  page has rendered. Funding has two more numbers: closing in the next two
+ *  weeks, and new but not open yet (30 Dec 2026). Events and Training name
+ *  the listings on hold too, uncounted, so one that starts soon isn't
+ *  forgotten (24 Dec 2026). */
 function LineupCounts({
   section,
   caption,
@@ -4573,6 +4576,7 @@ function LineupCounts({
   }> = [
     { title: section.closing ? 'New' : null, items: section.items },
     { title: 'Closing in the next two weeks', items: section.closing ?? [] },
+    { title: 'New, not open yet', items: section.notOpen ?? [] },
     { title: 'Held until details are out', items: section.held ?? [] },
   ].filter(g => g.items.length > 0)
   return (
@@ -4591,6 +4595,12 @@ function LineupCounts({
             <span className={styles.lineupSince}>
               closing in the next two weeks
             </span>
+          </div>
+        )}
+        {section.notOpen && (
+          <div className={styles.lineupStat}>
+            <span className={styles.lineupCount}>{section.notOpen.length}</span>
+            <span className={styles.lineupSince}>new, not open yet</span>
           </div>
         )}
       </div>

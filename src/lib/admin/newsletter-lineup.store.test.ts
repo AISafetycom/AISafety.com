@@ -87,6 +87,7 @@ describe('Funding baseline', () => {
     expect(await m.readFundingBaseline()).toMatchObject({
       issue: 'Funding · Issue #23, 2026',
       accepting: ['recRolling', 'recDated'],
+      listed: ['recRolling', 'recDated', 'recPassed', 'recClosed', 'recInvite'],
     })
   })
 })
