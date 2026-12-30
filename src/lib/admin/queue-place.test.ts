@@ -20,6 +20,7 @@ const at = (id: string, sort: number | null, featured = false): Placed => ({
   sort,
   featured,
   category: null,
+  logo: null,
 })
 
 // A page as /funding keeps it: steps of ten, a tight run, featured last.

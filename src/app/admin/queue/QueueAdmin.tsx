@@ -310,6 +310,7 @@ import {
 } from '@/lib/admin/queue-field-flags'
 import type { FableChange } from '@/lib/admin/queue-fable'
 import Position, { forgetOrder, usePageOrder } from './Position'
+import SafeImg from './SafeImg'
 import LogoViewer, { OpensLarge } from './LogoViewer'
 import MapSpot, {
   forgetMap,
@@ -1348,26 +1349,6 @@ function OriginalColors({
         caption={ORIGINAL_COLORS}
       />
     </NotUsed>
-  )
-}
-
-/** A picture that turns into its plain box when its link does not load
- *  (an Airtable link that has run out), instead of the browser's broken
- *  picture. */
-function SafeImg({
-  src,
-  className,
-  empty,
-}: {
-  src: string | null | undefined
-  className: string
-  empty: React.ReactNode
-}) {
-  const [dead, setDead] = useState<string | null>(null)
-  if (!src || dead === src) return <>{empty}</>
-  return (
-    // eslint-disable-next-line @next/next/no-img-element
-    <img className={className} src={src} alt="" onError={() => setDead(src)} />
   )
 }
 
@@ -9472,6 +9453,7 @@ function QueueInbox({
                   : {})}
                 item={selected}
                 name={faceOf(selected).name}
+                logo={faceOf(selected).logo}
                 originLogo={selectedLogo}
                 onOpenRow={openRow}
                 onFlag={body => updateFlag(selected, body)}
@@ -10893,6 +10875,7 @@ function ListingFound({
             table={listing.table}
             record={listing.record}
             name={listing.name}
+            logo={listingLogo(listing)}
             category={categoryOf(listing.table, listing.schema, {
               ...shownFields,
               ...typed,
@@ -12333,6 +12316,7 @@ function Detail(props: React.ComponentProps<typeof ItemDetail>) {
 function ItemDetail({
   item,
   name,
+  logo,
   originLogo = null,
   live,
   onImage,
@@ -12391,6 +12375,7 @@ function ItemDetail({
   item: QueueItem
   /** What it goes by in the list (faceOf). */
   name: string
+  logo: string | null
   /** A rule's: the logo of the listing it came from. */
   originLogo?: OriginLogo | null
   live: { fields: Record<string, unknown>; schema: FieldInfo[] } | null
@@ -14113,6 +14098,7 @@ function ItemDetail({
                 table={item.targetTable}
                 record={item.targetRecord}
                 name={name}
+                logo={logo}
                 category={ownCategory}
                 value={SORT_FIELD in d.edits ? d.edits[SORT_FIELD] : sortWas}
                 edited={SORT_FIELD in d.edits}
@@ -14402,6 +14388,7 @@ function ItemDetail({
             table={item.targetTable}
             record={item.targetRecord}
             name={name}
+            logo={logo}
             category={ownCategory}
             value={
               SORT_FIELD in extraEdits

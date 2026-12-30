@@ -14,6 +14,10 @@
   field" or P, to move a listing already on the page (Bryce, 13 Dec 2026:
   "make position appear here"); Apply writes the new Sort.
 
+  Each listing has its logo beside its name, as in the Queue's own list
+  (Bryce, 30 Dec 2026: "Can we add little logos next to the names?"). A
+  page that keeps no pictures (Projects) has no room set aside for them.
+
   Until someone opens the list on an addition, the box stands out a little
   (Bryce, 9 Dec 2026: "make Position highlighted subtly until clicked by
   Rob or me – because we keep forgetting to do it"). Opening it is kept on
@@ -29,6 +33,7 @@ import {
   sortValue,
   type Placed,
 } from '@/lib/admin/queue-place'
+import SafeImg from './SafeImg'
 import styles from './queue.module.css'
 import own from './Position.module.css'
 import motion from '../motion.module.css'
@@ -99,10 +104,32 @@ type Row =
   | { kind: 'new' }
   | { kind: 'listing'; p: Placed; index: number }
 
+/** What tells a row from the others, whatever the order does. */
+const keyOf = (row: Row): string =>
+  row.kind === 'listing' ? row.p.id : row.kind
+
+/** A listing's logo, or the Queue's plain box for one with none. */
+function RowLogo({ logo }: { logo: string | null }) {
+  const box = `${styles.rowLogo} ${own.logo}`
+  return (
+    <SafeImg
+      className={box}
+      src={logo}
+      lazy
+      empty={
+        <span className={`${box} ${styles.rowLogoEmpty}`}>
+          <Icon src="/images/icons/table.svg" size={12} />
+        </span>
+      }
+    />
+  )
+}
+
 export default function Position({
   table,
   record,
   name,
+  logo,
   category,
   value,
   edited,
@@ -119,6 +146,7 @@ export default function Position({
   record: string
   /** The listing's name, for its own row in the list. */
   name: string
+  logo: string | null
   /** What kind of listing it is, with any edit in; null on a page that
    *  does not say. */
   category: string | null
@@ -147,7 +175,9 @@ export default function Position({
   const [attempt, setAttempt] = useState(0)
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
-  const [cursor, setCursor] = useState(0)
+  // The row the cursor is on, by its key: a page read again while the list
+  // is open keeps it on the same listing. Null is the first row.
+  const [at, setAt] = useState<string | null>(null)
   const panelRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const rowRefs = useRef<(HTMLLIElement | null)[]>([])
@@ -175,7 +205,10 @@ export default function Position({
     [order, record]
   )
   // A listing already on the page goes by the name the page has for it.
-  const ownName = order?.find(p => p.id === record)?.name ?? name
+  const onPage = order?.find(p => p.id === record)
+  const ownName = onPage?.name ?? name
+  const ownLogo = onPage?.logo ?? logo
+  const pictured = list.some(p => p.logo)
   const sort = sortValue(value)
   const slot = slotOf(list, sort)
   // A listing with no Sort sits above every numbered one, so nothing can
@@ -201,6 +234,14 @@ export default function Position({
     return out
   }, [list, q, slot, unsorted])
 
+  const cursor = Math.max(
+    0,
+    rows.findIndex(r => keyOf(r) === at)
+  )
+  const moveTo = (i: number) => {
+    if (rows[i]) setAt(keyOf(rows[i]))
+  }
+
   const place = (s: number) => onChange(sortForSlot(list, s))
   // A row stands for "put it after this one"; the top row for the top.
   const pick = (row: Row) => {
@@ -217,8 +258,11 @@ export default function Position({
     // The cursor starts on the row above the addition, so Enter keeps it
     // where it is.
     const mine = rows.findIndex(r => r.kind === 'new')
-    setCursor(mine > 0 ? mine - 1 : mine + 1)
+    moveTo(mine > 0 ? mine - 1 : mine + 1)
     setOpen(true)
+    // On an item left open for hours the page may have moved on, and the
+    // logos' links have run out: read again, unless it was just read.
+    setAttempt(n => n + 1)
     onOpen?.()
   }
 
@@ -352,15 +396,15 @@ export default function Position({
             value={query}
             onChange={e => {
               setQuery(e.target.value)
-              setCursor(0)
+              setAt(null)
             }}
             onKeyDown={e => {
               if (e.key === 'ArrowDown') {
                 e.preventDefault()
-                setCursor(c => step(c, 1))
+                moveTo(step(cursor, 1))
               } else if (e.key === 'ArrowUp') {
                 e.preventDefault()
-                setCursor(c => step(c, -1))
+                moveTo(step(cursor, -1))
               } else if (e.key === 'Enter') {
                 e.preventDefault()
                 const row = rows[cursor]
@@ -372,9 +416,8 @@ export default function Position({
               }
             }}
           />
-          <ol className={own.list}>
+          <ol className={`${own.list} ${pictured ? own.pictured : ''}`}>
             {rows.map((row, i) => {
-              const at = i === cursor
               if (row.kind === 'new') {
                 return (
                   <li
@@ -385,6 +428,7 @@ export default function Position({
                     className={`${own.row} ${own.rowNew}`}
                   >
                     <span className={own.tag}>{tag}</span>
+                    {pictured && <RowLogo logo={ownLogo} />}
                     <span className={own.rowName}>{ownName}</span>
                     {category && (
                       <span className={own.category}>{category}</span>
@@ -398,8 +442,8 @@ export default function Position({
                   ref={el => {
                     rowRefs.current[i] = el
                   }}
-                  className={`${own.row} ${own.pickable} ${at ? own.rowAt : ''}`}
-                  onMouseEnter={() => setCursor(i)}
+                  className={`${own.row} ${own.pickable} ${i === cursor ? own.rowAt : ''}`}
+                  onMouseEnter={() => moveTo(i)}
                   onClick={() => pick(row)}
                 >
                   {row.kind === 'top' ? (
@@ -407,6 +451,7 @@ export default function Position({
                   ) : (
                     <>
                       <span className={own.rowIndex}>{row.index + 1}</span>
+                      {pictured && <RowLogo logo={row.p.logo} />}
                       <span className={own.rowName}>
                         {row.p.name}
                         {row.p.featured && (
