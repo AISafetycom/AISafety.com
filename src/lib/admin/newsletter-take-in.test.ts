@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { keepTyped, takeInCards } from './newsletter-take-in'
+import {
+  introParagraphs,
+  keepTyped,
+  linksLost,
+  takeInCards,
+} from './newsletter-take-in'
 
 // One section with these cards; the number says whose copy a card is from.
 const list = (keys: string, from = 'was', id = 'g0') => ({
@@ -76,5 +81,26 @@ describe('keepTyped', () => {
     const typed = { title: 'Old' }
     const sent = { ...was, title: 'New' }
     expect(keepTyped(typed, sent, { ...was, title: 'New' })).toBe(typed)
+  })
+})
+
+describe('the intro’s text', () => {
+  it('reads each line as a paragraph, empty ones left out', () => {
+    expect(introParagraphs(' One  two.\n\nThree. \r\n ')).toEqual([
+      'One two.',
+      'Three.',
+    ])
+    expect(introParagraphs(' \n')).toEqual([])
+  })
+
+  it('names the links whose words are gone', () => {
+    const links = ['AISafety.com/funding', 'the map']
+    expect(linksLost('See AISafety.com/funding, or the map.', links)).toEqual(
+      []
+    )
+    // Part of a longer address or word isn't the link's words.
+    expect(
+      linksLost('See AISafety.com/funding-guide.\nAnd the maps.', links)
+    ).toEqual(links)
   })
 })

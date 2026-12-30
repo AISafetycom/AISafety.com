@@ -31,7 +31,9 @@ import {
   setFieldsHtml,
   setFitHtml,
   setNoteHtml,
+  introOf,
   setHeadingHtml,
+  setIntroHtml,
   slotIcon,
   TestSendError,
   baseIssueName,
@@ -59,6 +61,7 @@ import cardRemove from './__fixtures__/newsletter-card-remove.json'
 import cardPutBack from './__fixtures__/newsletter-card-put-back.json'
 import siteCardEdit from './__fixtures__/newsletter-site-card-edit.json'
 import headingEdit from './__fixtures__/newsletter-heading-edit.json'
+import introEdit from './__fixtures__/newsletter-intro-edit.json'
 import sectionRemove from './__fixtures__/newsletter-section-remove.json'
 import addRow from './__fixtures__/newsletter-card-add-row.json'
 import noteEdit from './__fixtures__/newsletter-note-edit.json'
@@ -1071,6 +1074,63 @@ describe('lines a card lacks (mirrors ~/Newsletter/render.py add_rows)', () => {
 })
 
 /* ─── Card text edits on site cards (sitecards.py layout, 3 Oct 2026) ─── */
+
+describe('the intro (mirrors ~/Newsletter/render.py set_intro)', () => {
+  const [funding, updates] = introEdit.emails
+  const sha = (html: string) => createHash('sha256').update(html).digest('hex')
+
+  it('gives the same bytes as the builder, with cards and without', () => {
+    for (const email of introEdit.emails) {
+      let { input: html } = email
+      let text = email.text ?? ''
+      for (const c of email.cases) {
+        ;({ html, text } = setIntroHtml(html, c.intro, text))
+        expect(sha(html)).toBe(c.expectedHtmlSha256)
+        expect(text).toBe(c.expectedText)
+        expect(introOf(html)).toMatchObject({
+          value: c.intro,
+          links: c.expectedLinks,
+        })
+        expect(previewText(html)).toBe(c.expectedPreview)
+      }
+    }
+  })
+
+  it('shows the intro, and the text as built once it was edited', () => {
+    const before = introOf(funding.input)!
+    expect(before.original).toBeNull()
+    expect(before.links).toEqual(['AISafety.com/funding', 'the map'])
+    const { html } = setIntroHtml(funding.input, 'Hello there.', '')
+    expect(introOf(html)).toEqual({
+      value: 'Hello there.',
+      original: before.value,
+      links: before.links,
+    })
+    // Put back as built: not edited, and the cards never moved.
+    const back = setIntroHtml(html, before.value, '').html
+    expect(introOf(back)).toEqual(before)
+    expect(cardGroups(back)).toEqual(cardGroups(funding.input))
+  })
+
+  it('starts a new paragraph at a line break', () => {
+    const { html, text } = setIntroHtml(
+      updates.input,
+      ' One.\nTwo.\r\n\n\n',
+      updates.text!
+    )
+    expect(introOf(html)?.value).toBe('One.\n\nTwo.')
+    expect(text).toContain('\n\nOne.\n\nTwo.\n\n== NEW FEATURES ==')
+  })
+
+  it('refuses an empty intro, an email without one, and a text version without it', () => {
+    expect(() => setIntroHtml(funding.input, ' \n ', '')).toThrow(/empty/)
+    expect(() => setIntroHtml('<p>x</p>', 'Hi.', '')).toThrow(/no intro/)
+    expect(() => setIntroHtml(updates.input, 'Hi.', 'other\n')).toThrow(
+      /plain-text/
+    )
+    expect(introOf('<p>x</p>')).toBeNull()
+  })
+})
 
 describe('section headings (mirrors ~/Newsletter/render.py set_heading)', () => {
   const sha = (html: string) =>

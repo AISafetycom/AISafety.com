@@ -60,3 +60,39 @@ export function keepTyped(
     ? typed
     : Object.fromEntries(kept)
 }
+
+/* ─── The intro's text (30 Dec 2026) ─── */
+
+/** The intro as it is saved: its paragraphs, each one line. A line break in
+ *  the box starts a new paragraph. */
+export function introParagraphs(text: string): string[] {
+  return text
+    .split(/[\r\n]+/)
+    .map(cleanText)
+    .filter(Boolean)
+}
+
+/** Where `words` stand in `paragraph` from `at` on, not inside a longer word
+ *  or web address; -1 when nowhere. Mirrors render.py `_find_words()`. */
+export function findWords(
+  paragraph: string,
+  words: string,
+  at: number
+): number {
+  for (;;) {
+    at = paragraph.indexOf(words, at)
+    if (at < 0) return -1
+    if (
+      !/[A-Za-z0-9]/.test(paragraph.charAt(at - 1)) &&
+      !/[A-Za-z0-9/-]/.test(paragraph.charAt(at + words.length))
+    )
+      return at
+    at++
+  }
+}
+
+/** The intro's links whose words the text no longer has: they go. */
+export function linksLost(text: string, links: string[]): string[] {
+  const paragraphs = introParagraphs(text)
+  return links.filter(l => paragraphs.every(p => findWords(p, l, 0) < 0))
+}

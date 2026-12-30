@@ -166,6 +166,7 @@ import {
 } from '@/lib/newsletter-cards-store'
 import { siteRowOf, type SiteRow } from '@/lib/admin/newsletter-site-rows'
 import { LinkError, newCardHref } from '@/lib/admin/newsletter-card-link'
+import { findWords, introParagraphs } from '@/lib/admin/newsletter-take-in'
 import {
   EditBusyError,
   inTurn,
@@ -699,6 +700,9 @@ export interface DraftSummary {
   /** The inbox preview line (the email's hidden preheader), as Gmail shows it
    *  after the subject. Null when the email has none. */
   preview: string | null
+  /** The paragraphs above the first section, which the page can rewrite.
+   *  Null when the email has none. */
+  intro: IntroInfo | null
   /** The subject can be rewritten on the page (newsletter-subject.ts):
    *  whether it has been, and the subject the cards make. Null when its
    *  subject isn't made from highlights (a closing alert, Updates, an A/B
@@ -2430,6 +2434,7 @@ export async function listDrafts(): Promise<DraftSummary[]> {
       deletable: deleteRefusal(listIds) == null && wavesStillToGo(sent) == null,
       editLock,
       preview: previewText(msg.html ?? ''),
+      intro: introOf(msg.html ?? ''),
       subjectEdit: subjectEditOf(msg.html ?? ''),
       abTest: abTestShown(msg),
       designChangedSince: designSince,
@@ -4019,6 +4024,244 @@ export function setNoteHtml(
   return withCard(html, block, card, manifest)
 }
 
+/* ─── The intro ─────────────────────────────────────────────────────── */
+
+// Bryce, 30 Dec 2026, on issue #32: "please make the intro paragraph
+// editable", then "Same for all newsletters". The paragraphs above the first
+// section are found by their markup (the <p>s that open the body cell), so
+// an email built before this can be edited too, and so can one without cards
+// (AISafety.com Updates). The page sends plain text, a line break between
+// paragraphs; what is a link (or bold) in the intro stays one while its
+// words are still there. The first sentence is also the inbox preview line,
+// which follows the edit. The paragraphs as built sit in
+// `<!--aisafety-intro:BASE64(JSON)-->` right before them from the first edit
+// on. `setIntroHtml()` is render.py `set_intro()` byte for byte: change both
+// together (fixture __fixtures__/newsletter-intro-edit.json, ~/Newsletter
+// tests/make_intro_fixture.py).
+const INTRO_CELL_RE = /<td\b[^>]*\bclass="inner"[^>]*>/
+const INTRO_P_RE = /(<p\b[^>]*>)([\s\S]*?)<\/p>/g
+const INTRO_BUILT_RE = /<!--aisafety-intro:([A-Za-z0-9+/=]+)-->/
+const INTRO_TAG_RE = /<(\/?)([A-Za-z][A-Za-z0-9]*)\b[^>]*>/g
+const PREHEADER_PAD_RE = /&nbsp;|&zwnj;|&#8204;|\u00a0|\u200c/
+const PREHEADER_LEAD_RE =
+  /^This (?:is a (?:weekly )?newsletter that lists|newsletter lists)\s+/i
+
+/** The intro as the page's box shows it. */
+export interface IntroInfo {
+  /** Its paragraphs as plain text, a blank line between them. */
+  value: string
+  /** The text as built, once it was edited since; null when it wasn't. */
+  original: string | null
+  /** The words of its links, now or as built. */
+  links: string[]
+}
+
+/** The intro in the email: its paragraphs (HTML) now and as built, the first
+ *  one's `<p …>`, and where they stand (the marker included). */
+function findIntro(html: string): {
+  now: string[]
+  built: string[]
+  open: string
+  from: number
+  to: number
+} | null {
+  const cell = INTRO_CELL_RE.exec(html)
+  if (!cell) return null
+  const at = cell.index + cell[0].length
+  const ends = ['<div', '<!--card:', '<!--x:', '</td>']
+    .map(s => html.indexOf(s, at))
+    .filter(i => i >= 0)
+  const region = html.slice(at, ends.length ? Math.min(...ends) : undefined)
+  const ps = [...region.matchAll(INTRO_P_RE)]
+  if (ps.length === 0) return null
+  const now = ps.map(m => m[2])
+  const mark = INTRO_BUILT_RE.exec(region.slice(0, ps[0].index))
+  const last = ps[ps.length - 1]
+  return {
+    now,
+    built: mark
+      ? (JSON.parse(
+          Buffer.from(mark[1], 'base64').toString('utf8')
+        ) as string[])
+      : now,
+    open: ps[0][1],
+    from: at + (mark ?? ps[0]).index,
+    to: at + last.index + last[0].length,
+  }
+}
+
+/** The links and other marked-up pieces of a paragraph, with their words. */
+function introPieces(fragment: string): Array<{ words: string; html: string }> {
+  const out: Array<{ words: string; html: string }> = []
+  let depth = 0
+  let start = 0
+  for (const m of fragment.matchAll(INTRO_TAG_RE)) {
+    if (['br', 'img'].includes(m[2].toLowerCase())) continue
+    if (!m[1]) {
+      if (depth === 0) start = m.index
+      depth++
+    } else if (depth > 0 && --depth === 0) {
+      const html = fragment.slice(start, m.index + m[0].length)
+      const words = stripHtml(html)
+      if (words) out.push({ words, html })
+    }
+  }
+  return out
+}
+
+/** A paragraph of plain text as HTML: exactly a source paragraph when it
+ *  reads the same, else escaped, with the sources' links and bold put back
+ *  around their words (each once). */
+function introHtml(paragraph: string, sources: string[]): string {
+  const same = sources.find(h => stripHtml(h) === paragraph)
+  if (same !== undefined) return same
+  const left: Array<{ words: string; html: string }> = []
+  for (const piece of sources.flatMap(introPieces))
+    if (!left.some(p => p.words === piece.words)) left.push(piece)
+  let out = ''
+  let pos = 0
+  for (;;) {
+    let best: { at: number; i: number } | null = null
+    for (let i = 0; i < left.length; i++) {
+      const at = findWords(paragraph, left[i].words, pos)
+      if (
+        at >= 0 &&
+        (best === null ||
+          at < best.at ||
+          (at === best.at && left[i].words.length > left[best.i].words.length))
+      )
+        best = { at, i }
+    }
+    if (best === null) return out + escapeHtml(paragraph.slice(pos))
+    const [piece] = left.splice(best.i, 1)
+    out += escapeHtml(paragraph.slice(pos, best.at)) + piece.html
+    pos = best.at + piece.words.length
+  }
+}
+
+const squash = (s: string) => s.replace(/\s+/g, '')
+
+/** The plain text with the intro's lines, above the first heading, replaced;
+ *  null when they aren't there. They are found by their letters: the text
+ *  version can put a space after a link where the email has none. */
+function setIntroLines(
+  segment: string,
+  old: string[],
+  next: string[]
+): string | null {
+  const lines = segment.split('\n')
+  const heading = lines.findIndex(l => l.startsWith('== '))
+  const stop = heading < 0 ? lines.length : heading
+  const want = squash(old.join(''))
+  for (let a = 0; a < stop; a++) {
+    let got = ''
+    for (let b = a; b < stop; b++) {
+      got += squash(lines[b])
+      if (!got || !want.startsWith(got)) break
+      if (got === want)
+        return [
+          ...lines.slice(0, a),
+          next.join('\n\n'),
+          ...lines.slice(b + 1),
+        ].join('\n')
+    }
+  }
+  return null
+}
+
+/** The inbox preview line an intro's first paragraph makes: its first
+ *  sentence, without "This newsletter lists" (render.py `preview_line()`). */
+function previewLine(paragraph: string): string {
+  const first = /^(.+?[.!?])(?:\s|$)/.exec(paragraph)?.[1] ?? paragraph
+  const rest = first.replace(PREHEADER_LEAD_RE, '')
+  return rest && rest !== first
+    ? rest.charAt(0).toUpperCase() + rest.slice(1)
+    : first
+}
+
+/** The preview line follows the intro's first paragraph, when it was made
+ *  from it (not the moved-from-Substack line). */
+function setPreheader(html: string, old: string, next: string): string {
+  const m = PREHEADER_RE.exec(html)
+  if (!m) return html
+  const pad = PREHEADER_PAD_RE.exec(m[1])
+  const line = m[1].slice(0, pad?.index)
+  if (squash(stripHtml(line)) !== squash(previewLine(old))) return html
+  const start = m.index + m[0].length - '</div>'.length - m[1].length
+  return (
+    html.slice(0, start) +
+    escapeHtml(previewLine(next)) +
+    html.slice(start + line.length)
+  )
+}
+
+/** The email's intro for the page; null when it has none. */
+export function introOf(html: string): IntroInfo | null {
+  const intro = findIntro(html)
+  if (!intro) return null
+  const value = intro.now.map(stripHtml).join('\n\n')
+  const built = intro.built.map(stripHtml).join('\n\n')
+  const links = [...intro.built, ...intro.now]
+    .flatMap(introPieces)
+    .filter(p => /^<a\b/i.test(p.html))
+    .map(p => p.words)
+  return {
+    value,
+    original: built === value ? null : built,
+    links: [...new Set(links)],
+  }
+}
+
+/** Pure: the email with its intro set to `text` (plain, a line break between
+ *  paragraphs), the paragraphs as built kept in the marker, the preview line
+ *  following, and the plain-text email: rebuilt from the card manifest, or
+ *  `plainText` changed in an email without one. Throws FieldError for an
+ *  empty intro and for an email that has none. */
+export function setIntroHtml(
+  html: string,
+  text: string,
+  plainText: string
+): { html: string; text: string } {
+  const paragraphs = introParagraphs(text)
+  if (paragraphs.length === 0) throw new FieldError('the intro can’t be empty')
+  const intro = findIntro(html)
+  if (!intro) throw new FieldError('this email has no intro to edit')
+  const manifest = readManifest(html)
+  const next = paragraphs.map(p => introHtml(p, [...intro.now, ...intro.built]))
+  if (
+    next.some((h, i) => h !== intro.now[i]) ||
+    next.length !== intro.now.length
+  ) {
+    const old = intro.now.map(stripHtml)
+    const seg = manifest?.text.find(s => !s.c)
+    const lines = setIntroLines(
+      manifest ? (seg?.t ?? '') : plainText,
+      old,
+      paragraphs
+    )
+    if (lines === null)
+      throw new FieldError('the intro isn’t in the email’s plain-text version')
+    if (seg) seg.t = lines
+    else plainText = lines
+    const built = Buffer.from(JSON.stringify(intro.built), 'utf8').toString(
+      'base64'
+    )
+    const later = intro.open.replace('margin:16px 0 0', 'margin:24px 0 0')
+    html =
+      html.slice(0, intro.from) +
+      `<!--aisafety-intro:${built}-->` +
+      next.map((h, i) => `${i ? later : intro.open}${h}</p>`).join('') +
+      html.slice(intro.to)
+    html = setPreheader(html, old[0], paragraphs[0])
+  }
+  if (!manifest) return { html, text: plainText }
+  const encoded = Buffer.from(JSON.stringify(manifest), 'utf8').toString(
+    'base64'
+  )
+  html = html.replace(MANIFEST_RE, () => `<!--aisafety-cards:${encoded}-->`)
+  return { html, text: rebuildText(manifest, orderOf(html)) }
+}
+
 /* ─── Card text (title, lines, description, rows) ───────────────────── */
 
 // render.py wraps every piece of text on a card in `<!--f:NAME-->…<!--/f-->`
@@ -4987,6 +5230,36 @@ export async function editDraftHeading(
   )
 }
 
+/** Rewrite a draft's intro (30 Dec 2026), in any newsletter, the same way as
+ *  a card edit: verify, rewrite, re-stamp, write back, re-check. The inbox
+ *  preview line follows its first sentence. */
+export async function editDraftIntro(
+  draftId: string,
+  text: string,
+  knownMessageId?: string
+): Promise<Omit<DraftContent, 'subjectEdit'>> {
+  // Filled by the change below (a holder, so TypeScript follows it).
+  const made: { html: string } = { html: '' }
+  const out = await rewriteDraft(
+    draftId,
+    (body, plainText) => {
+      const next = setIntroHtml(body, text, plainText)
+      made.html = next.html
+      return next
+    },
+    'intro edited',
+    knownMessageId
+  )
+  const intro = introOf(made.html)
+  if (!intro) throw new Error('the intro is missing after the edit')
+  return {
+    ...out,
+    cards: cardGroups(made.html),
+    preview: previewText(made.html),
+    intro,
+  }
+}
+
 /** Rewrite a draft's subject (10 Dec 2026), or with null take that edit out
  *  again so the subject is the one its cards make (newsletter-subject.ts).
  *  The same way as a card edit: verify, note the edit in the email's
@@ -5216,9 +5489,10 @@ async function rewriteDraft(
  *  passes the message id. */
 async function rewriteDraftNow(
   draftId: string,
-  /** `text` null: the plain-text version stays as it is. */
+  /** `text` = the plain-text version as it is; null given back leaves it. */
   change: (
-    body: string
+    body: string,
+    text: string
   ) =>
     | { html: string; text: string | null }
     | Promise<{ html: string; text: string | null }>,
@@ -5258,7 +5532,7 @@ async function rewriteDraftNow(
   )
   if (approving) throw new DraftProblemError([approving])
   const body = (await cardsHtml(msg.html ?? '')).replace(MARKER_RE, '')
-  const changed = await change(body)
+  const changed = await change(body, msg.text ?? '')
   const text = changed.text ?? msg.text ?? ''
   // A draft built before 16 Nov 2026 (card data inline) moves to the stored
   // form on its first edit.
@@ -5293,12 +5567,14 @@ async function rewriteDraftNow(
   }
   const shown = await cardsHtml(liveHtml)
   const cards = cardGroups(shown)
-  if (!cards) throw new Error('card markers missing after the edit')
+  // AISafety.com Updates has no cards; an email that had them keeps them.
+  if (!cards && readManifest(body))
+    throw new Error('card markers missing after the edit')
   console.info(
     `[newsletter] draft ${draftId} ${logLine}${subject != null ? `; subject now “${subject}”` : ''}`
   )
   return {
-    cards,
+    cards: cards ?? [],
     removed: removedCards(shown),
     removedSections: removedSections(shown),
     subject: subject ?? msg.subject ?? '',
@@ -5307,14 +5583,17 @@ async function rewriteDraftNow(
 }
 
 /** What an open page shows of a draft's email and an edit can change. */
-export interface DraftContent extends DraftCards {
+export interface DraftContent extends Omit<DraftCards, 'cards'> {
+  /** Null in an email without cards (AISafety.com Updates). */
+  cards: CardGroup[] | null
   preview: string | null
+  intro: IntroInfo | null
   subjectEdit: SubjectEdit | null
 }
 
 /** A draft's email as it reads now, for a page whose copy is out of date
  *  (someone else edited it): one read, with the message id the page listed.
- *  Null when that isn't a pipeline email with cards. */
+ *  Null when that isn't a pipeline email. */
 export async function draftContent(
   messageId: string
 ): Promise<DraftContent | null> {
@@ -5322,15 +5601,14 @@ export async function draftContent(
   const html = msg.html ?? ''
   if (!MARKER_RE.test(html)) return null
   const shown = await cardsHtml(html)
-  const cards = cardGroups(shown)
-  if (!cards) return null
   return {
-    cards,
+    cards: cardGroups(shown),
     removed: removedCards(shown),
     removedSections: removedSections(shown),
     subject: msg.subject ?? '',
     version: contentDigest(html),
     preview: previewText(html),
+    intro: introOf(html),
     subjectEdit: subjectEditOf(html),
   }
 }
