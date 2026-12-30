@@ -1,7 +1,7 @@
 /*
   Queue image upload (sessions whose Queue grant writes: 'edit', or
-  'suggest', "can edit, Bryce checks first", for whom it works the same:
-  a picture on an open addition is part of working on the item).
+  a teammate's, 'suggest' or 'choose', for whom it works the same: a
+  picture on an open addition is part of working on the item).
 
   POST /api/admin/queue/upload
        body { id, field, filename, contentType, data }   data = base64

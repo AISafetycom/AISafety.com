@@ -1144,6 +1144,34 @@ describe('sending a suggestion back', () => {
   })
 })
 
+describe('decided by Rob himself ("Bryce checks when asked")', () => {
+  const publish = async () => {
+    const item = await current()
+    await acceptItem(item, item.edits ?? {}, item.replyDraft, [], null, ROB)
+    expect(listing['Publish?']).toBe(true)
+    expect(last()).toMatchObject({ did: 'accept', by: ROB })
+    // Nothing is left on it for either of them.
+    expect((await current()).forBryce).toBeNull()
+  }
+
+  it('goes live with his name on it, and nothing for Bryce', publish)
+
+  it('after Bryce sent his suggestion back', async () => {
+    await suggestItem(await current(), suggestion(), ROB)
+    const item = await current()
+    await sendBackItem(item, 'Check the dates', item.forBryce!.at, BRYCE)
+    await publish()
+  })
+
+  it('after a note from Bryce, or with a question of his own waiting', async () => {
+    await noteForItem(await current(), 'Check the dates', ROB, [ROB], BRYCE)
+    await publish()
+    await undoItem(await current(), ROB)
+    await askItem(await current(), 'Is this in scope?', ROB)
+    await publish()
+  })
+})
+
 describe('a note for Rob (Z)', () => {
   const TEAM = [ROB]
   const noted = async (note = 'Ask them about their x-risk work') => {

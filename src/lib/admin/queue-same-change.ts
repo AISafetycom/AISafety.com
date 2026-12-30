@@ -31,7 +31,12 @@ import { CHAT_SOURCE } from './queue-chat-source'
 import type { PreparedFile } from './queue-prepared'
 import { PICTURE_FIELD_RE, preparedShown } from './queue-prepared'
 import type { ForBryce } from './queue-suggest'
-import { firstName, openSuggestion, stableJson } from './queue-suggest'
+import {
+  CHECKER_NAME,
+  firstName,
+  openSuggestion,
+  stableJson,
+} from './queue-suggest'
 
 /** The two boxes that put a listing on the site or take it off: never part
  *  of a change that goes to several listings in one press. */
@@ -91,6 +96,9 @@ export interface OnPage {
   replying: boolean
   /** Fable has changed the listing itself from the chat. */
   byFable: boolean
+  /** "Bryce checks first" is ticked on it and not on the item in view
+   *  (queue-check.ts): it would go out past the check they asked for. */
+  checked?: boolean
 }
 
 interface Same {
@@ -103,25 +111,30 @@ interface Same {
 
 /** Why an item can't go with the rest and needs a look of its own, in the
  *  few words the page puts beside it; null when it can. `first` is the item
- *  in view: what differs from it is what the page has not shown. */
+ *  in view: what differs from it is what the page has not shown. `teammate`:
+ *  someone whose own suggestions wait for a check (access.ts,
+ *  isTeammateMode). */
 export function needsOwnLook(
   item: Same,
   first: Same,
   page: OnPage,
-  suggests: boolean
+  teammate: boolean
 ): string | null {
   if (item.status === 'Revising') return 'being revised'
   if (page.replying) return 'Fable is replying'
   if (page.byFable) return 'changed by Fable'
   if (page.edited) return 'edited'
+  if (page.checked && !openSuggestion(item.forBryce)) {
+    return `${CHECKER_NAME} checks it first`
+  }
   if (item.verdict !== first.verdict) {
     return item.verdict ? `Fable says ${item.verdict}` : 'no verdict'
   }
   const fb = item.forBryce
   if (!fb) return null
   const suggestion = openSuggestion(fb)
-  // Someone whose decisions are checked has nothing left to suggest on it.
-  if (suggestion && suggests) return 'already suggested'
+  // It waits for Bryce, so a teammate has nothing left to do on it.
+  if (suggestion && teammate) return 'already suggested'
   if (!suggestion)
     return fb.kind === 'ask' ? 'a question on it' : 'a note on it'
   const who = firstName(suggestion.by)
@@ -146,7 +159,7 @@ export function sameChangeGroup<T extends Same>(
   items: readonly T[],
   open: (x: T) => boolean,
   page: (x: T) => OnPage,
-  suggests: boolean
+  teammate: boolean
 ): GroupMember<T>[] {
   if (!item.sameChange || !open(item)) return []
   const others = items.filter(
@@ -155,7 +168,7 @@ export function sameChangeGroup<T extends Same>(
   if (others.length === 0) return []
   return [item, ...others].map(x => ({
     item: x,
-    alone: needsOwnLook(x, item, page(x), suggests),
+    alone: needsOwnLook(x, item, page(x), teammate),
   }))
 }
 

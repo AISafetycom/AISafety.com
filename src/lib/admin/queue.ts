@@ -5034,7 +5034,7 @@ export async function noteForItem(
   requireOpen(item)
   if (!teammates.includes(to)) {
     throw new QueueError(
-      'A note goes to someone whose decisions Bryce checks first. Reload the page.',
+      'A note goes to a teammate who works the Queue with you. Reload the page.',
       400
     )
   }

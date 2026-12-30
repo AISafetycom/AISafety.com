@@ -1,7 +1,8 @@
 /*
   Queue API. GET needs the queue area (canViewQueue); POST needs a grant
-  that writes there (canWorkQueue): 'edit', or 'suggest' ("can edit, Bryce
-  checks first", queue-suggest.ts).
+  that writes there (canWorkQueue): 'edit', 'suggest' ("can edit, Bryce
+  checks first", queue-suggest.ts), or 'choose' ("can edit, Bryce checks
+  when asked").
 
   GET  /api/admin/queue                        → { items, agent, chat,
                                                    teamChat? }
@@ -127,6 +128,17 @@
   decided, ids, history), and id or any POST on one answers 404, as for a
   row that no longer exists.
 
+  With the 'choose' grant (30 Dec 2026) both ways are open: accept, reject,
+  delete and later decide, as with 'edit', and suggest hands that one item's
+  decision to Bryce first. One thing it does not decide: an item with a
+  suggestion waiting on it (409: it waits for Bryce until it is taken
+  back). In everything else it is a teammate, as 'suggest' is: no answer,
+  sendBack or note, and only its own withdraw.
+
+  A rule is view-only on both of those grants (ruleRefuses,
+  queue-check.ts): every action on one is refused (403) but ask, the note
+  they can leave Bryce, and withdraw.
+
   Every action that decides, edits or undoes something (all but edit, flag
   and public) is written onto the row's History with the signed-in admin's
   name, in the same write – queue-history.ts.
@@ -158,6 +170,7 @@
 */
 
 import { NextRequest } from 'next/server'
+import { isTeammateMode } from '@/lib/admin/access'
 import {
   canViewQueue,
   canWorkQueue,
@@ -167,6 +180,7 @@ import {
 import { queueTeammates } from '@/lib/admin/users'
 import {
   CHECKER_NAME,
+  openSuggestion,
   SUGGEST_DIDS,
   type SuggestDid,
 } from '@/lib/admin/queue-suggest'
@@ -218,9 +232,10 @@ import { sentNotePictures } from '@/lib/admin/queue-note-pictures'
 import { storeNotePictures } from '@/lib/admin/queue-note-store'
 import { actingAs } from '@/lib/admin/queue-actor'
 import { parseFlag } from '@/lib/admin/queue-flag'
+import { RULE_REFUSAL, ruleRefuses } from '@/lib/admin/queue-check'
 import { publicChoiceOf } from '@/lib/admin/queue-rule-instant'
 import { RULE_TESTING_REFUSAL } from '@/lib/admin/queue-rule-tested'
-import { ownChatRule, withOwnRules } from '@/lib/admin/queue-rule-edits'
+import { withOwnRules } from '@/lib/admin/queue-rule-edits'
 import {
   HELD_RULE_REFUSAL,
   seesRule,
@@ -369,8 +384,8 @@ export async function GET(req: NextRequest) {
       const closed = new Set(await closeHandledRows(items))
       if (closed.size) items = items.filter(i => !closed.has(i.id))
     }
-    // A rule this person's own Fable chat drafted is theirs to apply, so
-    // its mark says so (queue-rule-edits.ts, ownChatRule). One that waits
+    // A rule this person's own Fable chat drafted says so on its mark
+    // (queue-rule-edits.ts, ownChatRule). One that waits
     // for the decision on its item is theirs alone to see until then
     // (queue-rule-held.ts).
     items = withOwnRules(
@@ -427,7 +442,8 @@ const ACTIONS = new Set([
 ])
 
 /** The actions that decide an item. With the 'suggest' grant they arrive as
- *  'suggest' instead; sent as themselves (an old tab), they are refused. */
+ *  'suggest' instead; sent as themselves (an old tab), they are refused.
+ *  The 'choose' grant sends either. */
 const DECISIONS = new Set(['accept', 'reject', 'delete', 'later'])
 
 const strings = (v: unknown): string[] =>
@@ -489,39 +505,30 @@ async function decide(
     ) {
       return json({ error: 'That item no longer exists.' }, 404)
     }
+    const mode = await queueMode()
+    // A rule is view-only to a teammate, but for a note (queue-check.ts).
+    if (ruleRefuses(item, mode, action)) {
+      return json({ error: RULE_REFUSAL }, 403)
+    }
     // A rule waiting for the decision on its item is applied by nobody
     // until the Mac has checked it against that decision and let it out
-    // (queue-rule-held.ts). Turning it down stays open to its proposer.
-    if (
-      item.ruleHeld &&
-      (action === 'accept' || (action === 'suggest' && body.did === 'accept'))
-    ) {
+    // (queue-rule-held.ts).
+    if (item.ruleHeld && action === 'accept') {
       return json({ error: HELD_RULE_REFUSAL }, 409)
     }
     // Nor one whose test is still running, or went against Bryce and is
     // being rewritten (queue-rule-tested.ts). His own page has such a rule
     // only while his chat is rewording it, and then Apply is his call.
-    if (
-      item.ruleTesting &&
-      !isQueueOwner(me?.email) &&
-      (action === 'accept' || (action === 'suggest' && body.did === 'accept'))
-    ) {
+    if (item.ruleTesting && !isQueueOwner(me?.email) && action === 'accept') {
       return json({ error: RULE_TESTING_REFUSAL }, 409)
     }
     // The name the row's history keeps for this action.
     const by = me?.name || me?.email || null
-    const checkFirst = (await queueMode()) === 'suggest'
-    // One exception to "Bryce checks first": a rule this person's own Fable
-    // chat drafted is theirs to apply or turn down, as Bryce's own are his.
-    // The Mac lets it in on their own Apply alone, and checks any code in
-    // it first (Queue's worker.py and codecheck.py, 7 Dec 2026).
-    const ownRule = checkFirst && ownChatRule(item, me?.email)
+    const teammate = isTeammateMode(mode)
     if (
-      checkFirst &&
-      ((DECISIONS.has(action) && !ownRule) ||
-        action === 'answer' ||
-        action === 'sendBack' ||
-        action === 'note')
+      (mode === 'suggest' && DECISIONS.has(action)) ||
+      (teammate &&
+        (action === 'answer' || action === 'sendBack' || action === 'note'))
     ) {
       return json(
         {
@@ -537,7 +544,21 @@ async function decide(
         403
       )
     }
-    if (!checkFirst && action === 'suggest') {
+    // They asked for a check on this one, so it isn't decided past Bryce
+    // while it waits: they take it back first.
+    if (
+      mode === 'choose' &&
+      DECISIONS.has(action) &&
+      openSuggestion(item.forBryce)
+    ) {
+      return json(
+        {
+          error: `This one is waiting for ${CHECKER_NAME} to check, so nothing was decided. Take it back first to decide it yourself.`,
+        },
+        409
+      )
+    }
+    if (!teammate && action === 'suggest') {
       return json(
         { error: 'You can decide this yourself, with no suggestion.' },
         400
@@ -618,7 +639,7 @@ async function decide(
         by
       )
     } else if (action === 'withdraw') {
-      await withdrawItem(item, by, !checkFirst)
+      await withdrawItem(item, by, !teammate)
     } else if (action === 'ask') {
       await askItem(
         item,
@@ -695,7 +716,7 @@ async function decide(
         Array.isArray(body.keys)
           ? body.keys.filter((k): k is string => typeof k === 'string')
           : undefined,
-        { by, checkFirst }
+        { by, checkFirst: teammate }
       )
       return json({ item: await readBack(id, me) })
     } else if (action === 'fix') {
@@ -724,7 +745,7 @@ async function decide(
         body.index,
         body.text,
         typeof body.seen === 'string' ? body.seen : null,
-        { by, checkFirst }
+        { by, checkFirst: teammate }
       )
     } else if (action === 'delete') {
       await deleteItem(item, by, note)
