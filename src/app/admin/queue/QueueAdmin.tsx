@@ -257,6 +257,7 @@ import {
 } from '@/lib/admin/queue-record-read'
 import {
   COMPUTED_TYPES,
+  HIDE_FIELD,
   HOUSEKEEPING,
   notesLast,
 } from '@/lib/admin/queue-fields'
@@ -11182,8 +11183,9 @@ function ListingRow({
  *  edit records in queue so that we don't have to go into Airtable"). A
  *  saved field goes straight onto the listing, live or not, as one fixed
  *  from Done today does; one that could not be saved keeps the words typed.
- *  Publish? and Hide? are not among the fields: the Queue's own decisions
- *  set those. The page tag opens its card on the site and the link its
+ *  Hide? is one of the fields (Bryce, 30 Dec 2026: "I can't see the hide
+ *  field"): ticked, the listing is off its page. Publish? is not: the
+ *  Queue's own decisions set that. The page tag opens its card on the site and the link its
  *  record in Airtable. */
 function ListingFound({
   listing,
@@ -13610,6 +13612,12 @@ function ItemDetail({
             item.targetRecord ?? '',
             sortValue(shownFields[SORT_FIELD])
           )
+  // Hide? on an addition once it is on its page, and on any change. A press
+  // after the decision takes effect at once, so not where Bryce checks first.
+  const canHide =
+    item.type === 'Add'
+      ? item.status === 'Applied' && !item.declined
+      : draftable || checkMode !== 'suggest'
   const pickable =
     item.type !== 'Change' || !live
       ? null
@@ -13622,7 +13630,8 @@ function ItemDetail({
               !proposedFields.has(f.name) &&
               !fableFields.has(f.name) &&
               !extraFields.includes(f.name) &&
-              !(placeShown && f.name === SORT_FIELD)
+              !(placeShown && f.name === SORT_FIELD) &&
+              (canHide || f.name !== HIDE_FIELD)
           )
           // x and y are one entry, which opens the map strip.
           .filter(
@@ -14735,6 +14744,8 @@ function ItemDetail({
               omit={[
                 ...(placeable ? [SORT_FIELD] : []),
                 ...(spotted && !recordGone ? ['x', 'y'] : []),
+                // Only once it has been published: until then, Reject.
+                ...(canHide ? [] : [HIDE_FIELD]),
               ]}
               onImage={onImage}
               d={d}
@@ -16460,6 +16471,9 @@ function Fields({
     e => !seen.has(e[0]) && !omit?.includes(e[0]) && editable(e)
   )
   const revising = item.status === 'Revising' || (readOnly && !onFix)
+  // Taking a listing off the site is a decision, which someone whose
+  // decisions Bryce checks first can't make alone (HIDE_REFUSAL).
+  const hideLocked = useContext(ModeContext) === 'suggest'
   // The description's length against its page's cap, as the chat's edit
   // card counts it (Bryce, 24 Sept 2026).
   const cap = descriptionCap(item)
@@ -16469,13 +16483,14 @@ function Fields({
   // compact grid, and the empty ones fold into one line of names, each a
   // click from being set (Bryce, 17 Sept 2026: "overwhelmed by all the
   // fields"). An unticked box counts as empty; a field being edited, or
-  // edited to empty, stays in the grid with its "edited" mark.
+  // edited to empty, stays in the grid with its "edited" mark. So does
+  // Hide?, ticked or not: it says whether the listing is on its page.
   const isPicture = ([k, v]: [string, unknown]) =>
     types.get(k) === 'multipleAttachments' || isImageList(v)
   const pictures = rest.filter(isPicture)
   const details = rest.filter(e => !isPicture(e))
   const inGrid = ([k, v]: [string, unknown]) =>
-    !isBlank(v) || k in d.edits || d.editing === k
+    !isBlank(v) || k in d.edits || d.editing === k || k === HIDE_FIELD
   const filled = details.filter(inGrid)
   const unset = details.filter(e => !inGrid(e))
 
@@ -16542,7 +16557,7 @@ function Fields({
             <input
               type="checkbox"
               checked={on}
-              disabled={revising || (Boolean(onFix) && LISTING_SWITCHES.has(k))}
+              disabled={revising || (k === HIDE_FIELD && hideLocked)}
               onChange={e => {
                 if (onFix) {
                   onFix(k, e.target.checked ? 'true' : 'false')
