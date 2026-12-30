@@ -77,9 +77,10 @@ import {
 import { sameChangeText } from './queue-same-change'
 import { shownOf, shownOfRecord } from './queue-shown'
 import { heldRuleOf, neededRuleOf, type NeededRule } from './queue-rule-held'
-import { queueOwners } from './queue-owner-only'
+import { isQueueOwner, queueOwners } from './queue-owner-only'
 import { parseRejectDrafts } from './queue-decline'
 import {
+  LISTING_TABLES,
   listingState,
   type FoundListing,
   type ListingMatch,
@@ -100,7 +101,8 @@ import {
   type SearchQuery,
 } from './queue-search'
 import { isExpiredAttachment } from './attachment-url'
-import { noteListingEdit } from './listing-edits'
+import { noteListingEdit, noteTeamEdit } from './listing-edits'
+import { teamDoneFormula } from './queue-team-done'
 import { HOUSEKEEPING } from './queue-fields'
 import { isSpent, keepPictures } from './queue-before-picture'
 import {
@@ -1402,6 +1404,26 @@ export async function listDecided(): Promise<QueueItem[]> {
   params.set('filterByFormula', DECIDED_FORMULA)
   params.set('sort[0][field]', F.decidedAt)
   params.set('sort[0][direction]', 'desc')
+  const [rows, filed] = await Promise.all([
+    listAll<RawFields>(QUEUE_TABLE_ID, params),
+    filedNotes(),
+  ])
+  return rows.map(r => {
+    const fields = { ...r.fields }
+    delete fields[F.rejectDrafts]
+    return rowToItem({ ...r, fields }, undefined, filed)
+  })
+}
+
+/** The rows someone other than an owner decided, fixed or deleted in the
+ *  last 30 days, for the owner's look back at them (queue-team-done.ts). The
+ *  rejection replies written in advance are left off, as in listDecided. */
+export async function listTeamDone(
+  owners: Iterable<string>
+): Promise<QueueItem[]> {
+  const params = new URLSearchParams()
+  params.set('returnFieldsByFieldId', 'true')
+  params.set('filterByFormula', teamDoneFormula(F.history, owners))
   const [rows, filed] = await Promise.all([
     listAll<RawFields>(QUEUE_TABLE_ID, params),
     filedNotes(),
@@ -2945,22 +2967,6 @@ const UNPUBLISHED_FORMULA = 'AND(NOT({Publish?}), NOT({Hide?}))'
 
 // ─── A listing by its record id ─────────────────────────────────────────────
 
-/** The resource tables with the page each one feeds, the busiest first:
- *  the tables a record id from the search box may belong to. */
-const LISTING_TABLES: [table: string, page: string][] = [
-  [EVENTS_TABLE, '/events'],
-  [TRAINING_TABLE, '/training'],
-  [RECURRING_TABLE, '/training'],
-  [MAP_TABLE, '/map'],
-  [COMMUNITIES_TABLE, '/communities'],
-  [SELF_STUDY_TABLE, '/self-study'],
-  [FUNDING_TABLE, '/funding'],
-  [MEDIA_TABLE, '/media-channels'],
-  [ADVISORS_TABLE, '/advisors'],
-  [FOUNDERS_TABLE, '/founders'],
-  [PROJECTS_TABLE, '/projects'],
-]
-
 /** The listing a record id belongs to, as it is in Airtable now, whether or
  *  not the Queue has ever held it: the search box's answer to a pasted id
  *  no open item has (Bryce, 16 Nov 2026: a note named a published round by
@@ -4459,7 +4465,9 @@ export async function editListing(
     }
     await patchRecord(listing.table, record, edits)
     refreshCache()
-    await keepEditLine(record, by, keys)
+    // By the name it has now, when that is what changed.
+    const name = str(edits[primaryNames.get(listing.table) ?? 'Name'])
+    await keepEditLine({ ...listing, name: name || listing.name }, by, keys)
   }
   listingSearchCache.clear()
   const after = await findListing(record)
@@ -4473,25 +4481,35 @@ export async function editListing(
  *  it): its line of history, and the row that published it no longer shows
  *  the picture its decision wrote (forgetRowEdit). */
 export async function afterListingPicture(
-  record: string,
+  listing: EditedListing,
   field: string,
   by: string | null
 ): Promise<void> {
+  const { record } = listing
   const row = await publishedBy(record, () => true)
   if (row) await forgetRowEdit(row, field)
   refreshCache()
-  await keepEditLine(record, by, [field])
+  await keepEditLine(listing, by, [field])
 }
 
+/** What an edit's lines say of the listing it was made on. */
+type EditedListing = Pick<FoundListing, 'table' | 'record' | 'name' | 'page'>
+
 /** The edit is already on the listing, so a line that could not be kept is
- *  logged, never reported as a failed save. */
+ *  logged, never reported as a failed save. One by anyone but the owner is
+ *  also kept for his look back (queue-team-done.ts). */
 async function keepEditLine(
-  record: string,
+  { table, record, name, page }: EditedListing,
   by: string | null,
   fields: string[]
 ): Promise<void> {
   try {
-    await noteListingEdit(record, by, fields)
+    const at = now()
+    await noteListingEdit(record, by, fields, at)
+    const email = actorEmail()
+    if (by && email && !isQueueOwner(email)) {
+      await noteTeamEdit({ table, record, name, page, at, by, fields })
+    }
   } catch (e) {
     console.warn(
       `[admin-queue] ${record}: edit of ${fields.join(', ')} not on its history – ${e instanceof Error ? e.message : e}`

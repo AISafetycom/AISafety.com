@@ -16,6 +16,10 @@
   GET  /api/admin/queue?decided=1              → { items } – every decided row,
        newest decision first, for the search's "Earlier" group (read only
        while a search is typed)
+  GET  /api/admin/queue?team=1                 → { items, edits, targets } –
+       the owner only: the rows someone else decided, fixed or deleted in the last 30
+       days, and their edits to listings with no row, for his "Rob: 5 new"
+       (queue-team-done.ts)
   GET  /api/admin/queue?id=<rec>               → { item } – one row as it is now
        (the page follows a Reopen with it until the Mac is done)
   GET  /api/admin/queue?ids=<rec>,<rec>,…      → { items } – up to 50 rows as
@@ -185,7 +189,7 @@ import {
   type SuggestDid,
 } from '@/lib/admin/queue-suggest'
 import { MAX_WEEKS, weeksOf } from '@/lib/admin/queue-later'
-import { listingEdits } from '@/lib/admin/listing-edits'
+import { listingEdits, teamEdits } from '@/lib/admin/listing-edits'
 import { mapForStrip } from '@/lib/admin/queue-map'
 import {
   acceptItem,
@@ -203,6 +207,8 @@ import {
   getQueueItems,
   laterItem,
   listDecided,
+  listTeamDone,
+  queueTargets,
   listForListing,
   listQueue,
   QueueError,
@@ -312,6 +318,31 @@ export async function GET(req: NextRequest) {
     const owner = isQueueOwner(me?.email)
     if (req.nextUrl.searchParams.get('decided') === '1') {
       return json({ items: seenBy(await listDecided(), owner) })
+    }
+    // What the others did without a check, for the owner to look through
+    // afterwards (queue-team-done.ts).
+    if (req.nextUrl.searchParams.get('team') === '1') {
+      if (!owner) return json({ error: 'unauthorized' }, 401)
+      const [rows, edits] = await Promise.all([
+        listTeamDone(queueOwners()),
+        teamEdits().catch(e => {
+          console.warn('[admin-queue] edits by the team not read:', e)
+          return []
+        }),
+      ])
+      return json({
+        items: withOwnRules(withoutHeldRules(rows, me?.email), me?.email),
+        edits,
+        // With the pictures: this list is read behind the page, so it can
+        // wait for them.
+        targets: await queueTargets([
+          ...rows.map(r => ({
+            table: r.targetTable ?? '',
+            record: r.targetRecord ?? '',
+          })),
+          ...edits,
+        ]),
+      })
     }
     const several = req.nextUrl.searchParams.get('ids')
     if (several !== null) {

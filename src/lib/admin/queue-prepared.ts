@@ -31,7 +31,7 @@
 import type { ProposedChange } from './queue'
 
 /** The Queue table, whose own rows a hosted picture's copy_from can name. */
-const QUEUE_TABLE_ID = 'tblonlKwIFJ7Aa8QN'
+export const QUEUE_TABLE_ID = 'tblonlKwIFJ7Aa8QN'
 
 export interface PreparedFile {
   /** Airtable's id for the file on the row. */
