@@ -244,6 +244,7 @@ import { readable } from '@/lib/admin/queue-rule-public'
 import type { ChatKind } from '@/lib/admin/queue-team-chat'
 import { teamChatFetch } from '@/lib/admin/queue-team-chat-transport'
 import { cleanStatusRows, ownReplyFirst } from '@/lib/admin/queue-chat-shared'
+import { inCalls } from '@/lib/admin/queue-calls'
 import { isHoldField } from '@/lib/admin/newsletter-hold'
 import {
   askedMark,
@@ -1809,11 +1810,21 @@ async function loadTargets(items: QueueItem[]): Promise<TargetLookup> {
     targets.push({ table: i.targetTable, record: i.targetRecord })
   }
   if (!targets.length) return NO_TARGETS
-  const found = await askTargets(targets)
-  if (found) return found
-  // not answered: asked again the next time
-  for (const t of targets) askedTargets.delete(t.record)
-  return NO_TARGETS
+  const all: TargetLookup = { logos: {}, links: {}, dates: {} }
+  // One part after another: the first has the site's catalog read, and the
+  // rest find it ready.
+  for (const part of inCalls(targets)) {
+    const found = await askTargets(part)
+    if (found) {
+      Object.assign(all.logos, found.logos)
+      Object.assign(all.links, found.links)
+      Object.assign(all.dates, found.dates)
+    } else {
+      // not answered: asked again the next time
+      for (const t of part) askedTargets.delete(t.record)
+    }
+  }
+  return all
 }
 
 /** The lookup itself; null when it was not answered. */
@@ -1939,7 +1950,12 @@ async function preloadCards(items: QueueItem[]): Promise<void> {
       record: i.targetRecord as string,
       edits: proposedEdits(i),
     }))
-  if (!targets.length) return
+  for (const part of inCalls(targets)) await preloadPart(part)
+}
+
+async function preloadPart(
+  targets: { table: string; record: string; edits: Record<string, unknown> }[]
+): Promise<void> {
   try {
     const res = await fetch(`${API}/previews`, {
       method: 'POST',
@@ -1952,8 +1968,7 @@ async function preloadCards(items: QueueItem[]): Promise<void> {
     const cards = data.cards
     if (!res.ok || !Array.isArray(cards)) return
     // One card per target, in order: two items on one record (a logo flag
-    // and a rename) each keep their own edits. Targets past the route's
-    // limit get no answer and are left to the single-card route.
+    // and a rename) each keep their own edits.
     seedPreviews(
       targets.slice(0, cards.length).map((t, at) => ({
         ...t,

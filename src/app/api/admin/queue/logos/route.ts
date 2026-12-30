@@ -11,8 +11,9 @@
   link is what S opens). Looking them up means the site's catalog (every
   table, seconds when its cache is cold) plus one read per table for
   unpublished targets, which is why it is not on the list's critical path.
-  Read-only. At most 400 targets a call; records without a picture, or
-  without a link, are left out of that map. `dates` covers published
+  Read-only. At most TARGETS_PER_CALL targets a call (more is refused: the
+  page asks in parts); records without a picture, or without a link, are
+  left out of that map. `dates` covers published
   events and training only: the list puts a Change on a listing that
   starts or closes soon in its Urgent section.
 */
@@ -20,6 +21,7 @@
 import { NextRequest } from 'next/server'
 import { canViewQueue } from '@/lib/admin/auth'
 import { queueTargets } from '@/lib/admin/queue'
+import { TARGETS_PER_CALL } from '@/lib/admin/queue-calls'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -48,7 +50,10 @@ export async function POST(req: NextRequest) {
   }
   const targets: { table: string; record: string }[] = []
   if (Array.isArray(body.targets)) {
-    for (const t of body.targets.slice(0, 400)) {
+    if (body.targets.length > TARGETS_PER_CALL) {
+      return json({ error: `At most ${TARGETS_PER_CALL} targets a call.` }, 400)
+    }
+    for (const t of body.targets) {
       if (!t || typeof t !== 'object') continue
       const o = t as Record<string, unknown>
       if (typeof o.table !== 'string' || typeof o.record !== 'string') continue
