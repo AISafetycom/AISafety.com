@@ -9,7 +9,7 @@ import { NextRequest } from 'next/server'
 
 const h = vi.hoisted(() => ({
   email: 'someone@example.com',
-  mode: 'suggest' as 'edit' | 'suggest' | 'view' | null,
+  mode: 'suggest' as 'edit' | 'suggest' | 'choose' | 'view' | null,
   item: null as Record<string, unknown> | null,
   calls: [] as { fn: string; args: unknown[]; as: string | null }[],
   // What the page sent for each check of an addition's record
@@ -33,9 +33,9 @@ vi.mock('next/cache', () => ({
 vi.mock('@/lib/admin/auth', () => ({
   queueMode: async () => h.mode,
   canViewQueue: async () => h.mode !== null,
-  canWorkQueue: async () => h.mode === 'edit' || h.mode === 'suggest',
+  canWorkQueue: async () => h.mode !== null && h.mode !== 'view',
   currentAdmin: async () => ({
-    name: h.mode === 'suggest' ? 'Rob Grayson' : 'Bryce',
+    name: h.mode === 'suggest' || h.mode === 'choose' ? 'Rob Grayson' : 'Bryce',
     email: h.email,
   }),
 }))
@@ -246,6 +246,112 @@ describe('with "Bryce checks first"', () => {
       'Rob Grayson',
       [STORED, STORED],
     ])
+  })
+})
+
+describe('with "Bryce checks when asked"', () => {
+  beforeEach(() => {
+    h.mode = 'choose'
+  })
+  const suggestion = {
+    kind: 'suggest',
+    by: 'Rob Grayson',
+    at: AT,
+    did: 'accept',
+    print: PRINT,
+  }
+
+  it('decides, in their own name', async () => {
+    for (const action of ['accept', 'reject', 'delete', 'later']) {
+      expect((await post({ action })).status).toBe(200)
+    }
+    expect(called()).toEqual([
+      'acceptItem',
+      'rejectItem',
+      'deleteItem',
+      'laterItem',
+    ])
+    expect(h.calls[1].args).toContain('Rob Grayson')
+  })
+
+  it('has one checked first by suggesting it', async () => {
+    const r = await post({
+      action: 'suggest',
+      did: 'accept',
+      reason: 'Is it x-risk enough?',
+    })
+    expect(r.status).toBe(200)
+    expect(called()).toEqual(['suggestItem'])
+    expect(h.calls[0].args[1]).toMatchObject({
+      did: 'accept',
+      reason: 'Is it x-risk enough?',
+    })
+    expect(h.calls[0].args[2]).toBe('Rob Grayson')
+  })
+
+  it('decides nothing that waits for Bryce, until it is taken back', async () => {
+    // Whoever suggested it: another teammate's is not theirs to settle.
+    for (const by of ['Rob Grayson', 'Mel Hart']) {
+      h.item = { ...h.item, forBryce: { ...suggestion, by } }
+      for (const action of ['accept', 'reject', 'delete', 'later']) {
+        const r = await post({ action, suggested: AT })
+        expect(r.status).toBe(409)
+        expect(r.body.error).toContain('waiting for Bryce to check')
+      }
+    }
+    expect(called()).toEqual([])
+    // Taking back, and the lock on edits, are a teammate's.
+    await post({ action: 'withdraw' })
+    await post({ action: 'edit', edits: { Name: 'Z' }, keys: ['Name'] })
+    expect(h.calls[0].args[2]).toBe(false)
+    expect(h.calls[1].args[4]).toEqual({ by: 'Rob Grayson', checkFirst: true })
+  })
+
+  it('decides one with their own question or a note for them on it', async () => {
+    for (const forBryce of [
+      { kind: 'ask', by: 'Rob Grayson', at: AT, question: 'Ok?', answer: null },
+      {
+        kind: 'back',
+        by: 'Rob Grayson',
+        at: AT,
+        note: 'Logo',
+        suggested: null,
+      },
+    ]) {
+      h.item = { ...h.item, forBryce }
+      expect((await post({ action: 'accept' })).status).toBe(200)
+    }
+    expect(called()).toEqual(['acceptItem', 'acceptItem'])
+  })
+
+  it('answers, sends back and leaves notes for nobody', async () => {
+    for (const action of ['answer', 'sendBack', 'note']) {
+      expect((await post({ action })).status).toBe(403)
+    }
+    expect(called()).toEqual([])
+  })
+
+  it('leaves a rule to Bryce, unless their own chat drafted it', async () => {
+    const SHOWN = 'ab'.repeat(32)
+    h.email = 'rob@example.org'
+    h.item = {
+      ...h.item,
+      type: 'Rule',
+      shown: SHOWN,
+      ruleMark: { chat: true, name: 'Mel Hart' },
+      [RULE_CHAT_BY]: 'mel@example.org',
+    }
+    for (const action of ['accept', 'reject', 'delete', 'later']) {
+      const r = await post({ action, shown: SHOWN })
+      expect(r.status).toBe(403)
+      expect(r.body.error).toContain('Bryce checks rules first')
+    }
+    expect(called()).toEqual([])
+    const r = await post({ action: 'suggest', did: 'accept', shown: SHOWN })
+    expect(r.status).toBe(200)
+    h.item = { ...h.item, [RULE_CHAT_BY]: 'rob@example.org' }
+    expect((await post({ action: 'accept', shown: SHOWN })).status).toBe(200)
+    expect(called()).toEqual(['suggestItem', 'acceptItem'])
   })
 })
 

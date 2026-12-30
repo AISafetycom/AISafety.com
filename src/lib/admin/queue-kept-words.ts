@@ -61,3 +61,10 @@ export function boxKey(itemId: string): string {
 export function decisionNoteKey(itemId: string): string {
   return `${itemId}:note`
 }
+
+/** The key of the "Bryce checks first" tick on an item (queue-check.ts,
+ *  tickToKeep): kept like words, so an item somebody was unsure about is
+ *  still ticked after a reload, not published by the next A. */
+export function checkKey(itemId: string): string {
+  return `${itemId}:check`
+}

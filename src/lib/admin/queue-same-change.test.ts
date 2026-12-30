@@ -167,8 +167,8 @@ describe('needsOwnLook', () => {
   const look = (
     over: Record<string, unknown>,
     page = clear,
-    suggests = false
-  ) => needsOwnLook(item('b', over), first, page, suggests)
+    teammate = false
+  ) => needsOwnLook(item('b', over), first, page, teammate)
 
   it('lets an untouched one go', () => {
     expect(look({})).toBeNull()
@@ -180,6 +180,15 @@ describe('needsOwnLook', () => {
     expect(look({}, { ...clear, replying: true })).toBe('Fable is replying')
     expect(look({}, { ...clear, byFable: true })).toBe('changed by Fable')
     expect(look({ status: 'Revising' })).toBe('being revised')
+  })
+
+  it('keeps back one they want Bryce to check, when this one is not', () => {
+    const checked = { ...clear, checked: true }
+    expect(look({}, checked, true)).toBe('Bryce checks it first')
+    // One suggested already says that instead.
+    expect(look({ forBryce: suggestion() }, checked, true)).toBe(
+      'already suggested'
+    )
   })
 
   it('keeps back one Fable judged differently', () => {

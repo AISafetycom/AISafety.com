@@ -1,7 +1,7 @@
-# Local Queue demo: "Bryce checks first" and the team's Fable chat
+# Local Queue demo: a teammate's decisions and the team's Fable chat
 
-Runs this checkout's `/admin/queue` with made-up rows and two made-up
-people, and no Airtable at all, so the suggest → From Rob → confirm flow can
+Runs this checkout's `/admin/queue` with made-up rows and three made-up
+people, and no Airtable at all, so deciding, and the suggest → From Rob → confirm flow, can
 be tried and recorded in a browser without touching the live base. The
 team's Fable chat works too, against a stand-in for its server that gives
 canned replies, so no server and no model are needed either.
@@ -12,7 +12,7 @@ canned replies, so no server and no model are needed either.
   It refuses to load unless the token is the demo placeholder, and the server
   also runs with a placeholder base id, so nothing can reach the real base.
 - `start.sh` sets those placeholders, blanks every other service the admin
-  can reach (Mac agent, mail, Redis, Blob), writes the two people into
+  can reach (Mac agent, mail, Redis, Blob), writes the people into
   `.admin-dev/users.json`, and starts the server. It refuses to run in a
   checkout that has a `.env` file of any kind (`.env`, `.env.local`,
   `.env.development` …).
@@ -28,15 +28,16 @@ canned replies, so no server and no model are needed either.
   `localhost`, and
   stops by itself three minutes after the demo server has gone, or as soon
   as `.admin-dev/fake-team-agent.pid` is deleted or names a newer one.
-- `cookie.mjs` prints the line that signs a browser tab in as one of the two
+- `cookie.mjs` prints the line that signs a browser tab in as one of the
   people.
 
-The people (neither is a real account):
+The people (none is a real account):
 
-| Email                    | Name       | Queue grant                  | Fable chat                        |
-| ------------------------ | ---------- | ---------------------------- | --------------------------------- |
-| `bryce.demo@example.org` | Bryce Demo | can edit (and Admin admin)   | the owner's (a Mac's): none here  |
-| `rob.demo@example.org`   | Rob Demo   | can edit, Bryce checks first | the team's, through the demo site |
+| Email                    | Name       | Queue grant                       | Fable chat                        |
+| ------------------------ | ---------- | --------------------------------- | --------------------------------- |
+| `bryce.demo@example.org` | Bryce Demo | can edit (and Admin admin)        | the owner's (a Mac's): none here  |
+| `rob.demo@example.org`   | Rob Demo   | can edit, Bryce checks when asked | the team's, through the demo site |
+| `sam.demo@example.org`   | Sam Demo   | can edit, Bryce checks first      | the team's, through the demo site |
 
 Bryce Demo is the chat's owner here (`QUEUE_CHAT_OWNERS`), as the real
 owner is on the site: his chat would be the one on his own Mac, which the
@@ -67,7 +68,7 @@ with the "Mac" dot at the top right.
    on 12 November 2026. On Windows, run it from Git Bash. The script hands
    Node `C:/` paths and file URLs there.
 
-2. Print both sign-in lines:
+2. Print the sign-in lines:
 
    ```sh
    node scripts/queue-demo/cookie.mjs rob.demo@example.org
@@ -81,8 +82,13 @@ with the "Mac" dot at the top right.
    line and reload. Cookies don't depend on the port, so two people need two
    browser profiles (or one tab, switching).
 
-4. As Rob: open "Demo: Harbor City AI Safety Unconference", change a field
-   or the reply, type a note, press **Suggest publish** (or A). The item moves
+4. As Rob, whose press decides: apply "Demo: Northgate Policy Talk" on
+   Changes (A), and undo it (U). For the ones he is unsure about he ticks
+   **Bryce checks first** (C) before deciding, which is what the rest of
+   these steps do. (Sam has no tick: every decision of his is checked.)
+
+   Open "Demo: Harbor City AI Safety Unconference", press C, drop in a
+   logo, change a field or the reply, type a note, press **Suggest publish** (or A). The item moves
    to the folded **With Bryce** section, and the card shows "You suggested Publish" with Take back. Try
    **Suggest reject** on "Demo: Crypto and AI Builders" with a reason, and
    **Ask Bryce** on the decided "Demo: Safety Careers Evening" (open it from
@@ -165,7 +171,7 @@ with the "Mac" dot at the top right.
    (`[queue-demo] PATCH …`).
 
 8. The team's Fable chat, as Rob. Open "Demo: Harbor City AI Safety
-   Unconference": the chat box is under Fable's verdict (F puts the cursor
+   Unconference" and press C (Bryce checks first): the chat box is under Fable's verdict (F puts the cursor
    in it). Type `Can you shorten the description?` and press Enter. The
    reply streams in, then two cards land by themselves: the new
    Description goes into the item's edit box ("Applied – goes with your

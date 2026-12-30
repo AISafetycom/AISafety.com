@@ -10,7 +10,7 @@
 
   `access` is an object keyed by area (src/lib/admin/access.ts), each value
   false, 'view' or 'edit', and for the Queue also 'suggest' ("can edit,
-  Bryce checks first"). A change to someone's access is logged with each
+  Bryce checks first") or 'choose' ("can edit, Bryce checks when asked"). A change to someone's access is logged with each
   area's old and new value.
   Names are not entered here: Google supplies them at first sign-in, or with
   the access request when someone unknown tried to sign in. Adding an email
