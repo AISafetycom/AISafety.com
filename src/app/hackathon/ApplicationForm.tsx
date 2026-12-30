@@ -98,6 +98,7 @@ export default function ApplicationForm() {
         label="Email"
         id="email"
         type="email"
+        placeholder="you@example.com"
         value={form.email}
         onChange={set('email')}
         required

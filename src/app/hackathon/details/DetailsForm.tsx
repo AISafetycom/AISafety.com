@@ -160,6 +160,7 @@ export default function DetailsForm() {
             label={label}
             id={f.key}
             type={f.type}
+            placeholder={f.type === 'email' ? 'you@example.com' : undefined}
             value={values.text[f.key] ?? ''}
             onChange={e => setText(f.key, e.target.value)}
             required={f.required}

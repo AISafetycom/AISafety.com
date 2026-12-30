@@ -187,6 +187,7 @@ describe('what a submission becomes', () => {
     )
     expect(subject('/')).toBe('AISafety.com feedback: Home page')
     expect(subject('/developers')).toBe('AISafety.com feedback: Data API')
+    expect(subject('/feedback')).toBe('AISafety.com feedback: General')
     expect(subject('/listing-policy')).toBe(
       'AISafety.com feedback: Listing policy'
     )
