@@ -46,3 +46,26 @@ for (const [name, browser, always] of [
     }
   })
 }
+
+test('in another app, pinching works again once a text box in use is gone', async ({
+  browser,
+}) => {
+  const page = await browser.newPage({
+    userAgent: `${IPHONE} Mobile/15E148`,
+    viewport: { width: 390, height: 844 },
+  })
+  await page.goto('/newsletter', { waitUntil: 'networkidle' })
+  const viewport = page.locator('meta[name="viewport"]')
+  const box = page.locator('main input[type="email"]').first()
+  await box.focus()
+  await expect(viewport).toHaveAttribute('content', LIMIT)
+
+  // The sign-up swaps its box for a thank-you line. An iPhone doesn't say the
+  // box was left when that happens, though this test's browser would.
+  await page.evaluate(() =>
+    window.addEventListener('focusout', e => e.stopImmediatePropagation(), true)
+  )
+  await box.evaluate(el => el.remove())
+  await expect(viewport).not.toHaveAttribute('content', LIMIT)
+  await page.close()
+})

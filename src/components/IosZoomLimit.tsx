@@ -40,17 +40,23 @@ export default function IosZoomLimit() {
       return () => observer.disconnect()
     }
 
-    // The browser decides whether to zoom just after this event, so the limit is
-    // in place by then.
-    const start = (e: FocusEvent) => {
-      if ((e.target as Element).matches(TEXT_BOXES)) limit()
-    }
-    const stop = () => setViewport(withoutZoomLimit)
-    document.addEventListener('focusin', start)
-    document.addEventListener('focusout', stop)
+    // On while a text box is in use. The browser decides whether to zoom just
+    // after focusin, so the limit is in place by then. A box that's removed
+    // while in use (a sent form) gives no focusout, so watch for that too.
+    const update = () =>
+      setViewport(
+        document.activeElement?.matches(TEXT_BOXES)
+          ? withZoomLimit
+          : withoutZoomLimit
+      )
+    document.addEventListener('focusin', update)
+    document.addEventListener('focusout', update)
+    const observer = new MutationObserver(update)
+    observer.observe(document.body, { childList: true, subtree: true })
     return () => {
-      document.removeEventListener('focusin', start)
-      document.removeEventListener('focusout', stop)
+      document.removeEventListener('focusin', update)
+      document.removeEventListener('focusout', update)
+      observer.disconnect()
     }
   }, [])
   return null
