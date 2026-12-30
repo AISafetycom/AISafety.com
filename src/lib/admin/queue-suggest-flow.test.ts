@@ -47,6 +47,7 @@ import {
   type QueueItem,
   type SuggestInput,
 } from './queue'
+import { historyOf } from './queue-history'
 import { reviewAgainAt } from './queue-later'
 import {
   decidedNote,
@@ -58,6 +59,7 @@ import {
   weeksSeed,
   type Decided,
 } from './queue-suggest'
+import { timeline } from './queue-timeline'
 
 const QUEUE = 'tblonlKwIFJ7Aa8QN'
 const EVENTS = 'tblXbN9swwldwq8f7'
@@ -1436,6 +1438,44 @@ describe('Ask Bryce', () => {
       status: 400,
     })
     expect(writes).toEqual([])
+  })
+})
+
+// What the page does with an answer typed on the card when a decision is
+// pressed instead of Answer (sendTypedAnswer, QueueAdmin.tsx): the answer
+// first, then the decision (Rob, 30 Dec 2026).
+describe('an answer that goes ahead of the decision', () => {
+  it('reaches Rob with the decision, and stays in the History', async () => {
+    await askItem(await current(), 'Should I reply, or you?', ROB)
+    await answerItem(await current(), 'You. Say Comb reads it now.', BRYCE)
+    await rejectItem(await current(), 'Duplicates /events', null, BRYCE)
+    expect(await decided()).toMatchObject({
+      by: ROB,
+      did: 'reject',
+      suggested: 'ask',
+      question: 'Should I reply, or you?',
+      answer: 'You. Say Comb reads it now.',
+    })
+    const notes = timeline([
+      {
+        id: ID,
+        type: 'Add',
+        source: 'Form',
+        status: 'Rejected',
+        decidedAt: String(row[F.decidedAt]),
+        declined: false,
+        reviewAgainOn: null,
+        history: historyOf(row[F.history]),
+        written: [],
+        proposed: [],
+        rejectReason: 'Duplicates /events',
+      },
+    ])
+    expect(notes.map(n => [n.did, n.note])).toEqual([
+      ['ask', 'Should I reply, or you?'],
+      ['answer', 'You. Say Comb reads it now.'],
+      ['reject', 'Duplicates /events'],
+    ])
   })
 })
 
