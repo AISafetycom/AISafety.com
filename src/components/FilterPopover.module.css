@@ -39,6 +39,10 @@
   border-color: color-mix(in srgb, var(--teal-300) 30%, transparent);
 }
 
+.pill.pillLightBorder:hover {
+  border-color: var(--teal-300);
+}
+
 /* The × button, as tall as the pill and 4px in from its edge; the span's
    items-center class centers the × on it, so its round hover fill sits
    inside the pill's round end. No transform here: one would give the slot
