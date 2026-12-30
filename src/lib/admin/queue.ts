@@ -704,10 +704,12 @@ function fableChangedIt(asked: unknown, to: unknown): boolean {
   return JSON.stringify(asked) !== JSON.stringify(to)
 }
 
-/** What the page shows for a target record beyond the row itself: its
- *  logo and the listing's own link (a web address; the catalog's "#" and
- *  mailto: stand-ins are left out). */
+/** What the page shows for a target record beyond the row itself: its name
+ *  as it is now (the row's Title is from when the item arrived,
+ *  queue-face.ts), its logo and the listing's own link (a web address; the
+ *  catalog's "#" and mailto: stand-ins are left out). */
 export interface TargetLookup {
+  names: Record<string, string>
   logos: Record<string, string>
   links: Record<string, string>
   /** A published event's or training's start date and deadline, so the
@@ -716,15 +718,17 @@ export interface TargetLookup {
   dates: Record<string, ListingDates>
 }
 
-/** Record id → logo, link and (events, training) dates for every published
+/** Record id → name, logo, link and (events, training) dates for every published
  *  listing, from the chatbot's catalog (cached five minutes; its ids are
  *  "<type>:<record id>"). Empty when the catalog cannot be built: the list
  *  is not worth an error. */
 async function catalogTargets(): Promise<{
+  names: Map<string, string>
   logos: Map<string, string>
   links: Map<string, string>
   dates: Map<string, ListingDates>
 }> {
+  const names = new Map<string, string>()
   const logos = new Map<string, string>()
   const links = new Map<string, string>()
   const dates = new Map<string, ListingDates>()
@@ -732,6 +736,9 @@ async function catalogTargets(): Promise<{
     for (const l of (await getCatalog()).listings) {
       const rec = l.id.slice(l.id.indexOf(':') + 1)
       if (!isRecordId(rec)) continue
+      // A /map card's name adds the short one in brackets, so its record is
+      // asked for the name instead (targetFaces).
+      if (l.name && l.type !== 'org') names.set(rec, l.name)
       if (l.logo && !isExpiredAttachment(l.logo)) logos.set(rec, l.logo)
       if (l.url && /^https?:\/\//.test(l.url)) links.set(rec, l.url)
       const start = l.meta.startDate ?? null
@@ -744,30 +751,56 @@ async function catalogTargets(): Promise<{
       e instanceof Error ? e.message : e
     )
   }
-  return { logos, links, dates }
+  return { names, logos, links, dates }
 }
 
 /** Airtable attachment links carry their expiry (ms since the epoch) as a
  *  path segment and answer 410 after it. The site's cached data can hold
  *  such links for hours, so anything expiring within ten minutes is
  *  treated as gone and read afresh. */
-const logoCache = new Map<string, { url: string | null; at: number }>()
+const faceCache = new Map<
+  string,
+  { name: string | null; url: string | null; at: number }
+>()
 const LOGO_TTL_MS = 5 * 60 * 1000
 
-/** Logos for records the catalog does not cover (unpublished Add targets):
- *  one list read per table, attachment fields only, in chunks of 40 ids,
- *  cached five minutes. Never throws: a missing logo is not worth an error. */
-async function targetLogos(
-  rows: { table: string; record: string }[]
-): Promise<Map<string, string>> {
-  const out = new Map<string, string>()
+/** The names of the fields a table keeps its listings' logos in. */
+function logoFields(
+  schema: readonly { name: string; type: string }[]
+): string[] {
+  return schema
+    .filter(f => f.type === 'multipleAttachments' && /logo|image/i.test(f.name))
+    .map(f => f.name)
+}
+
+/** The first picture a record has in those fields. */
+function logoIn(fields: RawFields, names: string[]): string | null {
+  for (const name of names) {
+    const v = fields[name]
+    const first: unknown = Array.isArray(v) ? v[0] : null
+    if (!isRecord(first)) continue
+    const shown = pictureUrl(first)
+    if (typeof shown === 'string') return shown
+  }
+  return null
+}
+
+/** Names and logos for records the catalog does not cover (unpublished Add
+ *  targets): one list read per table, the name and the attachment fields
+ *  only, in chunks of 40 ids, cached five minutes (`fresh` reads one again
+ *  whatever the cache holds). Never throws: a missing logo is not worth an
+ *  error. */
+async function targetFaces(
+  rows: { table: string; record: string; fresh?: boolean }[]
+): Promise<Map<string, { name: string | null; url: string | null }>> {
+  const out = new Map<string, { name: string | null; url: string | null }>()
   const byTable = new Map<string, string[]>()
   const now = Date.now()
-  for (const { table, record } of rows) {
+  for (const { table, record, fresh } of rows) {
     if (!TABLE_ID_RE.test(table) || !isRecordId(record)) continue
-    const hit = logoCache.get(record)
-    if (hit && now - hit.at < LOGO_TTL_MS) {
-      if (hit.url) out.set(record, hit.url)
+    const hit = faceCache.get(record)
+    if (hit && !fresh && now - hit.at < LOGO_TTL_MS) {
+      out.set(record, hit)
       continue
     }
     const list = byTable.get(table) ?? []
@@ -777,10 +810,10 @@ async function targetLogos(
   await Promise.all(
     [...byTable].map(async ([table, records]) => {
       try {
-        const fields = (await getTableSchema(table)).filter(
-          f => f.type === 'multipleAttachments' && /logo|image/i.test(f.name)
-        )
-        if (!fields.length) return
+        const fields = logoFields(await getTableSchema(table))
+        // Filled with the schema just read.
+        const primary = primaryNames.get(table)
+        if (!fields.length && !primary) return
         for (let i = 0; i < records.length; i += 40) {
           const chunk = records.slice(i, i + 40)
           const params = new URLSearchParams()
@@ -788,26 +821,23 @@ async function targetLogos(
             'filterByFormula',
             `OR(${chunk.map(r => `RECORD_ID()='${r}'`).join(',')})`
           )
-          for (const f of fields) params.append('fields[]', f.name)
+          if (primary) params.append('fields[]', primary)
+          for (const f of fields) params.append('fields[]', f)
           const seen = new Set<string>()
           for (const r of await listAll<RawFields>(table, params)) {
-            let url: string | null = null
-            for (const f of fields) {
-              const v = r.fields[f.name]
-              const first: unknown = Array.isArray(v) ? v[0] : null
-              if (!isRecord(first)) continue
-              const shown = pictureUrl(first)
-              if (typeof shown === 'string') {
-                url = shown
-                break
-              }
+            const face = {
+              name: primary ? str(r.fields[primary]) : null,
+              url: logoIn(r.fields, fields),
+              at: now,
             }
-            logoCache.set(r.id, { url, at: now })
+            faceCache.set(r.id, face)
             seen.add(r.id)
-            if (url) out.set(r.id, url)
+            out.set(r.id, face)
           }
           for (const r of chunk) {
-            if (!seen.has(r)) logoCache.set(r, { url: null, at: now })
+            if (!seen.has(r)) {
+              faceCache.set(r, { name: null, url: null, at: now })
+            }
           }
         }
       } catch (e) {
@@ -1404,39 +1434,44 @@ export async function listForListing(record: string): Promise<QueueItem[]> {
   })
 }
 
-/** Logo and link by target record for the rows that came without one:
- *  the site's catalog for published listings (which is where a Change's
- *  link comes from: its proposal names only the fields it edits), then
- *  one batched read per table for the logos of the rest (Comb's
- *  unpublished Adds, whose link the proposal carries). Records without a
- *  picture, or without a link, are left out of that map. Never throws: a
- *  missing logo or link is not worth an error. */
+/** Name, logo and link by target record: the site's catalog for published
+ *  listings (which is where a Change's link comes from: its proposal names
+ *  only the fields it edits), then one batched read per table for the names
+ *  and logos of the rest (Comb's unpublished Adds, whose link the proposal
+ *  carries). Records without a picture, or without a link, are left out of
+ *  that map. `fresh` is for a record that has just been written to. Never
+ *  throws: a missing logo or link is not worth an error. */
 export async function queueTargets(
-  targets: { table: string; record: string }[]
+  targets: { table: string; record: string; fresh?: boolean }[]
 ): Promise<TargetLookup> {
-  const out: TargetLookup = { logos: {}, links: {}, dates: {} }
+  const out: TargetLookup = { names: {}, logos: {}, links: {}, dates: {} }
   // record → table, deduplicated
   const wanted = new Map<string, string>()
+  const fresh = new Set<string>()
   for (const t of targets) {
     if (TABLE_ID_RE.test(t.table) && isRecordId(t.record)) {
       wanted.set(t.record, t.table)
+      if (t.fresh) fresh.add(t.record)
     }
   }
   if (!wanted.size) return out
   const catalog = await catalogTargets()
-  const rest: { table: string; record: string }[] = []
+  const rest: { table: string; record: string; fresh: boolean }[] = []
   for (const [record, table] of wanted) {
     const link = catalog.links.get(record)
     if (link) out.links[record] = link
     const dates = catalog.dates.get(record)
     if (dates) out.dates[record] = dates
+    const name = catalog.names.get(record)
+    if (name) out.names[record] = name
     const logo = catalog.logos.get(record)
     if (logo) out.logos[record] = logo
-    else rest.push({ table, record })
+    if (!name || !logo) rest.push({ table, record, fresh: fresh.has(record) })
   }
   if (rest.length) {
-    for (const [record, url] of await targetLogos(rest)) {
-      out.logos[record] = url
+    for (const [record, { name, url }] of await targetFaces(rest)) {
+      if (name) out.names[record] ??= name
+      if (url) out.logos[record] ??= url
     }
   }
   return out
@@ -1813,6 +1848,7 @@ export async function getPageOrder(table: string): Promise<Placed[] | null> {
   const name = primaryNames.get(table) ?? 'Name'
   const featured = schema.some(f => f.name === 'Featured')
   const category = categoryField(table, schema)
+  const logos = logoFields(schema)
   const params = new URLSearchParams({
     filterByFormula: 'AND({Publish?}, NOT({Hide?}))',
     'sort[0][field]': SORT_FIELD,
@@ -1822,6 +1858,7 @@ export async function getPageOrder(table: string): Promise<Placed[] | null> {
   params.append('fields[]', SORT_FIELD)
   if (featured) params.append('fields[]', 'Featured')
   if (category) params.append('fields[]', category)
+  for (const f of logos) params.append('fields[]', f)
   let rows: AirtableRow<RawFields>[]
   try {
     rows = await listAll<RawFields>(table, params)
@@ -1838,6 +1875,7 @@ export async function getPageOrder(table: string): Promise<Placed[] | null> {
       typeof r.fields[SORT_FIELD] === 'number' ? r.fields[SORT_FIELD] : null,
     featured: Boolean(str(r.fields.Featured)),
     category: category ? categoryText(r.fields[category]) : null,
+    logo: logoIn(r.fields, logos),
   }))
 }
 

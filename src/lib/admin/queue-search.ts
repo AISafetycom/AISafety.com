@@ -146,11 +146,14 @@ export function textsOf(v: unknown): string[] {
  *  picked from, the row's name first. `row` is what the page shows: the
  *  row's name, the rest of the title when the row shows only the name (a
  *  Change's finding), the page tag, and the source text as the detail pane
- *  words it (Comb's line without its clock time). */
+ *  words it (Comb's line without its clock time). `was` is the name it
+ *  arrived with, which still finds it once the row goes by another
+ *  (queue-face.ts). */
 export function itemParts(
   item: QueueItem,
   row: {
     title: string
+    was?: string | null
     heading: string | null
     page: string | null
     source?: string | null
@@ -166,7 +169,10 @@ export function itemParts(
   add('Verdict', item.verdict, true)
   if (item.status !== 'Pending') add('Status', item.status, true)
   if (row.heading && row.heading !== row.title) add('Finding', row.heading)
-  if (item.name && item.name !== row.title) add('Name', item.name)
+  if (row.was && row.was !== row.title) add('Earlier name', row.was)
+  if (item.name && item.name !== row.title && item.name !== row.was) {
+    add('Name', item.name)
+  }
   add('Link', item.url)
   for (const [field, v] of Object.entries(item.edits ?? {})) add(field, v)
   for (const [field, v] of Object.entries(item.fields ?? {})) add(field, v)

@@ -92,6 +92,7 @@ export const SCHEMA = [
         ]),
         type: 'multipleSelects',
       },
+      files('Logo', 'fldDemoCoLogo0001'),
       num('Sort', 'fldDemoCoSort0001'),
       box('Publish?', 'fldDemoCoPub00001'),
       box('Hide?', 'fldDemoCoHide0001'),
@@ -170,6 +171,8 @@ const picture = name =>
   `http://localhost:${process.env.QUEUE_DEMO_PORT || 3471}/images/${name}`
 const NORTHGATE_OLD = picture('favicon.png')
 const NORTHGATE_NEW = picture('pin.svg')
+
+const logo = (id, name) => [{ id, url: picture(name), filename: name }]
 
 /** A fresh demo: some items waiting (among them changes a teammate
  *  proposed in the Fable chat, six of them the same one, and a rule from
@@ -768,6 +771,7 @@ export function seed(now = Date.now()) {
         Link: 'https://example.org/crypto-ai',
         Description: 'A chat for people building trading bots.',
         Platform: ['Discord'],
+        Logo: logo('attDEMOCOMMUNITY1', 'pin.svg'),
         Sort: 15,
       },
       recDEMOCOMMUNITY2: {
@@ -785,12 +789,14 @@ export function seed(now = Date.now()) {
         'Publish?': true,
       },
       // Communities keeps a manual order (Sort), so an addition there shows
-      // its Position box: these two give it a list to sit in.
+      // its Position box: these two give it a list to sit in, one of them
+      // with no logo.
       recDEMOCOMMUNITY4: {
         Name: 'Demo: Northside Alignment Meetup',
         Link: 'https://example.org/northside',
         Description: 'Evening talks on alignment research, every two weeks.',
         Platform: ['In person', 'Slack'],
+        Logo: logo('attDEMOCOMMUNITY4', 'favicon.png'),
         Sort: 20,
         'Publish?': true,
       },

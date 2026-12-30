@@ -30,6 +30,7 @@ We lean toward work relevant to superintelligence, since we consider this to be 
 - Technical and theoretical alignment research, S-risk from AI, and gradual disempowerment worked on as a safety problem.
 - Governance aimed at catastrophic or frontier AI risk, held to the same content test as technical work: red lines, compute governance, frontier oversight, loss of control, concentration of power, international agreements, model-weight security.
 - Security of frontier AI itself: protecting model weights, hardware security, and verification for compute that others run. Enterprise and product security don't count.
+- Organizations that support AI safety research, such as by replicating results or building tools for safety researchers.
 - Evaluations aimed at safety, including tests for dangerous capabilities, and trackers that show how fast frontier AI is advancing.
 - Major rationalist programs and content.
 - Cause-general effective altruism orgs, events, and programs that address AI x-risk among their causes.
@@ -51,13 +52,13 @@ These are real problems, they're just not what this site covers:
 - Biosecurity where the interventions are more bio than AI.
 - Anything that isn't particularly useful for a reader to be aware of.
 
-Advancing capabilities counts against a listing. The map shows the major AI companies under their own capabilities category so readers can see the whole field, but capabilities work doesn't earn a new listing: an organization that trains and ships frontier-style models is usually not a fit, even with a safety angle, and building, operating, or supplying compute is capabilities work. So are benchmarks that only measure what AI can do: the more of them there are, the faster capabilities research moves.
+Advancing capabilities counts against a listing. The field map shows the major AI companies under their own capabilities category so readers can see the whole field, but capabilities work doesn't earn a new listing: an organization that trains and ships frontier-style models is usually not a fit, even with a safety angle, and building, operating, or supplying compute is capabilities work. So are benchmarks that only measure what AI can do: the more of them there are, the faster capabilities research moves.
 
 ## What's the bar for the page I submitted to?
 
-Each page adds its own bar, and seriousness is a separate gate: on topic isn't the same as ready. If the only public link is an application form, with nothing that describes the program, that counts a little against it. A form that describes the program in detail counts as its page when we can check who runs it.
+Each page adds its own bar, and seriousness is a separate gate: on topic isn't the same as ready.
 
-**/map** – the field map of key organizations, programs, and projects.
+**/map** – the field map of key organizations, programs, funders, media, and resources.
 - The bar is higher here than for any of our other pages.
 - For a young organization, a substantive first piece of work and ties to the field (collaborators, funders, or uptake of its work) may be enough.
 - A one-person effort can be listed as a resource if the work is substantial.
@@ -74,7 +75,8 @@ Each page adds its own bar, and seriousness is a separate gate: on topic isn't t
 - One-off networking or panel events about AI safety are fine even when business or investor oriented.
 - Side events of an already-listed conference are generally out.
 - A local hub of a hackathon that runs across many sites isn't listed on its own. The main hackathon's listing covers it.
-- An event needs a date, or at least the month it runs. A season or a year on its own is too early.
+- An event needs a date, or at least the month it runs. A season or a year on its own is too early, unless there's a stated deadline.
+- If an event has no public page beyond a sign-up or application form, we don't list it, unless the form describes the event in detail and we can check who runs it.
 - Save-the-dates are fine. The page can still be missing its program or speakers, as long as the host, the series, or the title already makes the x-risk link clear. If that depends on a program nobody has seen yet, we wait for it. A save-the-date goes in our newsletter once the details are out, or straight away if it has a deadline or people can already sign up to be notified about it.
 - Protests are listed, including a local chapter's own. A local one goes on the site but not in our newsletter.
 - A community's first meetup can be listed. After that, its next meetup, in person or online, can go on the site, but not in our newsletter, if it's open to anyone.
@@ -89,6 +91,7 @@ Each page adds its own bar, and seriousness is a separate gate: on topic isn't t
 - If it's really a job (a manager, an open-ended role, or a single position on a careers page), it belongs on /jobs, not here.
 - A salary alone doesn't make it a job. A research residency people apply to in intake rounds, where residents pursue their own research for a fixed term, is listed here even when paid.
 - A volunteer drive for a campaign isn't listed here, even when it starts with a short training. A program that teaches advocacy or organizing skills is judged normally.
+- If a program has no public page beyond its application form, we don't list it, unless the form describes the program in detail and we can check who runs it.
 - A program that's only gathering expressions of interest, with no round confirmed yet, is too early.
 - So is a program with no dates yet. A confirmed cohort whose applications open later can be listed, even if all it has so far is an interest form, but only once we know when it starts or when applications close. If the program already has a Recurring listing, that listing covers the next round until it has exact dates, a deadline, or open applications.
 - A call for mentors isn't a listing on its own. If the program's participant round has dates, we list that round instead, even before its applications open. The round has to be announced to participants – dates that appear only in the mentor call are too early.
@@ -104,7 +107,7 @@ Each page adds its own bar, and seriousness is a separate gate: on topic isn't t
 - Cash only, no API credits or compute. The money has to be the main offer. A small stipend alongside engineering time or compute isn't funding.
 - A micro-grant for one narrow task isn't listed, such as a few thousand dollars to write one report on the funder's own project. Small grants for any in-scope work are fine, and so is a well-funded call on a single topic.
 - Fellowships where you do the work as part of a program go on /training. A grant-style one (a stipend you can live or work on, no employer) can go here.
-- Funders that are closed for now or invitation-only stay on the page, flagged as not accepting.
+- Funders that are closed for now or invitation-only stay on the page, marked as not currently accepting applications or as invite only.
 - A funder that has shut down or been inactive for a long time may be removed.
 
 **/communities** – local and online groups people can join.
@@ -112,8 +115,7 @@ Each page adds its own bar, and seriousness is a separate gate: on topic isn't t
 - A chat space for studying one listed course's material is too narrow to list on its own. The course's listing covers it.
 - The main question is whether the group addresses x-risk: a multi-cause group where x-risk is only a sliver doesn't clear it.
 - Being new isn't held against you, nor is being national. A group that hasn't held its first meetup yet can still be listed, and a site that calls itself pre-launch isn't a strike.
-- We look for a home people can find (a site, a join link, or an open discussion space) and x-risk framing there. The bar here is low, so a thin site that doesn't name an organizer can still be listed. A group whose only footprint is a few event pages and a LinkedIn page is marginal but likely to be accepted.
-- A listed network's chapters are covered by the parent listing. The exception is Impact Hubs' temporary coworking hubs: each city hub is listed on its own while it runs.
+- We look for a home people can find (a site, a join link, or an open discussion space). The bar here is low: a site that calls itself AI safety can be listed even if it's thin, names no organizer, or doesn't mention x-risk, as long as nothing points to another focus, such as AI ethics. A group whose only footprint is a few event pages and a LinkedIn page is marginal but likely to be accepted.
 - Local and national effective altruism groups aren't listed one by one. The page links to a map of those groups instead.
 - Coworking hubs go here, not on /map, although one that also runs its own programs can earn a /map entry too.
 
@@ -138,7 +140,7 @@ Each page adds its own bar, and seriousness is a separate gate: on topic isn't t
 - A fiscal sponsor is listed only when it offers sponsorship as a service of its own, not when it comes only with a funder's grants.
 - A directory that mostly lists what our own pages already cover (founder programs, funders, events) isn't added.
 
-**/advisors** – advising services: mostly career and contribution advice, plus some coaching and operational support.
+**/advisors** – advising services: mostly career advice, plus some help with founding, research, well-being, volunteering, visas, and legal questions.
 - Advisers are people you can talk to. An AI chatbot or automated advice tool isn't listed, however good the organization behind it.
 
 **/jobs** – a subset of the [80,000 Hours job board](https://jobs.80000hours.org).
@@ -157,15 +159,15 @@ Sometimes that's a fair point.
 - Many calls are close.
 - Some listings predate today's bar, which keeps sharpening.
 - A few are deliberate one-off exceptions.
-- We make mistakes. We're a small nonprofit with 1.25 salaried employees.
+- We make mistakes. We're a small nonprofit with 1.5 salaried employees.
 
 An existing listing isn't a guarantee, and we review and remove listings often.
 
 ## What can I do now?
 
-- **Resubmit when things change** via the page's "Suggest listing" button. If the decline was about focus, point us at the output that shows it.
+- **Resubmit when things change** via "Suggest a listing" at the bottom of this page. If the decline was about focus, point us at the output that shows it.
 - **Tell us if we misread you.** If we missed x-risk work on your site or picked the wrong page, show us where. Reply to our email or use the "Send us a message" button.
-- **Suggest a correction.** If you think another listing shouldn't be there, use "Suggest correction" on that page and say why.
+- **Suggest a correction.** If you think another listing shouldn't be there, use "Suggest a correction" on that page and say why.
 
-Last updated: 29 December 2026
+Last updated: 30 December 2026
 `

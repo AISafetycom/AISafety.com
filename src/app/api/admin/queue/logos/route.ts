@@ -1,14 +1,17 @@
 /*
-  Queue logos and links in bulk (sessions with the queue area only).
+  Queue names, logos and links in bulk (sessions with the queue area only).
 
-  POST /api/admin/queue/logos  body { targets: [{ table, record }] }
-    → { logos: { "<record id>": "<url>" }, links: { "<record id>": "<url>" },
+  POST /api/admin/queue/logos  body { targets: [{ table, record, fresh? }] }
+    → { names: { "<record id>": "<name>" }, logos: { "<record id>": "<url>" },
+        links: { "<record id>": "<url>" },
         dates: { "<record id>": { start, closes } } }
 
-  The list (GET /api/admin/queue) arrives without logos, and a Change row
-  without its listing's link, so it is quick; the page calls this the
-  moment the list is on screen and fills the pictures and links in (the
-  link is what S opens). Looking them up means the site's catalog (every
+  The list (GET /api/admin/queue) arrives without logos, with each listing's
+  name as it was when the item was filed, and a Change row without its
+  listing's link, so it is quick; the page calls this the moment the list is
+  on screen and fills in the pictures, the names as they are now and the
+  links (the link is what S opens). `fresh` reads a record again that was
+  read less than five minutes ago, for one that has just been written to. Looking them up means the site's catalog (every
   table, seconds when its cache is cold) plus one read per table for
   unpublished targets, which is why it is not on the list's critical path.
   Read-only. At most TARGETS_PER_CALL targets a call (more is refused: the
@@ -48,7 +51,7 @@ export async function POST(req: NextRequest) {
   } catch {
     // handled below
   }
-  const targets: { table: string; record: string }[] = []
+  const targets: { table: string; record: string; fresh: boolean }[] = []
   if (Array.isArray(body.targets)) {
     if (body.targets.length > TARGETS_PER_CALL) {
       return json({ error: `At most ${TARGETS_PER_CALL} targets a call.` }, 400)
@@ -57,7 +60,11 @@ export async function POST(req: NextRequest) {
       if (!t || typeof t !== 'object') continue
       const o = t as Record<string, unknown>
       if (typeof o.table !== 'string' || typeof o.record !== 'string') continue
-      targets.push({ table: o.table, record: o.record })
+      targets.push({
+        table: o.table,
+        record: o.record,
+        fresh: o.fresh === true,
+      })
     }
   }
   try {

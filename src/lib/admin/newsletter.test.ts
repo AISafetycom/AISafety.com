@@ -30,6 +30,7 @@ import {
   sendTestCopy,
   setFieldsHtml,
   setFitHtml,
+  setNoteHtml,
   setHeadingHtml,
   slotIcon,
   TestSendError,
@@ -60,6 +61,7 @@ import siteCardEdit from './__fixtures__/newsletter-site-card-edit.json'
 import headingEdit from './__fixtures__/newsletter-heading-edit.json'
 import sectionRemove from './__fixtures__/newsletter-section-remove.json'
 import addRow from './__fixtures__/newsletter-card-add-row.json'
+import noteEdit from './__fixtures__/newsletter-note-edit.json'
 
 // Fixtures generated with the pipeline's own function
 // (~/Newsletter/ac.py content_digest) on 3 September 2026. The two sides
@@ -149,6 +151,8 @@ describe('cardGroups', () => {
             logo: null,
             fit: null,
             pipelineFit: null,
+            note: null,
+            pipelineNote: null,
             fields: [],
             slots: [],
             site: false,
@@ -160,6 +164,8 @@ describe('cardGroups', () => {
             logo: null,
             fit: null,
             pipelineFit: null,
+            note: null,
+            pipelineNote: null,
             fields: [],
             slots: [],
             site: false,
@@ -171,6 +177,8 @@ describe('cardGroups', () => {
             logo: null,
             fit: null,
             pipelineFit: null,
+            note: null,
+            pipelineNote: null,
             fields: [],
             slots: [],
             site: false,
@@ -2141,5 +2149,54 @@ describe('grouping by issue', () => {
       ['7:Training · Week 41, 2026'],
       ['5:Events · Week 41, 2026 · wave 1/2'],
     ])
+  })
+})
+
+/* ─── Pen's line on a funder that takes no applications ─────────────── */
+
+describe('setNoteHtml', () => {
+  const cardsOf = (html: string) => cardGroups(html)!.flatMap(g => g.cards)
+  const [waiting, shut] = [noteEdit.cases[0], noteEdit.cases[3]]
+  const NOTE = 'We’ll let you know when public RFPs open.'
+  const CLOSED = 'Stopped taking public applications on 15 November 2026.'
+
+  it('reads the line on the cards built with one, and only there', () => {
+    expect(
+      cardsOf(noteEdit.input).map(c => [c.key, c.note, c.pipelineNote])
+    ).toEqual([
+      ['recDu3i1y445KRj9w', null, null],
+      [waiting.key, NOTE, NOTE],
+      [shut.key, CLOSED, CLOSED],
+    ])
+  })
+
+  it('is no field, so the listing check can’t report it as changed', () => {
+    const before = cardsOf(noteEdit.input).map(c => c.fields)
+    const out = setNoteHtml(noteEdit.input, 'g0', waiting.key, 'New line.')
+    expect(cardsOf(out.html).map(c => c.fields)).toEqual(before)
+  })
+
+  it('gives byte-identical output to the pipeline, case after case', () => {
+    let html = noteEdit.input
+    for (const c of noteEdit.cases) {
+      const out = setNoteHtml(html, c.group, c.key, c.note)
+      expect(createHash('sha256').update(out.html, 'utf8').digest('hex')).toBe(
+        c.expectedHtmlSha256
+      )
+      expect(out.text).toBe(c.expectedText)
+      expect(cardsOf(out.html).find(k => k.key === c.key)).toMatchObject({
+        note: c.note,
+        pipelineNote: c.key === waiting.key ? NOTE : CLOSED,
+      })
+      html = out.html
+    }
+  })
+
+  it('refuses a card built without the line, and unknown cards', () => {
+    const set = (key: string) => () =>
+      setNoteHtml(noteEdit.input, 'g0', key, 'x')
+    expect(set('recDu3i1y445KRj9w')).toThrow(FitError)
+    expect(set('recNope')).toThrow(FitError)
+    expect(() => setNoteHtml('<p>x</p>', 'g0', 'a', 'x')).toThrow(FitError)
   })
 })

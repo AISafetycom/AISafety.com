@@ -17,6 +17,9 @@ export interface Placed {
   featured: boolean
   /** What kind of listing it is ("Podcast"), on a page that says. */
   category: string | null
+  /** Its logo's link, which Airtable lets run out after a few hours; null
+   *  with none (Projects keeps no pictures at all). */
+  logo: string | null
 }
 
 /** The field every one of those tables keeps its order in. */

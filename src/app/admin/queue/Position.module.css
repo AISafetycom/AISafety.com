@@ -115,13 +115,15 @@
   margin-top: 4px;
 }
 
-/* The rows share its columns, so the categories line up: number, name,
-   category, "put it after". Each is as tall as its text: the list scrolls,
-   and would otherwise squeeze them to fit. */
+/* The rows share its columns, so the categories line up: number, logo (on
+   a page that has them), name, category, "put it after". Each is as tall as
+   its text: the list scrolls, and would otherwise squeeze them to fit. */
 .list {
   display: grid;
   /* 28px for the number, and the row's own 8px padding. */
-  grid-template-columns: 36px minmax(0, 1fr) fit-content(30%) auto;
+  grid-template-columns:
+    [index] 36px [name] minmax(0, 1fr) [category] fit-content(30%)
+    [after] auto;
   grid-auto-rows: max-content;
   column-gap: 10px;
   max-height: 320px;
@@ -134,6 +136,12 @@
   background: var(--q-panel);
 }
 
+.pictured {
+  grid-template-columns:
+    [index] 36px [logo] auto [name] minmax(0, 1fr)
+    [category] fit-content(30%) [after] auto;
+}
+
 .row {
   display: grid;
   grid-template-columns: subgrid;
@@ -143,10 +151,6 @@
   padding: 3px 8px;
   border-radius: 6px;
   font-size: 13.5px;
-}
-
-.row > .rowName:first-child {
-  grid-column: 2;
 }
 
 .pickable {
@@ -178,13 +182,22 @@
   text-align: right;
 }
 
+/* The Queue's own row logo, at the size of a line here. */
+.logo.logo {
+  grid-column: logo;
+  width: 24px;
+  height: 24px;
+  border-radius: 5px;
+}
+
 .rowName {
+  grid-column: name;
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
 .category {
-  grid-column: 3;
+  grid-column: category;
   color: var(--q-text-2);
   font-size: 12.5px;
 }
@@ -199,7 +212,7 @@
 }
 
 .tag {
-  grid-column: 1;
+  grid-column: index;
   justify-self: end;
   background: var(--q-accent);
   color: var(--q-accent-text);
@@ -212,7 +225,7 @@
 }
 
 .after {
-  grid-column: 4;
+  grid-column: after;
   color: var(--q-accent);
   font-size: 12px;
   visibility: hidden;
@@ -231,7 +244,17 @@
   /* Under the name, which needs the width. */
   .category {
     grid-row: 2;
-    grid-column: 2;
+    grid-column: name;
+  }
+
+  .logo.logo {
+    width: 28px;
+    height: 28px;
+  }
+
+  /* Beside both the name and the category. */
+  .row:has(.category) > :is(.rowIndex, .tag, .logo, .after) {
+    grid-row: 1 / span 2;
   }
 
   .move {
