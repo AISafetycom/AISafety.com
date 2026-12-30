@@ -1,5 +1,0 @@
-/* Keyboard focus moves to the thank-you heading, so it's read out. It isn't
-   something to press, so a ring around it would only be noise. */
-.thanks:focus {
-  outline: none;
-}

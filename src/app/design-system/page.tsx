@@ -471,7 +471,12 @@ export default function DesignSystemPage() {
       <p className="paragraph-small color-teal-grey-300 padding-bottom-24px">
         The site&apos;s own form, in a popover by what opened it. Links that
         open it are FeedbackFormLinks: a plain click opens the form, a Cmd-click
-        the Airtable form. Selecting text on a page opens it too.
+        the Airtable form. Selecting text on a page opens it too. Its boxes and
+        Send button are FeedbackFields, which the form&apos;s own page,{' '}
+        <Link href="/feedback" className="link">
+          /feedback
+        </Link>
+        , shares.
       </p>
       <div className="flex items-center gap-16px">
         <Button
@@ -486,6 +491,20 @@ export default function DesignSystemPage() {
         <FeedbackFormLink kind="feedback" href={FEEDBACK_FORM} className="link">
           Give feedback
         </FeedbackFormLink>
+      </div>
+
+      <h2 className="padding-top-40px padding-bottom-12px">Form page</h2>
+      <p className="paragraph-small color-teal-grey-300 padding-bottom-24px">
+        A page that is only a form: one column under the logo, with no menu or
+        footer. Once it&apos;s sent, a thank-you takes the form&apos;s place.
+      </p>
+      <div className="flex items-center gap-16px">
+        <Link href="/suggest" className="link">
+          Suggest a listing
+        </Link>
+        <Link href="/feedback" className="link">
+          Give feedback
+        </Link>
       </div>
 
       <h2 className="padding-top-40px padding-bottom-12px">Page link</h2>
