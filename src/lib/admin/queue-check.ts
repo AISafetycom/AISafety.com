@@ -1,11 +1,15 @@
 /*
   "Bryce checks when asked" (30 December 2026): a teammate with the 'choose'
-  grant (access.ts) decides Queue items themselves, and on one they are
-  unsure about ticks "Bryce checks first" (C). Their decision on that item is
-  then a suggestion, saved, shown and confirmed exactly as with the 'suggest'
-  grant (queue-suggest.ts). Bryce: "Rob can publish changes directly, but he
-  should have an option of having his decision checked by me before it goes
-  live if he's unsure about a particular flag."
+  grant (access.ts) decides changes to listings themselves, and on one they
+  are unsure about ticks "Bryce checks first" (C). Their decision on that item
+  is then a suggestion, saved, shown and confirmed exactly as with the
+  'suggest' grant (queue-suggest.ts). Bryce: "Rob can publish changes
+  directly, but he should have an option of having his decision checked by me
+  before it goes live if he's unsure about a particular flag."
+
+  Changes only. Every decision on an addition is a suggestion, with no tick
+  to set (Bryce, 31 Dec 2026: "The box was meant to be changes only, not
+  additions"; for the grant's first day additions went live directly too).
 
   This module says which of the two a press on an item is, so the page's
   buttons, keys and list all agree. The site checks the grant again on every
@@ -29,6 +33,16 @@ export interface Checkable {
   forBryce?: ForBryce | null
 }
 
+/** Whether every decision of this person's on the item is a suggestion, with
+ *  nothing to tick: on any item with the 'suggest' grant, on an addition with
+ *  'choose'. */
+export function alwaysChecked(
+  item: Pick<Checkable, 'type'>,
+  mode: QueueMode | null
+): boolean {
+  return mode === 'suggest' || (mode === 'choose' && item.type === 'Add')
+}
+
 /** Whether the tick is on: as they left it, else off, except on a suggestion
  *  Bryce sent back to be changed. That one was in his hands already, so it
  *  goes back to him unless they untick it. */
@@ -36,11 +50,14 @@ export function checkTicked(item: Checkable, ticked: boolean | null): boolean {
   return ticked ?? Boolean(standingBack(item.forBryce)?.suggested)
 }
 
-/** Whether the item offers the tick at all: not on a rule, which only Bryce
- *  decides, nor while a suggestion on it waits. */
+/** Whether the item offers the tick at all: only on a change. An addition is
+ *  always checked, and a rule only Bryce decides. Nor while a suggestion on
+ *  it waits. */
 export function canTickCheck(item: Checkable, mode: QueueMode): boolean {
   return (
-    mode === 'choose' && item.type !== 'Rule' && !openSuggestion(item.forBryce)
+    mode === 'choose' &&
+    item.type === 'Change' &&
+    !openSuggestion(item.forBryce)
   )
 }
 
@@ -63,7 +80,9 @@ export function modeFor(
   if (!item || !isTeammateMode(mode)) return mode
   if (openSuggestion(item.forBryce)) return 'suggest'
   if (item.type === 'Rule') return 'view'
-  return mode === 'suggest' || checkTicked(item, ticked) ? 'suggest' : 'edit'
+  return alwaysChecked(item, mode) || checkTicked(item, ticked)
+    ? 'suggest'
+    : 'edit'
 }
 
 /** What a teammate may still do on a rule: leave Bryce a note, take back
@@ -85,6 +104,14 @@ export function ruleRefuses(
 /** Hide? takes a live listing off the site at once, which is a decision:
  *  not for someone whose decisions are all suggestions. */
 export const HIDE_REFUSAL = `${CHECKER_NAME} checks your decisions first, so nothing was hidden. Ask ${CHECKER_NAME} to hide it.`
+
+/** Why the site takes no decision from them on an item that is always
+ *  checked: an old tab, whose button still said Publish. */
+export function checkedRefusal(mode: QueueMode | null): string {
+  const what =
+    mode === 'choose' ? 'every addition first' : 'your decisions first'
+  return `${CHECKER_NAME} checks ${what}, so nothing was decided. Reload the page, then send it as a suggestion.`
+}
 
 export const RULE_REFUSAL = `Only ${CHECKER_NAME} changes rules, so nothing was changed. You can leave a note on it.`
 

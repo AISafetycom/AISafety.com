@@ -20,9 +20,10 @@
 // `'choose'` is "can edit, Bryce checks when asked" (30 December 2026, once
 // that teammate knew the work: "Rob can publish changes directly, but he
 // should have an option of having his decision checked by me before it goes
-// live if he's unsure"). Their press decides, as with 'edit', until they
-// tick "Bryce checks first" on an item: then their decision on that one is
-// a suggestion, exactly as with 'suggest'. Rules for Fable are
+// live if he's unsure"). Their press decides a change, as with 'edit', until
+// they tick "Bryce checks first" on it: then their decision on that one is
+// a suggestion, exactly as with 'suggest'. On an addition it always is
+// (Bryce, 31 Dec 2026). Rules for Fable are
 // view-only to a teammate on both grants, but for a note to Bryce
 // (queue-check.ts), and the Mac that runs them takes them from nobody else.
 //
@@ -33,15 +34,15 @@
 export type Grant = false | 'view' | 'edit' | QueueCheck
 
 /** The Queue grants of a teammate whose work someone with 'edit' checks:
- *  every decision before it goes live ('suggest'), or the ones they pick
- *  ('choose'). */
+ *  every decision before it goes live ('suggest'), or those on additions
+ *  and on the changes they pick ('choose'). */
 export const QUEUE_CHECKS = ['suggest', 'choose'] as const
 export type QueueCheck = (typeof QUEUE_CHECKS)[number]
 
 /** How a session works on the Queue: decides items ('edit'), suggests
- *  decisions for someone with 'edit' to confirm ('suggest'), decides and
- *  can have any one of them confirmed first ('choose'), or only looks
- *  ('view'). Null: no Queue tab. */
+ *  decisions for someone with 'edit' to confirm ('suggest'), decides
+ *  changes, can have any one of them confirmed first, and suggests on
+ *  additions ('choose'), or only looks ('view'). Null: no Queue tab. */
 export type QueueMode = 'edit' | QueueCheck | 'view'
 
 /** Whether this is a teammate whose decisions are, or can be, checked: who

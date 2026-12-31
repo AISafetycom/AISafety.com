@@ -101,8 +101,9 @@ export const TEAM_FILES_MAX_BYTES = 2.5 * 1024 * 1024
 /** Who sent a request, as the server's agent is told: from the admin
  *  session, never from the browser's own body. `mode` is 'suggest' for
  *  someone whose decisions the owner checks first, and 'edit' for everyone
- *  whose press decides: the agent knows those two, and someone who can have
- *  a decision checked ('choose') still decides by pressing. */
+ *  whose press decides: the agent knows those two. Someone who can have a
+ *  decision checked ('choose') decides by pressing, except on an addition,
+ *  where a message is sent as 'suggest' (the chat route, alwaysChecked). */
 export interface TeamWho {
   email: string
   name: string

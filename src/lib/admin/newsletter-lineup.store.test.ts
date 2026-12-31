@@ -33,6 +33,16 @@ vi.mock('@/lib/data/airtable', async importOriginal => ({
   ...(await importOriginal<typeof import('@/lib/data/airtable')>()),
   fetchAirtableRecords: async () => [],
 }))
+// Replaced themselves too: without Airtable keys (as on CI) they load the
+// live site's listings, and a slow answer ran this test past its time limit.
+vi.mock('@/lib/data/events', async importOriginal => ({
+  ...(await importOriginal<typeof import('@/lib/data/events')>()),
+  getEvents: async () => [],
+}))
+vi.mock('@/lib/data/training', async importOriginal => ({
+  ...(await importOriginal<typeof import('@/lib/data/training')>()),
+  getTrainingPrograms: async () => [],
+}))
 vi.mock('@/lib/admin/newsletter', () => ({
   cardGroups: () => null,
   sentIssuesOn: async () => [],

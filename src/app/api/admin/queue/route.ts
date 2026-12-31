@@ -132,11 +132,12 @@
   decided, ids, history), and id or any POST on one answers 404, as for a
   row that no longer exists.
 
-  With the 'choose' grant (30 Dec 2026) both ways are open: accept, reject,
-  delete and later decide, as with 'edit', and suggest hands that one item's
-  decision to Bryce first. One thing it does not decide: an item with a
-  suggestion waiting on it (409: it waits for Bryce until it is taken
-  back). In everything else it is a teammate, as 'suggest' is: no answer,
+  With the 'choose' grant (30 Dec 2026) both ways are open on a change:
+  accept, reject, delete and later decide, as with 'edit', and suggest hands
+  that one item's decision to Bryce first. On an addition they are refused
+  (403) as with 'suggest' (alwaysChecked, queue-check.ts). One more thing it
+  does not decide: an item with a suggestion waiting on it (409: it waits
+  for Bryce until it is taken back). In everything else it is a teammate, as 'suggest' is: no answer,
   sendBack or note, and only its own withdraw.
 
   A rule is view-only on both of those grants (ruleRefuses,
@@ -239,6 +240,8 @@ import { storeNotePictures } from '@/lib/admin/queue-note-store'
 import { actingAs } from '@/lib/admin/queue-actor'
 import { parseFlag } from '@/lib/admin/queue-flag'
 import {
+  alwaysChecked,
+  checkedRefusal,
   HIDE_REFUSAL,
   RULE_REFUSAL,
   ruleRefuses,
@@ -479,7 +482,8 @@ const ACTIONS = new Set([
 
 /** The actions that decide an item. With the 'suggest' grant they arrive as
  *  'suggest' instead; sent as themselves (an old tab), they are refused.
- *  The 'choose' grant sends either. */
+ *  The 'choose' grant sends either on a change, and only 'suggest' on an
+ *  addition (alwaysChecked, queue-check.ts). */
 const DECISIONS = new Set(['accept', 'reject', 'delete', 'later'])
 
 const strings = (v: unknown): string[] =>
@@ -568,7 +572,7 @@ async function decide(
     const by = me?.name || me?.email || null
     const teammate = isTeammateMode(mode)
     if (
-      (mode === 'suggest' && DECISIONS.has(action)) ||
+      (alwaysChecked(item, mode) && DECISIONS.has(action)) ||
       (teammate &&
         (action === 'answer' || action === 'sendBack' || action === 'note'))
     ) {
@@ -581,7 +585,7 @@ async function decide(
                 ? `Only ${CHECKER_NAME} or someone else with full Queue edit sends a suggestion back.`
                 : action === 'note'
                   ? `Notes for the team come from ${CHECKER_NAME} or someone else with full Queue edit. Ask ${CHECKER_NAME} instead.`
-                  : `${CHECKER_NAME} checks your decisions first, so nothing was decided. Reload the page, then send it as a suggestion.`,
+                  : checkedRefusal(mode),
         },
         403
       )
