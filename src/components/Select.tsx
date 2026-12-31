@@ -165,7 +165,12 @@ export default function Select(props: SelectProps) {
           boxClass({ variant, size, error, success }),
           styles.box
         )}
-        onClick={() => setOpen(o => !o)}
+        onClick={e => {
+          // Safari doesn't focus a button that's clicked, and the list's keys
+          // only work while this has the focus.
+          e.currentTarget.focus()
+          setOpen(o => !o)
+        }}
         onKeyDown={e => {
           // While it's open the Dropdown handles the keys, and has already
           // taken (prevented) any that closed it.
