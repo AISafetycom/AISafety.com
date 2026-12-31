@@ -194,6 +194,7 @@ import {
   type Reopening,
 } from './queue-reopen'
 import { withPictures } from './queue-note-pictures'
+import { withListingChanges } from './queue-changed-by'
 import {
   historyOf,
   MAX_NOTE as HISTORY_MAX_NOTE,
@@ -207,6 +208,7 @@ import {
 } from './queue-history'
 import {
   CHECKER_NAME,
+  asStored,
   decidedChanges,
   editsApart,
   editsPrint,
@@ -1192,6 +1194,8 @@ function rowToItem(
     forBryce?.kind === 'suggest' ||
       (forBryce?.kind === 'ask' && !forBryce.answer)
   )
+  const history = historyOf(f[F.history])
+  const fb = forBryceIn(row.id, f[F.forBryce])
   return {
     id: row.id,
     createdAt: row.createdTime,
@@ -1331,8 +1335,8 @@ function rowToItem(
     checked,
     preparedLogos,
     originalColors,
-    history: historyOf(f[F.history]),
-    forBryce: forBryceIn(row.id, f[F.forBryce]),
+    history,
+    forBryce: fb?.kind === 'decided' ? withListingChanges(fb, history) : fb,
   }
 }
 
@@ -2681,6 +2685,7 @@ function stamped(
     undid?: Undid | null
     decided?: Decided | null
     held?: boolean
+    changes?: DecidedChange[]
   } = {}
 ): Record<string, unknown> {
   const { decided = null, ...rest } = more
@@ -2698,6 +2703,9 @@ function stamped(
       ...rest,
       ...(suggested ? { suggested } : {}),
       ...(suggested && decided?.note ? { note: decided.note } : {}),
+      ...(suggested && decided?.changes.length
+        ? { changes: decided.changes }
+        : {}),
       // A decision on a change or a rule: what it was made on.
       ...(DECISIONS.includes(did) && item.shown ? { shown: item.shown } : {}),
     }),
@@ -2776,7 +2784,7 @@ async function decidedFor(
   if (handedNote(fb)) return null
   if (fb.kind === 'decided') {
     return {
-      ...fb,
+      ...asStored(fb),
       at,
       decidedBy: by,
       did,
@@ -4296,26 +4304,23 @@ export async function fixItem(
   if (item.type === 'Add') delete kept[HIDE_FIELD]
   await patchQueueRow(item.id, {
     [F.edits]: Object.keys(kept).length ? JSON.stringify(kept) : null,
-    ...stamped(item, by, 'fix', now(), { fields: Object.keys(shaped.fields) }),
-    ...(after ? { [F.forBryce]: JSON.stringify(after) } : {}),
+    ...stamped(item, by, 'fix', now(), {
+      fields: Object.keys(shaped.fields),
+      ...(after ? { changes: after.fixes } : {}),
+    }),
+    ...(after ? { [F.forBryce]: JSON.stringify(after.told) } : {}),
   })
   refreshCache()
 }
 
-/** A field fixed after the decision, for whoever suggested it: added to
- *  the decided record they have not read yet, or, once read, a new one
+/** The decided record a change after the decision goes on, for whoever
+ *  suggested it: the one they have not read yet, or, once read, a new one
  *  about the decision that stands. Null when the decision was nobody
  *  else's suggestion, or the item now holds a question or suggestion of
  *  theirs (that says what they want to know). */
-async function afterFix(
-  item: QueueItem,
-  by: string | null,
-  t: { table: string; record: string },
-  keys: string[],
-  edits: Record<string, unknown>
-): Promise<Decided | null> {
+function decidedNow(item: QueueItem, by: string | null): Decided | null {
   const fb = item.forBryce ?? null
-  let d: Decided | null = fb?.kind === 'decided' ? fb : null
+  let d: Decided | null = fb?.kind === 'decided' ? asStored(fb) : null
   if (!fb) {
     // The decision that stands: the last decision line, if it settled a
     // suggestion or question of someone else's.
@@ -4339,7 +4344,21 @@ async function afterFix(
       }
     }
   }
-  if (!d || !d.by || d.by === by) return null
+  return d && d.by && d.by !== by ? d : null
+}
+
+/** Fields fixed after the decision, for whoever suggested it: the record
+ *  with them on it (decidedNow), and the fixes alone, for the History
+ *  line. Null when there is nobody to tell. */
+async function afterFix(
+  item: QueueItem,
+  by: string | null,
+  t: { table: string; record: string },
+  keys: string[],
+  edits: Record<string, unknown>
+): Promise<{ told: Decided; fixes: DecidedChange[] } | null> {
+  const d = decidedNow(item, by)
+  if (!d) return null
   let was: Record<string, unknown>
   try {
     was = await currentValues(t.table, t.record, keys)
@@ -4351,12 +4370,14 @@ async function afterFix(
   }
   const fixes = decidedChanges(was, edits, {})
   if (fixes.length === 0) return null
-  return withAfter(d, fixes)
+  return { told: withAfter(d, fixes), fixes }
 }
 
-/** Who changed a picture on an open item, on its History: the file goes
- *  straight onto the unpublished listing, which says nothing of who put it
- *  there. The row is read again, the upload having taken its time. */
+/** Who changed a picture on an item, on its History: the file goes straight
+ *  onto the listing, which says nothing of who put it there. The row is read
+ *  again, the upload having taken its time. After the decision, whoever
+ *  suggested it is told too: their card reads it from that line
+ *  (withListingChanges), so one they have read already comes back. */
 export async function notePicture(
   id: string,
   field: string,
@@ -4364,7 +4385,11 @@ export async function notePicture(
   by: string | null
 ): Promise<void> {
   const item = await getQueueItem(id)
-  if (!item || (item.status !== 'Pending' && item.status !== 'Failed')) return
+  if (!item) return
+  const decided = isFixable(item)
+  if (!decided && item.status !== 'Pending' && item.status !== 'Failed') return
+  const told =
+    decided && !item.forBryce && how !== 'undone' ? decidedNow(item, by) : null
   await patchQueueRow(id, {
     [F.history]: historyWith(item, {
       at: now(),
@@ -4372,6 +4397,7 @@ export async function notePicture(
       did: 'fix',
       fields: [pictureLabel(field, how)],
     }),
+    ...(told ? { [F.forBryce]: JSON.stringify(told) } : {}),
   })
 }
 

@@ -273,10 +273,19 @@ with the "Mac" dot at the top right.
     Each card shows the decision, Bryce's note, and what Bryce changed from
     Rob's version (the description word by word, the reject reason as old
     → new). **Got it** clears a card or the line, and writes nothing to
-    History. As Bryce, the same item in Done today says "You decided", "Your
-    note to Rob" and "Rob hasn't read this yet"; its History shows "Note to
-    Rob: …". Fix a published item from Done today before Rob reads it, and
-    the change is added under "Changed after it went live".
+    History, where the note and the changes stay ("Changed from Rob's"). As
+    Bryce, the same item in Done today says "You decided", "Your note to
+    Rob" and "Rob hasn't read this yet". Fix a published item from Done
+    today, and the change goes to Rob under "Changed after it went live".
+
+    A logo Bryce changed is on the card too, read from the item's History.
+    The demo has no picture upload and no Fable of Bryce's, so add the line
+    by hand between Rob's suggestion and the Publish, in the row's
+    `fldjRsqYJAwR6CXpA` in `.admin-dev/queue-demo.json`:
+
+    ```json
+    { "at": "<now>", "by": "Bryce Demo", "did": "fable", "fields": ["Logo"] }
+    ```
 
 15. One change on several listings: as Rob, open "Demo: Northgate Winter
     Social" (its logo) on Changes. Under the change is "Same change on 5

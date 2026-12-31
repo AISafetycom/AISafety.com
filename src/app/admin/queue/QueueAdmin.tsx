@@ -203,7 +203,6 @@ import {
   suggestTone,
   suggestWord,
   type Decided as DecidedRecord,
-  type DecidedChange,
   type ForBryce,
   type Question,
   type SuggestDid,
@@ -328,7 +327,9 @@ import { DictateProvider } from './useBoxDictation'
 import { keepWords, keptWords, useKeptWords } from './keptWords'
 import { boxKey, checkKey, decisionNoteKey } from '@/lib/admin/queue-kept-words'
 import {
+  listedChanges,
   suggestedChanges,
+  type ListedChange,
   type SuggestedChange,
 } from '@/lib/admin/queue-changed-by'
 import { inTurn, turnsDone } from '@/lib/admin/queue-in-turn'
@@ -11445,7 +11446,7 @@ function ListingFound({
 }
 
 /** How many of the latest lines show before "Show all"; a line with
- *  something somebody wrote always does. */
+ *  something somebody wrote, or what a decider changed, always does. */
 const HISTORY_SHOWN = 6
 
 /** Everything written and done about the listing in the Queue, one timeline,
@@ -11550,7 +11551,9 @@ function History({
   if (lines.length === 0 && !unsent) return null
   const shown = all
     ? lines
-    : lines.filter((l, i) => hasWords(l) || i >= lines.length - HISTORY_SHOWN)
+    : lines.filter(
+        (l, i) => hasWords(l) || l.changes || i >= lines.length - HISTORY_SHOWN
+      )
   return (
     <details
       className={`${styles.findingMore} ${styles.history}`}
@@ -11562,10 +11565,18 @@ function History({
           const row = rows.get(l.row)
           const elsewhere = row && l.row !== item?.id ? row : null
           const { who, what } = lineHeading(l)
+          // An edit's own line says what moved or which picture changed.
+          const changes = listedChanges(l.changes ?? []).filter(
+            c => l.suggested || !c.words
+          )
           return (
             <li
               key={`${l.row}/${l.at}/${l.did}/${i}`}
-              className={hasWords(l) ? styles.historyWords : undefined}
+              className={
+                hasWords(l) || changes.length > 0
+                  ? styles.historyWords
+                  : undefined
+              }
             >
               <div className={styles.historyLine}>
                 <span className={styles.historyWhat}>
@@ -11600,6 +11611,18 @@ function History({
                 </p>
               )}
               <NotePictures pictures={l.pictures} />
+              {changes.length > 0 && (
+                <DecidedChanges
+                  title={
+                    l.suggested
+                      ? `Changed from ${firstName(l.suggested.by)}\u2019s`
+                      : null
+                  }
+                  changes={changes}
+                  theirs={l.suggested ? firstName(l.suggested.by) : 'Before'}
+                  decider={l.suggested ? firstName(l.by) : 'After'}
+                />
+              )}
             </li>
           )
         })}
@@ -12653,8 +12676,8 @@ function DecidedBody({
   const word = decidedWord(fb.did, item.type, fb.weeks)
   const they = mine ? 'you' : firstName(fb.by)
   const They = mine ? 'You' : firstName(fb.by)
-  const before = fb.changes.filter(c => !c.after)
-  const after = fb.changes.filter(c => c.after)
+  const before = listedChanges(fb.changes.filter(c => !c.after))
+  const after = listedChanges(fb.changes.filter(c => c.after))
   const what = item.type === 'Add' ? 'it went live' : 'it was applied'
   return (
     <>
@@ -12798,14 +12821,15 @@ function DecidedChanges({
   theirs,
   decider,
 }: {
-  title: string
-  changes: DecidedChange[]
+  /** None where the line above says it. */
+  title: string | null
+  changes: ListedChange[]
   theirs: string
   decider: string
 }) {
   return (
     <div className={styles.decidedNote}>
-      <p className={styles.decidedLabel}>{title}</p>
+      {title && <p className={styles.decidedLabel}>{title}</p>}
       <ul className={styles.decidedChanges}>
         {changes.map(c => (
           <li key={c.field}>
@@ -12824,15 +12848,19 @@ function ChangedValue({
   theirs,
   decider,
 }: {
-  change: DecidedChange
+  change: ListedChange
   /** Whose value the first is, and whose the second, over long texts that
    *  share too little to read word by word. Left out, the old text struck
    *  through above the new one says it. */
   theirs?: string
   decider?: string
 }) {
-  if (c.picture) {
-    return <span className={styles.decidedTo}>A different picture</span>
+  if (c.words || c.picture) {
+    return (
+      <span className={styles.decidedTo}>
+        {c.words ?? 'A different picture'}
+      </span>
+    )
   }
   const parts = wordDiff(c.from, c.to)
   if (parts) {

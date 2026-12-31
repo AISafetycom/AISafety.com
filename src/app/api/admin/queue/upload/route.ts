@@ -120,7 +120,7 @@ export async function POST(req: NextRequest) {
             base64: data,
           })
     if (isFixable(item)) await forgetRowEdit(item, field)
-    else if (!('unchanged' in stored && stored.unchanged)) {
+    if (!('unchanged' in stored && stored.unchanged)) {
       // The picture is on the listing by now, so a failure here is only said
       // in the log.
       await notePicture(

@@ -50,6 +50,12 @@
   (`sentEdits`, `sentReply`) for that comparison, since the decider's own
   edits go onto the row's Edits before they decide. A field fixed from
   Done today while the record is still unread joins it, marked `after`.
+  A picture they changed, or a field Fable changed for them, goes straight
+  onto the listing and is on none of the edits compared, so those are read
+  from the item's History each time (withListingChanges,
+  queue-changed-by.ts; 31 Dec 2026: a Publish with a new logo told Rob
+  "nothing changed"). Got it clears the record, and the changes stay on the
+  decision's History line.
   It waits at the top of its teammate's list until they press Got it, which
   clears the field. It is settled, not waiting: no bot holds the row for it
   (the Mac's FOR_BRYCE_DONE_KINDS, ~/Queue queue_lib.py, and
@@ -247,6 +253,12 @@ export interface DecidedChange {
   picture?: boolean
   /** Changed after the decision, from Done today (fixItem). */
   after?: boolean
+  /** Read from the item's History (withListingChanges), never stored: a
+   *  picture, or a field Fable changed (`fable`), with no values kept.
+   *  `removed`: the picture was taken off. */
+  fromHistory?: true
+  fable?: true
+  removed?: true
 }
 
 /** A decision on a teammate's suggestion or question, waiting for them to
@@ -942,7 +954,7 @@ export function decidedNote(
 }
 
 /** A decided record's changes as stored, each checked. */
-function decidedChangesOf(v: unknown): DecidedChange[] {
+export function decidedChangesOf(v: unknown): DecidedChange[] {
   if (!Array.isArray(v)) return []
   const out: DecidedChange[] = []
   for (const x of v) {
@@ -960,6 +972,11 @@ function decidedChangesOf(v: unknown): DecidedChange[] {
     if (out.length >= MAX_CHANGES) break
   }
   return out
+}
+
+/** A decided record as it is stored: without what is read from History. */
+export function asStored(d: Decided): Decided {
+  return { ...d, changes: d.changes.filter(c => !c.fromHistory) }
 }
 
 /** A field left out of a change, in the values compared below: the listing

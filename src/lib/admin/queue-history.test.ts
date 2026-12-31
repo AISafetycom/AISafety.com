@@ -317,6 +317,25 @@ describe('listingLines', () => {
       [at(0), 'Rob', 'accept'],
     ])
   })
+
+  it('reads the changes of edits shown as one from before the first', () => {
+    const fix = (minute: number, from: string, to: string) => ({
+      at: new Date(Date.parse(AT) + minute * 60_000).toISOString(),
+      by: 'Bryce',
+      did: 'fix' as const,
+      fields: ['Name'],
+      changes: [{ field: 'Name', from, to }],
+    })
+    const lines = listingLines([
+      row({
+        decidedAt: null,
+        history: [fix(1, 'A', 'B'), fix(2, 'B', 'C'), fix(3, 'C', 'D')],
+      }),
+    ])
+    expect(lines.map(l => l.changes)).toEqual([
+      [{ field: 'Name', from: 'A', to: 'D' }],
+    ])
+  })
 })
 
 describe('nameList', () => {
