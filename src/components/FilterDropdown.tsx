@@ -81,13 +81,15 @@ export default function FilterDropdown({
     const target = e.target as HTMLInputElement
     if (e.key === 'Enter' && target.type === 'checkbox') {
       e.preventDefault()
-      target.click()
+      // Once per press, however long it's held.
+      if (!e.repeat) target.click()
     } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault()
       const stops = [...e.currentTarget.querySelectorAll('input')]
       const step = e.key === 'ArrowDown' ? 1 : -1
-      const next =
-        stops[(stops.indexOf(target) + step + stops.length) % stops.length]
+      // The search box's × counts as the box.
+      const from = Math.max(stops.indexOf(target), 0)
+      const next = stops[(from + step + stops.length) % stops.length]
       // Scrolls the list just far enough. Left to itself, focus() centers the
       // option on the screen, and the page jumps.
       next.focus({ preventScroll: true })
