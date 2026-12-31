@@ -237,6 +237,12 @@ function FeedbackForm({
     }
   }
 
+  function setResource(resource: string) {
+    const next = { ...draft, resource }
+    setDraft(next)
+    onDraft(next)
+  }
+
   function setListingName(name: string) {
     const next = { ...draft, listingName: name }
     // A listing picked before its page: the page follows from it.
@@ -374,7 +380,7 @@ function FeedbackForm({
             options={RESOURCE_CHOICES}
             placeholder="Choose a page"
             value={draft.resource}
-            onChange={set('resource')}
+            onChange={setResource}
             error={tried && !draft.resource ? 'Page is required.' : undefined}
             required
             data-autofocus

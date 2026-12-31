@@ -1,13 +1,25 @@
-/* <Select> — its arrow. The box around it is the text field's (Field.tsx). */
+/* <Select> — what the text field's box (Field.tsx) doesn't already do: the
+   chosen text and the arrow. Values follow the Figma "select menu" component
+   set (node 11919:19256). */
 
-/* A select menu's own arrow sits flush against the edge and ignores
-   padding, so draw our own (the filter pills' chevron). The 16px image has 4px
-   of its own margin, so 12px puts the chevron 16px from the edge, as the text
-   is on the left. */
-.select {
-  appearance: none;
-  padding: 0 40px 0 16px;
-  background-image: url('/images/chevron-down.svg');
-  background-repeat: no-repeat;
-  background-position: right 12px center;
+/* The choice, or the placeholder in its place, on one line. */
+.value {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-align: left;
+  white-space: nowrap;
+}
+
+/* The placeholder and arrow on teal alt, as a text field's placeholder there. */
+.quietOnAlt {
+  color: var(--teal-grey-400);
+}
+
+.chevron {
+  transition: transform var(--hover-transition);
+}
+
+.box[aria-expanded='true'] .chevron {
+  transform: rotate(180deg);
 }

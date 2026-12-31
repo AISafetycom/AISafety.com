@@ -190,7 +190,7 @@ It renders a `<button>`. For a link that looks like a button, pass the link with
 }
 ```
 
-### 10. Text fields and checkboxes
+### 10. Text fields, select menus and checkboxes
 
 Use the `<TextField>` component (`src/components/TextField.tsx`) for anything people type in: a text box or a text area. A text box can also open a dropdown of matches as they type, like the city filter on `/events`. For a search box, use `<SearchBar>`, which is a `<TextField>` with a clear button built in.
 
@@ -211,6 +211,10 @@ Its options use the same names as the Figma "Text inputs / Pill" and "Text area"
 
 Hover, focus and disabled styles come for free. Field styles live in `TextField.module.css`, with none in `globals.css`, and typed text uses the same paragraph classes as all other text (`paragraph-small`, or `paragraph-xs` at the small size). Don't create custom text field styles.
 
+Use the `<Select>` component (`src/components/Select.tsx`) whenever there is a select menu, never the browser's own `<select>`. It takes the same `variant`, `size`, `label`, `helper`, `error` and `success` as `<TextField>`. Add `multiple` to pick several, with checkboxes, and `searchable` for a search box on top of a long list. An option can have an icon.
+
+The list that opens under a select menu, or under a text field with `suggestions`, is the `<Dropdown>` component (`src/components/Dropdown.tsx`). Both bring their own.
+
 Use the `<Checkbox>` component (`src/components/Checkbox.tsx`) for checkboxes: it is the box only, so put its text in a `<label>` around it, or tie a `<label>` to it with `htmlFor`. Don't create custom checkbox styles.
 
 ```tsx
@@ -218,6 +222,7 @@ Use the `<Checkbox>` component (`src/components/Checkbox.tsx`) for checkboxes: i
 <TextField label="Email" type="email" icon="/images/icons/mail.svg" required />
 <TextField as="textarea" label="What's wrong?" characterLimit={2000} />
 <TextField label="Which listing?" suggestions={listings} onSuggestion={pick} />
+<Select label="Which page?" options={pages} value={page} onChange={setPage} />
 <label className="flex items-center gap-8px cursor-pointer">
   <Checkbox checked={on} onChange={e => setOn(e.target.checked)} />
   <span className="paragraph-small color-white">Label</span>

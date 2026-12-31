@@ -22,13 +22,19 @@ export type CheckboxProps = Omit<
 > & {
   /** Extra classes to place the box, such as a margin. */
   className?: string
+  /** Shows the hover look, for a box in a row that is hovered as a whole. */
+  hovered?: boolean
 }
 
-export default function Checkbox({ className = '', ...props }: CheckboxProps) {
+export default function Checkbox({
+  className = '',
+  hovered,
+  ...props
+}: CheckboxProps) {
   return (
     <input
       type="checkbox"
-      className={`bg-teal-800 ${props.disabled ? '' : 'cursor-pointer'} ${styles.checkbox} ${className}`}
+      className={`bg-teal-800 ${props.disabled ? '' : 'cursor-pointer'} ${styles.checkbox}${hovered ? ` ${styles.hovered}` : ''} ${className}`}
       {...props}
     />
   )
