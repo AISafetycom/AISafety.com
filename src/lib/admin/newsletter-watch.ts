@@ -1548,7 +1548,7 @@ export async function runWatch(opts: WatchOptions = {}): Promise<WatchSummary> {
           title: 'ActiveCampaign’s account limit or status changed',
           detail: [
             `Contact limit: ${change.from.limit || 'unknown'} → ${change.to.limit || 'unknown'}. Account status: “${change.from.status}” → “${change.to.status}” (seen ${longDate(change.at)}).`,
-            'This can mean a plan change, a failed payment or an account review. Check the account’s billing page, and Gmail for mail from ActiveCampaign to admin@alignment.dev.',
+            'This can mean a plan change, a failed payment or an account review. Check the account’s billing page, and Gmail for mail from ActiveCampaign to admin@aisafety.com.',
           ],
           campaignId: null,
           source: 'account',
@@ -2179,7 +2179,7 @@ function campaignAlerts(p: {
             title: `${label} is held for review by ActiveCampaign`,
             detail: [
               `ActiveCampaign has held campaign ${c.id} (${on}) as “Pending Approval” for ${duration(nowMs - since)}. Their compliance team reviews some sends, often a new account’s first big one, and it goes out once they approve it.`,
-              'Don’t approve the next wave until this one clears. Look in Gmail for mail from ActiveCampaign to admin@alignment.dev; if it’s still held tomorrow, contact their support.',
+              'Don’t approve the next wave until this one clears. Look in Gmail for mail from ActiveCampaign to admin@aisafety.com; if it’s still held tomorrow, contact their support.',
             ],
           })
         }
@@ -2224,7 +2224,7 @@ function campaignAlerts(p: {
             title: `ActiveCampaign disabled ${label}`,
             detail: [
               `Campaign ${c.id} (${on}) has the status “disabled” after reaching ${num(sent)} people. ActiveCampaign does this when it stops a send itself, for example over a compliance or account problem.`,
-              'Look in Gmail for mail from ActiveCampaign to admin@alignment.dev, and don’t approve anything else until it’s clear why.',
+              'Look in Gmail for mail from ActiveCampaign to admin@aisafety.com, and don’t approve anything else until it’s clear why.',
             ],
           })
         }
