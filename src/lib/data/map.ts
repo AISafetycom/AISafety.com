@@ -10,7 +10,7 @@ import {
 } from './airtable'
 import { fetchPublicData, hasAirtableCredentials } from './public-api'
 import { SITE_ORIGIN } from '@/lib/site-feedback'
-import { suggestHref } from '@/lib/suggest-listing'
+import { correctionHref, suggestHref } from '@/lib/suggest-listing'
 
 export const TABLE_ID = 'tblvzbGL9q9dOO9Nc'
 const VIEW_ID = 'viwJgtDFDmaP8PyoI'
@@ -67,7 +67,6 @@ export interface MapOrg {
 
 export interface MapData {
   records: MapOrg[]
-  suggestCorrectionLink: string
 }
 
 const FIELD_LIST = [
@@ -191,12 +190,9 @@ export async function getMapData(): Promise<MapData> {
   if (!hasAirtableCredentials()) {
     // The public collection excludes the magic control rows (Merch, Last
     // updated, Suggest entry/correction), so those cards don't appear in
-    // contributor mode and the correction link uses the default below.
+    // contributor mode.
     const orgs = await fetchPublicData<Omit<MapOrg, 'isMagic'>>('organizations')
-    return {
-      records: orgs.map(org => ({ ...org, isMagic: false })),
-      suggestCorrectionLink: '#',
-    }
+    return { records: orgs.map(org => ({ ...org, isMagic: false })) }
   }
 
   const raw = await fetchAirtableRecords({
@@ -212,18 +208,18 @@ export async function getMapData(): Promise<MapData> {
   })
 
   const allRecords: MapOrg[] = []
-  let suggestCorrectionLink = '#'
 
   for (const record of raw) {
     const org = mapOrgFromRecord(record)
     if (!org) continue
+    // These two open the site's own forms, whatever their rows link to. The
+    // short URL is the poster map's QR code, which is read away from the site.
     if (org.title === 'Suggest entry') {
-      // The site's own form, whatever the row links to.
       org.link = suggestHref('Field map')
-      // The poster map's QR code, which is read away from the site.
       org.shortUrl = SITE_ORIGIN + org.link
-    } else if (org.title === 'Suggest correction' && org.link !== '#') {
-      suggestCorrectionLink = org.link
+    } else if (org.title === 'Suggest correction') {
+      org.link = correctionHref('Field map')
+      org.shortUrl = SITE_ORIGIN + org.link
     }
     allRecords.push(org)
   }
@@ -249,8 +245,5 @@ export async function getMapData(): Promise<MapData> {
     return a.title.localeCompare(b.title)
   })
 
-  return {
-    records: allRecords,
-    suggestCorrectionLink,
-  }
+  return { records: allRecords }
 }

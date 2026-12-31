@@ -64,7 +64,7 @@ const LISTING_LINK =
 // they stay untagged. Everything else that leaves aisafety.com must carry
 // the UTM tags.
 const OWN_DESTINATIONS = [
-  'airtable.com', // suggestion, correction and feedback forms, shared views
+  'airtable.com', // shared views of the site's data
   'discord.gg', // invites to the site's own Discord servers
   'every.org', // the site's own donation page (footer)
   'app.notion.com', // the hackathon's own project list

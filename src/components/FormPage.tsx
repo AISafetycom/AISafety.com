@@ -3,8 +3,8 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import styles from './FormPage.module.css'
 
-/* A page that is only a form (/suggest, /feedback): one column under the
-   menu's logo. LayoutShell's logoOnlyRoutes leaves out the menu and footer.
+/* A page that is only a form (/suggest, /correction, /feedback, /contact): one
+   column under the menu's logo. LayoutShell's logoOnlyRoutes leaves out the menu and footer.
 
      <FormPage>
        <h1>…</h1> <form>…</form>

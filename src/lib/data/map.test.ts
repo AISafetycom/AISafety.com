@@ -19,20 +19,25 @@ vi.mock('./airtable', async original => ({
   fetchAirtableRecords: async () => [
     row('rec1', 'Suggest entry', 'https://airtable.com/app/form'),
     row('rec2', 'An organization', 'https://example.org/'),
+    row('rec3', 'Suggest correction', 'https://airtable.com/app/form'),
   ],
 }))
 
 import { getMapData } from './map'
 
 describe('getMapData', () => {
-  it("opens the site's own form from the Suggest entry pin", async () => {
+  it("leads the two form pins to the site's own forms", async () => {
     const { records } = await getMapData()
     const row = (title: string) => records.find(r => r.title === title)
     expect(row('Suggest entry')?.link).toBe('/suggest?page=map')
+    expect(row('Suggest correction')?.link).toBe('/correction?page=map')
     expect(row('An organization')?.link).toBe('https://example.org/')
     // The poster map's QR code holds the whole address.
     expect(row('Suggest entry')?.shortUrl).toBe(
       'https://aisafety.com/suggest?page=map'
+    )
+    expect(row('Suggest correction')?.shortUrl).toBe(
+      'https://aisafety.com/correction?page=map'
     )
     expect(row('An organization')?.shortUrl).toBe('https://is.gd/short')
   })

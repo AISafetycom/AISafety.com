@@ -1,45 +1,51 @@
 'use client'
 
-import type { AnchorHTMLAttributes } from 'react'
-import { isPlainClick, openFeedbackForm } from '@/lib/feedback-form'
+import Link from 'next/link'
+import type { ReactNode } from 'react'
+import {
+  FORM_PAGES,
+  isPlainClick,
+  openFeedbackForm,
+  type FeedbackEntry,
+} from '@/lib/feedback-form'
 import type { FeedbackKind } from '@/lib/site-feedback'
 
-type FeedbackFormLinkProps = {
-  /** Which of the site's forms it opens. */
-  kind: FeedbackKind
-  /** The Airtable form it stands for: where a Cmd-click or middle click
-   *  goes, and what the site's form offers if sending fails. */
-  href: string
-} & Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'href'>
-
-/** A link in a page's text to the corrections, feedback or contact form. A
- *  plain click opens the site's own form (FeedbackPopover) by the link. On its own:
- *  <FeedbackFormLink kind="correction" href={…} className="link">; as a
- *  button: <Button as={FeedbackFormLink} kind="feedback" href={…}>. */
+/** A link to the site's correction, feedback or contact form. A plain click
+ *  opens it in a pop-up beside the link (FeedbackPopover); a Cmd-click or
+ *  middle click opens the form's own page in a new tab. In text:
+ *  <FeedbackFormLink kind="contact" className="link">; as a button:
+ *  <Button as={FeedbackFormLink} kind="correction">. */
 export default function FeedbackFormLink({
   kind,
-  href,
+  entry = 'page',
   onClick,
-  ...rest
-}: FeedbackFormLinkProps) {
+  className,
+  children,
+}: {
+  /** Which of the site's forms it opens. */
+  kind: FeedbackKind
+  /** Where on the site it is, for analytics. */
+  entry?: FeedbackEntry
+  /** Runs on every click, however the form opens (to count it). */
+  onClick?: () => void
+  className?: string
+  children: ReactNode
+}) {
   return (
-    <a
-      href={href}
-      target="_blank"
-      rel="noopener noreferrer"
+    <Link
+      href={FORM_PAGES[kind]}
+      // A plain click never goes there, so don't load it ahead of time.
+      prefetch={false}
       aria-haspopup="dialog"
-      {...rest}
+      className={className}
       onClick={e => {
-        onClick?.(e)
-        if (e.defaultPrevented || !isPlainClick(e)) return
+        onClick?.()
+        if (!isPlainClick(e)) return
         e.preventDefault()
-        openFeedbackForm({
-          kind,
-          entry: 'page',
-          trigger: e.currentTarget,
-          fallbackHref: href,
-        })
+        openFeedbackForm({ kind, entry, trigger: e.currentTarget })
       }}
-    />
+    >
+      {children}
+    </Link>
   )
 }

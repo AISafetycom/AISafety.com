@@ -57,7 +57,6 @@ export default function Footer() {
                 </li>
                 <li className="flex flex-col">
                   <FooterLink
-                    href="https://airtable.com/appF8XfZUGXtfi40E/pagndDvdya1DSqoxN/form"
                     section="Help us out"
                     label="Suggest a correction"
                     form="correction"
@@ -65,10 +64,8 @@ export default function Footer() {
                 </li>
                 <li className="flex flex-col">
                   <FooterLink
-                    href="https://airtable.com/appF8XfZUGXtfi40E/pageXZp18w3Sqm1Z7/form"
                     section="Help us out"
                     label="Give anonymous feedback"
-                    airtablePrefillField="Page"
                     form="feedback"
                   />
                 </li>

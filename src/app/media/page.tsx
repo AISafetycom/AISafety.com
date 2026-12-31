@@ -674,11 +674,7 @@ export default async function MediaPage() {
                 Suggest a listing
               </Link>
               ,{' '}
-              <FeedbackFormLink
-                kind="correction"
-                href="https://airtable.com/appF8XfZUGXtfi40E/pagndDvdya1DSqoxN/form"
-                className="link"
-              >
+              <FeedbackFormLink kind="correction" className="link">
                 report a correction
               </FeedbackFormLink>
               , or{' '}

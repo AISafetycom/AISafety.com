@@ -1,56 +1,28 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { flushSync } from 'react-dom'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { usePathname } from 'next/navigation'
 import Button from '@/components/Button'
-import FeedbackFields, {
+import FeedbackForm, {
+  EMPTY_DRAFT,
+  FORM_TITLES,
+  whatNext,
   type FeedbackDraft,
-  type FeedbackStatus,
-} from '@/components/FeedbackFields'
+} from '@/components/FeedbackForm'
 import Popover, { pageBox } from '@/components/Popover'
-import Select from '@/components/Select'
-import TextField from '@/components/TextField'
 import { trackFeedbackForm, trackedPath } from '@/lib/analytics'
-import type { SearchEntry } from '@/lib/data/search-index'
 import { FEEDBACK_FORM_EVENT, type FeedbackRequest } from '@/lib/feedback-form'
-import { emailError, focusFirstError } from '@/lib/form-errors'
-import { loadListingIndex } from '@/lib/listing-index'
-import { findListing, pickableListings } from '@/lib/listing-pick'
 import { quoteForForm, resourceForPath } from '@/lib/selection-feedback'
-import { RESOURCE_CHOICES, type FeedbackKind } from '@/lib/site-feedback'
-import { sendFeedback } from '@/lib/send-feedback'
-import { suggestHref } from '@/lib/suggest-listing'
-import { matchSuggestions } from '@/lib/suggestions'
 import styles from './FeedbackPopover.module.css'
 
 // The site's correction, feedback and contact form, in a <Popover> right
-// where the visitor is, instead of an Airtable form in a new tab (the design
-// follows Vercel's docs feedback box: a text box and one Send button).
+// where the visitor is (the design follows Vercel's docs feedback box: a text
+// box and one Send button).
 // Mounted once in the root layout; the selection menu, the footer's links,
 // the pages' "Suggest a correction" buttons, the Field map's "Suggest
 // correction" item, the pages' links to contact the team and the chatbot open
-// it with openFeedbackForm(). It posts to /api/site-feedback, which saves a
-// row in the same Airtable table the Airtable form did.
-
-const TITLES: Record<FeedbackKind, string> = {
-  correction: 'Suggest a correction',
-  feedback: 'Give feedback',
-  contact: 'Contact us',
-}
-
-interface Draft extends FeedbackDraft {
-  resource: string
-  listingName: string
-}
-
-const EMPTY_DRAFT: Draft = {
-  resource: '',
-  listingName: '',
-  text: '',
-  email: '',
-  website: '',
-}
+// it with openFeedbackForm(). Each form also has a page of its own
+// (FeedbackFormPage).
 
 // Same shape the server accepts for ?view= (src/lib/site-feedback.ts).
 const VIEW_RE = /^[a-z-]{1,40}$/
@@ -60,7 +32,7 @@ interface Opened extends FeedbackRequest {
   path: string
   view?: string
   /** What was typed into this form before, if it was closed unsent. */
-  draft: Draft
+  draft: FeedbackDraft
   /** Counts openings, so each one starts a fresh form. */
   n: number
 }
@@ -85,7 +57,7 @@ export default function FeedbackPopover() {
     setOpen(false)
   }
   const triggerRef = useRef<HTMLElement | SVGElement | null>(null)
-  const drafts = useRef(new Map<string, Draft>())
+  const drafts = useRef(new Map<string, FeedbackDraft>())
 
   useEffect(() => {
     function onRequest(e: Event) {
@@ -135,7 +107,7 @@ export default function FeedbackPopover() {
   }, [range])
 
   const close = useCallback(() => setOpen(false), [])
-  const saveDraft = useCallback((key: string, draft: Draft | null) => {
+  const saveDraft = useCallback((key: string, draft: FeedbackDraft | null) => {
     if (draft) drafts.current.set(key, draft)
     else drafts.current.delete(key)
   }, [])
@@ -151,10 +123,10 @@ export default function FeedbackPopover() {
       triggerRef={triggerRef}
       anchor={opened.anchor}
       anchorLines={opened.anchorLines}
-      label={TITLES[opened.kind]}
+      label={FORM_TITLES[opened.kind]}
     >
       <div className="padding-top-24px padding-bottom-24px padding-left-24px padding-right-24px">
-        <FeedbackForm
+        <PopoverForm
           key={opened.n}
           opened={opened}
           onDraft={draft => saveDraft(key, draft)}
@@ -169,138 +141,22 @@ export default function FeedbackPopover() {
   )
 }
 
-function FeedbackForm({
+function PopoverForm({
   opened,
   onDraft,
   onSent,
   onClose,
 }: {
   opened: Opened
-  onDraft: (draft: Draft) => void
+  onDraft: (draft: FeedbackDraft) => void
   onSent: () => void
   onClose: () => void
 }) {
-  const [draft, setDraft] = useState(opened.draft)
-  const [status, setStatus] = useState<FeedbackStatus>('editing')
-  // Send was pressed before the form was ready: each box that needs something
-  // says so, until it has it.
-  const [tried, setTried] = useState(false)
-  const correction = opened.kind === 'correction'
-  const contact = opened.kind === 'contact'
-  const title = TITLES[opened.kind]
-  // A correction names its listing. From a card it's known; from a button,
-  // the visitor types it, and picks the page too when this one isn't a
-  // resource page.
-  const askListing = correction && !opened.listing
-  const askResource = askListing && !opened.resource
-  // "Which listing?" suggests the site's listings as the name is typed, on
-  // the page chosen when there is one, and Send takes only one of them.
-  const [index, setIndex] = useState<SearchEntry[] | null>(null)
-  const [listingError, setListingError] = useState<
-    'ambiguous' | 'unlisted' | null
-  >(null)
-  useEffect(() => {
-    if (!askListing) return
-    let live = true
-    void loadListingIndex().then(loaded => {
-      if (live) setIndex(loaded)
-    })
-    return () => {
-      live = false
-    }
-  }, [askListing])
-  const resource = opened.resource ?? (draft.resource || undefined)
-  const listings = useMemo(
-    () => (index ? pickableListings(index, resource) : []),
-    [index, resource]
-  )
-  // Without a page chosen, each suggestion says which page it's on.
-  const suggestions = useMemo(
-    () =>
-      listings.map(l => ({
-        value: l.title,
-        detail: resource ? undefined : l.resource,
-        logo: l.logo,
-      })),
-    [listings, resource]
-  )
-
-  function set(field: keyof Draft) {
-    return (
-      e: React.ChangeEvent<
-        HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
-      >
-    ) => {
-      const next = { ...draft, [field]: e.target.value }
-      setDraft(next)
-      onDraft(next)
-    }
-  }
-
-  function setResource(resource: string) {
-    const next = { ...draft, resource }
-    setDraft(next)
-    onDraft(next)
-  }
-
-  function setListingName(name: string) {
-    const next = { ...draft, listingName: name }
-    // A listing picked before its page: the page follows from it.
-    const match = askResource && !draft.resource && findListing(listings, name)
-    if (match && match !== 'ambiguous') next.resource = match.resource
-    setDraft(next)
-    onDraft(next)
-    setListingError(null)
-  }
-
-  async function send(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault()
-    if (status === 'sending') return
-    if (
-      (askResource && !draft.resource) ||
-      (askListing && !draft.listingName.trim()) ||
-      !draft.text.trim() ||
-      emailError(draft.email)
-    ) {
-      // The lines under the boxes are there before the first one is read out.
-      flushSync(() => setTried(true))
-      focusFirstError(e.currentTarget)
-      return
-    }
-    const picked =
-      askListing && index ? findListing(listings, draft.listingName) : undefined
-    if (askListing && index && (!picked || picked === 'ambiguous')) {
-      setListingError(picked ?? 'unlisted')
-      if (!picked) trackFeedbackForm('no_match', opened.kind, opened.entry)
-      return
-    }
-    const listing = picked && picked !== 'ambiguous' ? picked : undefined
-    setStatus('sending')
-    const result = await sendFeedback({
-      kind: opened.kind,
-      text: draft.text,
-      email: draft.email,
-      quote: opened.quote,
-      path: opened.path,
-      view: opened.view,
-      listingName: opened.listing?.name ?? listing?.title ?? draft.listingName,
-      listingId: opened.listing?.id ?? listing?.id,
-      resource: opened.resource ?? (draft.resource || listing?.resource),
-      website: draft.website,
-    })
-    setStatus(result)
-    if (result === 'sent') onSent()
-    trackFeedbackForm(
-      result === 'sent' ? 'sent' : 'error',
-      opened.kind,
-      opened.entry,
-      opened.listing?.id
-    )
-  }
+  const [sent, setSent] = useState<FeedbackDraft | null>(null)
 
   const header = (
     <div className="flex items-center justify-between gap-16px">
-      <h2 className="paragraph-small-bold">{title}</h2>
+      <h2 className="paragraph-small-bold">{FORM_TITLES[opened.kind]}</h2>
       {/* An X plainly means close, so no tooltip (Melissa, 23 November
           2026). */}
       <Button
@@ -315,47 +171,37 @@ function FeedbackForm({
     </div>
   )
 
-  if (status === 'sent') {
+  if (sent) {
     return (
       <div className={`flex flex-col gap-8px ${styles.body}`} role="status">
         {header}
         <p className="paragraph-small">Thanks, it&apos;s been sent.</p>
         <p className="paragraph-small color-teal-grey-300">
-          {contact && draft.email.trim()
-            ? 'The team will reply by email.'
-            : 'The team reads every message.'}
+          {whatNext(opened.kind, sent)}
         </p>
       </div>
     )
   }
 
-  // In the dropdown as they type, and under the box once Send is pressed.
-  const noMatch = (
-    <>
-      No listing on {resource ?? 'the site'} matches.
-      <br />
-      <a
-        href={suggestHref(RESOURCE_CHOICES.find(page => page === resource))}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="link"
-        onClick={() => trackFeedbackForm('suggest', opened.kind, opened.entry)}
-      >
-        Suggest a listing
-      </a>
-    </>
-  )
-  const listingMessage =
-    listingError === 'ambiguous'
-      ? 'Listings on more than one page have this name. Choose the page above.'
-      : listingError &&
-        (matchSuggestions(suggestions, draft.listingName).length > 0
-          ? 'Choose a listing from the list that shows as you type its name.'
-          : noMatch)
-
   return (
     <div className={styles.body}>
-      <form className="flex flex-col gap-16px" onSubmit={send} noValidate>
+      <FeedbackForm
+        kind={opened.kind}
+        entry={opened.entry}
+        path={opened.path}
+        view={opened.view}
+        quote={opened.quote}
+        listing={opened.listing}
+        resource={opened.resource}
+        variant="teal-alt"
+        className="gap-16px"
+        initialDraft={opened.draft}
+        onDraft={onDraft}
+        onSent={draft => {
+          onSent()
+          setSent(draft)
+        }}
+      >
         {header}
 
         {opened.quote && (
@@ -372,53 +218,7 @@ function FeedbackForm({
             )}
           </figure>
         )}
-
-        {askResource && (
-          <Select
-            variant="teal-alt"
-            label="Which page is it on?"
-            options={RESOURCE_CHOICES}
-            placeholder="Choose a page"
-            value={draft.resource}
-            onChange={setResource}
-            error={tried && !draft.resource ? 'Page is required.' : undefined}
-            required
-            data-autofocus
-          />
-        )}
-
-        {askListing && (
-          <TextField
-            variant="teal-alt"
-            label="Which listing?"
-            placeholder="Start typing its name"
-            suggestions={suggestions}
-            onSuggestion={setListingName}
-            noSuggestions={index && noMatch}
-            value={draft.listingName}
-            onChange={e => setListingName(e.target.value)}
-            error={
-              tried && !draft.listingName.trim()
-                ? 'Listing is required.'
-                : listingMessage
-            }
-            maxLength={200}
-            required
-            data-autofocus={!askResource || undefined}
-          />
-        )}
-
-        <FeedbackFields
-          kind={opened.kind}
-          variant="teal-alt"
-          draft={draft}
-          set={set}
-          tried={tried}
-          status={status}
-          autoFocus={!askListing}
-          fallbackHref={opened.fallbackHref}
-        />
-      </form>
+      </FeedbackForm>
     </div>
   )
 }

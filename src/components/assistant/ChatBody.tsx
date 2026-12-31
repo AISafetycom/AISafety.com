@@ -325,7 +325,11 @@ interface AssistantMessageViewProps {
   // previously-shown listing still resolves even if this turn ran no search
   // (e.g. "show me that fund again").
   allCitations: CitationRef[]
-  onSuggest?: (query: string, type?: string, trigger?: HTMLElement) => void
+  onSuggest?: (
+    query: string,
+    type: string | undefined,
+    trigger: HTMLElement
+  ) => void
   onCitationClick?: (c: CitationRef) => void
   onLinkClick?: (href: string, label: string) => void
 }
@@ -515,9 +519,9 @@ interface Props {
    *  visitor pressed. */
   onSuggest?: (
     query: string,
-    type?: string,
-    turnIndex?: number,
-    trigger?: HTMLElement
+    type: string | undefined,
+    turnIndex: number,
+    trigger: HTMLElement
   ) => void
   /** `turnIndex` is the clicked card's position in the message list, which
    *  matches its index in the stored conversation history — so the admin can
@@ -1284,8 +1288,11 @@ const ChatBody = forwardRef<ChatBodyHandle, Props>(function ChatBody(
                   allCitations={allCitations}
                   onSuggest={
                     onSuggest
-                      ? (query: string, type?: string, trigger?: HTMLElement) =>
-                          onSuggest(query, type, turnIndex, trigger)
+                      ? (
+                          query: string,
+                          type: string | undefined,
+                          trigger: HTMLElement
+                        ) => onSuggest(query, type, turnIndex, trigger)
                       : undefined
                   }
                   onCitationClick={

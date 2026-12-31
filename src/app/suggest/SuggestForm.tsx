@@ -27,9 +27,6 @@ import {
   type SuggestPage,
 } from '@/lib/suggest-listing'
 
-const CONTACT_FORM =
-  'https://airtable.com/appF8XfZUGXtfi40E/pagUmmzVb8OnVvTZS/form'
-
 // Where the link to give isn't obvious.
 const LINK_HELP: Partial<Record<SuggestPage, string>> = {
   Communities: "Its website, or a Slack or Discord invite that doesn't expire",
@@ -240,7 +237,7 @@ export default function SuggestForm({
   }
 
   const contactLink = (
-    <FeedbackFormLink kind="contact" href={CONTACT_FORM} className="link">
+    <FeedbackFormLink kind="contact" className="link">
       contact us
     </FeedbackFormLink>
   )

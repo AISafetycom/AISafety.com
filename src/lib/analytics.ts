@@ -269,14 +269,15 @@ export function trackFilterRemove(
 /**
  * Track a click on a page's contribute buttons: the "Add a …" / "Suggest a
  * correction" rows or an extra action row. `action` slugs the button
- * ('add' | 'correction' | 'extra'), `label` is its visible text. The "View
+ * ('add' | 'correction' | 'extra'), `label` is its visible text, `url` where
+ * it leads (nowhere, for one that opens a form on the page). The "View
  * data in Airtable" card is not a contribution — see trackAirtableView.
  */
 export function trackContributeClick(
   page: string,
   action: string,
   label: string,
-  url: string
+  url?: string
 ): void {
   if (typeof window === 'undefined') return
   if (isTrackingOptedOut()) return
@@ -364,7 +365,7 @@ export function trackNewsletterSignupError(page: string, reason: string): void {
 export function trackFooterClick(
   section: string,
   label: string,
-  url: string
+  url?: string
 ): void {
   if (typeof window === 'undefined') return
   if (isTrackingOptedOut()) return
@@ -434,9 +435,8 @@ export type FeedbackFormStage =
  * Track the site's correction, feedback and contact form. `kind` is which form,
  * `entry` where it was opened from (the selection menu, the footer, a page's
  * "Suggest a correction" button, the Field map's "Suggest correction" item,
- * a link in a page's text, the chatbot, or 'link' = the form's own page,
- * /feedback); `listingId` the card's listing when the
- * text was on one. What the visitor typed is never recorded.
+ * a link in a page's text, the chatbot, or 'link' = the form's own page, such
+ * as /feedback); `listingId` the card's listing when the text was on one. What the visitor typed is never recorded.
  */
 export function trackFeedbackForm(
   stage: FeedbackFormStage,

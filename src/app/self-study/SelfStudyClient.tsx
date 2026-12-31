@@ -157,7 +157,6 @@ export default function SelfStudyClient({ courses }: SelfStudyClientProps) {
           <ContributeButtons
             trackingPage="Self-study"
             suggestEntryUrl={suggestHref('Self-study')}
-            suggestCorrectionUrl="https://airtable.com/appF8XfZUGXtfi40E/pagndDvdya1DSqoxN/form"
             noun="course"
             airtableUrl="https://airtable.com/appF8XfZUGXtfi40E/shrOkWNUJKcfgCSiB"
           />
