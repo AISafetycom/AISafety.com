@@ -128,7 +128,7 @@ const QUEUE_TICKS: { grant: QueueCheck; label: string; title: string }[] = [
   {
     grant: 'choose',
     label: CHOOSE_LABEL,
-    title: `They decide items themselves, and can tick "${SUGGEST_LABEL}" on any one they are unsure about. Rules for Fable still wait for ${CHECKER_NAME}.`,
+    title: `They decide changes themselves, and can tick "${SUGGEST_LABEL}" on any one they are unsure about. Additions and rules for Fable always wait for ${CHECKER_NAME}.`,
   },
 ]
 
@@ -138,9 +138,9 @@ const QUEUE_TICKS: { grant: QueueCheck; label: string; title: string }[] = [
  *  the tab takes "can edit" with it. The Queue has two more, one at a time.
  *  "Bryce checks first" (the 'suggest' grant): their Publish, Reject, Delete
  *  and Review again wait as suggestions until someone who can edit confirms
- *  them. "Bryce checks when asked" (the 'choose' grant): only the ones they
- *  tick for it do. Ticking either ticks the first two; unticking "can edit"
- *  takes it too. */
+ *  them. "Bryce checks when asked" (the 'choose' grant): only those on
+ *  additions, and on the changes they tick for it, do. Ticking either ticks
+ *  the first two; unticking "can edit" takes it too. */
 function AccessPicker({
   value,
   onChange,

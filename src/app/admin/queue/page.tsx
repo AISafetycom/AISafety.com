@@ -20,7 +20,8 @@ export default async function QueueAdminPage() {
   // View-only sessions get the same page without the deciding parts; the
   // API refuses their writes regardless. A 'suggest' grant ("Bryce checks
   // first") gets every part, with its decisions sent as suggestions; a
-  // 'choose' grant decides, and can send any one of them that way.
+  // 'choose' grant decides changes, can send any one of them that way, and
+  // always does on an addition.
   // The name this person's decisions are kept under (queue-history.ts), so
   // the page can tell their own from someone else's.
   const me = await currentAdmin()

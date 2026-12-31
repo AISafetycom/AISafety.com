@@ -13,6 +13,16 @@ const h = vi.hoisted(() => ({
   me: null as { email: string; name: string } | null,
   mode: null as 'edit' | 'suggest' | 'choose' | 'view' | null,
   relay: null as unknown,
+  /** The Queue's items by id; reading one not here fails. */
+  items: {} as Record<string, { type: string } | null>,
+  itemReads: [] as string[],
+}))
+vi.mock('@/lib/admin/queue', () => ({
+  getQueueItem: async (id: string) => {
+    h.itemReads.push(id)
+    if (!(id in h.items)) throw new Error('Airtable read failed')
+    return h.items[id]
+  },
 }))
 vi.mock('@/lib/admin/auth', () => ({
   currentAdmin: async () => h.me,
@@ -69,6 +79,8 @@ beforeEach(() => {
   )
   h.me = ROB
   h.mode = 'suggest'
+  h.items = {}
+  h.itemReads = []
   // A refused agent call is logged; not into the test's output.
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   vi.spyOn(console, 'log').mockImplementation(() => {})
@@ -386,6 +398,32 @@ describe('who the agent is told is asking', () => {
     await send({ path: '/chat/history', body: { id: 'recA' } })
     const got = await agent({ op: 'next', wait: 0 })
     expect(got.body.requests?.[0].who).toEqual({ ...MEL, mode: 'edit' })
+  })
+  it('tells Fable that Bryce checks an addition, for someone who decides changes', async () => {
+    h.mode = 'choose'
+    h.items = {
+      recAdd: { type: 'Add' },
+      recChange: { type: 'Change' },
+      recRule: { type: 'Rule' },
+      recGone: null,
+    }
+    const told = async (path: string, id: string) => {
+      expect((await send({ path, body: { id } })).status).toBe(200)
+      const [r] = (await agent({ op: 'next', wait: 0 })).body.requests ?? []
+      return r.who.mode
+    }
+    expect(await told('/chat', 'recAdd')).toBe('suggest')
+    expect(await told('/chat', 'recChange')).toBe('edit')
+    expect(await told('/chat', 'recRule')).toBe('edit')
+    // Gone, or not readable just now: the careful way round.
+    expect(await told('/chat', 'recGone')).toBe('suggest')
+    expect(await told('/chat', 'recUnread')).toBe('suggest')
+    // Only a message is worth a read of the item, and only for them.
+    h.itemReads = []
+    expect(await told('/chat/history', 'recAdd')).toBe('edit')
+    h.mode = 'edit'
+    expect(await told('/chat', 'recAdd')).toBe('edit')
+    expect(h.itemReads).toEqual([])
   })
   it("gives a name with only letters, spaces and . ' - in it", async () => {
     h.me = {
