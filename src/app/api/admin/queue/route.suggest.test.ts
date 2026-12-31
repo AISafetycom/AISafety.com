@@ -260,8 +260,11 @@ describe('with "Bryce checks first"', () => {
 })
 
 describe('with "Bryce checks when asked"', () => {
+  // What the page showed of the change, which it sends with a decision.
+  const SEEN = 'ef'.repeat(32)
   beforeEach(() => {
     h.mode = 'choose'
+    h.item = { ...h.item, type: 'Change', shown: SEEN }
   })
   const suggestion = {
     kind: 'suggest',
@@ -273,7 +276,7 @@ describe('with "Bryce checks when asked"', () => {
 
   it('decides, in their own name', async () => {
     for (const action of ['accept', 'reject', 'delete', 'later']) {
-      expect((await post({ action })).status).toBe(200)
+      expect((await post({ action, shown: SEEN })).status).toBe(200)
     }
     expect(called()).toEqual([
       'acceptItem',
@@ -284,11 +287,29 @@ describe('with "Bryce checks when asked"', () => {
     expect(h.calls[1].args).toContain('Rob Grayson')
   })
 
+  it('decides no addition: each goes to Bryce as a suggestion', async () => {
+    h.item = { ...h.item, type: 'Add' }
+    for (const action of ['accept', 'reject', 'delete', 'later']) {
+      const r = await post({ action })
+      expect(r.status).toBe(403)
+      // An old tab, whose button still said Publish, is told what to do.
+      expect(r.body.error).toBe(
+        'Bryce checks every addition first, so nothing was decided. Reload the page, then send it as a suggestion.'
+      )
+    }
+    expect(called()).toEqual([])
+    for (const did of ['accept', 'reject', 'delete', 'later']) {
+      expect((await post({ action: 'suggest', did })).status).toBe(200)
+    }
+    expect(called()).toEqual(Array(4).fill('suggestItem'))
+  })
+
   it('has one checked first by suggesting it', async () => {
     const r = await post({
       action: 'suggest',
       did: 'accept',
       reason: 'Is it x-risk enough?',
+      shown: SEEN,
     })
     expect(r.status).toBe(200)
     expect(called()).toEqual(['suggestItem'])
@@ -329,7 +350,7 @@ describe('with "Bryce checks when asked"', () => {
       },
     ]) {
       h.item = { ...h.item, forBryce }
-      expect((await post({ action: 'accept' })).status).toBe(200)
+      expect((await post({ action: 'accept', shown: SEEN })).status).toBe(200)
     }
     expect(called()).toEqual(['acceptItem', 'acceptItem'])
   })

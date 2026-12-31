@@ -7,9 +7,10 @@
   can also ask a question on any item ("Ask Bryce"), decided ones included,
   which someone with full edit answers on the card.
 
-  Since 30 Dec 2026 a teammate can also decide items themselves and make a
-  suggestion only of the ones they tick (the 'choose' grant,
-  queue-check.ts). A suggestion is the same whichever grant it came from.
+  Since 30 Dec 2026 a teammate can also decide changes themselves, and make
+  a suggestion only on additions and on the changes they tick (the 'choose'
+  grant, queue-check.ts). A suggestion is the same whichever grant it came
+  from.
 
   Both live in one field of the Queue row, For Bryce (fldWFnmC0u06GNC6B,
   queue.ts), as JSON: a suggestion or a question, never both. Its own field
