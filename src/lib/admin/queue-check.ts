@@ -117,7 +117,8 @@ export const RULE_REFUSAL = `Only ${CHECKER_NAME} changes rules, so nothing was 
 
 /** What a rule says to a teammate where the buttons would be. One that
  *  waits for the decision on its item, or for its test, isn't on Bryce's
- *  page yet; a note on it puts it there (queue-rule-held.ts). */
+ *  page yet. A note puts one that waits for its item there, once it is
+ *  tested (queue-rule-held.ts, queue-rule-tested.ts). */
 export function ruleViewNote(item: {
   ruleHeld?: boolean
   ruleTesting?: RuleTesting
@@ -126,7 +127,7 @@ export function ruleViewNote(item: {
     return `${CHECKER_NAME} gets it once its item is decided, or as soon as you leave a note.`
   }
   if (item.ruleTesting === 'hidden') {
-    return `${CHECKER_NAME} gets it once it is tested on past decisions, or as soon as you leave a note.`
+    return `${CHECKER_NAME} gets it once it is tested on past decisions.`
   }
   return `Only ${CHECKER_NAME} changes rules.`
 }
