@@ -70,6 +70,10 @@ export const SCHEMA = [
       date('Start date', 'fldDemoEvStart001'),
       date('End date', 'fldDemoEvEnd00001'),
       files('Logo', 'fldDemoEvLogo0001'),
+      choice('Newsletter hold', 'fldXBpUPTKDrPWBkc', [
+        'Until details are out',
+        'Site only',
+      ]),
       box('Publish?', 'fldDemoEvPub00001'),
       box('Hide?', 'fldDemoEvHide0001'),
     ],
@@ -240,6 +244,7 @@ export function seed(now = Date.now()) {
     'Host name': 'Evals Circle (demo)',
     'Start date': inDays(9),
     'End date': inDays(9),
+    'Newsletter hold': 'Site only',
   }
   const queue = Object.fromEntries([
     row('recDEMOQUEUE00001', 30, {

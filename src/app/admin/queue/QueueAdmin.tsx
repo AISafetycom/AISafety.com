@@ -277,7 +277,7 @@ import type { ChatKind } from '@/lib/admin/queue-team-chat'
 import { teamChatFetch } from '@/lib/admin/queue-team-chat-transport'
 import { cleanStatusRows, ownReplyFirst } from '@/lib/admin/queue-chat-shared'
 import { inCalls } from '@/lib/admin/queue-calls'
-import { isHoldField } from '@/lib/admin/newsletter-hold'
+import { holdOf, isHoldField } from '@/lib/admin/newsletter-hold'
 import {
   askedMark,
   pastChatJoins,
@@ -334,6 +334,7 @@ import {
 } from '@/lib/admin/queue-changed-by'
 import { inTurn, turnsDone } from '@/lib/admin/queue-in-turn'
 import FieldPicker from './FieldPicker'
+import NewsletterHold from './NewsletterHold'
 import { ModKey, NO_KEY_PRESS } from './keys'
 import SameChange, { type SameChangeRow } from './SameChange'
 import { usePhone, usePhonePane } from './phone'
@@ -3297,6 +3298,7 @@ function QueueInbox({
   // opens their own copy of its email there (queue-source.ts).
   const [mailbox, setMailbox] = useState<string | null>(null)
   const [placeFocus, setPlaceFocus] = useState(0)
+  const [holdStep, setHoldStep] = useState(0)
   const [fieldFocus, setFieldFocus] = useState(0)
   // Additions whose Position list was opened on this page: the box stops
   // standing out at once, and stays so while a read of the list from
@@ -8737,6 +8739,14 @@ function QueueInbox({
             setPlaceFocus(n => n + 1)
           }
           break
+        case 'n':
+          // The next choice of the Newsletter hold, while the item waits: on
+          // a live listing a pick is saved at once, so it takes a click.
+          if (works && item && (isOpen(item) || setAsideUntil(item))) {
+            e.preventDefault()
+            setHoldStep(n => n + 1)
+          }
+          break
         case 'e':
           // A field the change does not touch (Bryce, 5 Oct 2026).
           if (
@@ -9985,6 +9995,7 @@ function QueueInbox({
                 askingFor={askingFor}
                 onAskingFor={setAskingFor}
                 placeFocus={placeFocus}
+                holdStep={holdStep}
                 placeSeen={
                   Boolean(selected.positionSeen) || placesSeen.has(selected.id)
                 }
@@ -10441,6 +10452,10 @@ function QueueInbox({
                 change, move the listing: type to find a listing, <kbd>↑</kbd>{' '}
                 <kbd>↓</kbd> and <kbd>Enter</kbd> puts it after that one
               </dd>
+              <dt>
+                <kbd>N</kbd>
+              </dt>
+              <dd>step the Newsletter hold to its next choice</dd>
               <dt>
                 <kbd>E</kbd>
               </dt>
@@ -11303,6 +11318,8 @@ function ListingFound({
     omit: [
       ...(placeable ? [SORT_FIELD] : []),
       ...(mapped ? SPOT_FIELDS : []),
+      // In its own place above the name (NewsletterHold.tsx).
+      ...listing.schema.filter(f => isHoldField(f.name)).map(f => f.name),
       // Links to other records have no editor.
       ...listing.schema
         .filter(f => f.type === 'multipleRecordLinks')
@@ -11314,6 +11331,7 @@ function ListingFound({
   ) : (
     listingPageLabel(listing)
   )
+  const hold = holdField(listing.schema)
   return (
     <div className={styles.detailInner}>
       <div className={styles.detailMain}>
@@ -11373,7 +11391,25 @@ function ListingFound({
             record={listing.record}
             edits={{}}
           />
-          <Fields part="main" {...fields} />
+          <Fields
+            part="main"
+            lead={
+              hold && (
+                <NewsletterHold
+                  value={typed[hold.name] ?? shownFields[hold.name]}
+                  choices={hold.choices ?? []}
+                  canEdit={canEdit}
+                  marks={
+                    hold.name in typed && (
+                      <em className={styles.edited}>edited</em>
+                    )
+                  }
+                  onPick={to => fix(hold.name, to)}
+                />
+              )
+            }
+            {...fields}
+          />
         </div>
         {placeable && (
           <Position
@@ -12961,6 +12997,7 @@ function ItemDetail({
   askingFor,
   onAskingFor: setAskingFor,
   placeFocus,
+  holdStep,
   placeSeen = true,
   onPlaceSeen,
   fieldFocus,
@@ -13093,6 +13130,8 @@ function ItemDetail({
   /** Bumped by P: open the Position list on an addition, or on a change
    *  to a page kept in order. */
   placeFocus: number
+  /** Bumped by N: the Newsletter hold's next choice. */
+  holdStep: number
   /** Someone has opened that list on this addition: it no longer stands
    *  out (seePosition). */
   placeSeen?: boolean
@@ -13533,6 +13572,20 @@ function ItemDetail({
     !fableFields.has(field) &&
     !d.leftOut.includes(field) &&
     !gone.includes(field)
+  // The Newsletter hold has a place of its own beside the card
+  // (NewsletterHold.tsx), so it is in no list further down. A change that
+  // is about the hold has it among its lines instead, and so does a decided
+  // one that set it.
+  const holdInfo = holdField(live?.schema)
+  const holdShown =
+    holdInfo !== null &&
+    (item.type === 'Add' ||
+      (item.type === 'Change' &&
+        draftable &&
+        !proposedFields.has(holdInfo.name) &&
+        !fableFields.has(holdInfo.name)))
+      ? holdInfo
+      : null
   const extraFields =
     item.type !== 'Change'
       ? []
@@ -13545,6 +13598,7 @@ function ItemDetail({
             !fableFields.has(k) &&
             !UNPICKABLE_TYPES.has(types.get(k)?.type ?? '') &&
             !(placeableChange && k === SORT_FIELD) &&
+            k !== holdShown?.name &&
             !(spotShown && (k === 'x' || k === 'y'))
         )
   const extraWas = (k: string): unknown =>
@@ -13661,6 +13715,7 @@ function ItemDetail({
               !fableFields.has(f.name) &&
               !extraFields.includes(f.name) &&
               !(placeShown && f.name === SORT_FIELD) &&
+              f.name !== holdShown?.name &&
               (canHide || f.name !== HIDE_FIELD)
           )
           // x and y are one entry, which opens the map strip.
@@ -14473,6 +14528,40 @@ function ItemDetail({
       </section>
     ) : null
 
+  const holdBlock = holdShown ? (
+    <NewsletterHold
+      value={
+        draftable && holdShown.name in d.edits
+          ? d.edits[holdShown.name]
+          : shownFields[holdShown.name]
+      }
+      choices={holdShown.choices ?? []}
+      canEdit={canChange || canFix}
+      stepTick={canFix ? undefined : holdStep}
+      marks={
+        <>
+          {draftable && holdShown.name in d.edits && (
+            <em className={styles.edited}>edited</em>
+          )}
+          <ByFable change={fableFields.get(holdShown.name)} />
+          {flagged.has(holdShown.name) && <Flagged />}
+        </>
+      }
+      onPick={to => {
+        if (fix) {
+          fix(holdShown.name, to)
+          return
+        }
+        // Back to what the listing has is not an edit.
+        const edits = { ...d.edits }
+        if (to === (holdOf(original[holdShown.name]) ?? '')) {
+          delete edits[holdShown.name]
+        } else edits[holdShown.name] = to
+        setD({ edits })
+      }}
+    />
+  ) : null
+
   const nav = navPage(item)
 
   return (
@@ -14691,7 +14780,14 @@ function ItemDetail({
                     : null),
               }}
             />
-            <div className={styles.cardRowText}>{excerptBlock}</div>
+            <div className={styles.cardRowText}>
+              {holdBlock && (
+                <div className={`${styles.fields} ${styles.fieldsBeside}`}>
+                  {holdBlock}
+                </div>
+              )}
+              {excerptBlock}
+            </div>
           </div>
         )}
 
@@ -14722,6 +14818,7 @@ function ItemDetail({
               )}
               <Fields
                 part="main"
+                lead={holdBlock}
                 item={item}
                 fields={shownFields}
                 schema={live?.schema ?? []}
@@ -14773,6 +14870,7 @@ function ItemDetail({
               flagged={flagged}
               omit={[
                 ...(placeable ? [SORT_FIELD] : []),
+                ...(holdShown ? [holdShown.name] : []),
                 ...(spotted && !recordGone ? ['x', 'y'] : []),
                 // Only once it has been published: until then, Reject.
                 ...(canHide ? [] : [HIDE_FIELD]),
@@ -14822,7 +14920,8 @@ function ItemDetail({
           fableChanges.length === 0 &&
           extraFields.length === 0 &&
           !placeShown &&
-          !spotShown ? (
+          !spotShown &&
+          !(holdShown && holdShown.name in d.edits) ? (
             <p className={styles.note}>
               {item.source === 'Broom'
                 ? 'No field change proposed. Accept says the flag was right and you have dealt with it, and clears it in Airtable; Reject clears it as wrong; edit a field yourself; or ask Fable for a change.'
@@ -16126,6 +16225,23 @@ function ByFable({ change }: { change?: FableChange }) {
   )
 }
 
+/** On a field Fable's check would change, while that is still open. */
+function Flagged() {
+  return (
+    <em
+      className={styles.byFable}
+      title="Fable would change this field: its panel has the new value and the reason"
+    >
+      flagged
+    </em>
+  )
+}
+
+/** The Newsletter hold among a table's fields; null where it has none. */
+function holdField(schema: FieldInfo[] | undefined): FieldInfo | null {
+  return schema?.find(f => isHoldField(f.name)) ?? null
+}
+
 /** A picture Fable changed on the listing from the chat, among a change's
  *  fields (in the place of the proposed one when the proposal names it):
  *  it is on the record already, so it is shown, not edited, and Accept
@@ -16424,6 +16540,7 @@ function DropButton({ field, onDrop }: { field: string; onDrop: () => void }) {
 
 function Fields({
   part,
+  lead,
   item,
   fields,
   schema,
@@ -16439,6 +16556,8 @@ function Fields({
   /** "main" is name, link, description and the pictures, which sit beside
    *  the card; "rest" is every other field, under it. */
   part: 'main' | 'rest'
+  /** Above the name in "main": the Newsletter hold. */
+  lead?: React.ReactNode
   /** The item, or what stands in for one: a listing found by its id. */
   item: Pick<QueueItem, 'id' | 'page' | 'targetTable' | 'status'> &
     Partial<Pick<QueueItem, 'preparedLogos' | 'originalColors'>> & {
@@ -16464,15 +16583,7 @@ function Fields({
    *  draft. */
   onFix?: ((field: string, text: string) => void) | null
 }) {
-  const flagMark = (k: string) =>
-    flagged?.has(k) ? (
-      <em
-        className={styles.byFable}
-        title="Fable would change this field: its panel has the new value and the reason"
-      >
-        flagged
-      </em>
-    ) : null
+  const flagMark = (k: string) => (flagged?.has(k) ? <Flagged /> : null)
   // With the table's field list we show every column, empty ones included,
   // in the table's order (name, link and description first, Internal notes
   // last); without it, only what the snapshot carries.
@@ -16682,6 +16793,7 @@ function Fields({
   if (part === 'main') {
     return (
       <div className={`${styles.fields} ${styles.fieldsBeside}`}>
+        {lead}
         {main.map(row)}
         {pictures.map(row)}
       </div>

@@ -298,6 +298,14 @@ with the "Mac" dot at the top right.
     is a second group. To see one fail, change its proposal in
     `.admin-dev/queue-demo.json` by hand after the page has loaded.
 
+16. The Newsletter hold: as Bryce or Rob, open "Demo: Evals Reading Group"
+    (Site only) and "Demo: Harbor City AI Safety Unconference" (Not held)
+    on Additions. The choices sit above the name. Click one, or
+    press N to step through them; ⌘Z takes it back. On "Demo: Safety
+    Careers Evening" in Done today a click saves at once and N does
+    nothing. A change to an event has the choices too, and they go out with
+    Apply.
+
 /admin/users shows Rob's card with "Bryce checks first" ticked; unticking it
 or ticking it again writes the change to the log with the old and new value.
 
