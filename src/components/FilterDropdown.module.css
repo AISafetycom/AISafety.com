@@ -1,8 +1,13 @@
 /* The checkbox list inside a FilterDropdown's popover. The pill and the
    popover itself are in FilterPopover.module.css. */
 
-/* Opt-in (maxListHeight): long lists scroll inside the popover. */
+/* Opt-in (maxListHeight): long lists scroll inside the popover. A scrolling
+   box cuts off what sticks out of it, so it reaches 4px further out on every
+   side: room for the focus ring around a checkbox. */
 .scrollList {
+  box-sizing: content-box;
+  margin: -4px;
+  padding: 4px;
   overflow-y: auto;
   scrollbar-gutter: stable;
   overscroll-behavior: contain;
@@ -11,4 +16,11 @@
 /* Keep each option on one line so the popover hugs the widest one. */
 .option {
   white-space: nowrap;
+}
+
+/* The search box and each option: where the arrow keys stop. As the page
+   scrolls to one, it stays clear of the nav and of a <StickyBar> stuck under
+   it (160px together), with room at the bottom for the focus ring. */
+.stop {
+  scroll-margin: 168px 0 8px;
 }
