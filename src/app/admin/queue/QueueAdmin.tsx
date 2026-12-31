@@ -14744,10 +14744,11 @@ function ItemDetail({
         {askedBlock}
         {waitedBlock}
         {item.passed && isOpen(item) && (
-          <p
-            className={`${styles.note} ${styles.withIcon} ${styles.returnNote}`}
-          >
-            <Icon src={ICON.clock} size={12} />
+          <p className={styles.passedBox}>
+            <span className={`${styles.withIcon} ${styles.passedHead}`}>
+              <Icon src={ICON.clock} size={16} />
+              Passed
+            </span>
             {passedNote(item)}
           </p>
         )}

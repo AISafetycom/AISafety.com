@@ -74,17 +74,16 @@ export function passedBlock(item: PassedInput): string | null {
   return `It ${p.how} on ${passedDay(p.on)}, so it can't go on the site. ${next}`
 }
 
-/** Pure: the line above a passed item's card, and its tag's tooltip on a
- *  change; null when it hasn't passed. */
+/** Pure: what the box above a passed item's card says after its "Passed",
+ *  and its tag's tooltip on a change; null when it hasn't passed. */
 export function passedNote(item: PassedInput): string | null {
   const p = item.passed
   if (!p) return null
-  const when = `it ${p.how} on ${passedDay(p.on)}`
-  if (item.type !== 'Add')
-    return `Passed · ${when}, so the site no longer shows it`
+  const when = `It ${p.how} on ${passedDay(p.on)}`
+  if (item.type !== 'Add') return `${when}, so the site no longer shows it.`
   return waitsForReply(item)
-    ? `Passed · ${when}, before you decided it · only the reply is left, so Reject it with a reason to draft their decline`
-    : `Passed · ${when}, before you decided it`
+    ? `${when}, before you decided it. Only the reply is left, so Reject it with a reason to draft their decline.`
+    : `${when}, before you decided it.`
 }
 
 /** The daily check closes a row with this Error: "it ended on <day>." once

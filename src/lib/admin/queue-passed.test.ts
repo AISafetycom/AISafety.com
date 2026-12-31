@@ -51,7 +51,7 @@ describe('passedBlock and passedNote', () => {
       "It started on 21 December, so it can't go on the site. Reject it to draft their reply."
     )
     expect(passedNote(item)).toBe(
-      'Passed · it started on 21 December, before you decided it · only the reply is left, so Reject it with a reason to draft their decline'
+      'It started on 21 December, before you decided it. Only the reply is left, so Reject it with a reason to draft their decline.'
     )
   })
 
@@ -65,7 +65,7 @@ describe('passedBlock and passedNote', () => {
         "It started on 21 December, so it can't go on the site. Reject or Delete it."
       )
       expect(passedNote(item)).toBe(
-        'Passed · it started on 21 December, before you decided it'
+        'It started on 21 December, before you decided it.'
       )
     }
   })
@@ -77,7 +77,7 @@ describe('passedBlock and passedNote', () => {
       const item = passedItem({ type: 'Change', replyTo })
       expect(passedBlock(item)).toBeNull()
       expect(passedNote(item)).toBe(
-        'Passed · it started on 21 December, so the site no longer shows it'
+        'It started on 21 December, so the site no longer shows it.'
       )
     }
   })

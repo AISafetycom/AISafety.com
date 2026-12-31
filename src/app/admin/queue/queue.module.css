@@ -1850,6 +1850,31 @@ a.pageNav:hover {
   display: flex;
 }
 
+/* An open item whose date went by (queue-passed.ts), above its card: tinted
+   all over like a teammate's card, in red. As a gray line it was missed
+   (Bryce, 31 Dec 2026: "Let's make this a bit more obvious", then "make it
+   red instead of orange"). */
+.passedBox {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin: 0;
+  padding: 12px 16px;
+  border: 1px solid color-mix(in srgb, var(--q-danger) 45%, transparent);
+  border-radius: 10px;
+  background: var(--q-danger-soft);
+  font-size: 15px;
+  line-height: 1.5;
+  text-wrap: pretty;
+  color: var(--q-text);
+}
+
+.passedHead {
+  font-weight: 600;
+  color: var(--q-danger);
+}
+
 .summary {
   margin: 0;
   font-size: 15px;
