@@ -8,6 +8,12 @@
   overscroll-behavior: contain;
 }
 
+/* The list cuts off what sticks out of it, so the focus ring goes on the
+   checkbox's edge instead of around it. */
+.scrollList :focus-visible {
+  outline-offset: -2px;
+}
+
 /* Keep each option on one line so the popover hugs the widest one. */
 .option {
   white-space: nowrap;

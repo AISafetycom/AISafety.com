@@ -3,7 +3,7 @@
 import Checkbox from './Checkbox'
 import FilterPopover from './FilterPopover'
 import SearchBar from './SearchBar'
-import { useState } from 'react'
+import { useState, type KeyboardEvent } from 'react'
 import { trackFilterApply, trackFilterRemove } from '@/lib/analytics'
 import { trackedFilterGroup, trackedFilterValue } from '@/lib/filter-tracking'
 import { searchOptions } from '@/lib/option-search'
@@ -74,6 +74,27 @@ export default function FilterDropdown({
     onToggle(option)
   }
 
+  // The up and down arrows move through the search box and the options, round
+  // to the start again at the end, and Enter ticks the option they're on (the
+  // browser itself only ticks a checkbox with the space bar).
+  const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    const target = e.target as HTMLInputElement
+    if (e.key === 'Enter' && target.type === 'checkbox') {
+      e.preventDefault()
+      target.click()
+    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault()
+      const stops = [...e.currentTarget.querySelectorAll('input')]
+      const step = e.key === 'ArrowDown' ? 1 : -1
+      const next =
+        stops[(stops.indexOf(target) + step + stops.length) % stops.length]
+      // Scrolls the list just far enough. Left to itself, focus() centers the
+      // option on the screen, and the page jumps.
+      next.focus({ preventScroll: true })
+      next.scrollIntoView({ block: 'nearest' })
+    }
+  }
+
   return (
     <FilterPopover
       label={label}
@@ -85,44 +106,48 @@ export default function FilterDropdown({
       // popover's width; <Popover> re-fits itself to the screen.)
       onOpen={() => setQuery('')}
     >
-      {searchable && (
-        <SearchBar
-          value={query}
-          onChange={setQuery}
-          placeholder="Search"
-          aria-label={`Search options for ${title.toLowerCase()}`}
-          // The popover is teal itself.
-          variant="teal-alt"
-          className="margin-bottom-16px"
-          // <Popover> focuses it once the list is in place, mouse only.
-          data-autofocus
-        />
-      )}
-      <div
-        className={`flex flex-col gap-16px${maxListHeight ? ` ${styles.scrollList}` : ''}`}
-        style={maxListHeight ? { maxHeight: maxListHeight } : undefined}
-      >
-        {searchable && visibleOptions.length === 0 && (
-          <p className="paragraph-small color-teal-grey-300">Nothing found.</p>
+      <div onKeyDown={handleKeyDown}>
+        {searchable && (
+          <SearchBar
+            value={query}
+            onChange={setQuery}
+            placeholder="Search"
+            aria-label={`Search options for ${title.toLowerCase()}`}
+            // The popover is teal itself.
+            variant="teal-alt"
+            className="margin-bottom-16px"
+            // <Popover> focuses it once the list is in place, mouse only.
+            data-autofocus
+          />
         )}
-        {visibleOptions.map(option => (
-          <label
-            key={option}
-            className={`flex items-center gap-8px cursor-pointer ${styles.option}`}
-          >
-            <Checkbox
-              checked={selected.includes(option)}
-              onChange={() => toggle(option)}
-            />
-            <span className="paragraph-small color-white">
-              {option}
-              <span className="paragraph-xs color-teal-grey-300 margin-left-4px">
-                {' '}
-                ({counts[option] || 0})
+        <div
+          className={`flex flex-col gap-16px${maxListHeight ? ` ${styles.scrollList}` : ''}`}
+          style={maxListHeight ? { maxHeight: maxListHeight } : undefined}
+        >
+          {searchable && visibleOptions.length === 0 && (
+            <p className="paragraph-small color-teal-grey-300">
+              Nothing found.
+            </p>
+          )}
+          {visibleOptions.map(option => (
+            <label
+              key={option}
+              className={`flex items-center gap-8px cursor-pointer ${styles.option}`}
+            >
+              <Checkbox
+                checked={selected.includes(option)}
+                onChange={() => toggle(option)}
+              />
+              <span className="paragraph-small color-white">
+                {option}
+                <span className="paragraph-xs color-teal-grey-300 margin-left-4px">
+                  {' '}
+                  ({counts[option] || 0})
+                </span>
               </span>
-            </span>
-          </label>
-        ))}
+            </label>
+          ))}
+        </div>
       </div>
     </FilterPopover>
   )
