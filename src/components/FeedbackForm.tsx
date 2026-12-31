@@ -80,6 +80,7 @@ export default function FeedbackForm({
   quote,
   listing,
   resource: knownResource,
+  linkedResource,
   variant,
   className,
   initialDraft = EMPTY_DRAFT,
@@ -99,6 +100,8 @@ export default function FeedbackForm({
    *  for what isn't. */
   listing?: { name: string; id?: string }
   resource?: string
+  /** Corrections: the page chosen in the form until they choose another. */
+  linkedResource?: string
   /** The boxes' look: 'teal-alt' in a popover. */
   variant?: 'teal' | 'teal-alt'
   /** The space between the boxes. */
@@ -139,7 +142,8 @@ export default function FeedbackForm({
       live = false
     }
   }, [askListing])
-  const resource = knownResource ?? (draft.resource || undefined)
+  const chosenResource = draft.resource || linkedResource || ''
+  const resource = knownResource ?? (chosenResource || undefined)
   const listings = useMemo(
     () => (index ? pickableListings(index, resource) : []),
     [index, resource]
@@ -168,7 +172,7 @@ export default function FeedbackForm({
   function setListingName(name: string) {
     const next = { ...draft, listingName: name }
     // A listing picked before its page: the page follows from it.
-    const match = askResource && !draft.resource && findListing(listings, name)
+    const match = askResource && !chosenResource && findListing(listings, name)
     if (match && match !== 'ambiguous') next.resource = match.resource
     change(next)
     setListingError(null)
@@ -178,7 +182,7 @@ export default function FeedbackForm({
     e.preventDefault()
     if (status === 'sending') return
     if (
-      (askResource && !draft.resource) ||
+      (askResource && !chosenResource) ||
       (askListing && !draft.listingName.trim()) ||
       !draft.text.trim() ||
       emailError(draft.email)
@@ -206,7 +210,7 @@ export default function FeedbackForm({
       view,
       listingName: listing?.name ?? picked?.title ?? draft.listingName,
       listingId: listing?.id ?? picked?.id,
-      resource: knownResource ?? (draft.resource || picked?.resource),
+      resource: knownResource ?? (chosenResource || picked?.resource),
       website: draft.website,
     })
     trackFeedbackForm(
@@ -255,9 +259,9 @@ export default function FeedbackForm({
           label="Which page is it on?"
           options={RESOURCE_CHOICES}
           placeholder="Choose a page"
-          value={draft.resource}
+          value={chosenResource}
           onChange={resource => change({ ...draft, resource })}
-          error={tried && !draft.resource ? 'Page is required.' : undefined}
+          error={tried && !chosenResource ? 'Page is required.' : undefined}
           required
           data-autofocus
         />

@@ -292,6 +292,24 @@ test.describe('routing', () => {
     }
   })
 
+  // The page is read in the browser (src/lib/useLinkedPage.ts). Read on the
+  // server, it would have the form's page built anew on every visit, which
+  // sometimes took many seconds.
+  for (const [path, label] of [
+    ['/suggest', 'Which page is it for?'],
+    ['/correction', 'Which page is it on?'],
+  ]) {
+    test(`${path} is prerendered and opens on the page its link chooses`, async ({
+      page,
+    }) => {
+      const response = await page.goto(`${path}?page=map`)
+      expect(response?.headers()['cache-control']).not.toContain('no-store')
+      await expect(page.getByRole('combobox', { name: label })).toHaveText(
+        'Field map'
+      )
+    })
+  }
+
   test('unknown paths return the 404 page', async ({ page }) => {
     const response = await page.goto('/no-such-page')
     expect(response?.status()).toBe(404)

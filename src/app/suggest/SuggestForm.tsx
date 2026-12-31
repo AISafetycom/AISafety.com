@@ -26,6 +26,7 @@ import {
   type LogoOutcome,
   type SuggestPage,
 } from '@/lib/suggest-listing'
+import { linkedPage, useLinkedPage } from '@/lib/useLinkedPage'
 
 // Where the link to give isn't obvious.
 const LINK_HELP: Partial<Record<SuggestPage, string>> = {
@@ -50,12 +51,8 @@ type Status = 'editing' | 'sending' | 'sent' | 'error' | 'limited'
  *  focus, before the click was done. */
 const SETTLE_MS = 200
 
-export default function SuggestForm({
-  initialPage = '',
-}: {
-  initialPage?: SuggestPage | ''
-}) {
-  const [draft, setDraft] = useState({ ...EMPTY, page: initialPage })
+export default function SuggestForm() {
+  const [draft, setDraft] = useState(EMPTY)
   const [logo, setLogo] = useState<File | null>(null)
   const [logoError, setLogoError] = useState('')
   const [status, setStatus] = useState<Status>('editing')
@@ -71,15 +68,17 @@ export default function SuggestForm({
   const linkRef = useRef<HTMLInputElement>(null)
   // A logo that was chosen and isn't ready yet.
   const preparing = useRef<Promise<File | null> | null>(null)
-  const { page } = draft
+  // The one they chose, or else the one the link here did.
+  const linked = useLinkedPage()
+  const page = draft.page || linked || ''
 
   const opened = useRef(false)
   useEffect(() => {
     void loadListingIndex().then(setIndex)
     if (opened.current) return
     opened.current = true
-    trackSuggestForm('open', initialPage)
-  }, [initialPage])
+    trackSuggestForm('open', linkedPage() ?? '')
+  }, [])
 
   const listings = useMemo(
     () => (index && page ? comparableListings(index, page) : []),
@@ -162,7 +161,7 @@ export default function SuggestForm({
       }
     }
     const body = new FormData()
-    for (const [field, value] of Object.entries(draft)) {
+    for (const [field, value] of Object.entries({ ...draft, page })) {
       body.append(field, value)
     }
     if (file) body.append('logo', file)

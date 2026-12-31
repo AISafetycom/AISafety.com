@@ -1,4 +1,3 @@
-import { pageFromSlug } from '@/lib/suggest-listing'
 import SuggestForm from './SuggestForm'
 
 // The form for suggesting a listing on any of the resource pages. It stands
@@ -12,12 +11,6 @@ export const metadata = {
   alternates: { canonical: '/suggest' },
 }
 
-export default async function SuggestPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ page?: string | string[] }>
-}) {
-  // A resource page's own button says which page it's for.
-  const { page } = await searchParams
-  return <SuggestForm initialPage={pageFromSlug(page)} />
+export default function SuggestPage() {
+  return <SuggestForm />
 }
