@@ -71,7 +71,7 @@
   own entry, and on a later `fix` of that listing. The card's copy goes with
   their Got it, and Rob is to learn from them (Bryce), so here they stay.
 
-  Two more keys ride on an entry without ever being shown:
+  Three more keys ride on an entry without ever being shown:
   - `email`, the address of whoever did it: the Mac goes by it, a name
     being only a label. The site writes its own on every entry it adds
     (queue-actor.ts) and never hands one to the page: historyOf leaves it
@@ -79,11 +79,19 @@
   - `shown`, on a decision about a change or a rule: the fingerprint of the
     changes or edits the person decided on (queue-shown.ts), which the Mac
     compares with the row before it applies a rule.
+  - `had`, on a decision: the teammate's suggestion or question it took off
+    the item, whole, so an Undo puts it back (replacedIn; Bryce, 31 Dec
+    2026: "When I undid this, it lost Rob's suggestion"). It is kept here
+    because the card's own copy goes with the teammate's Got it. Only the
+    latest decision can be undone, so only its entry holds one: the next
+    decision, Undo or Reopen drops it. historyOf leaves it off, as it does
+    the address.
 
   The site only ever adds to this list. withEntry writes back the entries
   exactly as the row held them, the ones this file does not know and the
-  keys it does not read included, plus the new one: a line somebody else
-  wrote is never rewritten by a later click on the page.
+  keys it does not read included (all but a spent `had`), plus the new one:
+  a line somebody else wrote is never rewritten by a later click on the
+  page.
 
   Dependency-free, so the page and the server share it.
 */
@@ -402,10 +410,37 @@ function withinLimits(entries: unknown[]): unknown[] {
   return kept
 }
 
+/** An entry as the row held it, for the keys historyOf leaves off. */
+function heldEntry(e: unknown): Record<string, unknown> | null {
+  return e && typeof e === 'object' && !Array.isArray(e)
+    ? (e as Record<string, unknown>)
+    : null
+}
+
+/** The kinds after which an earlier decision can no longer be undone. */
+function settles(did: unknown): boolean {
+  return (
+    did === 'undo' ||
+    did === 'reopen' ||
+    (DECIDES as readonly unknown[]).includes(did)
+  )
+}
+
+/** What the decision an Undo is about to take back had taken off the item
+ *  (`had`, see the top of this file), as it was stored. Null when it took
+ *  nothing off, or was made before this was kept (31 Dec 2026). */
+export function replacedIn(history: HistoryEntry[]): unknown {
+  const held: unknown[] = AS_HELD.get(history) ?? history
+  const latest = held.map(heldEntry).findLast(e => settles(e?.did))
+  return latest?.had ?? null
+}
+
 /** The History field's new value: what the row holds plus one entry.
  *  `history` is the list historyOf read from the row: the entries go back
  *  as the row held them (see the top of this file). `email` is the address
- *  of whoever did it, written on the new entry and nowhere else. */
+ *  of whoever did it, written on the new entry and nowhere else. `had` is
+ *  what a decision took off the item, for its Undo; it is left out when
+ *  there is no room for it, rather than push an older line out. */
 export function withEntry(
   history: HistoryEntry[],
   entry: {
@@ -424,16 +459,30 @@ export function withEntry(
     shown?: string | null
     spot?: { x: number; y: number } | null
     email?: string | null
+    had?: object | null
   }
 ): string {
-  const held: unknown[] = AS_HELD.get(history) ?? history
+  let held: unknown[] = AS_HELD.get(history) ?? history
   const next = asEntry(entry)
   if (!next) return JSON.stringify(withinLimits(held))
+  if (settles(next.did)) {
+    held = held.map(e => {
+      const o = heldEntry(e)
+      if (!o || !('had' in o)) return e
+      return Object.fromEntries(Object.entries(o).filter(([k]) => k !== 'had'))
+    })
+  }
   const email = cleanEmail(entry.email)
   // The address sits beside the name, as the Mac writes its own.
   const { at, by, ...rest } = next
   const stored = { at, by, ...(email ? { email } : {}), ...rest }
-  return JSON.stringify(withinLimits([...held, stored]))
+  const all = withinLimits([...held, stored])
+  if (entry.had && DECIDES.includes(next.did)) {
+    const withHad = [...all.slice(0, -1), { ...stored, had: entry.had }]
+    const size = withHad.reduce<number>((n, e) => n + sizeOf(e) + 1, 0)
+    if (size <= MAX_CHARS) return JSON.stringify(withHad)
+  }
+  return JSON.stringify(all)
 }
 
 // ─── Reading it back, for the page ──────────────────────────────────────────
