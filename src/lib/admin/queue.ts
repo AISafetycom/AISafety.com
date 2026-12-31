@@ -388,8 +388,8 @@ export interface QueueItem {
    *  the teammate whose chat proposed it. */
   ruleTesting?: RuleTesting
   /** Rule: it only changes the public listing policy page (the Mac's
-   *  policy check, proposal `public_policy`), which no bot reads, so it is
-   *  never tested on past decisions. */
+   *  policy check, proposal `public_policy`), which no bot reads. Its card
+   *  is only that wording, so its test isn't shown on it. */
   rulePublicPolicy: boolean
   /** Rule: drafted minutes after one decision, and where that was
    *  (proposal `instant`, ~/Queue/teach.py --instant); null for a rule from

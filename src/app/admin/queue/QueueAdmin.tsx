@@ -17465,7 +17465,7 @@ function RuleCard({
     test?.results.filter(
       r => r.outcome !== 'breaks' && r.outcome !== 'unclear'
     ) ?? []
-  // A listing-policy row is only its wording: no test runs on it, and the
+  // A listing-policy row is only its wording: its test isn't shown, and the
   // rest of the summary just retells the change, so the wording shows
   // open with nothing else (Bryce, 17 Nov 2026).
   const policy = item.rulePublicPolicy
@@ -17551,7 +17551,7 @@ function RuleCard({
       <p className={styles.summary}>{lead}</p>
       {policy ? (
         // The policy check's rows change aisafety.com/listing-policy only;
-        // replay.py skips them, so there is no test line at all.
+        // no bot reads it, so there is no test line at all.
         wording
       ) : !test ? (
         <p className={styles.note}>{noTestNote(item)}</p>
@@ -18147,7 +18147,7 @@ function RulePopUp({
         {item.ruleMark && (
           <p className={styles.note}>{ruleMarkLine(item.ruleMark)}</p>
         )}
-        {/* A listing-policy row is only its wording: no test runs on it. */}
+        {/* A listing-policy row is only its wording: its test isn't shown. */}
         {!item.rulePublicPolicy &&
           (test ? (
             <RuleTestStat test={test} />
