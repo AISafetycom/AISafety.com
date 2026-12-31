@@ -62,6 +62,12 @@
   (the Mac's FOR_BRYCE_DONE_KINDS, ~/Queue queue_lib.py, and
   airtable_wall.py).
 
+  An Undo puts the suggestion or question the decision took off back on the
+  item, just as it was, in place of the `decided` record (Bryce, 31 Dec
+  2026: "When I undid this, it lost Rob's suggestion"). The decision's
+  History entry keeps it for that (`had`, queue-history.ts), so it comes
+  back after a Got it too; putBackOnUndo says when.
+
   Someone with full edit can also send a suggestion back to its author
   instead of deciding it, with a note on what to change (`back`, SentBack;
   Bryce, 11 Dec 2026: "What's the best way to send this back to Rob to
@@ -978,6 +984,25 @@ export function decidedChangesOf(v: unknown): DecidedChange[] {
 /** A decided record as it is stored: without what is read from History. */
 export function asStored(d: Decided): Decided {
   return { ...d, changes: d.changes.filter(c => !c.fromHistory) }
+}
+
+/** What an Undo leaves on For Bryce. `now` is what is on it; `had` is what
+ *  the decision being undone took off (replacedIn, queue-history.ts).
+ *  Undefined leaves the field alone. */
+export function putBackOnUndo(
+  now: ForBryce | null | undefined,
+  had: unknown
+): ForBryce | null | undefined {
+  // Something newer is on it: a question about the decision, or a new
+  // suggestion on an item set aside.
+  if (now && now.kind !== 'decided') return undefined
+  const was = forBryceOf(had)
+  // The decision's own record for them goes with it either way.
+  if (!was) return now ? null : undefined
+  // An answer, or word of an earlier decision, is there only to be read,
+  // and it has been: the field is empty since their Got it.
+  if (!now && !isWaiting(was) && !standingBack(was)) return undefined
+  return was
 }
 
 /** A field left out of a change, in the values compared below: the listing

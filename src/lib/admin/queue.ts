@@ -199,6 +199,7 @@ import {
   historyOf,
   MAX_NOTE as HISTORY_MAX_NOTE,
   pictureLabel,
+  replacedIn,
   withEntry,
   type HistoryDid,
   type HistoryEntry,
@@ -222,6 +223,7 @@ import {
   MAX_SENT_EDITS,
   MAX_TEXT as FOR_BRYCE_MAX_TEXT,
   openSuggestion,
+  putBackOnUndo,
   replyPrint,
   sentBackNote,
   standingBack,
@@ -2673,7 +2675,8 @@ const DECISIONS: readonly HistoryDid[] = ['accept', 'reject', 'later', 'delete']
  *  answered by deciding, is named on the entry, so the line keeps both
  *  names, and the field takes the `decided` record for its author
  *  (decidedFor), or is cleared when there is none. The decider's note to
- *  them is kept on the entry too, so it outlives their Got it. */
+ *  them is kept on the entry too, so it outlives their Got it, and so is
+ *  the suggestion or question itself, which an Undo puts back. */
 function stamped(
   item: QueueItem,
   by: string | null,
@@ -2690,9 +2693,12 @@ function stamped(
 ): Record<string, unknown> {
   const { decided = null, ...rest } = more
   const fb = DECISIONS.includes(did) ? (item.forBryce ?? null) : null
-  // An Undo takes back the decision a decided record told of: it goes too,
-  // as the suggestion it replaced went with the decision.
-  const undone = did === 'undo' && item.forBryce?.kind === 'decided'
+  // An Undo puts back what the decision took off, in place of the record
+  // that told of the decision (queue-suggest.ts, putBackOnUndo).
+  const back =
+    did === 'undo'
+      ? putBackOnUndo(item.forBryce, replacedIn(item.history ?? []))
+      : undefined
   const suggested: Suggested | null =
     fb && isWaiting(fb) ? suggestedIn(fb) : null
   return {
@@ -2708,9 +2714,15 @@ function stamped(
         : {}),
       // A decision on a change or a rule: what it was made on.
       ...(DECISIONS.includes(did) && item.shown ? { shown: item.shown } : {}),
+      // For its Undo. A Delete has none.
+      ...(fb && did !== 'delete'
+        ? { had: fb.kind === 'decided' ? asStored(fb) : fb }
+        : {}),
     }),
     ...(fb ? { [F.forBryce]: decided ? JSON.stringify(decided) : null } : {}),
-    ...(undone ? { [F.forBryce]: null } : {}),
+    ...(back === undefined
+      ? {}
+      : { [F.forBryce]: back ? JSON.stringify(back) : null }),
   }
 }
 
