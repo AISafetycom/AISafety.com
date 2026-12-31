@@ -103,7 +103,7 @@ import {
 import { isExpiredAttachment } from './attachment-url'
 import { noteListingEdit, noteTeamEdit } from './listing-edits'
 import { teamDoneFormula } from './queue-team-done'
-import { HOUSEKEEPING } from './queue-fields'
+import { HIDE_FIELD, HOUSEKEEPING } from './queue-fields'
 import { isSpent, keepPictures } from './queue-before-picture'
 import {
   categoryField,
@@ -596,11 +596,13 @@ export class QueueError extends Error {
 }
 
 const TABLE_ID_RE = /^tbl[A-Za-z0-9]{14}$/
-const PROTECTED_FIELDS = new Set(['Publish?', 'Hide?'])
+const PUBLISH_FIELD = 'Publish?'
+const PROTECTED_FIELDS = new Set([PUBLISH_FIELD, HIDE_FIELD])
 
 /** A proposed Publish?/Hide? value as the box Airtable stores – ticked only
- *  for a real yes. The two boxes stay out of hand edits, but a change that
- *  proposes one is the reviewer's call: Accept writes it and Undo puts it
+ *  for a real yes. Publish? stays out of hand edits, and Hide? is one only
+ *  where the page offers it (sanitiseEdits), but a change that proposes
+ *  either is the reviewer's call: Accept writes it and Undo puts it
  *  back (6 Oct 2026: The Big Tent's proposed Hide? was skipped while its row
  *  went to Applied, so the postponed event stayed on /events). */
 function asBox(v: unknown): boolean {
@@ -1691,7 +1693,7 @@ export async function getTableSchema(
     schemaCache.set(t.id, {
       at: Date.now(),
       fields: t.fields
-        .filter(f => !PROTECTED_FIELDS.has(f.name))
+        .filter(f => f.name !== PUBLISH_FIELD)
         .map(f => {
           const choices = f.options?.choices?.map(c => c.name)
           return choices?.length
@@ -1705,7 +1707,7 @@ export async function getTableSchema(
 
 /** The target record's fields as they are in Airtable right now, keyed by
  *  field NAME. Attachments become a list of URLs (the large thumbnail when
- *  Airtable made one, else the file); Publish?/Hide? are dropped. Used for
+ *  Airtable made one, else the file); Publish? is dropped. Used for
  *  the focused item, because the snapshot on the queue row was taken when
  *  the row was written and Airtable's attachment URLs expire within hours. */
 /** What the page shows beside a picture in an attachment field: the link
@@ -1832,7 +1834,7 @@ function targetRead(raw: RawFields): TargetRead {
   const out: Record<string, unknown> = {}
   const attachments: Record<string, AttachmentInfo[]> = {}
   for (const [k, v] of Object.entries(raw)) {
-    if (PROTECTED_FIELDS.has(k)) continue
+    if (k === PUBLISH_FIELD) continue
     if (
       Array.isArray(v) &&
       v.length &&
@@ -2618,11 +2620,17 @@ async function withAttachmentShapes(
   return { fields: out, gone, pictures, skipped }
 }
 
-export function sanitiseEdits(input: unknown): Record<string, unknown> {
+export function sanitiseEdits(
+  input: unknown,
+  /** `hide` lets a tick or untick of Hide? through: only where the page
+   *  shows that box, so one sent any other way is never written. */
+  { hide = false }: { hide?: boolean } = {}
+): Record<string, unknown> {
   if (!isRecord(input)) return {}
   const out: Record<string, unknown> = {}
   for (const [k, v] of Object.entries(input)) {
     const name = k.trim()
+    if (hide && name === HIDE_FIELD && typeof v === 'boolean') out[name] = v
     if (!name || name.length > 100 || PROTECTED_FIELDS.has(name)) continue
     const files = asAttachments(v)
     if (files) {
@@ -3281,8 +3289,8 @@ export async function closeHandledRows(items: QueueItem[]): Promise<string[]> {
 
 /** A Change's edits to fields its proposal does not name (Bryce, 5 Oct
  *  2026: "I want a way of editing other random fields too"), the ones that
- *  can be written: not Publish?/Hide?, nor a column Airtable fills itself,
- *  a picture or a link to other records. */
+ *  can be written: not Publish?, nor a column Airtable fills itself, a
+ *  picture or a link to other records. */
 export function extraEdits(
   item: QueueItem,
   edits: Record<string, unknown>,
@@ -3301,7 +3309,8 @@ export function extraEdits(
     ) {
       continue
     }
-    if (PROTECTED_FIELDS.has(k) || k.length > 100) continue
+    if (k === PUBLISH_FIELD || k.length > 100) continue
+    if (k === HIDE_FIELD && typeof v !== 'boolean') continue
     if (UNWRITABLE_TYPES.has(types.get(k) ?? '')) continue
     out[k] = v
   }
@@ -4281,8 +4290,12 @@ export async function fixItem(
   // as changed after it went live (queue-suggest.ts, Decided).
   const after = await afterFix(item, by, t, keys, edits)
   await patchRecord(t.table, t.record, shaped.fields)
+  const kept = { ...saved, ...edits }
+  // Hidden after it was published is no part of what Publish wrote, so it
+  // never waits as a draft on the addition once Undo reopens it.
+  if (item.type === 'Add') delete kept[HIDE_FIELD]
   await patchQueueRow(item.id, {
-    [F.edits]: JSON.stringify({ ...saved, ...edits }),
+    [F.edits]: Object.keys(kept).length ? JSON.stringify(kept) : null,
     ...stamped(item, by, 'fix', now(), { fields: Object.keys(shaped.fields) }),
     ...(after ? { [F.forBryce]: JSON.stringify(after) } : {}),
   })
@@ -4415,8 +4428,10 @@ async function publishedBy(
 /** Fields edited on a listing the search found (Bryce, 22 Dec 2026: "make
  *  it so that we can edit records in queue so that we don't have to go into
  *  Airtable"), whatever its table and state, written straight onto it.
- *  Publish? and Hide? are never written, nor is a column Airtable fills
- *  itself, a picture (the upload route's) or a link to other records.
+ *  Hide? takes it off its page or puts it back (Bryce, 30 Dec 2026: "I
+ *  can't see the hide field"). Publish? is never written, nor is a column
+ *  Airtable fills itself, a picture (the upload route's) or a link to other
+ *  records.
  *
  *  `seen` holds what the page showed in each of those fields: one that
  *  reads differently by now is refused, 409, so nobody's change is written
@@ -4442,7 +4457,12 @@ export async function editListing(
   }
   for (const k of keys) {
     const type = listing.schema.find(f => f.name === k)?.type
-    if (!type || UNWRITABLE_TYPES.has(type) || HOUSEKEEPING.test(k)) {
+    if (
+      !type ||
+      UNWRITABLE_TYPES.has(type) ||
+      HOUSEKEEPING.test(k) ||
+      (k === HIDE_FIELD && typeof edits[k] !== 'boolean')
+    ) {
       throw new QueueError(`"${k}" can't be edited here.`, 400)
     }
     if (heldValue(listing.fields[k]) !== heldValue(seen[k])) {
@@ -4647,7 +4667,7 @@ export async function undoItem(
     }
     // The fields edited beyond the proposal, as they were before Accept.
     for (const [k, v] of Object.entries(item.before ?? {})) {
-      if (PROTECTED_FIELDS.has(k) || k in fields) continue
+      if (k === PUBLISH_FIELD || k in fields) continue
       fields[k] = v
     }
     // A column deleted since Accept wrote it cannot be put back; the other

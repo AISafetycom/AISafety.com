@@ -40,6 +40,10 @@ interface PopoverProps {
    *  element in the page instead, without a caret (e.g. a filter pill); the
    *  parent needs position: relative. */
   anchor?: PageBox
+  /** Hanging under the parent: be exactly as wide as it, instead of as wide
+   *  as what it holds (a <Dropdown>). The whole parent then counts as the
+   *  trigger: pressing any of it isn't a press outside. */
+  matchWidth?: boolean
   /** For selected text: its first and last lines, which the caret points
    *  at. Without them it points at the anchor's middle. */
   anchorLines?: { first: PageBox; last: PageBox }
@@ -76,6 +80,7 @@ export default function Popover({
   onClose,
   triggerRef,
   anchor,
+  matchWidth,
   anchorLines,
   label,
   escapeClearsText,
@@ -103,6 +108,7 @@ export default function Popover({
     const place = () => {
       const width = el.offsetWidth
       if (!anchor) {
+        if (matchWidth) return
         // Only a sideways nudge: it hangs under its parent.
         const r = el.parentElement?.getBoundingClientRect()
         if (!r) return
@@ -158,7 +164,7 @@ export default function Popover({
       resize.disconnect()
       window.removeEventListener('resize', place)
     }
-  }, [open, anchor, anchorLines])
+  }, [open, anchor, anchorLines, matchWidth])
 
   useEffect(() => {
     if (!open) return
@@ -166,6 +172,7 @@ export default function Popover({
       const target = e.target as Node
       if (ref.current?.contains(target)) return
       if (triggerRef.current?.contains(target)) return
+      if (matchWidth && ref.current?.parentElement?.contains(target)) return
       onClose()
     }
     // Escape closes the popover and hands focus back to its trigger. With
@@ -173,6 +180,8 @@ export default function Popover({
     // is still there to look at before the box empties.
     const handleKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
+      // One open inside this one (a select menu's list in a form) goes first.
+      if (ref.current?.querySelector('[data-popover]')) return
       const target = e.target
       // Only a text box counts: a ticked checkbox's value is "on".
       if (
@@ -193,16 +202,17 @@ export default function Popover({
       document.removeEventListener('mousedown', handlePress)
       document.removeEventListener('keydown', handleKey, true)
     }
-  }, [open, onClose, triggerRef, escapeClearsText])
+  }, [open, onClose, triggerRef, escapeClearsText, matchWidth])
 
   if (!open) return null
 
   const panel = (
     <div
       ref={ref}
+      data-popover
       role={label ? 'dialog' : undefined}
       aria-label={label}
-      className={`${styles.popover} ${floating ? styles.floating : styles.inline} border-plus-fill drop-shadow-extra-dark`}
+      className={`${styles.popover} ${floating ? styles.floating : styles.inline}${matchWidth ? ` ${styles.matchWidth}` : ''} border-plus-fill drop-shadow-extra-dark`}
       style={{ left: pos.left, top: pos.top }}
     >
       {children}

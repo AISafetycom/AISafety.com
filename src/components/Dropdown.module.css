@@ -1,0 +1,58 @@
+/* <Dropdown> — the list's rows and scrolling. The panel's surface, shadow and
+   place are <Popover>'s. Values follow the Figma "dropdown" component set
+   (node 11917:18449). */
+
+/* 384px tall at most with the popover's border, as in Figma: the eighth row
+   is cut off, which shows there is more to scroll to. The corners are the
+   popover's 16px less its border, so rows don't scroll over them. */
+.panel {
+  max-height: 382px;
+  border-radius: 15px;
+  overflow: hidden;
+}
+
+.list {
+  min-height: 0;
+  padding: 8px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.option {
+  position: relative;
+  isolation: isolate;
+  min-height: 48px;
+  padding: 4px 12px;
+  border-radius: 8px;
+}
+
+/* The lit row's fill grows out from the center, as a clear <Button>'s does on
+   hover (Button.module.css), at the speed of one with a label. */
+.option::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background-color: var(--teal-800);
+  opacity: 0;
+  transform: scale(0.6);
+  transition:
+    opacity 0.06s,
+    transform 0.06s;
+}
+
+.active::before {
+  opacity: 1;
+  transform: scale(1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .option::before {
+    transform: none;
+  }
+}
+
+.small {
+  min-height: 40px;
+}

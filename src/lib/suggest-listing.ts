@@ -314,10 +314,11 @@ export function suggestionMail(
 } {
   const heading = 'Someone suggested a listing on the site.'
   const rows: [string, string][] = [
-    ['Page', s.page],
-    // Above anything a visitor can word freely: the owner's mail tools take the
-    // first "Email:" they find.
+    // First, as in ownerMail, so a screenshot can start below it. It also has
+    // to stay above anything a visitor can word freely: the owner's mail tools
+    // take the first "Email:" they find.
     ['Email', s.email || 'none given'],
+    ['Page', s.page],
     ['Name', s.name],
     ['Link', s.link],
     ['Logo', LOGO_WORDS[logo]],

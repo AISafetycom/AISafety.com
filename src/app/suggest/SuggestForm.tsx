@@ -103,9 +103,8 @@ export default function SuggestForm({
   }, [found, page])
 
   function set(field: keyof typeof EMPTY) {
-    return (e: {
-      target: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
-    }) => setDraft({ ...draft, [field]: e.target.value })
+    return (e: { target: HTMLInputElement | HTMLTextAreaElement }) =>
+      setDraft({ ...draft, [field]: e.target.value })
   }
 
   function leave(field: keyof typeof left) {
@@ -265,7 +264,7 @@ export default function SuggestForm({
           options={RESOURCE_CHOICES}
           placeholder="Choose a page"
           value={page}
-          onChange={set('page')}
+          onChange={page => setDraft({ ...draft, page: page as SuggestPage })}
           error={tried && !page ? 'Page is required.' : undefined}
           required
         />

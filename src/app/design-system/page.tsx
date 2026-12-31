@@ -33,6 +33,18 @@ const PERSON = '/images/icons/person.svg'
 const MAIL = '/images/icons/mail.svg'
 const FIELD_VARIANTS = ['teal', 'teal-alt'] as const
 const CHOICES = ['First choice', 'Second choice']
+const CITIES = [
+  'Atlanta, USA',
+  'Berlin, Germany',
+  'Boston, USA',
+  'Brussels, Belgium',
+  'London, UK',
+  'Melbourne, Australia',
+  'Oxford, UK',
+  'Paris, France',
+  'San Francisco, USA',
+  'Toronto, Canada',
+].map(value => ({ value, icon: '/images/icons/pin.svg' }))
 const TOOLTIPS = [
   { name: 'below', position: 'below', align: 'center' },
   { name: 'above', position: 'above', align: 'center' },
@@ -365,40 +377,101 @@ export default function DesignSystemPage() {
 
       <h2 className="padding-top-40px padding-bottom-12px">Select menu</h2>
       <p className="paragraph-small color-teal-grey-300 padding-bottom-24px">
-        For picking one choice from a short, fixed list, with nothing to type.
-        The list that opens is the browser&apos;s own.
+        For picking from a fixed list, with nothing to type. It takes the same
+        label, messages and helper text as a text field. Hover or tab to see the
+        other states, or click to open its dropdown.
       </p>
       <div className="flex flex-col gap-40px">
         {FIELD_VARIANTS.map(variant => (
           <section key={variant} className="flex flex-col gap-24px">
             <h3>{variant}</h3>
-            <div className="flex flex-wrap items-start gap-24px">
-              {SIZES.map(size => (
+            {SIZES.map(size => (
+              <div key={size} className="flex flex-wrap items-start gap-24px">
                 <Select
-                  key={size}
                   className="width-4-col"
                   variant={variant}
                   size={size}
                   label={size}
                   options={CHOICES}
                 />
-              ))}
-              <Select
-                className="width-4-col"
-                variant={variant}
-                label="Error"
-                options={CHOICES}
-                error="Choose one to continue."
-              />
-              <Select
-                className="width-4-col"
-                variant={variant}
-                label="Disabled"
-                options={CHOICES}
-                disabled
-              />
-            </div>
+                <Select
+                  className="width-4-col"
+                  variant={variant}
+                  size={size}
+                  label="Picked, with helper text"
+                  options={CHOICES}
+                  defaultValue={CHOICES[0]}
+                  helper="Choose where the listing should appear."
+                />
+                <Select
+                  className="width-4-col"
+                  variant={variant}
+                  size={size}
+                  label="Error"
+                  options={CHOICES}
+                  error="Choose one to continue."
+                />
+                <Select
+                  className="width-4-col"
+                  variant={variant}
+                  size={size}
+                  label="Success"
+                  options={CHOICES}
+                  defaultValue={CHOICES[0]}
+                  success="Choice saved."
+                />
+                <Select
+                  className="width-4-col"
+                  variant={variant}
+                  size={size}
+                  label="Disabled"
+                  options={CHOICES}
+                  disabled
+                />
+              </div>
+            ))}
           </section>
+        ))}
+      </div>
+
+      <h2 className="padding-top-40px padding-bottom-12px">Dropdown</h2>
+      <p className="paragraph-small color-teal-grey-300 padding-bottom-24px">
+        The list that opens under a select menu, or under a text field with
+        suggestions. It picks one option or several, with or without icons and a
+        search box.
+      </p>
+      <div className="flex flex-col gap-24px">
+        {SIZES.map(size => (
+          <div key={size} className="flex flex-wrap items-start gap-24px">
+            <Select
+              className="width-4-col"
+              size={size}
+              label={`Icons, ${size}`}
+              options={CITIES}
+            />
+            <Select
+              className="width-4-col"
+              size={size}
+              label="Icons and search"
+              options={CITIES}
+              searchable
+            />
+            <Select
+              className="width-4-col"
+              size={size}
+              label="Several"
+              options={CHOICES}
+              multiple
+            />
+            <Select
+              className="width-4-col"
+              size={size}
+              label="Several, with icons and search"
+              options={CITIES}
+              multiple
+              searchable
+            />
+          </div>
         ))}
       </div>
 

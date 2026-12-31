@@ -21,13 +21,14 @@
   left, the subject is `base` again. The line is the A/B test's `abLine`;
   keep it in step with render.py `ab_line`.
 
-  Funding's subject names its picks and nothing else, with no "and N more"
-  (Rob, 9 December 2026, on #29's "BlueDot's Short Timelines Fund,
-  Corrigibility Research Fund, and 4 more": "it should just mention
-  BlueDot and Corrigibility"; the 4 were mostly "Always open" funders,
-  which are in every issue). render.py says so in the marker with
-  `"more": false`; a marker without it (Events, Training, and any issue
-  built before) keeps the count.
+  Funding's "and N more" counts the other funders under "Newly
+  announced/added" and "Closing in the next two weeks" (Bryce, 30 December
+  2026, on #32). render.py names the sections it leaves out in the marker,
+  `"skip": ["g2", "g3"]`: "Recently closed", and "Always open", which is
+  in every issue. Between 9 and 30 December 2026 Funding had no count at
+  all (Rob, on #29's "and 4 more", which were mostly "Always open"
+  funders); those drafts carry `"more": false`. A marker with neither
+  (Events and Training) counts every card.
 
   A subject rewritten on this page (Rob, 10 December 2026: "we should be
   able to edit the subject line, and Pen should learn from our edits").
@@ -52,8 +53,11 @@ export interface SubjectHighlights {
   picks: AbPick[]
   /** The issue marker ("Week 50, 2026"): the subject when no pick is left. */
   base: string
-  /** false: the line names the picks alone, no "and N more" (Funding). */
+  /** false: the line names the picks alone, no "and N more" (Funding
+   *  drafts built 9 to 30 December 2026). */
   more?: false
+  /** The sections (group ids) whose cards "and N more" leaves out. */
+  skip?: string[]
   /** The subject as rewritten on /admin/newsletter, and how many cards the
    *  email held when it was saved. */
   edited?: { text: string; cards: number }
@@ -79,6 +83,7 @@ export function subjectHighlightsOf(
       picks?: unknown
       base?: unknown
       more?: unknown
+      skip?: unknown
       edited?: unknown
     }
     if (
@@ -86,7 +91,12 @@ export function subjectHighlightsOf(
       typeof d.base !== 'string' ||
       !clean(d.base) ||
       !Array.isArray(d.picks) ||
-      (d.more !== undefined && typeof d.more !== 'boolean')
+      (d.more !== undefined && typeof d.more !== 'boolean') ||
+      (d.skip !== undefined &&
+        !(
+          Array.isArray(d.skip) &&
+          d.skip.every(g => typeof g === 'string' && /^g\d+$/.test(g))
+        ))
     )
       return 'malformed'
     const picks: AbPick[] = []
@@ -107,6 +117,7 @@ export function subjectHighlightsOf(
       d.more === false
         ? { picks, base: clean(d.base), more: false }
         : { picks, base: clean(d.base) }
+    if (Array.isArray(d.skip) && d.skip.length > 0) h.skip = d.skip as string[]
     if (d.edited !== undefined) {
       const e = d.edited as { t?: unknown; n?: unknown } | null
       if (
@@ -129,7 +140,7 @@ export function subjectHighlightsOf(
 /** Pure: the subject the cards make: the highlights line, or the issue
  *  marker when none of the picked listings is left in the email. */
 export function automaticSubject(html: string, h: SubjectHighlights): string {
-  return abLine(html, h, h.more !== false) ?? h.base
+  return abLine(html, h, h.more !== false, h.skip) ?? h.base
 }
 
 /** Pure: the subject the email calls for as it is now: the one written on

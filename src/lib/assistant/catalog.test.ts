@@ -40,6 +40,9 @@ const records = vi.hoisted(() => {
         fldD8GVcdVy4Vonaa: 'Applications open', // Application status
         fldv6IKA9WMDJNTbT: '2999-12-31', // Deadline
         fldubjbVV9Df9MXbk: ['Nonprofits', 'Individuals'], // Who can apply
+        fldvXWxtdw64MHQsm: ['Governance', 'Technical'], // Focus
+        fldBUkGMgLKo4OXZQ: 'USA & UK', // Countries
+        fldh5En5Bov8491O4: 'India', // Countries excluded
         flddVCzyFr56x9NLs: '$10k – $50k', // Grant size (display)
       }),
       funder('recPassed', {
@@ -162,6 +165,9 @@ describe('chatbot funder meta', () => {
       applicationStatus: 'Open',
       deadline: '2999-12-31',
       whoCanApply: 'Individuals, Nonprofits',
+      focus: 'Technical, Governance',
+      countries: 'USA, UK',
+      excludedCountries: 'India',
       grantSize: '$10k – $50k',
     })
   })

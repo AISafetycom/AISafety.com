@@ -161,6 +161,14 @@ describe('what a submission becomes', () => {
     expect(mail.fromName).toBe('AISafety.com Forms')
   })
 
+  it("puts the visitor's email above the page, so a screenshot can leave it out", () => {
+    const mail = ownerMail(card, 'https://airtable.com/x')
+    for (const body of [mail.text, mail.html]) {
+      expect(body.indexOf('ada@example.org')).toBeGreaterThan(-1)
+      expect(body.indexOf('ada@example.org')).toBeLessThan(body.indexOf('Page'))
+    }
+  })
+
   it('sends replies to the visitor when they gave an email', () => {
     const mail = (email?: string) =>
       ownerMail(

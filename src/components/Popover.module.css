@@ -15,6 +15,11 @@
   z-index: 10;
 }
 
+/* As wide as its parent. */
+.matchWidth {
+  width: 100%;
+}
+
 /* Floats over the page, above everything there but the nav: the sticky
    filter bar (20), the Field map's zoom controls and search (95), and the
    chatbot (96 to 100), whose own buttons open the correction form. Its spot

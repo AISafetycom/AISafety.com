@@ -2,6 +2,7 @@
 
 import {
   useState,
+  useEffect,
   useMemo,
   useRef,
   useLayoutEffect,
@@ -16,14 +17,20 @@ import ContributeButtons from '@/components/ContributeButtons'
 import { Funder } from '@/lib/data/funding'
 import {
   APPLICATION_STATUSES,
+  FOCUSES,
   GRANT_LABELS,
   GRANT_TOP,
   WHO_CAN_APPLY,
+  coversFocus,
   grantBars,
   grantOverlaps,
   grantRangeActive,
   grantRangeSummary,
+  groupByCountryRule,
+  openToCountry,
 } from '@/lib/funding-meta'
+import { setPageContext } from '@/lib/assistant/page-context'
+import { COUNTRIES, COUNTRY_ALIASES } from '@/lib/countries'
 import { filterItems, optionCounts } from '@/lib/filter-counts'
 import { gridListings, placementsById } from '@/lib/placements'
 import { suggestHref } from '@/lib/suggest-listing'
@@ -35,10 +42,13 @@ interface FundingClientProps {
 
 const statusOptions = [...APPLICATION_STATUSES]
 const whoOptions = [...WHO_CAN_APPLY]
+const focusOptions = [...FOCUSES]
 
 export default function FundingClient({ funders }: FundingClientProps) {
   const [statusFilters, setStatusFilters] = useState<string[]>([])
   const [whoFilters, setWhoFilters] = useState<string[]>([])
+  const [countryFilters, setCountryFilters] = useState<string[]>([])
+  const [focusFilters, setFocusFilters] = useState<string[]>([])
   const [grantRange, setGrantRange] = useState<[number, number]>([0, GRANT_TOP])
 
   // Each funder's slot in the full (unfiltered) page order, so a click is
@@ -66,8 +76,17 @@ export default function FundingClient({ funders }: FundingClientProps) {
         matches: (funder: Funder, value: string) =>
           funder.whoCanApply.includes(value),
       },
+      country: {
+        selected: countryFilters,
+        matches: openToCountry,
+      },
+      focus: {
+        selected: focusFilters,
+        matches: (funder: Funder, value: string) =>
+          coversFocus(funder.focus, value),
+      },
     }),
-    [statusFilters, whoFilters]
+    [statusFilters, whoFilters, countryFilters, focusFilters]
   )
 
   const filteredFunders = useMemo(
@@ -86,6 +105,16 @@ export default function FundingClient({ funders }: FundingClientProps) {
         filterItems(funders, grantFilter, groups, 'who'),
         whoOptions,
         groups.who.matches
+      ),
+      country: optionCounts(
+        filterItems(funders, grantFilter, groups, 'country'),
+        COUNTRIES,
+        groups.country.matches
+      ),
+      focus: optionCounts(
+        filterItems(funders, grantFilter, groups, 'focus'),
+        focusOptions,
+        groups.focus.matches
       ),
     }),
     [funders, grantFilter, groups]
@@ -120,13 +149,47 @@ export default function FundingClient({ funders }: FundingClientProps) {
     }
   }, [filteredFunders])
 
+  // Tell the chatbot which filters are on, so someone who has picked their
+  // country isn't asked for it again.
+  useEffect(() => {
+    const state: Record<string, unknown> = {}
+    if (statusFilters.length) state.applicationStatus = statusFilters
+    if (whoFilters.length) state.whoCanApply = whoFilters
+    if (countryFilters.length) state.basedIn = countryFilters
+    if (focusFilters.length) state.focus = focusFilters
+    if (grantActive)
+      state.grantSize = grantRangeSummary(grantRange[0], grantRange[1])
+    setPageContext({
+      page: '/funding',
+      filters: Object.keys(state).length > 0 ? state : undefined,
+    })
+    return () => setPageContext(null)
+  }, [
+    statusFilters,
+    whoFilters,
+    countryFilters,
+    focusFilters,
+    grantActive,
+    grantRange,
+  ])
+
   const count = filteredFunders.length
 
   // Featured funders show in the grid only once a filter is on; unfiltered,
   // the featured row above already has them.
   const filtering =
-    statusFilters.length > 0 || whoFilters.length > 0 || grantActive
+    statusFilters.length > 0 ||
+    whoFilters.length > 0 ||
+    countryFilters.length > 0 ||
+    focusFilters.length > 0 ||
+    grantActive
   const gridFunders = gridListings(filteredFunders, placements, filtering)
+
+  // One list, or two labelled ones once the visitor has picked a country.
+  const sections =
+    countryFilters.length > 0
+      ? groupByCountryRule(gridFunders)
+      : [{ label: null, funders: gridFunders }]
 
   return (
     <>
@@ -159,31 +222,62 @@ export default function FundingClient({ funders }: FundingClientProps) {
           summary={grantRangeSummary(grantRange[0], grantRange[1])}
           onChange={changeGrantRange}
         />
+        <FilterDropdown
+          trackingPage="Funding"
+          title="Focus"
+          icon="/images/icons/target.svg"
+          options={focusOptions}
+          selected={focusFilters}
+          counts={filterCounts.focus}
+          onToggle={v => toggleFilter(v, setFocusFilters)}
+        />
+        <FilterDropdown
+          trackingPage="Funding"
+          title="Where you're based"
+          icon="/images/icons/pin.svg"
+          options={COUNTRIES}
+          selected={countryFilters}
+          counts={filterCounts.country}
+          onToggle={v => toggleFilter(v, setCountryFilters)}
+          searchable
+          searchAliases={COUNTRY_ALIASES}
+          // As tall as the Country one on /communities.
+          maxListHeight={386}
+        />
       </FilterBar>
 
       <div className="flex gap-56px">
-        <ul
-          role="list"
-          className="collection-list padding-bottom-40px width-9-col"
-        >
-          {gridFunders.map(funder => (
-            <ListingCard
-              key={funder.id}
-              {...funderCardProps(funder)}
-              trackingPage="Funding"
-              listingId={funder.id}
-              placement={placements.get(funder.id)}
-              trackingSource="cards"
-            />
+        <div className="width-9-col padding-bottom-40px">
+          {sections.map((section, i) => (
+            <div
+              key={section.label}
+              className={i === 0 ? undefined : 'padding-top-32px'}
+            >
+              {section.label && (
+                <h2 className="paragraph-small color-teal-grey-300 padding-bottom-24px">
+                  {section.label}
+                </h2>
+              )}
+              <ul role="list" className="collection-list">
+                {section.funders.map(funder => (
+                  <ListingCard
+                    key={funder.id}
+                    {...funderCardProps(funder, countryFilters)}
+                    trackingPage="Funding"
+                    listingId={funder.id}
+                    placement={placements.get(funder.id)}
+                    trackingSource="cards"
+                  />
+                ))}
+              </ul>
+            </div>
           ))}
           {filteredFunders.length === 0 && (
-            <li>
-              <p className="paragraph-small color-teal-grey-300">
-                Nothing found.
-              </p>
-            </li>
+            <p className="paragraph-small color-teal-grey-300">
+              Nothing found.
+            </p>
           )}
-        </ul>
+        </div>
 
         <div className="hide-mobile width-3-col">
           <ContributeButtons

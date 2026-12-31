@@ -27,6 +27,7 @@ import {
   type CommunityTab,
 } from '@/lib/community-tabs'
 import { trackViewSwitch } from '@/lib/analytics'
+import { COUNTRY_ALIASES } from '@/lib/countries'
 import { filterItems, optionCounts } from '@/lib/filter-counts'
 import { withUtm } from '@/lib/utm'
 import { gridListings, placementsById } from '@/lib/placements'
@@ -362,6 +363,7 @@ export default function CommunitiesClient({
             counts={filterCounts.country}
             onToggle={v => toggleFilter(v, setCountryFilters)}
             searchable
+            searchAliases={COUNTRY_ALIASES}
             // 386 + the search box and padding keeps the whole popover
             // about 500px tall, the height agreed for this list.
             maxListHeight={386}

@@ -1007,6 +1007,45 @@ describe('contentChecks', () => {
     expect(r.warnings).toEqual([])
   })
 
+  it('leaves the verb "test" alone, not one typed in to try an edit', async () => {
+    const { contentChecks } = await nl()
+    const found = (body: string) =>
+      contentChecks(input({ html: buildEmail({ body }).html })).warnings.map(
+        w => w.text
+      )
+    // Funding #32's Sampura card, and one of Training's.
+    expect(
+      found(
+        '<p>Funds teams to build datasets that test how well AI and human judges catch unsafe AI behavior.</p><p>Opportunities to test your fit.</p>'
+      )
+    ).toEqual([])
+    for (const body of [
+      '<p>Funds teams. test</p><p>Applications close 11 Jan</p>',
+      '<p>test test how</p>',
+      '<p>This is a test.</p>',
+      '<p>Datasets that TEST how well AI does</p>',
+    ])
+      expect(found(body).length).toBeGreaterThan(0)
+  })
+
+  it('quotes whole words around a leftover', async () => {
+    const { contentChecks } = await nl()
+    const r = contentChecks(
+      input({
+        html: buildEmail({
+          body: '<p>Funding for New Alignment Datasets</p><p>Funds teams to build datasets TODO how well AI and human judges catch unsafe AI behavior.</p>',
+        }).html,
+      })
+    )
+    expect(r.warnings.map(w => w.text)).toEqual([
+      '“TODO” in the email: “…Alignment Datasets Funds teams to build datasets TODO how well AI and human judges catch unsafe…”',
+    ])
+    expect(
+      contentChecks(input({ html: buildEmail().html, subject: 'TODO Week 41' }))
+        .warnings[0].text
+    ).toBe('“TODO” in the subject: “TODO Week 41”')
+  })
+
   it('leaves card text edited since Pen wrote it alone', async () => {
     const { contentChecks } = await nl()
     const e = buildEmail({

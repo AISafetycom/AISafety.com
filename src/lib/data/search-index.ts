@@ -462,10 +462,10 @@ async function getFunderEntries(former: FormerNames): Promise<SearchEntry[]> {
     formerNames: formerNamesFor(former, f.id, f.name),
     subtitle: '',
     description: f.description,
-    // The card's lines: the status as the row shows it, who can apply and
-    // grant size as words search matches.
+    // The card's lines: the status as the row shows it, who can apply,
+    // focus and grant size as words search matches.
     category: applicationLabel(f.applicationStatus, f.deadline) ?? '',
-    keywords: [f.whoCanApply.join(', '), f.grantSize]
+    keywords: [f.whoCanApply.join(', '), f.focus.join(', '), f.grantSize]
       .filter(Boolean)
       .join(' · '),
     url: f.url || '/funding',

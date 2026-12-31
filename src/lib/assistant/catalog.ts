@@ -182,6 +182,9 @@ export async function buildCatalog(): Promise<Catalog> {
         deadline:
           f.applicationStatus === 'Applications open' ? f.deadline : null,
         whoCanApply: f.whoCanApply.join(', '),
+        focus: f.focus.join(', '),
+        countries: f.countries.join(', '),
+        excludedCountries: f.excludedCountries.join(', '),
         grantSize: f.grantSize,
       }),
       featured: isFeatured(f),

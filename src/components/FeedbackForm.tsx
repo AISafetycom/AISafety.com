@@ -161,9 +161,8 @@ export default function FeedbackForm({
   }
 
   function set(field: keyof FeedbackDraft) {
-    return (
-      e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>
-    ) => change({ ...draft, [field]: e.target.value })
+    return (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
+      change({ ...draft, [field]: e.target.value })
   }
 
   function setListingName(name: string) {
@@ -257,7 +256,7 @@ export default function FeedbackForm({
           options={RESOURCE_CHOICES}
           placeholder="Choose a page"
           value={draft.resource}
-          onChange={set('resource')}
+          onChange={resource => change({ ...draft, resource })}
           error={tried && !draft.resource ? 'Page is required.' : undefined}
           required
           data-autofocus

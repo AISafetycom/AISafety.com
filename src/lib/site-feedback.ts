@@ -312,6 +312,9 @@ export function ownerMail(
     : pageName(s)
   const subject = `${OWNER_MAIL_SUBJECTS[s.kind]}: ${about}`.slice(0, 200)
   const rows: [string, string][] = [
+    // First, so a screenshot shared with the team can start below it and leave
+    // the visitor's address out.
+    ['Email', s.email || 'none given'],
     ['Page', pageLink(s)],
     ...(correction && s.resource
       ? ([['Resource', s.resource]] as [string, string][])
@@ -319,7 +322,6 @@ export function ownerMail(
     ...(s.listingName
       ? ([['Listing', s.listingName]] as [string, string][])
       : []),
-    ['Email', s.email || 'none given'],
   ]
   const heading = correction
     ? 'Someone suggested a correction on the site.'
