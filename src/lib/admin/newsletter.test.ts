@@ -63,6 +63,7 @@ import headingEdit from './__fixtures__/newsletter-heading-edit.json'
 import introEdit from './__fixtures__/newsletter-intro-edit.json'
 import sectionRemove from './__fixtures__/newsletter-section-remove.json'
 import addRow from './__fixtures__/newsletter-card-add-row.json'
+import addRowOld from './__fixtures__/newsletter-card-add-row-old-rows.json'
 import noteEdit from './__fixtures__/newsletter-note-edit.json'
 
 // Fixtures generated with the pipeline's own function
@@ -898,7 +899,12 @@ describe('card text fields', () => {
 
 /* ─── Lines added to a card (2 Dec 2026) ─────────────────────────────── */
 
-describe('lines a card lacks (mirrors ~/Newsletter/render.py add_rows)', () => {
+// Twice: with one table per group of lines, and with the table-per-line emails
+// built before January 2027, which must stay editable.
+describe.each([
+  ['one table per group', addRow],
+  ['a table per line', addRowOld],
+])('lines a card lacks (render.py add_rows), %s', (_, addRow) => {
   const sha = (html: string) =>
     createHash('sha256').update(html, 'utf8').digest('hex')
   const esc = (s: string) =>
@@ -1072,6 +1078,22 @@ describe('lines a card lacks (mirrors ~/Newsletter/render.py add_rows)', () => {
     expect(
       setFieldsHtml(fixture.funding.input, c.group, c.key, { bgrant: '' }).html
     ).toBe(fixture.funding.input)
+  })
+})
+
+describe('the first line of a group', () => {
+  const card = 'recUvpAOxpxBiZHnV'
+  const { input } = addRow.events
+  const count = (html: string) => html.split('<!--/f--></td></tr>').length
+
+  it('opens a table for a card with no lines at the bottom, and closes it again', () => {
+    const added = setFieldsHtml(input, 'g0', card, { bcost: 'Free' }).html
+    expect(count(added)).toBe(count(input) + 1)
+    expect(added).toContain(
+      'color:#aab2b3"><tr><td valign="top" style="padding-top:3px">'
+    )
+    expect(added).not.toContain('color:#aab2b3"></table>')
+    expect(setFieldsHtml(added, 'g0', card, { bcost: '' }).html).toBe(input)
   })
 })
 
