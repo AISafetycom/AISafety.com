@@ -28,6 +28,7 @@ import path from 'node:path'
 import { promisify } from 'node:util'
 import { gzip, gunzip } from 'node:zlib'
 import { displayFilterGroup, displayFilterValue } from '@/lib/filter-tracking'
+import { SIGN_OF_LIFE, splitRobots, type RobotProof } from './robots'
 import {
   cleanUrl,
   quickHost,
@@ -100,6 +101,11 @@ export interface AnalyticsEvent {
   vid?: string
   /** ISO timestamp, set server-side — never trust the client clock. */
   ts: string
+  /** Proof that the browser is a robot, worked out server-side. Unset for
+   *  everyone else, and for every event from before it was recorded. A visitor
+   *  with it is left out of the counts only when nothing shows a person
+   *  (splitRobots in robots.ts). */
+  robot?: RobotProof
 }
 
 /** Event kinds we accept. Add a kind here when wiring up a new tracked action;
@@ -193,7 +199,8 @@ export const ALLOWED_EVENT_TYPES = new Set<string>([
   // instead was clicked), `label` which form and where it was opened from ('correction/selection',
   // 'feedback/footer', 'correction/contribute', 'correction/map',
   // 'correction/page' = a link in a page's text, 'feedback/chatbot',
-  // 'contact/page', 'contact/chatbot' since 11 December 2026), `page`
+  // 'contact/page', 'contact/chatbot' since 11 December 2026, 'feedback/link' =
+  // the form's own page, /feedback, since 30 December 2026), `page`
   // the path, and, when
   // the text was on a listing's card, `listingId` its record. Never carries
   // what the visitor typed.
@@ -261,6 +268,10 @@ export const ALLOWED_EVENT_TYPES = new Set<string>([
   // ×, which hides it for good in that browser), `page` the path, `url` the
   // link on a click.
   'call_banner',
+  // A person at a browser that could be taken for a robot, sent only by those
+  // (src/lib/sign-of-life.ts). It never reaches a count or the activity feed
+  // (splitRobots).
+  SIGN_OF_LIFE,
 ])
 
 /** The pages whose header carries the newsletter signup box: the resource
@@ -479,6 +490,17 @@ function monthsInRange(months: string[], range: DateRange): string[] {
     if (range.endMs != null && b.startMs > range.endMs) return false
     return true
   })
+}
+
+/** The stored months a range touches (ascending), and the one after them: a
+ *  visitor with one quiet page at the end of a month may show there that
+ *  they're a person (splitRobots). The last complete month's figures are kept
+ *  for good, so they need it most. */
+export function withNextMonth(months: string[], range: DateRange): string[] {
+  const touched = monthsInRange(months, range)
+  if (touched.length === 0) return touched
+  const next = months[months.indexOf(touched[touched.length - 1]) + 1]
+  return next ? [...touched, next] : touched
 }
 
 // ─── Local-file backend (dev only) ───────────────────────────────────────────
@@ -778,6 +800,8 @@ export interface VisitsData {
    *  site-wide definition above — they've visited the SITE before, not
    *  necessarily this page) against the page's distinct visitors. */
   returningShareByPage: VisitorShare[]
+  /** Proven robots with a page view in range. In none of the other figures. */
+  robotsLeftOut: number
 }
 
 export interface CorrelationRow {
@@ -1210,6 +1234,7 @@ const EMPTY: Omit<DashboardData, 'source'> = {
     newVisitors: 0,
     returningVisitors: 0,
     returningShareByPage: [],
+    robotsLeftOut: 0,
   },
   trends: {
     frame: { unit: 'day', starts: [], startMs: 0, endMs: 0, previous: null },
@@ -1575,14 +1600,14 @@ function distinctVids(hits: AnalyticsEvent[]): number {
 /** The site-wide half of aggregate(): every panel that's the same whichever
  *  tab is open. */
 function aggregateSite(
-  all: AnalyticsEvent[],
+  stored: AnalyticsEvent[],
   { startMs, endMs }: DateRange,
   unique: boolean,
   /** Epoch ms each visitor was first seen (any event, whole store), for at
    *  least every visitor with a page view in range. What makes "returning"
    *  knowable without reading the months before the range. */
   firstSeen: Map<string, number>,
-  /** The stretch the tiles compare with, when `all` holds its events (the
+  /** The stretch the tiles compare with, when `stored` holds its events (the
    *  store reads them only when they're there and fit: loadSiteView). */
   previous: TrendWindow | null,
   now: number
@@ -1590,6 +1615,7 @@ function aggregateSite(
   // Store timestamps compare as text, much faster than parsing each of a
   // few hundred thousand (within).
   const inside = within({ startMs, endMs })
+  const { people: all, robots } = splitRobots(stored)
   const inRange = all.filter(e => inside(e.ts))
   // Every click table below derives from this set. In unique mode it's deduped
   // to one click per visitor per listing per day, so repeat clicks don't inflate
@@ -1749,7 +1775,18 @@ function aggregateSite(
   const newsletterResults = newsletterSignupResults(inRange, unique)
 
   // The tiles over time, worked out once per view (siteTrends).
-  const visits = visitsData(inRange, unique, firstSeen, startMs, viewVidsByPage)
+  const visits = {
+    ...visitsData(inRange, unique, firstSeen, startMs, viewVidsByPage),
+    robotsLeftOut: uniqueUsers(
+      stored.filter(
+        e =>
+          e.type === 'page_view' &&
+          e.vid != null &&
+          robots.has(e.vid) &&
+          inside(e.ts)
+      )
+    ),
+  }
   const { trends, pageTiles } = siteTrends(
     all,
     inRange,
@@ -3627,7 +3664,7 @@ function visitsData(
   firstSeen: Map<string, number>,
   startMs: number | null,
   viewVidsByPage: Map<string, Set<string>>
-): VisitsData {
+): Omit<VisitsData, 'robotsLeftOut'> {
   const views = inRange.filter(e => e.type === 'page_view')
   const { byVid, anon } = visitsByVisitor(views)
 
@@ -4501,7 +4538,7 @@ function readPlan(
 ): { wanted: { month: string; len: number }[]; previous: TrendWindow | null } {
   const months = byMonth.map(b => b.month)
   const pick = (r: DateRange) =>
-    monthsInRange(months, r)
+    withNextMonth(months, r)
       .map(m => byMonth.find(b => b.month === m)!)
       .reverse() // newest first
   const own = pick(range)
@@ -4564,8 +4601,9 @@ async function loadSiteView(
   }
 }
 
-/** Every event in the range, newest first, through the month cache, for a
- *  page that does its own counting (the job board's page, jobs-source.ts).
+/** Every event in the range but proven robots', newest first, through the
+ *  month cache, for a page that does its own counting (the job board's page,
+ *  jobs-source.ts).
  *  Throws when the store can't be read. */
 export async function readEventsInRange(
   range: DateRange
@@ -4573,16 +4611,18 @@ export async function readEventsInRange(
   const inside = within(range)
   if (store) {
     const byMonth = await storedMonths(store)
-    const wanted = monthsInRange(
+    const wanted = withNextMonth(
       byMonth.map(b => b.month),
       range
     )
       .map(m => byMonth.find(b => b.month === m)!)
       .reverse() // newest first
     const parts = await readMonthsCached(bulkStore ?? store, wanted)
-    return parts.flat().filter(e => !fromTestCopy(e.ref) && inside(e.ts))
+    return splitRobots(
+      parts.flat().filter(e => !fromTestCopy(e.ref))
+    ).people.filter(e => inside(e.ts))
   }
-  return (await readDevEvents()).filter(e => inside(e.ts))
+  return splitRobots(await readDevEvents()).people.filter(e => inside(e.ts))
 }
 
 export async function readDashboard(

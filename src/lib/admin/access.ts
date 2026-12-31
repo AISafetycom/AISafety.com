@@ -11,28 +11,51 @@
 // live site carry an `edit` note below, and the Admin admin page shows a
 // "can edit" tick next to those.
 //
-// The Queue has one more: `'suggest'`, "can edit, Bryce checks first"
+// The Queue has two more. `'suggest'` is "can edit, Bryce checks first"
 // (27 November 2026, for a new teammate's first weeks). Everything on the
 // tab works as with 'edit', except that Publish or Apply, Reject, Delete and
 // Review again save a suggestion on the item instead of deciding
-// it, and someone with 'edit' confirms it (queue-suggest.ts). It is a grant
-// value rather than a separate setting so it fails closed: canEdit() is
-// false for it, and code that does not know the value (an older deploy, a
-// rollback) reads it as no Queue at all, never as 'edit'.
+// it, and someone with 'edit' confirms it (queue-suggest.ts).
+//
+// `'choose'` is "can edit, Bryce checks when asked" (30 December 2026, once
+// that teammate knew the work: "Rob can publish changes directly, but he
+// should have an option of having his decision checked by me before it goes
+// live if he's unsure"). Their press decides, as with 'edit', until they
+// tick "Bryce checks first" on an item: then their decision on that one is
+// a suggestion, exactly as with 'suggest'. Rules for Fable are
+// view-only to a teammate on both grants, but for a note to Bryce
+// (queue-check.ts), and the Mac that runs them takes them from nobody else.
+//
+// Both are grant values rather than a separate setting so they fail closed:
+// canEdit() is false for them, and code that does not know the value (an
+// older deploy, a rollback) reads it as no Queue at all, never as 'edit'.
 
 export type Grant = false | 'view' | 'edit' | QueueCheck
 
-/** The Queue grants that let someone work on items while another person
- *  checks what they do. Phase 1 has one, 'suggest' (checked before it goes
- *  live). A later "Bryce checks after" grant joins this list, and
- *  queueModeOf() below, when it is built. */
-export const QUEUE_CHECKS = ['suggest'] as const
+/** The Queue grants of a teammate whose work someone with 'edit' checks:
+ *  every decision before it goes live ('suggest'), or the ones they pick
+ *  ('choose'). */
+export const QUEUE_CHECKS = ['suggest', 'choose'] as const
 export type QueueCheck = (typeof QUEUE_CHECKS)[number]
 
 /** How a session works on the Queue: decides items ('edit'), suggests
- *  decisions for someone with 'edit' to confirm ('suggest'), or only looks
+ *  decisions for someone with 'edit' to confirm ('suggest'), decides and
+ *  can have any one of them confirmed first ('choose'), or only looks
  *  ('view'). Null: no Queue tab. */
 export type QueueMode = 'edit' | QueueCheck | 'view'
+
+/** Whether this is a teammate whose decisions are, or can be, checked: who
+ *  suggests, asks and gets notes, and never answers or sends back. */
+export function isTeammateMode(mode: QueueMode | null): mode is QueueCheck {
+  return mode === 'suggest' || mode === 'choose'
+}
+
+/** Whether this mode writes to the Queue at all: decides, or suggests. */
+export function worksQueue(
+  mode: QueueMode | null
+): mode is Exclude<QueueMode, 'view'> {
+  return mode === 'edit' || isTeammateMode(mode)
+}
 
 export interface AccessFlags {
   /** /admin/queue — proposed changes and additions to the directory.
@@ -138,7 +161,7 @@ export function canOpen(a: AccessFlags, key: AccessArea): boolean {
 }
 
 /** The tab's writes are allowed. Never true for a view-only area, nor for
- *  the Queue's 'suggest' (see queueModeOf). */
+ *  the Queue's 'suggest' and 'choose' (see queueModeOf). */
 export function canEdit(a: AccessFlags, key: AccessArea): boolean {
   return a[key] === 'edit'
 }
@@ -150,7 +173,8 @@ export function queueModeOf(a: AccessFlags): QueueMode | null {
       return 'edit'
     case 'suggest':
       return 'suggest'
-    // A "Bryce checks after" grant would read here.
+    case 'choose':
+      return 'choose'
     case 'view':
       return 'view'
     default:
@@ -160,8 +184,7 @@ export function queueModeOf(a: AccessFlags): QueueMode | null {
 
 /** May write to the Queue at all: decide, or suggest decisions. */
 export function canWorkQueue(a: AccessFlags): boolean {
-  const mode = queueModeOf(a)
-  return mode === 'edit' || mode === 'suggest'
+  return worksQueue(queueModeOf(a))
 }
 
 /** Flags with the given areas open at 'view' and, of those, `edit` raised to
@@ -200,9 +223,10 @@ export function hasAnyAccess(a: AccessFlags): boolean {
 function parseGrant(key: AccessArea, v: unknown): Grant {
   if (v === true || v === 'edit') return topGrant(key)
   if (v === 'view') return 'view'
-  // Only the Queue knows 'suggest'. Anywhere else, and any value this file
-  // does not know, is no tab at all: never more than was meant.
-  if (key === 'queue' && v === 'suggest') return 'suggest'
+  // Only the Queue knows 'suggest' and 'choose'. Anywhere else, and any
+  // value this file does not know, is no tab at all: never more than was
+  // meant.
+  if (key === 'queue' && (v === 'suggest' || v === 'choose')) return v
   return false
 }
 
@@ -221,13 +245,16 @@ export function parseAccess(input: unknown): AccessFlags | null {
   return out
 }
 
-/** Whose check a 'suggest' grant waits for: the owner, the built-in admin
+/** Whose check a suggestion waits for: the owner, the built-in admin
  *  in users.ts (that file reads the user store, so the page can't import
  *  it). */
 export const CHECKER_NAME = 'Bryce'
 
 /** The words for 'suggest' wherever a grant is described. */
 export const SUGGEST_LABEL = `${CHECKER_NAME} checks first`
+
+/** The same for 'choose'. */
+export const CHOOSE_LABEL = `${CHECKER_NAME} checks when asked`
 
 /** Labels for a set of flags, "Queue (can edit)" style, in tab order. */
 export function describeAccess(a: AccessFlags): string[] {
@@ -236,7 +263,9 @@ export function describeAccess(a: AccessFlags): string[] {
       ? `${x.label} (can edit)`
       : a[x.key] === 'suggest'
         ? `${x.label} (can edit, ${SUGGEST_LABEL})`
-        : x.label
+        : a[x.key] === 'choose'
+          ? `${x.label} (can edit, ${CHOOSE_LABEL})`
+          : x.label
   )
 }
 

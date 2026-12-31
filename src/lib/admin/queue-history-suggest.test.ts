@@ -4,9 +4,9 @@ import {
   historyOf,
   keptNote,
   lastSaid,
+  lineHeading,
   lineText,
   namesItself,
-  noteLabel,
   rowLines,
   withEntry,
   type HistoryEntry,
@@ -38,6 +38,12 @@ function row(history: HistoryEntry[], over: Partial<HistoryRow> = {}) {
 
 const text = (h: HistoryEntry[], over: Partial<HistoryRow> = {}) =>
   rowLines(row(h, over)).map(lineText)
+/** The same as the page says them, whoever did it first. */
+const headings = (h: HistoryEntry[], over: Partial<HistoryRow> = {}) =>
+  rowLines(row(h, over)).map(l => {
+    const { who, what } = lineHeading(l)
+    return who ? `${who} ${what}` : what
+  })
 
 describe('history lines for suggestions and questions', () => {
   it('keeps the new kinds, with who suggested what', () => {
@@ -89,7 +95,7 @@ describe('history lines for suggestions and questions', () => {
     ).toEqual(['Rob suggested Review again in a week'])
   })
 
-  it('keeps both names on a decision that confirmed or overrode one', () => {
+  it('leaves what was suggested to the line before the decision', () => {
     const decided = { status: 'Applied', decidedAt: LATER }
     const confirm: HistoryEntry = {
       at: LATER,
@@ -97,20 +103,23 @@ describe('history lines for suggestions and questions', () => {
       did: 'accept',
       suggested: { by: 'Rob Grayson', did: 'accept' },
     }
-    expect(text([confirm], decided)).toEqual(['Published · suggested by Rob'])
+    const suggest: HistoryEntry = {
+      at: AT,
+      by: 'Rob Grayson',
+      did: 'suggest',
+      suggested: { by: 'Rob Grayson', did: 'accept' },
+    }
+    expect(headings([suggest, confirm], decided)).toEqual([
+      'Rob suggested Publish',
+      'Bryce published it',
+    ])
     expect(namesItself(confirm)).toBe(false)
     expect(
-      text([{ ...confirm, did: 'reject' }], {
+      headings([suggest, { ...confirm, did: 'reject' }], {
         status: 'Rejected',
         decidedAt: LATER,
       })
-    ).toEqual(['Rejected · Rob suggested Publish'])
-    expect(
-      text(
-        [{ ...confirm, suggested: { by: 'Rob Grayson', did: 'ask' } }],
-        decided
-      )
-    ).toEqual(['Published · Rob had asked'])
+    ).toEqual(['Rob suggested Publish', 'Bryce rejected it'])
   })
 
   it('tells taking a suggestion back from dismissing someone else’s', () => {
@@ -144,7 +153,7 @@ describe('history lines for suggestions and questions', () => {
           suggested: { by: 'Rob Grayson', did: 'ask' },
         },
       ])
-    ).toEqual(['Rob asked a question', "Answered Rob's question"])
+    ).toEqual(['Rob asked Bryce a question', "Answered Rob's question"])
   })
 
   it('reads a suggestion sent back, with the note kept', () => {
@@ -456,34 +465,6 @@ describe('the decider’s note to whoever suggested it', () => {
       note: 'To nobody',
     })
     expect(historyOf(raw)[0].note).toBeUndefined()
-  })
-})
-
-describe('what goes before the words on a line', () => {
-  const rob = 'Rob Grayson'
-  const line = (e: Partial<HistoryEntry>): HistoryEntry => ({
-    at: AT,
-    by: 'Bryce',
-    did: 'note',
-    note: 'x',
-    ...e,
-  })
-
-  it('says who a note was for, and "Why" on a suggestion', () => {
-    expect(noteLabel(line({ to: rob }))).toBe('Note to Rob: ')
-    expect(noteLabel(line({}))).toBe('Note: ')
-    expect(
-      noteLabel(line({ did: 'accept', suggested: { by: rob, did: 'accept' } }))
-    ).toBe('Note to Rob: ')
-    expect(
-      noteLabel(
-        line({ by: rob, did: 'suggest', suggested: { by: rob, did: 'accept' } })
-      )
-    ).toBe('Why: ')
-    expect(noteLabel(line({ by: rob, did: 'ask' }))).toBe('')
-    expect(
-      noteLabel(line({ did: 'answer', suggested: { by: rob, did: 'ask' } }))
-    ).toBe('')
   })
 })
 

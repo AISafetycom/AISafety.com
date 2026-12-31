@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { funderFromRecord } from './funding'
 
 // Data API v1 keeps serving acceptingApplications with the values it served
@@ -60,5 +60,40 @@ describe('funderFromRecord: acceptingApplications', () => {
       record({ [STATUS]: 'Applications open', [OLD]: 'Accepting applications' })
     )
     expect(f?.acceptingApplications).toBe('Applications on a rolling basis')
+  })
+})
+
+describe('funderFromRecord: focus and countries', () => {
+  const FOCUS = 'fldvXWxtdw64MHQsm' // Focus
+  const COUNTRIES = 'fldBUkGMgLKo4OXZQ' // Countries
+  const EXCLUDED = 'fldh5En5Bov8491O4' // Countries excluded
+
+  it('lists focus in filter order, and countries as written', () => {
+    const f = funderFromRecord(
+      record({
+        [FOCUS]: ['Advocacy', 'Technical'],
+        [COUNTRIES]: 'USA & UK',
+        [EXCLUDED]: 'India & Russia',
+      })
+    )
+    expect(f?.focus).toEqual(['Technical', 'Advocacy'])
+    expect(f?.countries).toEqual(['USA', 'UK'])
+    expect(f?.excludedCountries).toEqual(['India', 'Russia'])
+  })
+
+  it('leaves all three empty when the record has none', () => {
+    const f = funderFromRecord(record({}))
+    expect(f?.focus).toEqual([])
+    expect(f?.countries).toEqual([])
+    expect(f?.excludedCountries).toEqual([])
+  })
+
+  it("warns about a country the filter doesn't have", () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    funderFromRecord(record({ [COUNTRIES]: 'Any', [EXCLUDED]: 'India' }))
+    expect(warn).not.toHaveBeenCalled()
+    funderFromRecord(record({ [COUNTRIES]: 'US' }))
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('"US"'))
+    warn.mockRestore()
   })
 })

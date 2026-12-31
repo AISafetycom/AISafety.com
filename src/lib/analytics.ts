@@ -8,6 +8,8 @@
 // still captured when an ad blocker strips the Matomo request. Everything here
 // no-ops safely during SSR and never throws into a click handler.
 
+import { couldLookLikeRobot } from '@/lib/sign-of-life'
+
 type Paq = { push: (args: unknown[]) => void }
 
 declare global {
@@ -126,6 +128,13 @@ function sendTrackEvent(payload: TrackPayload): void {
       ...payload,
       ...(payload.page != null && { page: trackedPath(payload.page) }),
       vid: getVisitorId(),
+      // Only from a browser that could be taken for a robot: that this page is
+      // watching for a sign of a person, without which it never is, and whether
+      // a program is driving it (src/lib/analytics/robots.ts).
+      ...(couldLookLikeRobot(navigator) && {
+        watched: true,
+        webdriver: navigator.webdriver,
+      }),
     })
     if (typeof navigator !== 'undefined' && navigator.sendBeacon) {
       const queued = navigator.sendBeacon(
@@ -178,6 +187,12 @@ export function trackListingClick(
     source,
     area,
   })
+}
+
+/** Someone moved the mouse, touched, scrolled or typed, in a browser that could
+ *  be taken for a robot (src/lib/sign-of-life.ts). First-party only. */
+export function trackSignOfLife(path: string): void {
+  sendTrackEvent({ type: 'sign_of_life', page: path })
 }
 
 /**
@@ -419,13 +434,21 @@ export type FeedbackFormStage =
  * Track the site's correction, feedback and contact form. `kind` is which form,
  * `entry` where it was opened from (the selection menu, the footer, a page's
  * "Suggest a correction" button, the Field map's "Suggest correction" item,
- * a link in a page's text, the chatbot); `listingId` the card's listing when the
+ * a link in a page's text, the chatbot, or 'link' = the form's own page,
+ * /feedback); `listingId` the card's listing when the
  * text was on one. What the visitor typed is never recorded.
  */
 export function trackFeedbackForm(
   stage: FeedbackFormStage,
   kind: 'correction' | 'feedback' | 'contact',
-  entry: 'selection' | 'footer' | 'contribute' | 'map' | 'page' | 'chatbot',
+  entry:
+    | 'selection'
+    | 'footer'
+    | 'contribute'
+    | 'map'
+    | 'page'
+    | 'chatbot'
+    | 'link',
   listingId?: string
 ): void {
   if (typeof window === 'undefined') return

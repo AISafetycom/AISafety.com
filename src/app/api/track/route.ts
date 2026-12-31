@@ -5,6 +5,7 @@ import {
   ALLOWED_EVENT_TYPES,
   type AnalyticsEvent,
 } from '@/lib/analytics/events'
+import { robotProof } from '@/lib/analytics/robots'
 import { getClientIp } from '@/lib/assistant/rate-limit'
 
 export const runtime = 'nodejs'
@@ -46,6 +47,7 @@ export async function POST(req: NextRequest) {
     return new Response('invalid type', { status: 400 })
   }
 
+  const ip = getClientIp(req.headers)
   const event: AnalyticsEvent = {
     type,
     page: str(b.page, 64),
@@ -62,9 +64,19 @@ export async function POST(req: NextRequest) {
     ref: str(req.headers.get('referer'), 600),
     vid: str(b.vid, 64),
     ts: new Date().toISOString(), // server clock, not the client's
+    // Only for a page that says it's watching for a sign of a person. Without
+    // that (a page still open from before it could), nobody could show they
+    // aren't a robot, so they're never taken for one.
+    robot:
+      b.watched === true
+        ? robotProof({
+            userAgent: req.headers.get('user-agent'),
+            webdriver: b.webdriver === true,
+            ip,
+          })
+        : undefined,
   }
 
-  const ip = getClientIp(req.headers)
   // after() keeps the function alive until the write completes; a bare promise
   // gets frozen once the 204 returns and the event would be lost on Vercel. The
   // rate-limit check runs here too so it never delays the beacon response.

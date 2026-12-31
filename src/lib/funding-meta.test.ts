@@ -1,13 +1,19 @@
 import { describe, expect, it } from 'vitest'
 import {
+  FOCUSES,
   GRANT_LABELS,
   GRANT_TOP,
   applicationLabel,
+  countriesLabel,
+  coversFocus,
+  focusLabel,
   grantBars,
   grantOverlaps,
   grantRangeActive,
   grantRangeSummary,
   grantSizeLabel,
+  groupByCountryRule,
+  openToCountry,
   resolveApplicationStatus,
   whoCanApplyLabel,
 } from './funding-meta'
@@ -86,9 +92,96 @@ describe('card lines', () => {
     expect(whoCanApplyLabel([])).toBeNull()
   })
 
+  it('lists the focus in lowercase, in the order given', () => {
+    expect(focusLabel(['Technical', 'Field-building'])).toBe(
+      'Focus: technical, field-building'
+    )
+    expect(focusLabel([])).toBeNull()
+  })
+
+  it('says "all" when a funder covers every focus', () => {
+    expect(focusLabel([...FOCUSES])).toBe('Focus: all')
+    expect(focusLabel(FOCUSES.slice(1))).toBe(
+      'Focus: governance, field-building, communications, advocacy'
+    )
+  })
+
+  it('keeps a funder with no Focus listed whatever is picked', () => {
+    expect(coversFocus([], 'Field-building')).toBe(true)
+    expect(coversFocus(['Technical'], 'Technical')).toBe(true)
+    expect(coversFocus(['Technical'], 'Field-building')).toBe(false)
+  })
+
   it("puts the funder's own wording after the label, or hides the line", () => {
     expect(grantSizeLabel('Up to £1m')).toBe('Grant size: Up to £1m')
     expect(grantSizeLabel('')).toBeNull()
+  })
+})
+
+describe('countries', () => {
+  const rules = (countries: string[], excludedCountries: string[] = []) => ({
+    countries,
+    excludedCountries,
+  })
+  const many = ['Chad', 'China', 'Cuba', 'India', 'Iran']
+
+  it('keeps a funder that says nothing about countries for everyone', () => {
+    expect(openToCountry(rules([]), 'Kenya')).toBe(true)
+  })
+
+  it('keeps a funder only for the countries it names, or for any', () => {
+    expect(openToCountry(rules(['USA', 'UK']), 'UK')).toBe(true)
+    expect(openToCountry(rules(['USA', 'UK']), 'Kenya')).toBe(false)
+    expect(openToCountry(rules(['Any']), 'Kenya')).toBe(true)
+  })
+
+  it("hides a funder for the countries it can't fund", () => {
+    expect(openToCountry(rules([], ['India', 'Russia']), 'India')).toBe(false)
+    expect(openToCountry(rules(['Any'], ['India']), 'India')).toBe(false)
+    expect(openToCountry(rules([], ['India', 'Russia']), 'Kenya')).toBe(true)
+  })
+
+  it('names up to three countries on the card', () => {
+    expect(countriesLabel(rules(['USA', 'UK']), ['UK'])).toBe(
+      'Countries: USA & UK'
+    )
+    expect(countriesLabel(rules(['Any'], ['India', 'Russia']), ['Kenya'])).toBe(
+      'Countries: any except India & Russia'
+    )
+    expect(countriesLabel(rules(['Any']), ['Kenya'])).toBe('Countries: any')
+    expect(countriesLabel(rules([]), ['Kenya'])).toBeNull()
+  })
+
+  it("sums up a longer list, naming the visitor's own country", () => {
+    expect(countriesLabel(rules(many), ['India'])).toBe(
+      'Countries: 5, including India'
+    )
+    expect(countriesLabel(rules([], many), ['Kenya'])).toBe(
+      'Countries: most, including Kenya'
+    )
+    // Only the picked countries it accepts.
+    expect(countriesLabel(rules([], many), ['Kenya', 'India', 'UK'])).toBe(
+      'Countries: most, including Kenya & UK'
+    )
+    expect(
+      countriesLabel(rules([], many), ['Kenya', 'UK', 'USA', 'Peru'])
+    ).toBe('Countries: most')
+  })
+
+  it('puts funders that accept the country before those that say nothing', () => {
+    const silent1 = { id: 'silent1', ...rules([]) }
+    const any = { id: 'any', ...rules(['Any']) }
+    const silent2 = { id: 'silent2', ...rules([]) }
+    const most = { id: 'most', ...rules([], ['India']) }
+    const groups = groupByCountryRule([silent1, any, silent2, most])
+    expect(groups.map(g => g.funders.map(f => f.id))).toEqual([
+      ['any', 'most'],
+      ['silent1', 'silent2'],
+    ])
+    expect(groupByCountryRule([any]).map(g => g.label)).toEqual([
+      "Funders that accept applicants from where you're based",
+    ])
+    expect(groupByCountryRule([])).toEqual([])
   })
 })
 

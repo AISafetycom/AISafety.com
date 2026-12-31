@@ -63,3 +63,8 @@ Initial release.
   2027") when only rough dates have been announced. `startDate` and `endDate`
   are null on those events; `datesApprox` is null on every other event (24
   December 2026).
+- `funding` gains `focus` (what the funder pays for: `Technical`, `Governance`,
+  `Field-building`, `Communications`, or `Advocacy`), `countries` (where
+  applicants must be based, or `Any`), and `excludedCountries` (countries the
+  funder says it can't fund). Each is an empty list when the funder doesn't say.
+  `focus` can be filtered with `?focus=` (30 December 2026).

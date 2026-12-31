@@ -2307,10 +2307,19 @@ a.pageNav:hover {
   color: var(--q-muted);
 }
 
-/* A listing's history in the Queue (queue-history.ts): who decided or
-   edited what, newest first, under the folding heading the findings use.
-   Quiet, like the search's Earlier rows: what happened reads first, the
-   name and the day stay muted. */
+/* .note comes after .maybe and .no, so without these its gray wins. */
+.note.maybe {
+  color: var(--q-warn);
+}
+
+.note.no {
+  color: var(--q-danger);
+}
+
+/* Everything written and done about a listing in the Queue, oldest first
+   (queue-timeline.ts), under the folding heading the findings use. What was
+   only done is quiet, like the search's Earlier rows; what somebody wrote
+   stands out, laid out as a .message is. */
 .history {
   margin-top: 4px;
 }
@@ -2318,7 +2327,7 @@ a.pageNav:hover {
 .historyList {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 6px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -2329,28 +2338,23 @@ a.pageNav:hover {
   flex-wrap: wrap;
   align-items: baseline;
   gap: 2px 8px;
-  width: 100%;
-  padding: 2px 0;
-  border: none;
-  background: none;
-  text-align: left;
-  font: inherit;
   font-size: 13px;
   color: var(--q-muted);
 }
 
-/* A line from another item of the same listing opens that item. */
-button.historyLine {
-  cursor: pointer;
+.historyWords {
+  display: grid;
+  gap: 4px;
+  padding: 4px 0;
 }
 
-button.historyLine:hover .historyWhat {
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-
-.historyWhat {
+.historyWords .historyWhat {
   color: var(--q-text-2);
+}
+
+.historyWords .historyWho {
+  font-weight: 600;
+  color: var(--q-text);
 }
 
 .historyAll {
@@ -2719,6 +2723,11 @@ select.input {
   font-weight: 600;
 }
 
+/* Nothing new behind it. */
+.linkButtonQuiet {
+  color: inherit;
+}
+
 /* ─── Done list ──────────────────────────────────────────────────────── */
 
 .doneList {
@@ -2758,6 +2767,28 @@ select.input {
 
 .doneGroupHead:not(:first-child) {
   margin-top: 12px;
+}
+
+/* What the team did without a check (Bryce, 30 Dec 2026): the heading, with
+   Mark all as checked across from it, and the dot on what he has not opened. */
+.teamDoneHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  /* As tall without the button, so the list stays put when it goes. */
+  min-height: 36px;
+}
+
+.newDot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 7px;
+  border-radius: 50%;
+  background: var(--q-accent);
+  vertical-align: 1px;
 }
 
 /* The decision picked in the search results, marked as a list row is. */
@@ -4013,6 +4044,13 @@ button.chatFileChip:hover {
   border-color: var(--q-accent);
 }
 
+/* Back to the list on the left, on to the next one to check on the right. */
+.backRow {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+}
+
 .backLink {
   display: inline-flex;
   align-items: center;
@@ -4247,13 +4285,61 @@ button.chatFileChip:hover {
   resize: none;
 }
 
-/* Too narrow for the note and every button on one line: the note takes the
-   line above, so the buttons stay together. */
+/* "Bryce checks first" on one item (queue-check.ts): a tick box drawn in a
+   button, filled while it is on. */
+.checkBox {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border: 1.5px solid var(--q-border-strong);
+  border-radius: 4px;
+  color: transparent;
+}
+
+.checkFirst[aria-checked='true'] {
+  color: var(--q-text);
+}
+
+.checkFirst[aria-checked='true'] .checkBox {
+  border-color: var(--q-accent);
+  background: var(--q-accent);
+  color: var(--q-accent-text);
+}
+
+/* The tick makes the row one longer: the buttons sit closer, so all of them
+   stay on one line on a laptop, with room for Windows' scroll bar. */
+@media (min-width: 901px) {
+  .buttons:has(.checkFirst) {
+    gap: 6px;
+  }
+
+  .buttons:has(.checkFirst) .button {
+    padding: 0 12px;
+  }
+
+  .buttons:has(.checkFirst) .ghost {
+    gap: 5px;
+    padding: 0 6px;
+  }
+
+  /* The note takes the line above, so the buttons stay together. */
+  .buttons:has(.checkFirst) .suggestNote {
+    flex-basis: 100%;
+    max-width: 560px;
+    margin-right: max(0px, calc(100% - 560px));
+    order: -1;
+  }
+}
+
+/* The same where everything is checked, while it is too narrow for the note
+   and every button on one line. */
 @media (min-width: 901px) and (max-width: 1780px) {
   .suggestNote {
     flex-basis: 100%;
     max-width: 560px;
     margin-right: max(0px, calc(100% - 560px));
+    order: -1;
   }
 }
 
@@ -4402,13 +4488,6 @@ button.chatFileChip:hover {
 
 .confirmedOpen:hover {
   text-decoration: underline;
-}
-
-/* The decider's note on a History line, on a line of its own. */
-.historyNote {
-  flex-basis: 100%;
-  color: var(--q-text-2);
-  white-space: pre-wrap;
 }
 
 /* Why a suggested Publish or Apply should go, in its own panel as a
@@ -4565,6 +4644,11 @@ button.chatFileChip:hover {
   /* The top: the name and the counts, then the three kinds across it. */
   .top {
     padding: 10px 12px;
+  }
+
+  /* No keyboard to press them on, and the line needs the room. */
+  .topMeta kbd {
+    display: none;
   }
 
   .topLeft {

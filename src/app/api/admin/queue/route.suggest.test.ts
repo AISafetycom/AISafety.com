@@ -9,7 +9,7 @@ import { NextRequest } from 'next/server'
 
 const h = vi.hoisted(() => ({
   email: 'someone@example.com',
-  mode: 'suggest' as 'edit' | 'suggest' | 'view' | null,
+  mode: 'suggest' as 'edit' | 'suggest' | 'choose' | 'view' | null,
   item: null as Record<string, unknown> | null,
   calls: [] as { fn: string; args: unknown[]; as: string | null }[],
   // What the page sent for each check of an addition's record
@@ -33,9 +33,9 @@ vi.mock('next/cache', () => ({
 vi.mock('@/lib/admin/auth', () => ({
   queueMode: async () => h.mode,
   canViewQueue: async () => h.mode !== null,
-  canWorkQueue: async () => h.mode === 'edit' || h.mode === 'suggest',
+  canWorkQueue: async () => h.mode !== null && h.mode !== 'view',
   currentAdmin: async () => ({
-    name: h.mode === 'suggest' ? 'Rob Grayson' : 'Bryce',
+    name: h.mode === 'suggest' || h.mode === 'choose' ? 'Rob Grayson' : 'Bryce',
     email: h.email,
   }),
 }))
@@ -211,6 +211,16 @@ describe('with "Bryce checks first"', () => {
     expect((await post({ action: 'suggest', did: 'publish' })).status).toBe(400)
   })
 
+  it('takes no listing off the site by itself', async () => {
+    const res = await post({ action: 'fix', edits: { 'Hide?': true } })
+    expect(res.status).toBe(403)
+    expect(called()).toEqual([])
+    h.mode = 'choose'
+    await post({ action: 'fix', edits: { 'Hide?': true } })
+    expect(called()).toEqual(['fixItem'])
+    expect(h.calls[0].args[1]).toEqual({ 'Hide?': true })
+  })
+
   it('works the rest of the page as before', async () => {
     await post({ action: 'wait', on: true })
     await post({ action: 'undo' })
@@ -246,6 +256,89 @@ describe('with "Bryce checks first"', () => {
       'Rob Grayson',
       [STORED, STORED],
     ])
+  })
+})
+
+describe('with "Bryce checks when asked"', () => {
+  beforeEach(() => {
+    h.mode = 'choose'
+  })
+  const suggestion = {
+    kind: 'suggest',
+    by: 'Rob Grayson',
+    at: AT,
+    did: 'accept',
+    print: PRINT,
+  }
+
+  it('decides, in their own name', async () => {
+    for (const action of ['accept', 'reject', 'delete', 'later']) {
+      expect((await post({ action })).status).toBe(200)
+    }
+    expect(called()).toEqual([
+      'acceptItem',
+      'rejectItem',
+      'deleteItem',
+      'laterItem',
+    ])
+    expect(h.calls[1].args).toContain('Rob Grayson')
+  })
+
+  it('has one checked first by suggesting it', async () => {
+    const r = await post({
+      action: 'suggest',
+      did: 'accept',
+      reason: 'Is it x-risk enough?',
+    })
+    expect(r.status).toBe(200)
+    expect(called()).toEqual(['suggestItem'])
+    expect(h.calls[0].args[1]).toMatchObject({
+      did: 'accept',
+      reason: 'Is it x-risk enough?',
+    })
+    expect(h.calls[0].args[2]).toBe('Rob Grayson')
+  })
+
+  it('decides nothing that waits for Bryce, until it is taken back', async () => {
+    // Whoever suggested it: another teammate's is not theirs to settle.
+    for (const by of ['Rob Grayson', 'Mel Hart']) {
+      h.item = { ...h.item, forBryce: { ...suggestion, by } }
+      for (const action of ['accept', 'reject', 'delete', 'later']) {
+        const r = await post({ action, suggested: AT })
+        expect(r.status).toBe(409)
+        expect(r.body.error).toContain('waiting for Bryce to check')
+      }
+    }
+    expect(called()).toEqual([])
+    // Taking back, and the lock on edits, are a teammate's.
+    await post({ action: 'withdraw' })
+    await post({ action: 'edit', edits: { Name: 'Z' }, keys: ['Name'] })
+    expect(h.calls[0].args[2]).toBe(false)
+    expect(h.calls[1].args[4]).toEqual({ by: 'Rob Grayson', checkFirst: true })
+  })
+
+  it('decides one with their own question or a note for them on it', async () => {
+    for (const forBryce of [
+      { kind: 'ask', by: 'Rob Grayson', at: AT, question: 'Ok?', answer: null },
+      {
+        kind: 'back',
+        by: 'Rob Grayson',
+        at: AT,
+        note: 'Logo',
+        suggested: null,
+      },
+    ]) {
+      h.item = { ...h.item, forBryce }
+      expect((await post({ action: 'accept' })).status).toBe(200)
+    }
+    expect(called()).toEqual(['acceptItem', 'acceptItem'])
+  })
+
+  it('answers, sends back and leaves notes for nobody', async () => {
+    for (const action of ['answer', 'sendBack', 'note']) {
+      expect((await post({ action })).status).toBe(403)
+    }
+    expect(called()).toEqual([])
   })
 })
 
@@ -751,43 +844,54 @@ describe('a rule the person’s own Fable chat drafted', () => {
     h.email = 'Rob@Example.org'
   })
 
-  it('is theirs to apply or turn down while Bryce checks the rest first', async () => {
-    h.item = ruleItem('rob@example.org')
-    for (const action of ['accept', 'reject', 'later', 'delete']) {
-      expect((await post({ action, shown: SHOWN })).status).toBe(200)
+  // Bryce, 30 Dec 2026: "Rob doesn't need to do the rules at all. He can
+  // view them, but basically can't make any changes to them. Except perhaps
+  // add a note."
+  it('is view-only to them, whoever’s chat drafted it, but for a note', async () => {
+    for (const mode of ['suggest', 'choose'] as const) {
+      h.mode = mode
+      for (const by of ['rob@example.org', 'mel@example.org', null]) {
+        h.calls.length = 0
+        h.item = ruleItem(by)
+        for (const action of [
+          'accept',
+          'reject',
+          'later',
+          'delete',
+          'suggest',
+          'edit',
+          'fix',
+          'wait',
+          'flag',
+          'public',
+          'wording',
+          'undo',
+          'reopen',
+          'position-seen',
+          'answer',
+          'sendBack',
+          'note',
+        ]) {
+          const r = await post({ action, did: 'accept', shown: SHOWN })
+          expect(r.status).toBe(403)
+          expect(r.body.error).toContain('Only Bryce changes rules')
+        }
+        expect(called()).toEqual([])
+        const note = await post({ action: 'ask', question: 'Too broad?' })
+        expect(note.status).toBe(200)
+        expect((await post({ action: 'withdraw' })).status).toBe(200)
+        expect(called()).toEqual(['askItem', 'withdrawItem'])
+      }
     }
-    expect(called()).toEqual([
-      'acceptItem',
-      'rejectItem',
-      'laterItem',
-      'deleteItem',
-    ])
-    // Under their own address, which the Mac matches to the mark's.
-    expect(h.calls.map(c => c.as)).toEqual(Array(4).fill('rob@example.org'))
   })
 
-  it('is still decided only on what the page showed', async () => {
-    h.item = ruleItem('rob@example.org')
-    const r = await post({ action: 'accept', shown: 'cd'.repeat(32) })
-    expect(r.status).toBe(412)
-    expect(called()).toEqual([])
-  })
-
-  it('is not theirs when someone else’s chat drafted it, or no chat did', async () => {
-    for (const by of ['mel@example.org', null]) {
-      h.item = ruleItem(by)
-      expect((await post({ action: 'accept', shown: SHOWN })).status).toBe(403)
+  it('takes a note while Bryce’s page doesn’t list it yet', async () => {
+    for (const waits of [{ ruleHeld: true }, { ruleTesting: 'hidden' }]) {
+      h.item = { ...ruleItem('rob@example.org'), ...waits }
+      const r = await post({ action: 'ask', question: 'Needed first' })
+      expect(r.status).toBe(200)
     }
-    // Only a rule: the same mark on anything else counts for nothing.
-    h.item = { ...ruleItem('rob@example.org'), type: 'Change' }
-    expect((await post({ action: 'accept', shown: SHOWN })).status).toBe(403)
-    expect(called()).toEqual([])
-  })
-
-  it('gives them no answers to write', async () => {
-    h.item = ruleItem('rob@example.org')
-    expect((await post({ action: 'answer', answer: 'Yes' })).status).toBe(403)
-    expect(called()).toEqual([])
+    expect(called()).toEqual(['askItem', 'askItem'])
   })
 
   it('says so to their page alone, and never hands it the address', async () => {

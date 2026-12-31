@@ -185,6 +185,14 @@ export function seed(now = Date.now()) {
     id,
     { createdTime: iso(now - hoursAgo * 3_600_000), fields },
   ]
+  /** A line of History by Rob Demo, as the site writes one. */
+  const byRob = (hoursAgo, did, more = {}) => ({
+    at: iso(now - hoursAgo * 3_600_000),
+    by: 'Rob Demo',
+    email: 'rob.demo@example.org',
+    did,
+    ...more,
+  })
   /** One of the Northgate events' rows: a change from the Fable chat, as
    *  recDEMOQUEUE00006 below. */
   const sameChange = (id, i, name, { what, verdict, why, change, file }) =>
@@ -728,6 +736,107 @@ export function seed(now = Date.now()) {
         },
       }),
     }),
+    // What Rob Demo did himself in the last days, for Bryce Demo's "Rob: 5
+    // new" (src/lib/admin/queue-team-done.ts): published, and one of its
+    // fields changed since; rejected; two fields of a live listing changed;
+    // published; deleted.
+    row('recDEMOQUEUE00061', 60, {
+      [F.title]: 'Demo: Northside Alignment Meetup',
+      [F.type]: 'Add',
+      [F.source]: 'Comb',
+      [F.status]: 'Applied',
+      [F.page]: '/communities',
+      [F.targetTable]: COMMUNITIES,
+      [F.targetRecord]: 'recDEMOCOMMUNITY4',
+      [F.verdict]: 'Publish',
+      [F.decidedAt]: iso(now - 26 * 3_600_000),
+      [F.appliedAt]: iso(now - 26 * 3_600_000),
+      [F.history]: JSON.stringify([
+        byRob(26, 'accept'),
+        byRob(1, 'fix', { fields: ['Description'] }),
+      ]),
+      [F.proposal]: JSON.stringify({
+        kind: 'add',
+        name: 'Demo: Northside Alignment Meetup',
+        fields: { Name: 'Demo: Northside Alignment Meetup' },
+      }),
+    }),
+    row('recDEMOQUEUE00062', 80, {
+      [F.title]: 'Demo: Prompt Engineering Bootcamp',
+      [F.type]: 'Add',
+      [F.source]: 'Comb',
+      [F.status]: 'Rejected',
+      [F.page]: '/events',
+      [F.verdict]: 'Reject',
+      [F.decidedAt]: iso(now - 27 * 3_600_000),
+      [F.history]: JSON.stringify([byRob(27, 'reject')]),
+      [F.proposal]: JSON.stringify({
+        kind: 'add',
+        name: 'Demo: Prompt Engineering Bootcamp',
+        fields: { Name: 'Demo: Prompt Engineering Bootcamp' },
+      }),
+    }),
+    row('recDEMOQUEUE00063', 90, {
+      [F.title]: 'Demo: Northwind Safety Grants: grant size and deadline',
+      [F.type]: 'Change',
+      [F.source]: 'Broom',
+      [F.status]: 'Applied',
+      [F.page]: '/funding',
+      [F.targetTable]: FUNDING,
+      [F.targetRecord]: 'recDEMOFUNDING002',
+      [F.verdict]: 'Fix',
+      [F.decidedAt]: iso(now - 52 * 3_600_000),
+      [F.appliedAt]: iso(now - 52 * 3_600_000),
+      [F.history]: JSON.stringify([
+        byRob(52, 'accept', { fields: ['Grant size (display)', 'Deadline'] }),
+      ]),
+      [F.proposal]: JSON.stringify({
+        kind: 'change',
+        table: FUNDING,
+        record: 'recDEMOFUNDING002',
+        page: '/funding',
+        name: 'Demo: Northwind Safety Grants',
+        changes: [
+          {
+            field: 'Grant size (display)',
+            from: 'Past grants ~$5k – $100k',
+            to: 'Past grants ~$5k – $250k',
+          },
+          { field: 'Deadline', from: inDays(3), to: inDays(30) },
+        ],
+      }),
+    }),
+    row('recDEMOQUEUE00064', 130, {
+      [F.title]: 'Demo: Campus AI Safety Society',
+      [F.type]: 'Add',
+      [F.source]: 'Form',
+      [F.status]: 'Applied',
+      [F.page]: '/communities',
+      [F.targetTable]: COMMUNITIES,
+      [F.targetRecord]: 'recDEMOCOMMUNITY5',
+      [F.verdict]: 'Publish',
+      [F.decidedAt]: iso(now - 100 * 3_600_000),
+      [F.appliedAt]: iso(now - 100 * 3_600_000),
+      [F.history]: JSON.stringify([byRob(100, 'accept')]),
+      [F.proposal]: JSON.stringify({
+        kind: 'add',
+        name: 'Demo: Campus AI Safety Society',
+        fields: { Name: 'Demo: Campus AI Safety Society' },
+      }),
+    }),
+    row('recDEMOQUEUE00065', 150, {
+      [F.title]: 'Demo: Test Event',
+      [F.type]: 'Add',
+      [F.source]: 'Form',
+      [F.status]: 'Closed',
+      [F.page]: '/events',
+      [F.history]: JSON.stringify([byRob(101, 'delete')]),
+      [F.proposal]: JSON.stringify({
+        kind: 'add',
+        name: 'Demo: Test Event',
+        fields: { Name: 'Demo: Test Event' },
+      }),
+    }),
   ])
   const records = {
     [EVENTS]: {
@@ -849,8 +958,9 @@ export function seed(now = Date.now()) {
   return { queue, records }
 }
 
-/** The two people the demo signs in as: one who decides, and one whose
- *  decisions are checked first. Neither is a real account. */
+/** The people the demo signs in as: one who decides, a teammate who decides
+ *  and can have a decision checked, and one whose decisions are all checked
+ *  first. None is a real account. */
 export const DEMO_USERS = [
   {
     email: 'bryce.demo@example.org',
@@ -860,6 +970,11 @@ export const DEMO_USERS = [
   {
     email: 'rob.demo@example.org',
     name: 'Rob Demo',
+    access: { queue: 'choose' },
+  },
+  {
+    email: 'sam.demo@example.org',
+    name: 'Sam Demo',
     access: { queue: 'suggest' },
   },
 ]
