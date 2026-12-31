@@ -3043,8 +3043,9 @@ function isDecision(a: Action): a is Decision {
 }
 
 /** How the signed-in person works on the Queue (access.ts): 'suggest' sends
- *  every decision as a suggestion (queue-suggest.ts), 'choose' only the ones
- *  they tick. How a press on one item goes is modeFor (queue-check.ts). */
+ *  every decision as a suggestion (queue-suggest.ts), 'choose' those on
+ *  additions and on the changes they tick. How a press on one item goes is
+ *  modeFor (queue-check.ts). */
 const ModeContext = createContext<QueueMode>('view')
 
 /** A suggestion waits on the item and the person looking can only
@@ -3080,8 +3081,9 @@ export default function QueueAdmin({
   /** 'view': the same queue with nothing to click that would decide
    *  anything. 'suggest': everything works, and a decision is saved as a
    *  suggestion for someone with 'edit' to confirm. 'choose': a decision
-   *  decides, except where "Bryce checks first" is ticked on the item. The
-   *  API refuses what each may not do regardless. */
+   *  on a change decides, unless "Bryce checks first" is ticked on it, and
+   *  one on an addition is always a suggestion. The API refuses what each
+   *  may not do regardless. */
   mode: QueueMode
   /** The map editor's edit grant: the map strip's other listings drag and
    *  save. The map API checks the grant again on every write. */
@@ -8704,7 +8706,7 @@ function QueueInbox({
             e.preventDefault()
             window.open(originHref(row), '_blank', 'noopener')
           } else if (
-            // Anywhere else, for someone who decides items themselves: have
+            // On a change, for someone who decides those themselves: have
             // Bryce check this one first, or not (queue-check.ts).
             item &&
             isOpen(item) &&
@@ -10428,7 +10430,7 @@ function QueueInbox({
               </dt>
               <dd>
                 {mode === 'choose' &&
-                  `have ${CHECKER_NAME} check your decision on this item before it goes live, or not after all; `}
+                  `on a change, have ${CHECKER_NAME} check your decision before it goes live, or not after all; `}
                 on a rule, open the item it came from in a new tab
               </dd>
               <dt>
@@ -13123,8 +13125,8 @@ function ItemDetail({
   // Bryce checks first (queue-suggest.ts): decisions here are suggestions,
   // and an item whose suggestion from this person waits is theirs to take
   // back, not to change.
-  // For someone who decides items themselves the buttons are those of full
-  // edit, unless "Bryce checks first" is ticked on this one. A rule has no
+  // For someone who decides changes themselves the buttons on one are those
+  // of full edit, unless "Bryce checks first" is ticked on it. A rule has no
   // buttons for either: they can read it, and leave Bryce a note (modeFor).
   const checkMode = useContext(ModeContext)
   const mode = modeFor(item, checkMode, d.check)
@@ -15709,10 +15711,11 @@ function ItemDetail({
           <div
             className={`${styles.buttons} ${styles.decide} ${moreOpen ? styles.moreOpen : ''}`}
           >
-            {/* Someone who decides items themselves can have Bryce check
-                this one first (queue-check.ts). It comes before the buttons
-                it changes, so it stays put as their words grow. A button,
-                not an input, so the keys go on working after a click. */}
+            {/* On a change, someone who decides those themselves can have
+                Bryce check this one first (queue-check.ts). It comes before
+                the buttons it changes, so it stays put as their words grow.
+                A button, not an input, so the keys go on working after a
+                click. */}
             {canTickCheck(item, checkMode) && (
               <button
                 role="checkbox"

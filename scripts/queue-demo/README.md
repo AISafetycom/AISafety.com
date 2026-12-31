@@ -82,12 +82,13 @@ with the "Mac" dot at the top right.
    line and reload. Cookies don't depend on the port, so two people need two
    browser profiles (or one tab, switching).
 
-4. As Rob, whose press decides: apply "Demo: Northgate Policy Talk" on
-   Changes (A), and undo it (U). For the ones he is unsure about he ticks
-   **Bryce checks first** (C) before deciding, which is what the rest of
-   these steps do. (Sam has no tick: every decision of his is checked.)
+4. As Rob, whose press decides a change: apply "Demo: Northgate Policy
+   Talk" on Changes (A), and undo it (U). On a change he is unsure about he
+   ticks **Bryce checks first** (C) before deciding. An addition has no
+   tick: every decision of his on one is checked, which is what the rest of
+   these steps show. (Sam has no tick anywhere: all of his are checked.)
 
-   Open "Demo: Harbor City AI Safety Unconference", press C, drop in a
+   Open "Demo: Harbor City AI Safety Unconference", drop in a
    logo, change a field or the reply, type a note, press **Suggest publish** (or A). The item moves
    to the folded **With Bryce** section, and the card shows "You suggested Publish" with Take back. Try
    **Suggest reject** on "Demo: Crypto and AI Builders" with a reason, and
