@@ -4183,13 +4183,25 @@ button.chatFileChip:hover {
 }
 
 /* What they wrote, as plain words: in a dark box of its own it read as one
-   more box to type in, right above the real one. */
+   more box to type in, right above the real one. The largest words on the
+   card after the call, since a note matters more than the edits under it
+   (Bryce, 31 Dec 2026: "Changes Rob made are less important than any notes
+   he sent me"). */
 .forBryce .quote {
   padding: 0;
   border: 0;
   border-radius: 0;
   background: none;
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.5;
   color: var(--q-text);
+}
+
+/* What was changed, smaller and dimmer than what was written. */
+.forBryce .decidedValue {
+  font-size: 13px;
+  color: var(--q-text-2);
 }
 
 /* A key that opens a line starts where the words above it do. */
@@ -4451,13 +4463,21 @@ button.chatFileChip:hover {
   display: grid;
   gap: 2px;
   margin: 4px 0 0;
-  font-size: 13.5px;
+  font-size: 13px;
   line-height: 1.5;
+  color: var(--q-text-2);
+}
+
+/* Under a note, a thin line in the card's colour keeps the two apart. */
+.quote + .suggestedChanges {
+  margin-top: 6px;
+  padding-top: 12px;
+  border-top: 1px solid color-mix(in srgb, var(--tone) 25%, transparent);
 }
 
 .suggestedChanges dt {
   font-size: 12px;
-  color: var(--q-text-2);
+  color: var(--q-muted);
 }
 
 .suggestedChanges dd {
