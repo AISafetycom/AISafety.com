@@ -14,7 +14,7 @@ import { FORM_PAGES } from '@/lib/feedback-form'
 import type { FeedbackKind } from '@/lib/site-feedback'
 import { useLinkedPage } from '@/lib/useLinkedPage'
 
-const TEXT: Record<FeedbackKind, { intro: string; sent: string }> = {
+const TEXT: Record<FeedbackKind, { intro?: string; sent: string }> = {
   correction: {
     intro: "Tell us about anything that's wrong or out of date in a listing.",
     sent: 'Your correction has been sent.',
@@ -25,7 +25,6 @@ const TEXT: Record<FeedbackKind, { intro: string; sent: string }> = {
     sent: 'Your feedback has been sent.',
   },
   contact: {
-    intro: "Send the team a message. Add your email if you'd like a reply.",
     sent: 'Your message has been sent.',
   },
 }
@@ -62,12 +61,16 @@ export default function FeedbackFormPage({ kind }: { kind: FeedbackKind }) {
     )
   }
 
+  const { intro } = TEXT[kind]
+
   return (
     <FormPage>
-      <h1 className="padding-bottom-16px">{FORM_TITLES[kind]}</h1>
-      <p className="color-teal-grey-300 padding-bottom-40px">
-        {TEXT[kind].intro}
-      </p>
+      <h1 className={intro ? 'padding-bottom-16px' : 'padding-bottom-40px'}>
+        {FORM_TITLES[kind]}
+      </h1>
+      {intro && (
+        <p className="color-teal-grey-300 padding-bottom-40px">{intro}</p>
+      )}
       <FeedbackForm
         kind={kind}
         entry="link"
