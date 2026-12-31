@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { holdOf, isHoldField, SITE_ONLY } from './newsletter-hold'
+import {
+  holdChoices,
+  holdOf,
+  isHoldField,
+  nextHold,
+  SITE_ONLY,
+} from './newsletter-hold'
 
 describe('holdOf', () => {
   it('is null for an empty field: the listing goes in the next issue', () => {
@@ -17,5 +23,26 @@ describe('isHoldField', () => {
   it('knows the column by its name, and not the Newsletter tick', () => {
     expect(isHoldField('Newsletter hold')).toBe(true)
     expect(isHoldField('Newsletter')).toBe(false)
+  })
+})
+
+describe('the choices the Queue offers', () => {
+  const OPTIONS = ['Until details are out', SITE_ONLY]
+  it('has no hold first, then the options as Airtable has them', () => {
+    expect(holdChoices(OPTIONS, '')).toEqual(['', ...OPTIONS])
+    expect(holdChoices(OPTIONS, SITE_ONLY)).toEqual(['', ...OPTIONS])
+  })
+  it('keeps a value that is no longer an option', () => {
+    expect(holdChoices(OPTIONS, 'Not before May')).toEqual([
+      '',
+      ...OPTIONS,
+      'Not before May',
+    ])
+  })
+  it('steps through them all and back to no hold', () => {
+    const all = holdChoices(OPTIONS, '')
+    expect(nextHold(all, '')).toBe('Until details are out')
+    expect(nextHold(all, 'Until details are out')).toBe(SITE_ONLY)
+    expect(nextHold(all, SITE_ONLY)).toBe('')
   })
 })

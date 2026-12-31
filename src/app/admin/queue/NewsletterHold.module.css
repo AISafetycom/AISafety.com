@@ -1,0 +1,71 @@
+/* The Newsletter hold's choices above an item's name (NewsletterHold.tsx).
+   Colours come from the Queue's own --q-* palette, set on the page in
+   queue.module.css. */
+
+/* As wide as the column beside the card, which is 283px at its narrowest:
+   the three choices just fit in that on one line. */
+.choices {
+  display: flex;
+  gap: 2px;
+  max-width: 340px;
+  margin-top: 4px;
+  padding: 3px;
+  border: 1px solid var(--q-border-strong);
+  border-radius: 9px;
+  background: var(--q-panel-2);
+}
+
+.choices button {
+  flex: 1 1 auto;
+  padding: 4px 5px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: none;
+  color: var(--q-muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.choices button:hover:not(:disabled) {
+  color: var(--q-text);
+}
+
+.choices button:disabled {
+  cursor: default;
+}
+
+/* Each choice has its own color, so which one it is shows without reading:
+   teal goes in the newsletter, amber waits, and white on gray stays out. */
+.choices .none,
+.choices .none:hover:not(:disabled) {
+  border-color: var(--q-accent);
+  background: var(--q-accent-soft);
+  color: var(--q-accent);
+}
+
+.choices .until,
+.choices .until:hover:not(:disabled) {
+  border-color: var(--q-warn);
+  background: var(--q-warn-soft);
+  color: var(--q-warn);
+}
+
+.choices .site,
+.choices .site:hover:not(:disabled) {
+  border-color: var(--q-muted);
+  background: var(--q-border-strong);
+  color: var(--q-text);
+}
+
+@media (max-width: 900px) {
+  .choices {
+    max-width: none;
+  }
+
+  .choices button {
+    min-height: 36px;
+  }
+}

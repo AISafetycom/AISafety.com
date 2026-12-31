@@ -36,3 +36,19 @@ export const SITE_ONLY = 'Site only'
 export function holdOf(value: unknown): string | null {
   return value == null ? null : String(value).trim() || null
 }
+
+/** What the Queue calls an empty field: the listing isn't held. */
+export const HOLD_NONE = 'Not held'
+
+/** The choices the Queue offers, side by side: no hold ('') first, then the
+ *  field's own options in Airtable's order. What the record holds now is
+ *  always among them, an option since removed too. */
+export function holdChoices(options: readonly string[], now: string): string[] {
+  const all = ['', ...options]
+  return all.includes(now) ? all : [...all, now]
+}
+
+/** The choice after this one, and from the last back to the first. */
+export function nextHold(choices: readonly string[], now: string): string {
+  return choices[(choices.indexOf(now) + 1) % choices.length] ?? ''
+}
