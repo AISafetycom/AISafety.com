@@ -61,9 +61,15 @@
   record) and "a new <Table> record (rec…)" (it made a record); the line
   words those as things added.
 
-  A picture dropped onto an open item, or taken off it, is a `fix` with that
-  field (29 Dec 2026): it goes straight onto the unpublished listing, so
-  nothing else said who changed it. pictureLabel has the words.
+  A picture dropped onto an item, or taken off it, is a `fix` with that
+  field (29 Dec 2026; after its decision too since 31 Dec): it goes straight
+  onto the listing, so nothing else said who changed it. pictureLabel has the
+  words.
+
+  `changes` (31 Dec 2026) is what the decider changed from a teammate's
+  suggestion, each value theirs against the decided one, on the decision's
+  own entry, and on a later `fix` of that listing. The card's copy goes with
+  their Got it, and Rob is to learn from them (Bryce), so here they stay.
 
   Two more keys ride on an entry without ever being shown:
   - `email`, the address of whoever did it: the Mac goes by it, a name
@@ -86,17 +92,19 @@ import { keptWeeks, weeksWord } from './queue-later'
 import { notePicturesOf, withPictures } from './queue-note-pictures'
 import {
   CHECKER_NAME,
+  decidedChangesOf,
   firstName,
   MAX_TEXT as MAX_WRITTEN,
   suggestWord,
   SUGGEST_DIDS,
   trimEarlier,
+  type DecidedChange,
   type QuestionTurn,
   type SentBack,
   type SuggestDid,
 } from './queue-suggest'
 
-/** A picture changed by hand on an open item, as its `fix` entry names it:
+/** A picture changed by hand on an item, as its `fix` entry names it:
  *  the field alone for a new one. */
 export type PictureEdit = 'new' | 'removed' | 'undone'
 const REMOVED = 'the removal of '
@@ -217,6 +225,9 @@ export interface HistoryEntry {
   /** A decision on a change or a rule: the fingerprint of what the person
    *  decided on (queue-shown.ts). Kept for the Mac; never shown. */
   shown?: string
+  /** On a decision on someone's suggestion: what the decider changed from
+   *  it. On a `fix` after one: what the fix changed. */
+  changes?: DecidedChange[]
   /** On `suggest`: the spot on the Field map the page filled in by itself,
    *  so one kept through a send-back never reads as moved by hand. */
   spot?: { x: number; y: number }
@@ -233,6 +244,9 @@ const MAX_TEXT = 100
 /** The longest note an entry keeps: as long as one can be on the card, so
  *  none is cut here. */
 export const MAX_NOTE = MAX_WRITTEN
+/** The characters one entry's changes may hold between them, so a decision
+ *  never pushes the notes before it out of the field. */
+const MAX_CHANGES_TEXT = 20_000
 /** The kinds that carry something a person wrote without a `suggested`. */
 const WRITTEN: readonly HistoryDid[] = ['note', 'ask']
 /** The kinds that keep the screenshots pasted with it. */
@@ -253,6 +267,18 @@ function cleanFields(list: unknown): string[] {
     if (out.length >= MAX_FIELDS) break
   }
   return out
+}
+
+/** An entry's changes, each checked. One there is no room for keeps its
+ *  field's name and loses its values. */
+function changesIn(v: unknown): DecidedChange[] {
+  let room = MAX_CHANGES_TEXT
+  return decidedChangesOf(v).map(c => {
+    const size = (c.from?.length ?? 0) + (c.to?.length ?? 0)
+    if (size > room) return { ...c, from: null, to: null }
+    room -= size
+    return c
+  })
 }
 
 /** One entry, with only what an entry may hold. Null for anything that is
@@ -302,6 +328,10 @@ function asEntry(x: unknown): HistoryEntry | null {
   ) {
     const note = o.note.trim().slice(0, MAX_NOTE)
     if (note) entry.note = note
+  }
+  if (did === 'fix' || (entry.suggested && DECIDES.includes(entry.did))) {
+    const changes = changesIn(o.changes)
+    if (changes.length > 0) entry.changes = changes
   }
   if (typeof o.shown === 'string' && /^[0-9a-f]{64}$/.test(o.shown)) {
     entry.shown = o.shown
@@ -354,16 +384,19 @@ function sizeOf(entry: unknown): number {
 }
 
 /** The list inside its limits. What goes first is the oldest entry with
- *  nothing written on it; a note goes only when there is none left. The
- *  newest entry always stays. */
+ *  nothing written on it, then the oldest that only has changes; a note goes
+ *  only when there is none of either left. The newest entry always stays. */
 function withinLimits(entries: unknown[]): unknown[] {
   const kept = [...entries]
   let size = kept.reduce<number>((n, e) => n + sizeOf(e) + 1, 0)
   while (kept.length > 1 && (kept.length > MAX_ENTRIES || size > MAX_CHARS)) {
-    const bare = kept
-      .slice(0, -1)
-      .findIndex(e => !(e as { note?: unknown } | null)?.note)
-    const [gone] = kept.splice(Math.max(bare, 0), 1)
+    const older = kept.slice(0, -1) as ({
+      note?: unknown
+      changes?: unknown
+    } | null)[]
+    const bare = older.findIndex(e => !e?.note && !e?.changes)
+    const next = bare < 0 ? older.findIndex(e => !e?.note) : bare
+    const [gone] = kept.splice(Math.max(next, 0), 1)
     size -= sizeOf(gone) + 1
   }
   return kept
@@ -387,6 +420,7 @@ export function withEntry(
     note?: string | null
     to?: string | null
     pictures?: string[]
+    changes?: DecidedChange[]
     shown?: string | null
     spot?: { x: number; y: number } | null
     email?: string | null
@@ -540,7 +574,25 @@ export function listingLines(rows: HistoryRow[]): HistoryLine[] {
     lines.push(...rowLines(row))
   }
   lines.sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
-  return lines.filter((l, i) => i === 0 || !sameEdit(lines[i - 1], l))
+  const out: HistoryLine[] = []
+  lines.forEach((l, i) => {
+    if (i === 0 || !sameEdit(lines[i - 1], l)) out.push(l)
+    else out[out.length - 1] = sinceBefore(out[out.length - 1], l)
+  })
+  return out
+}
+
+/** The line that stands for both edits, its changes read from before the
+ *  first of them. */
+function sinceBefore(newer: HistoryLine, older: HistoryLine): HistoryLine {
+  if (!older.changes) return newer
+  const was = new Map(older.changes.map(c => [c.field, c]))
+  const now = (newer.changes ?? []).map(c => {
+    const before = was.get(c.field)
+    was.delete(c.field)
+    return before ? { ...c, from: before.from } : c
+  })
+  return { ...newer, changes: [...now, ...was.values()] }
 }
 
 /** "Deadline", "Deadline and Location", "Deadline, Location, and URL",

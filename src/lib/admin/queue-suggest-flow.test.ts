@@ -460,12 +460,15 @@ describe('confirming a suggestion', () => {
     expect((await current()).forBryce).not.toHaveProperty('spot')
   })
 
-  it('a picture changed by hand goes on the History of an open item only', async () => {
+  it('a picture changed by hand goes on the item’s History, live or not', async () => {
     await notePicture(ID, 'Logo', 'new', ROB)
     expect(last()).toMatchObject({ by: ROB, did: 'fix', fields: ['Logo'] })
     await notePicture(ID, 'Logo', 'undone', ROB)
     expect(last()).toMatchObject({ fields: ['the undone change to Logo'] })
     row[F.status] = 'Applied'
+    await notePicture(ID, 'Logo', 'removed', ROB)
+    expect(last()).toMatchObject({ fields: ['the removal of Logo'] })
+    row[F.status] = 'Closed'
     writes.length = 0
     await notePicture(ID, 'Logo', 'new', ROB)
     expect(writes).toEqual([])
@@ -788,6 +791,69 @@ describe('what goes back to Rob', () => {
         },
       ],
     })
+  })
+
+  it('the changes stay on the History line once Rob has read them', async () => {
+    const item = await suggestThenOpen()
+    await acceptItem(
+      item,
+      { Name: 'AI Safety Forum, 2027' },
+      item.replyDraft,
+      [],
+      null,
+      BRYCE
+    )
+    await withdrawItem(await current(), ROB, false)
+    const name = {
+      field: 'Name',
+      from: 'AI Safety Forum 2027',
+      to: 'AI Safety Forum, 2027',
+    }
+    expect((await current()).history?.at(-1)).toMatchObject({
+      did: 'accept',
+      changes: [name],
+    })
+    // An edit after that keeps its own.
+    await fixItem(await current(), { 'Host name': 'Forum crew' }, BRYCE)
+    expect((await current()).history?.at(-1)).toMatchObject({
+      did: 'fix',
+      changes: [{ field: 'Host name', from: 'Forum team', to: 'Forum crew' }],
+    })
+  })
+
+  it('a logo Bryce changed first is on Rob’s card, not "nothing changed"', async () => {
+    await suggestThenOpen()
+    await notePicture(ID, 'Logo', 'new', BRYCE)
+    const item = await current()
+    await acceptItem(item, item.edits ?? {}, item.replyDraft, [], null, BRYCE)
+    const d = await decided()
+    expect(d.changes).toMatchObject([{ field: 'Logo', picture: true }])
+    expect(d.changes[0].after).toBeUndefined()
+    expect(plainConfirm(d)).toBe(false)
+    expect(decidedNote(d, 'Add')).toBe('Bryce published, with changes')
+    // Read from History: the record itself keeps only what nothing else has.
+    expect(JSON.parse(String(row[F.forBryce]))).toMatchObject({ changes: [] })
+  })
+
+  it('a logo changed after it went live comes back to Rob, read or not', async () => {
+    const item = await suggestThenOpen()
+    await acceptItem(item, item.edits ?? {}, item.replyDraft, [], null, BRYCE)
+    await notePicture(ID, 'Logo', 'new', BRYCE)
+    const logo = [{ field: 'Logo', picture: true, after: true }]
+    expect((await decided()).changes).toMatchObject(logo)
+    await withdrawItem(await current(), ROB, false)
+    // One put back is nothing to tell him about.
+    await notePicture(ID, 'Logo', 'undone', BRYCE)
+    expect((await current()).forBryce).toBeNull()
+    await notePicture(ID, 'Logo', 'new', BRYCE)
+    expect((await decided()).changes).toMatchObject(logo)
+    // A field fixed on top of it is stored without the logo.
+    await fixItem(await current(), { 'Host name': 'Forum crew' }, BRYCE)
+    expect((await decided()).changes.map(c => c.field)).toEqual([
+      'Host name',
+      'Logo',
+    ])
+    expect(JSON.parse(String(row[F.forBryce])).changes).toHaveLength(1)
   })
 
   it('nothing goes back when the decider is the one who suggested it', async () => {
