@@ -90,10 +90,10 @@ export default function FilterDropdown({
       // The search box's × counts as the box.
       const from = Math.max(stops.indexOf(target), 0)
       const next = stops[(from + step + stops.length) % stops.length]
-      // Scrolls the list just far enough. Left to itself, focus() centers the
-      // option on the screen, and the page jumps.
+      // Scrolls just far enough. Left to itself, focus() centers the option
+      // on the screen, and the page jumps.
       next.focus({ preventScroll: true })
-      next.scrollIntoView({ block: 'nearest' })
+      next.closest(`.${styles.stop}`)?.scrollIntoView({ block: 'nearest' })
     }
   }
 
@@ -117,7 +117,7 @@ export default function FilterDropdown({
             aria-label={`Search options for ${title.toLowerCase()}`}
             // The popover is teal itself.
             variant="teal-alt"
-            className="margin-bottom-16px"
+            className={`margin-bottom-16px ${styles.stop}`}
             // <Popover> focuses it once the list is in place, mouse only.
             data-autofocus
           />
@@ -134,7 +134,7 @@ export default function FilterDropdown({
           {visibleOptions.map(option => (
             <label
               key={option}
-              className={`flex items-center gap-8px cursor-pointer ${styles.option}`}
+              className={`flex items-center gap-8px cursor-pointer ${styles.option} ${styles.stop}`}
             >
               <Checkbox
                 checked={selected.includes(option)}
