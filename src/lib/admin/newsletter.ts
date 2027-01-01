@@ -164,6 +164,15 @@ import {
   inlineCards,
   storeCards,
 } from '@/lib/newsletter-cards-store'
+import {
+  applyIcon,
+  costIcon,
+  entryIcon,
+  hoursIcon,
+  placeIcon,
+  statusIcon,
+  stipendIcon,
+} from '@/lib/admin/newsletter-row-icons'
 import { siteRowOf, type SiteRow } from '@/lib/admin/newsletter-site-rows'
 import {
   LinkError,
@@ -4662,9 +4671,9 @@ interface Slot {
   label: string
   /** The icons that row can have on the site's card. */
   icons: string[]
-  /** The icon the site's card would give this text. Typed text can say what
-   *  the site never does ("About 10 hours a week"): where it doesn't tell,
-   *  the row keeps the icon it has (`now`; absent on a line being added). */
+  /** The icon a text calls for (newsletter-row-icons.ts): the one the site's
+   *  card would draw, or the one the row has (`now`; absent on a line being
+   *  added) where the words don't tell. */
   icon: (text: string, now?: string) => string
 }
 
@@ -4678,11 +4687,7 @@ const PLACE_SLOT: Slot = {
   name: 'mplace',
   label: 'Location',
   icons: ['pin', 'computer'],
-  // "Online & Berlin" is a place to go to; "Online (US evenings)" isn't.
-  icon: t =>
-    /^(online|remote|virtual)\b(?!\s*(&|\+|\/|and\b|or\b))/i.test(t)
-      ? 'computer'
-      : 'pin',
+  icon: placeIcon,
 }
 const DATES_SLOT: Slot = {
   name: 'mdate',
@@ -4690,25 +4695,12 @@ const DATES_SLOT: Slot = {
   icons: ['calendar'],
   icon: () => 'calendar',
 }
-/** "Applications open 5 February": a date to come, so not open now. */
-const OPENS_LATER_RE =
-  /\bopen (?:(?:on|in|from) )?(?:(?:early|mid|late)[ -])?(?:\d|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec))/i
 const APPLY_SLOT: Slot = {
   name: 'bapply',
   label: 'Applications',
   icons: ['paper', 'paper-closed'],
-  icon: t =>
-    /\bnot (yet )?open|\bclosed\b|\bopen(s|ing)\b/i.test(t) ||
-    OPENS_LATER_RE.test(t)
-      ? 'paper-closed'
-      : 'paper',
+  icon: applyIcon,
 }
-
-/** A cost that is free for everyone: "Free (cash prize available)", not
- *  "Free, Pay to attend" (the site's card crosses the money out only when
- *  every price is free). */
-const FREE_RE =
-  /^(?:free|no (?:cost|charge|fee))\b(?!.*(?:[,;]|\bor)\s*(?:pay\b|[$€£]))/i
 
 /** Each kind of card's possible rows, in the order the site's card builders
  *  draw them (funding/card.ts funderMeta, events/card.ts and training/card.ts
@@ -4720,14 +4712,7 @@ const SLOTS: Record<CardKind, Slot[]> = {
       name: 'bstatus',
       label: 'Accepting applications',
       icons: ['form-check', 'form-pause', 'paper-with-x'],
-      icon: (t, now = 'form-check') =>
-        /\bnot (currently |yet )?(accepting|open)|\b(closed|paused)\b/i.test(t)
-          ? 'form-pause'
-          : /\binvit(e|ation)[ -]only\b/i.test(t)
-            ? 'paper-with-x'
-            : /^(applications|apply|accepting|open|rolling)\b/i.test(t)
-              ? 'form-check'
-              : now,
+      icon: statusIcon,
     },
     {
       name: 'bwho',
@@ -4757,8 +4742,7 @@ const SLOTS: Record<CardKind, Slot[]> = {
       name: 'bcost',
       label: 'Cost',
       icons: ['money', 'money-off', 'tag'],
-      icon: (t, now) =>
-        now === 'tag' ? now : FREE_RE.test(t) ? 'money-off' : 'money',
+      icon: costIcon,
     },
     APPLY_SLOT,
   ],
@@ -4769,28 +4753,19 @@ const SLOTS: Record<CardKind, Slot[]> = {
       name: 'bstipend',
       label: 'Stipend',
       icons: ['money', 'money-off'],
-      icon: t =>
-        /^(no|none|unpaid)\b|\bno stipend\b/i.test(t) ? 'money-off' : 'money',
+      icon: stipendIcon,
     },
     {
       name: 'bhours',
       label: 'Time commitment',
       icons: ['timer', 'timer-half'],
-      icon: (t, now = 'timer') =>
-        /^part\b/i.test(t) ? 'timer-half' : /^full\b/i.test(t) ? 'timer' : now,
+      icon: hoursIcon,
     },
     {
       name: 'bentry',
       label: 'Entry bar',
       icons: ['entry-low', 'entry-mid', 'entry-high'],
-      icon: (t, now = 'entry-mid') =>
-        /\blow\b/i.test(t)
-          ? 'entry-low'
-          : /\bhigh\b/i.test(t)
-            ? 'entry-high'
-            : /\b(mid|medium)\b/i.test(t)
-              ? 'entry-mid'
-              : now,
+      icon: entryIcon,
     },
     { name: 'bfocus', label: 'Focus', icons: ['target'], icon: () => 'target' },
     APPLY_SLOT,

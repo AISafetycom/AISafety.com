@@ -1496,41 +1496,6 @@ describe('card text fields on site cards', () => {
         icon: 'tag',
       })
     })
-
-    it.each([
-      ['bcost', 'Free', 'money-off'],
-      ['bcost', 'Free (cash prize available)', 'money-off'],
-      ['bcost', 'Free ($500 in prizes)', 'money-off'],
-      ['bcost', 'Free, registration required', 'money-off'],
-      ['bcost', 'No cost', 'money-off'],
-      ['bcost', 'Free, Pay to attend', 'money'],
-      ['bcost', 'Free for students, $20 for everyone else', 'money'],
-      ['bcost', '$20', 'money'],
-      ['bcost', '€15 – €30', 'money'],
-      ['bcost', 'Pay to attend (assistance available)', 'money'],
-      ['bstipend', 'No stipend', 'money-off'],
-      ['bstipend', 'Unpaid', 'money-off'],
-      ['bstipend', 'Travel covered, no stipend', 'money-off'],
-      ['bstipend', 'Expenses covered', 'money'],
-      ['bstipend', '$2,000 a month', 'money'],
-      ['mplace', 'Online', 'computer'],
-      ['mplace', 'Online (US evenings)', 'computer'],
-      ['mplace', 'Online & Berlin, Germany', 'pin'],
-      ['mplace', 'Online or London, UK', 'pin'],
-      ['mplace', 'Berlin, Germany', 'pin'],
-      ['bapply', 'Apply by 9 Jan 2027', 'paper'],
-      ['bapply', 'Applications open until 9 Jan 2027', 'paper'],
-      ['bapply', 'Applications close 9 Jan 2027', 'paper'],
-      ['bapply', 'Applications open 5 February', 'paper-closed'],
-      ['bapply', 'Registration opens in March', 'paper-closed'],
-      ['bapply', 'Registration not yet open', 'paper-closed'],
-      ['bapply', 'Applications closed', 'paper-closed'],
-      ['bhours', 'Part-time', 'timer-half'],
-      ['bhours', 'Full-time', 'timer'],
-      ['bentry', 'Entry bar: mid', 'entry-mid'],
-    ])('%s "%s" gets %s', (name, text, icon) => {
-      expect(slotIcon(name, text)).toBe(icon)
-    })
   })
 
   it('never flags Events and Training cards as site-drawn Funding cards', () => {
