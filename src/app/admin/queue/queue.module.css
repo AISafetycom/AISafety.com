@@ -4208,18 +4208,16 @@ button.chatFileChip:hover {
 }
 
 /* What they wrote, as plain words: in a dark box of its own it read as one
-   more box to type in, right above the real one. The largest words on the
-   card after the call, since a note matters more than the edits under it
-   (Bryce, 31 Dec 2026: "Changes Rob made are less important than any notes
-   he sent me"). */
+   more box to type in, right above the real one. At the card's own text
+   size, one weight up: 16px medium was "a bit too big and bold", the usual
+   300 not quite enough. The line above the edits, with the edits in gray,
+   does the rest (Bryce, 31 Dec 2026). */
 .forBryce .quote {
   padding: 0;
   border: 0;
   border-radius: 0;
   background: none;
-  font-size: 16px;
-  font-weight: 500;
-  line-height: 1.5;
+  font-weight: 400;
   color: var(--q-text);
 }
 
