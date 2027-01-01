@@ -58,6 +58,7 @@ import {
   DraftProblemError,
   draftCardGroups,
   editDraftCard,
+  type CardField,
   type CardGroup,
   type CardInfo,
 } from './newsletter'
@@ -200,14 +201,16 @@ export function compareCard(
   }
   // An event's Cost row moved from the tag to the money icons on 26 Nov 2026
   // (site PR 907), so a tag in an email built before then matches either.
-  const sameIcon = (email: string | null, now: string | null) =>
-    email === now ||
-    (email === 'tag' && (now === 'money' || now === 'money-off'))
+  // A row edited by hand may have taken another icon with its new text ("Free"
+  // → "$20"): that isn't the listing's doing, so the one it was built with
+  // matches too.
+  const sameIcon = (email: CardField, now: string | null) =>
+    email.icon === now ||
+    (email.builtIcon !== undefined && email.builtIcon === now) ||
+    (email.icon === 'tag' && (now === 'money' || now === 'money-off'))
   const sameShape =
     fields.length === site.length &&
-    fields.every(
-      (f, i) => f.name === site[i].name && sameIcon(f.icon, site[i].icon)
-    )
+    fields.every((f, i) => f.name === site[i].name && sameIcon(f, site[i].icon))
   if (sameShape) return { changes, updatable: true, note: null }
   // Rows added, gone or with another icon: list what the site has instead.
   const have = new Set(fields.map(f => tidy(f.value)))
