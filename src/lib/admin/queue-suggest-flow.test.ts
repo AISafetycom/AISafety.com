@@ -460,12 +460,15 @@ describe('confirming a suggestion', () => {
     expect((await current()).forBryce).not.toHaveProperty('spot')
   })
 
-  it('a picture changed by hand goes on the History of an open item only', async () => {
+  it('a picture changed by hand goes on the item’s History, live or not', async () => {
     await notePicture(ID, 'Logo', 'new', ROB)
     expect(last()).toMatchObject({ by: ROB, did: 'fix', fields: ['Logo'] })
     await notePicture(ID, 'Logo', 'undone', ROB)
     expect(last()).toMatchObject({ fields: ['the undone change to Logo'] })
     row[F.status] = 'Applied'
+    await notePicture(ID, 'Logo', 'removed', ROB)
+    expect(last()).toMatchObject({ fields: ['the removal of Logo'] })
+    row[F.status] = 'Closed'
     writes.length = 0
     await notePicture(ID, 'Logo', 'new', ROB)
     expect(writes).toEqual([])
@@ -753,11 +756,97 @@ describe('what goes back to Rob', () => {
     expect(history().length).toBe(lines)
   })
 
-  it('an Undo takes it away with the decision', async () => {
-    const item = await suggestThenOpen()
-    await acceptItem(item, item.edits ?? {}, item.replyDraft, [], null, BRYCE)
-    await undoItem(await current(), BRYCE)
-    expect((await current()).forBryce).toBeNull()
+  // Bryce, 31 Dec 2026, on a Publish undone seven seconds later: "When I
+  // undid this, it lost Rob's suggestion."
+  describe('an Undo puts Rob’s suggestion back in its place', () => {
+    it('whole, after a Publish', async () => {
+      const item = await suggestThenOpen()
+      await acceptItem(item, item.edits ?? {}, item.replyDraft, [], null, BRYCE)
+      await decided()
+      await undoItem(await current(), BRYCE)
+      expect((await current()).status).toBe('Pending')
+      expect((await current()).forBryce).toEqual(item.forBryce)
+    })
+
+    it('after a Reject, and after Review again', async () => {
+      const item = await suggestThenOpen()
+      await rejectItem(item, 'Too small', null, BRYCE)
+      await undoItem(await current(), BRYCE)
+      expect((await current()).forBryce).toEqual(item.forBryce)
+      await laterItem(await current(), BRYCE, null, 2)
+      expect((await current()).forBryce?.kind).toBe('decided')
+      await undoItem(await current(), BRYCE)
+      expect((await current()).forBryce).toEqual(item.forBryce)
+    })
+
+    it('every time, and it can then be decided as before', async () => {
+      const item = await suggestThenOpen()
+      for (let i = 0; i < 3; i++) {
+        const now = await current()
+        requireSuggestionSeen(now, item.forBryce!.at)
+        await acceptItem(now, now.edits ?? {}, now.replyDraft, [], null, BRYCE)
+        expect(last()).toMatchObject({
+          did: 'accept',
+          suggested: { by: ROB, did: 'accept' },
+        })
+        await undoItem(await current(), BRYCE)
+      }
+      expect((await current()).forBryce).toEqual(item.forBryce)
+      // Spent copies don't pile up in the History field.
+      expect(String(row[F.history])).not.toContain('"had"')
+    })
+
+    it('after Rob’s Got it too', async () => {
+      const item = await suggestThenOpen()
+      await acceptItem(item, item.edits ?? {}, item.replyDraft, [], null, BRYCE)
+      await withdrawItem(await current(), ROB, false)
+      await undoItem(await current(), BRYCE)
+      expect((await current()).forBryce).toEqual(item.forBryce)
+    })
+
+    it('a question waiting on it, the same way', async () => {
+      await askItem(await current(), 'Is this in scope?', ROB)
+      const item = await current()
+      await rejectItem(item, 'Too small', null, BRYCE)
+      await undoItem(await current(), BRYCE)
+      expect((await current()).forBryce).toEqual(item.forBryce)
+    })
+
+    it('but never over something newer', async () => {
+      const item = await suggestThenOpen()
+      await acceptItem(item, item.edits ?? {}, item.replyDraft, [], null, BRYCE)
+      await withdrawItem(await current(), ROB, false)
+      await askItem(await current(), 'Is the date right?', ROB)
+      await undoItem(await current(), BRYCE)
+      expect((await current()).forBryce).toMatchObject({
+        kind: 'ask',
+        question: 'Is the date right?',
+      })
+    })
+
+    it('nor something Rob has read and is done with', async () => {
+      await askItem(await current(), 'Is this in scope?', ROB)
+      await answerItem(await current(), 'Yes', BRYCE)
+      const item = await current()
+      await acceptItem(item, item.edits ?? {}, item.replyDraft, [], null, BRYCE)
+      await withdrawItem(await current(), ROB, false)
+      await undoItem(await current(), BRYCE)
+      expect((await current()).forBryce).toBeNull()
+    })
+
+    it('and a decision with nothing behind it leaves nothing', async () => {
+      const item = await current()
+      await acceptItem(item, item.edits ?? {}, item.replyDraft, [], null, BRYCE)
+      await undoItem(await current(), BRYCE)
+      expect((await current()).forBryce).toBeNull()
+    })
+
+    it('never sends the kept copy to the page', async () => {
+      const item = await suggestThenOpen()
+      await acceptItem(item, item.edits ?? {}, item.replyDraft, [], null, BRYCE)
+      expect(String(row[F.history])).toContain('"had"')
+      expect(JSON.stringify((await current()).history)).not.toContain('"had"')
+    })
   })
 
   it('a field fixed after it went live is added, marked after', async () => {
@@ -788,6 +877,69 @@ describe('what goes back to Rob', () => {
         },
       ],
     })
+  })
+
+  it('the changes stay on the History line once Rob has read them', async () => {
+    const item = await suggestThenOpen()
+    await acceptItem(
+      item,
+      { Name: 'AI Safety Forum, 2027' },
+      item.replyDraft,
+      [],
+      null,
+      BRYCE
+    )
+    await withdrawItem(await current(), ROB, false)
+    const name = {
+      field: 'Name',
+      from: 'AI Safety Forum 2027',
+      to: 'AI Safety Forum, 2027',
+    }
+    expect((await current()).history?.at(-1)).toMatchObject({
+      did: 'accept',
+      changes: [name],
+    })
+    // An edit after that keeps its own.
+    await fixItem(await current(), { 'Host name': 'Forum crew' }, BRYCE)
+    expect((await current()).history?.at(-1)).toMatchObject({
+      did: 'fix',
+      changes: [{ field: 'Host name', from: 'Forum team', to: 'Forum crew' }],
+    })
+  })
+
+  it('a logo Bryce changed first is on Rob’s card, not "nothing changed"', async () => {
+    await suggestThenOpen()
+    await notePicture(ID, 'Logo', 'new', BRYCE)
+    const item = await current()
+    await acceptItem(item, item.edits ?? {}, item.replyDraft, [], null, BRYCE)
+    const d = await decided()
+    expect(d.changes).toMatchObject([{ field: 'Logo', picture: true }])
+    expect(d.changes[0].after).toBeUndefined()
+    expect(plainConfirm(d)).toBe(false)
+    expect(decidedNote(d, 'Add')).toBe('Bryce published, with changes')
+    // Read from History: the record itself keeps only what nothing else has.
+    expect(JSON.parse(String(row[F.forBryce]))).toMatchObject({ changes: [] })
+  })
+
+  it('a logo changed after it went live comes back to Rob, read or not', async () => {
+    const item = await suggestThenOpen()
+    await acceptItem(item, item.edits ?? {}, item.replyDraft, [], null, BRYCE)
+    await notePicture(ID, 'Logo', 'new', BRYCE)
+    const logo = [{ field: 'Logo', picture: true, after: true }]
+    expect((await decided()).changes).toMatchObject(logo)
+    await withdrawItem(await current(), ROB, false)
+    // One put back is nothing to tell him about.
+    await notePicture(ID, 'Logo', 'undone', BRYCE)
+    expect((await current()).forBryce).toBeNull()
+    await notePicture(ID, 'Logo', 'new', BRYCE)
+    expect((await decided()).changes).toMatchObject(logo)
+    // A field fixed on top of it is stored without the logo.
+    await fixItem(await current(), { 'Host name': 'Forum crew' }, BRYCE)
+    expect((await decided()).changes.map(c => c.field)).toEqual([
+      'Host name',
+      'Logo',
+    ])
+    expect(JSON.parse(String(row[F.forBryce])).changes).toHaveLength(1)
   })
 
   it('nothing goes back when the decider is the one who suggested it', async () => {
@@ -1169,6 +1321,11 @@ describe('decided by Rob himself ("Bryce checks when asked")', () => {
     await noteForItem(await current(), 'Check the dates', ROB, [ROB], BRYCE)
     await publish()
     await undoItem(await current(), ROB)
+    // Bryce's note is back with the item.
+    expect((await current()).forBryce).toMatchObject({
+      kind: 'back',
+      note: 'Check the dates',
+    })
     await askItem(await current(), 'Is this in scope?', ROB)
     await publish()
   })

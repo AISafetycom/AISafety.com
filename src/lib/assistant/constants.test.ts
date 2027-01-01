@@ -8,14 +8,8 @@ describe('suggestFormUrl', () => {
   })
 
   it('opens it with no page chosen for no type, or one it does not know', () => {
-    for (const type of [undefined, null, '', 'project', 'constructor']) {
+    for (const type of [undefined, null, '', 'job', 'constructor']) {
       expect(suggestFormUrl(type)).toBe('/suggest')
-    }
-  })
-
-  it('keeps the other forms apart', () => {
-    for (const type of ['correction', 'contact', 'feedback', 'job']) {
-      expect(suggestFormUrl(type)).toContain('airtable.com')
     }
   })
 })

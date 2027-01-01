@@ -18,11 +18,6 @@ export const metadata = {
   alternates: { canonical: '/listing-policy' },
 }
 
-const CONTACT_FORM =
-  'https://airtable.com/appF8XfZUGXtfi40E/pagUmmzVb8OnVvTZS/form'
-const CORRECTION_FORM =
-  'https://airtable.com/appF8XfZUGXtfi40E/pagndDvdya1DSqoxN/form'
-
 // A bold page path at the start of a line ("**/map** – …") links to that page.
 const PAGE_PATHS = new Set([
   '/map',
@@ -156,19 +151,11 @@ export default function ListingPolicyPage() {
           })}
 
           <p className={`paragraph-small ${styles.footer}`}>
-            <FeedbackFormLink
-              kind="contact"
-              href={CONTACT_FORM}
-              className="link"
-            >
+            <FeedbackFormLink kind="contact" className="link">
               Send us a message
             </FeedbackFormLink>
             {' · '}
-            <FeedbackFormLink
-              kind="correction"
-              href={CORRECTION_FORM}
-              className="link"
-            >
+            <FeedbackFormLink kind="correction" className="link">
               Suggest a correction
             </FeedbackFormLink>
           </p>

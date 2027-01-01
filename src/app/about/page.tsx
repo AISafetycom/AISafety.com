@@ -64,12 +64,7 @@ export default function AboutPage() {
             want to hear from you.
           </p>
           <div className="padding-top-24px">
-            <Button
-              as={FeedbackFormLink}
-              kind="contact"
-              variant="clear-border"
-              href="https://airtable.com/appF8XfZUGXtfi40E/pagUmmzVb8OnVvTZS/form"
-            >
+            <Button as={FeedbackFormLink} kind="contact" variant="clear-border">
               Send us a message
             </Button>
           </div>
@@ -264,7 +259,6 @@ export default function AboutPage() {
               as={FeedbackFormLink}
               kind="feedback"
               variant="clear-border"
-              href="https://airtable.com/appF8XfZUGXtfi40E/pageXZp18w3Sqm1Z7/form?prefill_Page=about&hide_Page=true"
             >
               Give us your take
             </Button>
@@ -281,14 +275,13 @@ export default function AboutPage() {
           </div>
           <p className="paragraph-small color-teal-grey-300 padding-top-24px padding-bottom-24px">
             We encourage community members to add listings we may have missed
-            through ‘Suggest a listing’ at the bottom of each page, or
-            suggest corrections using the button below.
+            through ‘Suggest a listing’ at the bottom of each page, or suggest
+            corrections using the button below.
           </p>
           <Button
             as={FeedbackFormLink}
             kind="correction"
             variant="clear-border"
-            href="https://airtable.com/appF8XfZUGXtfi40E/pagndDvdya1DSqoxN/form"
           >
             Suggest a correction
           </Button>

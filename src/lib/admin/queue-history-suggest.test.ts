@@ -7,6 +7,7 @@ import {
   lineHeading,
   lineText,
   namesItself,
+  replacedIn,
   rowLines,
   withEntry,
   type HistoryEntry,
@@ -468,8 +469,81 @@ describe('the decider’s note to whoever suggested it', () => {
   })
 })
 
+describe('what the decider changed', () => {
+  const name = { field: 'Name', from: 'AI Forum', to: 'AI Safety Forum' }
+  const decision = {
+    at: AT,
+    by: 'Bryce',
+    did: 'accept' as const,
+    suggested: { by: 'Rob Grayson', did: 'accept' as const },
+  }
+
+  it('is kept on the decision, and on an edit after it', () => {
+    const [e] = historyOf(withEntry([], { ...decision, changes: [name] }))
+    expect(e.changes).toEqual([name])
+    const fix = { at: AT, by: 'Bryce', did: 'fix' as const, changes: [name] }
+    expect(historyOf(withEntry([], fix))[0].changes).toEqual([name])
+  })
+
+  it('is left off a decision that settled nobody’s, and a line of another kind', () => {
+    for (const e of [
+      { ...decision, suggested: null, changes: [name] },
+      { ...decision, did: 'answer' as const, changes: [name] },
+      { ...decision, changes: [] },
+    ]) {
+      expect(historyOf(withEntry([], e))[0]).not.toHaveProperty('changes')
+    }
+  })
+
+  it('keeps the field’s name where there is no room for its values', () => {
+    const long = (i: number) => ({
+      field: `Field ${i}`,
+      from: 'a'.repeat(1900),
+      to: 'b'.repeat(1900),
+    })
+    const [e] = historyOf(
+      withEntry([], { ...decision, changes: [1, 2, 3, 4, 5, 6, 7].map(long) })
+    )
+    expect(e.changes?.slice(0, 5)).toEqual([1, 2, 3, 4, 5].map(long))
+    expect(e.changes?.slice(5)).toEqual([
+      { field: 'Field 6', from: null, to: null },
+      { field: 'Field 7', from: null, to: null },
+    ])
+  })
+})
+
 describe('a history at its limits', () => {
   const at = (i: number) => new Date(Date.parse(AT) + i * 1000).toISOString()
+
+  it('lets a decider’s changes go before any note, after the bare lines', () => {
+    let raw = withEntry([], {
+      at: at(0),
+      by: 'Bryce',
+      did: 'note',
+      to: 'Rob Grayson',
+      note: 'Keep me',
+    })
+    raw = withEntry(historyOf(raw), {
+      at: at(1),
+      by: 'Bryce',
+      did: 'accept',
+      suggested: { by: 'Rob Grayson', did: 'accept' },
+      changes: [{ field: 'Name', from: 'A', to: 'B' }],
+    })
+    const undo = (i: number) =>
+      withEntry(historyOf(raw), { at: at(i), by: 'Bryce', did: 'undo' })
+    for (let i = 2; i <= 150; i++) raw = undo(i)
+    expect(historyOf(raw)[1].changes).toHaveLength(1)
+    for (let i = 151; i <= 250; i++) {
+      raw = withEntry(historyOf(raw), {
+        at: at(i),
+        by: 'Bryce',
+        did: 'note',
+        note: 'Another',
+      })
+    }
+    expect(historyOf(raw).some(e => e.changes)).toBe(false)
+  })
 
   it('lets lines with nothing written go before any note', () => {
     let raw = withEntry([], {
@@ -490,6 +564,42 @@ describe('a history at its limits', () => {
     expect(kept).toHaveLength(100)
     expect(kept[0].note).toBe('Keep me')
     expect(kept[99].at).toBe(at(150))
+  })
+
+  it('keeps what a decision took off the item only while there is room', () => {
+    const had = { kind: 'suggest', by: 'Rob Grayson', reason: 'y'.repeat(9000) }
+    const accept = (raw: string, i: number) =>
+      withEntry(historyOf(raw), { at: at(i), by: 'Bryce', did: 'accept', had })
+    expect(replacedIn(historyOf(accept('', 1)))).toEqual(had)
+    // A later line that decides nothing leaves it there.
+    const fixed = withEntry(historyOf(accept('', 1)), {
+      at: at(2),
+      by: 'Bryce',
+      did: 'fix',
+      fields: ['Name'],
+    })
+    expect(replacedIn(historyOf(fixed))).toEqual(had)
+    // An Undo spends it.
+    const undone = withEntry(historyOf(fixed), {
+      at: at(3),
+      by: 'Bryce',
+      did: 'undo',
+    })
+    expect(replacedIn(historyOf(undone))).toBeNull()
+    expect(undone).not.toContain('"had"')
+    // No room: every note stays and the copy is left out.
+    let raw = ''
+    for (let i = 0; i < 17; i++) {
+      raw = withEntry(historyOf(raw), {
+        at: at(i),
+        by: 'Bryce',
+        did: 'note',
+        note: `${i} ${'x'.repeat(4900)}`,
+      })
+    }
+    const full = accept(raw, 20)
+    expect(historyOf(full)).toHaveLength(18)
+    expect(replacedIn(historyOf(full))).toBeNull()
   })
 
   it('stays inside what Airtable takes, the newest always kept', () => {

@@ -1,16 +1,21 @@
 /** What came with a teammate's suggestion, for the top of its card (Bryce,
  *  29 Dec 2026): each field they edited, the old value against theirs, and
  *  the pictures and fields they changed through Fable, which the card used
- *  to leave out. Pure, for the tests. */
+ *  to leave out. And the other way, what the decider changed from theirs
+ *  (withListingChanges, listedChanges; Bryce, 31 Dec 2026, on Rob seeing his
+ *  changes: "I think it's important for him to learn from"). Pure, for the
+ *  tests. */
 
 import { notesLast } from './queue-fields'
 import { pictureEditOf, type HistoryEntry } from './queue-history'
+import { isPictureField } from './queue-picture'
 import { sortValue, SORT_FIELD } from './queue-place'
 import { spotOf } from './queue-spot'
 import {
   decidedChanges,
   editsPrint,
   effectiveEdits,
+  type Decided,
   type DecidedChange,
   type Suggestion,
 } from './queue-suggest'
@@ -39,10 +44,16 @@ export function throughFable(
   by: string | null,
   at: string
 ): { field: string; picture: boolean }[] {
-  const out = new Map<string, boolean>()
   if (by === null) return []
-  for (const e of history) {
-    if (e.did !== 'fable' || e.by !== by || !(e.at < at)) continue
+  return fableFields(history.filter(e => e.by === by && e.at < at))
+}
+
+function fableFields(
+  entries: readonly HistoryEntry[]
+): { field: string; picture: boolean }[] {
+  const out = new Map<string, boolean>()
+  for (const e of entries) {
+    if (e.did !== 'fable') continue
     for (const label of e.fields ?? []) {
       const swapped =
         /^the proposed (.+)$/.exec(label) ??
@@ -64,10 +75,20 @@ export function byHand(
   at: string,
   isPicture: (field: string) => boolean
 ): { field: string; how: 'new' | 'removed' }[] {
-  const left = new Map<string, ('new' | 'removed')[]>()
   if (by === null) return []
-  for (const e of history) {
-    if (e.did !== 'fix' || e.by !== by || !(e.at < at)) continue
+  return handPictures(
+    history.filter(e => e.by === by && e.at < at),
+    isPicture
+  )
+}
+
+function handPictures(
+  entries: readonly HistoryEntry[],
+  isPicture: (field: string) => boolean
+): { field: string; how: 'new' | 'removed' }[] {
+  const left = new Map<string, ('new' | 'removed')[]>()
+  for (const e of entries) {
+    if (e.did !== 'fix') continue
     for (const label of e.fields ?? []) {
       const { field, how } = pictureEditOf(label)
       if (!isPicture(field)) continue
@@ -145,4 +166,96 @@ export function suggestedChanges(
     out.push({ kind: 'fable', ...f })
   }
   return notesLast(out, c => c.field)
+}
+
+/** What these entries changed on the listing itself, past the page's edits:
+ *  the pictures, and the fields Fable changed. */
+function onListing(entries: readonly HistoryEntry[]): DecidedChange[] {
+  const none = { from: null, to: null, fromHistory: true } as const
+  const hand = handPictures(entries, isPictureField)
+  return [
+    ...hand.map(
+      ({ field, how }): DecidedChange => ({
+        field,
+        ...none,
+        picture: true,
+        ...(how === 'removed' ? { removed: true } : {}),
+      })
+    ),
+    ...fableFields(entries)
+      .filter(f => !hand.some(p => p.field === f.field))
+      .map(
+        ({ field, picture }): DecidedChange => ({
+          field,
+          ...none,
+          ...(picture ? { picture: true } : {}),
+          fable: true,
+        })
+      ),
+  ]
+}
+
+/** A decided record with what changed on the listing itself since their
+ *  suggestion, from the item's History: by the decider before the decision,
+ *  and by anyone but its author after it went live. A question, a Reject and
+ *  a Delete have none: there is no version of theirs, or nothing went out. */
+export function withListingChanges(
+  d: Decided,
+  history: readonly HistoryEntry[]
+): Decided {
+  if (d.suggested === 'ask') return d
+  if (d.did !== 'accept' && d.did !== 'later') return d
+  // By their place in the list: the Mac's times are whole seconds.
+  const decision = history.findLastIndex(e => e.did === d.did && e.at === d.at)
+  if (decision < 0) return d
+  const theirs = history
+    .slice(0, decision)
+    .findLastIndex(e => e.did === 'suggest' && e.by === d.by)
+  const since = history.slice(decision + 1).filter(e => e.by !== d.by)
+  const after = (d.did === 'accept' ? onListing(since) : [])
+    .filter(c => !d.changes.some(x => x.after && x.field === c.field))
+    .map((c): DecidedChange => ({ ...c, after: true }))
+  const between = history
+    .slice(theirs < 0 ? decision : theirs + 1, decision)
+    .filter(e => e.by !== null && e.by === d.decidedBy)
+  const before = onListing(between).filter(
+    c => ![...d.changes, ...after].some(x => x.field === c.field)
+  )
+  if (before.length + after.length === 0) return d
+  return { ...d, changes: [...d.changes, ...before, ...after] }
+}
+
+/** A change as the page lists it. `words` stand in for the two values where
+ *  those say nothing or were not kept. */
+export type ListedChange = DecidedChange & { words?: string }
+
+/** The decider's changes in the page's own terms: x and y are one spot,
+ *  Sort is the position, and Internal notes come last. */
+export function listedChanges(
+  changes: readonly DecidedChange[]
+): ListedChange[] {
+  const out: ListedChange[] = []
+  for (const c of changes) {
+    if (c.field === 'x' || c.field === 'y') {
+      if (!out.some(o => o.field === 'Spot')) {
+        const words = `${c.from === null ? 'Placed' : 'Moved'} on the map`
+        out.push({ ...c, field: 'Spot', words })
+      }
+    } else if (c.field === SORT_FIELD) {
+      const words = c.from === null ? 'Set' : 'Moved'
+      out.push({ ...c, field: 'Position', words })
+    } else {
+      const words = wordsFor(c)
+      out.push(words ? { ...c, words } : c)
+    }
+  }
+  return notesLast(out, c => c.field)
+}
+
+function wordsFor(c: DecidedChange): string | null {
+  if (c.removed) return 'Picture removed'
+  if (c.picture) return `A different picture${c.fable ? ', through Fable' : ''}`
+  if (c.fable) return 'Changed through Fable'
+  // Two empty values are no change: History had no room for them.
+  return c.from === null && c.to === null ? 'Changed, too long to show' : null
 }

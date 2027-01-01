@@ -17,6 +17,8 @@ const ROUTES = [
   '/about',
   '/advisors',
   '/communities',
+  '/contact',
+  '/correction',
   '/donation-guide',
   '/events',
   '/feedback',

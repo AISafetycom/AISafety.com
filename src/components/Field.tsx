@@ -116,12 +116,12 @@ export default function Field({
       )}
     >
       {label && (
-        <label className="paragraph-xs-bold color-white" htmlFor={id}>
+        <label className="paragraph-xs color-white" htmlFor={id}>
           {label}
           {optional && (
             <>
               {' '}
-              <em className="paragraph-xs color-teal-grey-300">
+              <em className="color-teal-grey-300">
                 {typeof optional === 'string' ? optional : '(optional)'}
               </em>
             </>

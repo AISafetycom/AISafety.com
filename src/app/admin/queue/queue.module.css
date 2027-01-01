@@ -1850,6 +1850,31 @@ a.pageNav:hover {
   display: flex;
 }
 
+/* An open item whose date went by (queue-passed.ts), above its card: tinted
+   all over like a teammate's card, in red. As a gray line it was missed
+   (Bryce, 31 Dec 2026: "Let's make this a bit more obvious", then "make it
+   red instead of orange"). */
+.passedBox {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin: 0;
+  padding: 12px 16px;
+  border: 1px solid color-mix(in srgb, var(--q-danger) 45%, transparent);
+  border-radius: 10px;
+  background: var(--q-danger-soft);
+  font-size: 15px;
+  line-height: 1.5;
+  text-wrap: pretty;
+  color: var(--q-text);
+}
+
+.passedHead {
+  font-weight: 600;
+  color: var(--q-danger);
+}
+
 .summary {
   margin: 0;
   font-size: 15px;
@@ -4183,13 +4208,25 @@ button.chatFileChip:hover {
 }
 
 /* What they wrote, as plain words: in a dark box of its own it read as one
-   more box to type in, right above the real one. */
+   more box to type in, right above the real one. The largest words on the
+   card after the call, since a note matters more than the edits under it
+   (Bryce, 31 Dec 2026: "Changes Rob made are less important than any notes
+   he sent me"). */
 .forBryce .quote {
   padding: 0;
   border: 0;
   border-radius: 0;
   background: none;
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.5;
   color: var(--q-text);
+}
+
+/* What was changed, smaller and dimmer than what was written. */
+.forBryce .decidedValue {
+  font-size: 13px;
+  color: var(--q-text-2);
 }
 
 /* A key that opens a line starts where the words above it do. */
@@ -4451,13 +4488,21 @@ button.chatFileChip:hover {
   display: grid;
   gap: 2px;
   margin: 4px 0 0;
-  font-size: 13.5px;
+  font-size: 13px;
   line-height: 1.5;
+  color: var(--q-text-2);
+}
+
+/* Under a note, a thin line in the card's colour keeps the two apart. */
+.quote + .suggestedChanges {
+  margin-top: 6px;
+  padding-top: 12px;
+  border-top: 1px solid color-mix(in srgb, var(--tone) 25%, transparent);
 }
 
 .suggestedChanges dt {
   font-size: 12px;
-  color: var(--q-text-2);
+  color: var(--q-muted);
 }
 
 .suggestedChanges dd {

@@ -1,9 +1,4 @@
-import FeedbackForm from './FeedbackForm'
-
-// The site's feedback form on a page of its own, so it can be linked to from a
-// newsletter, Discord or an email. On the site itself the same form opens as a
-// pop-up where the visitor is (FeedbackPopover). It stands alone like /suggest,
-// with only the menu's logo (LayoutShell).
+import FeedbackFormPage from '@/components/FeedbackFormPage'
 
 export const metadata = {
   title: 'Give feedback – AISafety.com',
@@ -13,5 +8,5 @@ export const metadata = {
 }
 
 export default function FeedbackPage() {
-  return <FeedbackForm />
+  return <FeedbackFormPage kind="feedback" />
 }

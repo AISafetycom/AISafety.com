@@ -7,7 +7,6 @@ import FeedbackFormLink from '@/components/FeedbackFormLink'
 import PageLink from '@/components/PageLink'
 import Select from '@/components/Select'
 import TextField from '@/components/TextField'
-import { CORRECTIONS_FORM, FEEDBACK_FORM } from '@/lib/selection-feedback'
 import ListingLogo from '@/components/ListingLogo'
 import BannerDemo from './BannerDemo'
 import ImageUploadDemo from './ImageUploadDemo'
@@ -34,6 +33,18 @@ const PERSON = '/images/icons/person.svg'
 const MAIL = '/images/icons/mail.svg'
 const FIELD_VARIANTS = ['teal', 'teal-alt'] as const
 const CHOICES = ['First choice', 'Second choice']
+const CITIES = [
+  'Atlanta, USA',
+  'Berlin, Germany',
+  'Boston, USA',
+  'Brussels, Belgium',
+  'London, UK',
+  'Melbourne, Australia',
+  'Oxford, UK',
+  'Paris, France',
+  'San Francisco, USA',
+  'Toronto, Canada',
+].map(value => ({ value, icon: '/images/icons/pin.svg' }))
 const TOOLTIPS = [
   { name: 'below', position: 'below', align: 'center' },
   { name: 'above', position: 'above', align: 'center' },
@@ -366,40 +377,101 @@ export default function DesignSystemPage() {
 
       <h2 className="padding-top-40px padding-bottom-12px">Select menu</h2>
       <p className="paragraph-small color-teal-grey-300 padding-bottom-24px">
-        For picking one choice from a short, fixed list, with nothing to type.
-        The list that opens is the browser&apos;s own.
+        For picking from a fixed list, with nothing to type. It takes the same
+        label, messages and helper text as a text field. Hover or tab to see the
+        other states, or click to open its dropdown.
       </p>
       <div className="flex flex-col gap-40px">
         {FIELD_VARIANTS.map(variant => (
           <section key={variant} className="flex flex-col gap-24px">
             <h3>{variant}</h3>
-            <div className="flex flex-wrap items-start gap-24px">
-              {SIZES.map(size => (
+            {SIZES.map(size => (
+              <div key={size} className="flex flex-wrap items-start gap-24px">
                 <Select
-                  key={size}
                   className="width-4-col"
                   variant={variant}
                   size={size}
                   label={size}
                   options={CHOICES}
                 />
-              ))}
-              <Select
-                className="width-4-col"
-                variant={variant}
-                label="Error"
-                options={CHOICES}
-                error="Choose one to continue."
-              />
-              <Select
-                className="width-4-col"
-                variant={variant}
-                label="Disabled"
-                options={CHOICES}
-                disabled
-              />
-            </div>
+                <Select
+                  className="width-4-col"
+                  variant={variant}
+                  size={size}
+                  label="Picked, with helper text"
+                  options={CHOICES}
+                  defaultValue={CHOICES[0]}
+                  helper="Choose where the listing should appear."
+                />
+                <Select
+                  className="width-4-col"
+                  variant={variant}
+                  size={size}
+                  label="Error"
+                  options={CHOICES}
+                  error="Choose one to continue."
+                />
+                <Select
+                  className="width-4-col"
+                  variant={variant}
+                  size={size}
+                  label="Success"
+                  options={CHOICES}
+                  defaultValue={CHOICES[0]}
+                  success="Choice saved."
+                />
+                <Select
+                  className="width-4-col"
+                  variant={variant}
+                  size={size}
+                  label="Disabled"
+                  options={CHOICES}
+                  disabled
+                />
+              </div>
+            ))}
           </section>
+        ))}
+      </div>
+
+      <h2 className="padding-top-40px padding-bottom-12px">Dropdown</h2>
+      <p className="paragraph-small color-teal-grey-300 padding-bottom-24px">
+        The list that opens under a select menu, or under a text field with
+        suggestions. It picks one option or several, with or without icons and a
+        search box.
+      </p>
+      <div className="flex flex-col gap-24px">
+        {SIZES.map(size => (
+          <div key={size} className="flex flex-wrap items-start gap-24px">
+            <Select
+              className="width-4-col"
+              size={size}
+              label={`Icons, ${size}`}
+              options={CITIES}
+            />
+            <Select
+              className="width-4-col"
+              size={size}
+              label="Icons and search"
+              options={CITIES}
+              searchable
+            />
+            <Select
+              className="width-4-col"
+              size={size}
+              label="Several"
+              options={CHOICES}
+              multiple
+            />
+            <Select
+              className="width-4-col"
+              size={size}
+              label="Several, with icons and search"
+              options={CITIES}
+              multiple
+              searchable
+            />
+          </div>
         ))}
       </div>
 
@@ -471,24 +543,19 @@ export default function DesignSystemPage() {
       <p className="paragraph-small color-teal-grey-300 padding-bottom-24px">
         The site&apos;s own form, in a popover by what opened it. Links that
         open it are FeedbackFormLinks: a plain click opens the form, a Cmd-click
-        the Airtable form. Selecting text on a page opens it too. Its boxes and
-        Send button are FeedbackFields, which the form&apos;s own page,{' '}
-        <Link href="/feedback" className="link">
-          /feedback
-        </Link>
-        , shares.
+        its own page (a form page, below). Selecting text on a page opens it
+        too. The pop-up and the page are the same FeedbackForm.
       </p>
       <div className="flex items-center gap-16px">
         <Button
           as={FeedbackFormLink}
           kind="correction"
-          href={CORRECTIONS_FORM}
           variant="clear-border"
           size="small"
         >
           Suggest a correction
         </Button>
-        <FeedbackFormLink kind="feedback" href={FEEDBACK_FORM} className="link">
+        <FeedbackFormLink kind="feedback" className="link">
           Give feedback
         </FeedbackFormLink>
       </div>
@@ -502,8 +569,14 @@ export default function DesignSystemPage() {
         <Link href="/suggest" className="link">
           Suggest a listing
         </Link>
+        <Link href="/correction" className="link">
+          Suggest a correction
+        </Link>
         <Link href="/feedback" className="link">
           Give feedback
+        </Link>
+        <Link href="/contact" className="link">
+          Contact us
         </Link>
       </div>
 
@@ -511,7 +584,7 @@ export default function DesignSystemPage() {
       <p className="paragraph-small color-teal-grey-300 padding-bottom-24px">
         A link to a page on this site. When it&apos;s the page you&apos;re
         already on, it scrolls back to the top. The footer&apos;s links are
-        PageLinks.
+        PageLinks, except for the two that open a form.
       </p>
       <PageLink href="/design-system" className="link">
         Design system

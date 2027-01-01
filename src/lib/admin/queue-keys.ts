@@ -56,6 +56,8 @@ const NEEDS: Record<string, { view: 'detail' | 'row'; noEditor: boolean }> = {
   g: { view: 'detail', noEditor: true },
   r: { view: 'detail', noEditor: true },
   c: { view: 'detail', noEditor: true },
+  // Steps the Newsletter hold (NewsletterHold.tsx).
+  n: { view: 'detail', noEditor: true },
   '1': { view: 'detail', noEditor: true },
   '2': { view: 'detail', noEditor: true },
   '3': { view: 'detail', noEditor: true },

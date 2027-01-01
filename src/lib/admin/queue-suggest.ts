@@ -7,9 +7,10 @@
   can also ask a question on any item ("Ask Bryce"), decided ones included,
   which someone with full edit answers on the card.
 
-  Since 30 Dec 2026 a teammate can also decide items themselves and make a
-  suggestion only of the ones they tick (the 'choose' grant,
-  queue-check.ts). A suggestion is the same whichever grant it came from.
+  Since 30 Dec 2026 a teammate can also decide changes themselves, and make
+  a suggestion only on additions and on the changes they tick (the 'choose'
+  grant, queue-check.ts). A suggestion is the same whichever grant it came
+  from.
 
   Both live in one field of the Queue row, For Bryce (fldWFnmC0u06GNC6B,
   queue.ts), as JSON: a suggestion or a question, never both. Its own field
@@ -50,10 +51,22 @@
   (`sentEdits`, `sentReply`) for that comparison, since the decider's own
   edits go onto the row's Edits before they decide. A field fixed from
   Done today while the record is still unread joins it, marked `after`.
+  A picture they changed, or a field Fable changed for them, goes straight
+  onto the listing and is on none of the edits compared, so those are read
+  from the item's History each time (withListingChanges,
+  queue-changed-by.ts; 31 Dec 2026: a Publish with a new logo told Rob
+  "nothing changed"). Got it clears the record, and the changes stay on the
+  decision's History line.
   It waits at the top of its teammate's list until they press Got it, which
   clears the field. It is settled, not waiting: no bot holds the row for it
   (the Mac's FOR_BRYCE_DONE_KINDS, ~/Queue queue_lib.py, and
   airtable_wall.py).
+
+  An Undo puts the suggestion or question the decision took off back on the
+  item, just as it was, in place of the `decided` record (Bryce, 31 Dec
+  2026: "When I undid this, it lost Rob's suggestion"). The decision's
+  History entry keeps it for that (`had`, queue-history.ts), so it comes
+  back after a Got it too; putBackOnUndo says when.
 
   Someone with full edit can also send a suggestion back to its author
   instead of deciding it, with a note on what to change (`back`, SentBack;
@@ -247,6 +260,12 @@ export interface DecidedChange {
   picture?: boolean
   /** Changed after the decision, from Done today (fixItem). */
   after?: boolean
+  /** Read from the item's History (withListingChanges), never stored: a
+   *  picture, or a field Fable changed (`fable`), with no values kept.
+   *  `removed`: the picture was taken off. */
+  fromHistory?: true
+  fable?: true
+  removed?: true
 }
 
 /** A decision on a teammate's suggestion or question, waiting for them to
@@ -942,7 +961,7 @@ export function decidedNote(
 }
 
 /** A decided record's changes as stored, each checked. */
-function decidedChangesOf(v: unknown): DecidedChange[] {
+export function decidedChangesOf(v: unknown): DecidedChange[] {
   if (!Array.isArray(v)) return []
   const out: DecidedChange[] = []
   for (const x of v) {
@@ -960,6 +979,30 @@ function decidedChangesOf(v: unknown): DecidedChange[] {
     if (out.length >= MAX_CHANGES) break
   }
   return out
+}
+
+/** A decided record as it is stored: without what is read from History. */
+export function asStored(d: Decided): Decided {
+  return { ...d, changes: d.changes.filter(c => !c.fromHistory) }
+}
+
+/** What an Undo leaves on For Bryce. `now` is what is on it; `had` is what
+ *  the decision being undone took off (replacedIn, queue-history.ts).
+ *  Undefined leaves the field alone. */
+export function putBackOnUndo(
+  now: ForBryce | null | undefined,
+  had: unknown
+): ForBryce | null | undefined {
+  // Something newer is on it: a question about the decision, or a new
+  // suggestion on an item set aside.
+  if (now && now.kind !== 'decided') return undefined
+  const was = forBryceOf(had)
+  // The decision's own record for them goes with it either way.
+  if (!was) return now ? null : undefined
+  // An answer, or word of an earlier decision, is there only to be read,
+  // and it has been: the field is empty since their Got it.
+  if (!now && !isWaiting(was) && !standingBack(was)) return undefined
+  return was
 }
 
 /** A field left out of a change, in the values compared below: the listing

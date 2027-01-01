@@ -192,7 +192,7 @@ export default function DetailsForm() {
             id={f.key}
             options={f.options}
             value={values.text[f.key] ?? ''}
-            onChange={e => setText(f.key, e.target.value)}
+            onChange={value => setText(f.key, value)}
             required={f.required}
           />
         )
@@ -212,7 +212,7 @@ export default function DetailsForm() {
             aria-labelledby={`${f.key}-label`}
             className={`${base.field} ${base.full}`}
           >
-            <p id={`${f.key}-label`} className="paragraph-xs-bold color-white">
+            <p id={`${f.key}-label`} className="paragraph-xs color-white">
               {label}
             </p>
             <div className="flex flex-col gap-8px">

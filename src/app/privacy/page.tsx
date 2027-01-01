@@ -32,11 +32,7 @@ export default function PrivacyPage() {
             </Link>
             . Bryce Robertson, the site&apos;s project manager, is responsible
             for how visitor data is handled. For anything privacy-related,{' '}
-            <FeedbackFormLink
-              kind="contact"
-              href="https://airtable.com/appF8XfZUGXtfi40E/pagUmmzVb8OnVvTZS/form"
-              className="link"
-            >
+            <FeedbackFormLink kind="contact" className="link">
               send us a message
             </FeedbackFormLink>
             .
@@ -149,11 +145,7 @@ export default function PrivacyPage() {
           <p className="color-teal-grey-300 padding-bottom-40px">
             You can ask us what data we hold about you, or ask us to correct or
             delete it, by{' '}
-            <FeedbackFormLink
-              kind="contact"
-              href="https://airtable.com/appF8XfZUGXtfi40E/pagUmmzVb8OnVvTZS/form"
-              className="link"
-            >
+            <FeedbackFormLink kind="contact" className="link">
               sending us a message
             </FeedbackFormLink>
             . Because our analytics is anonymous, the only things of yours

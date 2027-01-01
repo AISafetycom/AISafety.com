@@ -4,7 +4,7 @@ import { useCallback, useMemo, useRef, useState } from 'react'
 import ChatBody, { type ChatBodyHandle } from '@/components/assistant/ChatBody'
 import { chipsFor, greetingFor } from '@/lib/assistant/pages'
 import { modelShortLabel } from '@/lib/assistant/models'
-import { suggestFormUrl } from '@/lib/assistant/constants'
+import { openSuggestForm } from '@/lib/assistant/open-suggest-form'
 import styles from '../admin.module.css'
 import type { ContextOverrides } from './EditorPanel'
 
@@ -56,9 +56,15 @@ export default function AdminChatHost({ prompt, model, context }: Props) {
     setHasMessages(false)
   }, [])
 
-  const handleSuggest = useCallback((_query: string, type?: string) => {
-    window.open(suggestFormUrl(type), '_blank', 'noopener')
-  }, [])
+  const handleSuggest = useCallback(
+    (
+      _query: string,
+      type: string | undefined,
+      _turnIndex: number,
+      trigger: HTMLElement
+    ) => openSuggestForm(type, trigger),
+    []
+  )
 
   return (
     <div className={styles.chatHost}>

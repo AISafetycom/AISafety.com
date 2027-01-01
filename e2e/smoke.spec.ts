@@ -64,7 +64,7 @@ const LISTING_LINK =
 // they stay untagged. Everything else that leaves aisafety.com must carry
 // the UTM tags.
 const OWN_DESTINATIONS = [
-  'airtable.com', // suggestion, correction and feedback forms, shared views
+  'airtable.com', // shared views of the site's data
   'discord.gg', // invites to the site's own Discord servers
   'every.org', // the site's own donation page (footer)
   'app.notion.com', // the hackathon's own project list
@@ -291,6 +291,24 @@ test.describe('routing', () => {
       expect(page.status(), `${path} is in the sitemap`).toBe(200)
     }
   })
+
+  // The page is read in the browser (src/lib/useLinkedPage.ts). Read on the
+  // server, it would have the form's page built anew on every visit, which
+  // sometimes took many seconds.
+  for (const [path, label] of [
+    ['/suggest', 'Which page is it for?'],
+    ['/correction', 'Which page is it on?'],
+  ]) {
+    test(`${path} is prerendered and opens on the page its link chooses`, async ({
+      page,
+    }) => {
+      const response = await page.goto(`${path}?page=map`)
+      expect(response?.headers()['cache-control']).not.toContain('no-store')
+      await expect(page.getByRole('combobox', { name: label })).toHaveText(
+        'Field map'
+      )
+    })
+  }
 
   test('unknown paths return the 404 page', async ({ page }) => {
     const response = await page.goto('/no-such-page')

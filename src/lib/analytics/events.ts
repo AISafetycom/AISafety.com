@@ -199,9 +199,9 @@ export const ALLOWED_EVENT_TYPES = new Set<string>([
   // instead was clicked), `label` which form and where it was opened from ('correction/selection',
   // 'feedback/footer', 'correction/contribute', 'correction/map',
   // 'correction/page' = a link in a page's text, 'feedback/chatbot',
-  // 'contact/page', 'contact/chatbot' since 11 December 2026, 'feedback/link' =
-  // the form's own page, /feedback, since 30 December 2026), `page`
-  // the path, and, when
+  // 'contact/page', 'contact/chatbot' since 11 December 2026, 'feedback/link',
+  // 'correction/link' and 'contact/link' = the form's own page, since 30
+  // December 2026), `page` the path, and, when
   // the text was on a listing's card, `listingId` its record. Never carries
   // what the visitor typed.
   'feedback_form',

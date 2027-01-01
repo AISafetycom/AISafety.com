@@ -124,6 +124,9 @@ describe('ruleTestShort', () => {
     expect(ruleTestShort({ ...t, checked: 1 })).toBe(
       'Tested on 1 past decision, never against you'
     )
+    expect(ruleTestShort({ ...t, results: [] })).toBe(
+      'Tested on 50 past decisions, affects none'
+    )
     expect(ruleTestShort({ ...t, checked: 0 })).toBe(
       'No past decisions to test it on yet'
     )

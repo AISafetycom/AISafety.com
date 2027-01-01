@@ -4,9 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { usePathname } from 'next/navigation'
 import { chipsFor, greetingFor } from '@/lib/assistant/pages'
 import { getPageContext } from '@/lib/assistant/page-context'
-import { suggestFormUrl } from '@/lib/assistant/constants'
+import { openSuggestForm } from '@/lib/assistant/open-suggest-form'
 import { trackEvent, trackedPath, isTrackingOptedOut } from '@/lib/analytics'
-import { openFeedbackForm } from '@/lib/feedback-form'
 import type { CitationRef } from '@/lib/assistant/types'
 import { loadUnseenReply, storeUnseenReply } from '@/lib/assistant/unseen-reply'
 import ChatBody, {
@@ -252,9 +251,9 @@ export default function Assistant() {
   const handleSuggest = useCallback(
     (
       query: string,
-      type?: string,
-      turnIndex?: number,
-      trigger?: HTMLElement
+      type: string | undefined,
+      turnIndex: number,
+      trigger: HTMLElement
     ) => {
       void fireLog({
         kind: 'suggest',
@@ -264,22 +263,7 @@ export default function Assistant() {
         currentPage,
         sessionId: getSessionId(),
       })
-      // A correction, feedback or message to the team opens its form by the
-      // button. The suggestion form is a page of its own, so it opens in a new
-      // tab and the chat stays where it is.
-      if (
-        trigger &&
-        (type === 'correction' || type === 'feedback' || type === 'contact')
-      ) {
-        openFeedbackForm({
-          kind: type,
-          entry: 'chatbot',
-          trigger,
-          fallbackHref: suggestFormUrl(type),
-        })
-        return
-      }
-      window.open(suggestFormUrl(type), '_blank', 'noopener')
+      openSuggestForm(type, trigger)
     },
     [currentPage, fireLog]
   )

@@ -203,7 +203,6 @@ import {
   suggestTone,
   suggestWord,
   type Decided as DecidedRecord,
-  type DecidedChange,
   type ForBryce,
   type Question,
   type SuggestDid,
@@ -278,7 +277,7 @@ import type { ChatKind } from '@/lib/admin/queue-team-chat'
 import { teamChatFetch } from '@/lib/admin/queue-team-chat-transport'
 import { cleanStatusRows, ownReplyFirst } from '@/lib/admin/queue-chat-shared'
 import { inCalls } from '@/lib/admin/queue-calls'
-import { isHoldField } from '@/lib/admin/newsletter-hold'
+import { holdOf, isHoldField } from '@/lib/admin/newsletter-hold'
 import {
   askedMark,
   pastChatJoins,
@@ -328,11 +327,14 @@ import { DictateProvider } from './useBoxDictation'
 import { keepWords, keptWords, useKeptWords } from './keptWords'
 import { boxKey, checkKey, decisionNoteKey } from '@/lib/admin/queue-kept-words'
 import {
+  listedChanges,
   suggestedChanges,
+  type ListedChange,
   type SuggestedChange,
 } from '@/lib/admin/queue-changed-by'
 import { inTurn, turnsDone } from '@/lib/admin/queue-in-turn'
 import FieldPicker from './FieldPicker'
+import NewsletterHold from './NewsletterHold'
 import { ModKey, NO_KEY_PRESS } from './keys'
 import SameChange, { type SameChangeRow } from './SameChange'
 import { usePhone, usePhonePane } from './phone'
@@ -3042,8 +3044,9 @@ function isDecision(a: Action): a is Decision {
 }
 
 /** How the signed-in person works on the Queue (access.ts): 'suggest' sends
- *  every decision as a suggestion (queue-suggest.ts), 'choose' only the ones
- *  they tick. How a press on one item goes is modeFor (queue-check.ts). */
+ *  every decision as a suggestion (queue-suggest.ts), 'choose' those on
+ *  additions and on the changes they tick. How a press on one item goes is
+ *  modeFor (queue-check.ts). */
 const ModeContext = createContext<QueueMode>('view')
 
 /** A suggestion waits on the item and the person looking can only
@@ -3079,8 +3082,9 @@ export default function QueueAdmin({
   /** 'view': the same queue with nothing to click that would decide
    *  anything. 'suggest': everything works, and a decision is saved as a
    *  suggestion for someone with 'edit' to confirm. 'choose': a decision
-   *  decides, except where "Bryce checks first" is ticked on the item. The
-   *  API refuses what each may not do regardless. */
+   *  on a change decides, unless "Bryce checks first" is ticked on it, and
+   *  one on an addition is always a suggestion. The API refuses what each
+   *  may not do regardless. */
   mode: QueueMode
   /** The map editor's edit grant: the map strip's other listings drag and
    *  save. The map API checks the grant again on every write. */
@@ -3294,6 +3298,7 @@ function QueueInbox({
   // opens their own copy of its email there (queue-source.ts).
   const [mailbox, setMailbox] = useState<string | null>(null)
   const [placeFocus, setPlaceFocus] = useState(0)
+  const [holdStep, setHoldStep] = useState(0)
   const [fieldFocus, setFieldFocus] = useState(0)
   // Additions whose Position list was opened on this page: the box stops
   // standing out at once, and stays so while a read of the list from
@@ -8703,7 +8708,7 @@ function QueueInbox({
             e.preventDefault()
             window.open(originHref(row), '_blank', 'noopener')
           } else if (
-            // Anywhere else, for someone who decides items themselves: have
+            // On a change, for someone who decides those themselves: have
             // Bryce check this one first, or not (queue-check.ts).
             item &&
             isOpen(item) &&
@@ -8732,6 +8737,14 @@ function QueueInbox({
           ) {
             e.preventDefault()
             setPlaceFocus(n => n + 1)
+          }
+          break
+        case 'n':
+          // The next choice of the Newsletter hold, while the item waits: on
+          // a live listing a pick is saved at once, so it takes a click.
+          if (works && item && (isOpen(item) || setAsideUntil(item))) {
+            e.preventDefault()
+            setHoldStep(n => n + 1)
           }
           break
         case 'e':
@@ -9982,6 +9995,7 @@ function QueueInbox({
                 askingFor={askingFor}
                 onAskingFor={setAskingFor}
                 placeFocus={placeFocus}
+                holdStep={holdStep}
                 placeSeen={
                   Boolean(selected.positionSeen) || placesSeen.has(selected.id)
                 }
@@ -10427,7 +10441,7 @@ function QueueInbox({
               </dt>
               <dd>
                 {mode === 'choose' &&
-                  `have ${CHECKER_NAME} check your decision on this item before it goes live, or not after all; `}
+                  `on a change, have ${CHECKER_NAME} check your decision before it goes live, or not after all; `}
                 on a rule, open the item it came from in a new tab
               </dd>
               <dt>
@@ -10438,6 +10452,10 @@ function QueueInbox({
                 change, move the listing: type to find a listing, <kbd>↑</kbd>{' '}
                 <kbd>↓</kbd> and <kbd>Enter</kbd> puts it after that one
               </dd>
+              <dt>
+                <kbd>N</kbd>
+              </dt>
+              <dd>step the Newsletter hold to its next choice</dd>
               <dt>
                 <kbd>E</kbd>
               </dt>
@@ -11300,6 +11318,8 @@ function ListingFound({
     omit: [
       ...(placeable ? [SORT_FIELD] : []),
       ...(mapped ? SPOT_FIELDS : []),
+      // In its own place above the name (NewsletterHold.tsx).
+      ...listing.schema.filter(f => isHoldField(f.name)).map(f => f.name),
       // Links to other records have no editor.
       ...listing.schema
         .filter(f => f.type === 'multipleRecordLinks')
@@ -11311,6 +11331,7 @@ function ListingFound({
   ) : (
     listingPageLabel(listing)
   )
+  const hold = holdField(listing.schema)
   return (
     <div className={styles.detailInner}>
       <div className={styles.detailMain}>
@@ -11370,7 +11391,25 @@ function ListingFound({
             record={listing.record}
             edits={{}}
           />
-          <Fields part="main" {...fields} />
+          <Fields
+            part="main"
+            lead={
+              hold && (
+                <NewsletterHold
+                  value={typed[hold.name] ?? shownFields[hold.name]}
+                  choices={hold.choices ?? []}
+                  canEdit={canEdit}
+                  marks={
+                    hold.name in typed && (
+                      <em className={styles.edited}>edited</em>
+                    )
+                  }
+                  onPick={to => fix(hold.name, to)}
+                />
+              )
+            }
+            {...fields}
+          />
         </div>
         {placeable && (
           <Position
@@ -11445,7 +11484,7 @@ function ListingFound({
 }
 
 /** How many of the latest lines show before "Show all"; a line with
- *  something somebody wrote always does. */
+ *  something somebody wrote, or what a decider changed, always does. */
 const HISTORY_SHOWN = 6
 
 /** Everything written and done about the listing in the Queue, one timeline,
@@ -11550,7 +11589,9 @@ function History({
   if (lines.length === 0 && !unsent) return null
   const shown = all
     ? lines
-    : lines.filter((l, i) => hasWords(l) || i >= lines.length - HISTORY_SHOWN)
+    : lines.filter(
+        (l, i) => hasWords(l) || l.changes || i >= lines.length - HISTORY_SHOWN
+      )
   return (
     <details
       className={`${styles.findingMore} ${styles.history}`}
@@ -11562,10 +11603,18 @@ function History({
           const row = rows.get(l.row)
           const elsewhere = row && l.row !== item?.id ? row : null
           const { who, what } = lineHeading(l)
+          // An edit's own line says what moved or which picture changed.
+          const changes = listedChanges(l.changes ?? []).filter(
+            c => l.suggested || !c.words
+          )
           return (
             <li
               key={`${l.row}/${l.at}/${l.did}/${i}`}
-              className={hasWords(l) ? styles.historyWords : undefined}
+              className={
+                hasWords(l) || changes.length > 0
+                  ? styles.historyWords
+                  : undefined
+              }
             >
               <div className={styles.historyLine}>
                 <span className={styles.historyWhat}>
@@ -11600,6 +11649,18 @@ function History({
                 </p>
               )}
               <NotePictures pictures={l.pictures} />
+              {changes.length > 0 && (
+                <DecidedChanges
+                  title={
+                    l.suggested
+                      ? `Changed from ${firstName(l.suggested.by)}\u2019s`
+                      : null
+                  }
+                  changes={changes}
+                  theirs={l.suggested ? firstName(l.suggested.by) : 'Before'}
+                  decider={l.suggested ? firstName(l.by) : 'After'}
+                />
+              )}
             </li>
           )
         })}
@@ -12653,8 +12714,8 @@ function DecidedBody({
   const word = decidedWord(fb.did, item.type, fb.weeks)
   const they = mine ? 'you' : firstName(fb.by)
   const They = mine ? 'You' : firstName(fb.by)
-  const before = fb.changes.filter(c => !c.after)
-  const after = fb.changes.filter(c => c.after)
+  const before = listedChanges(fb.changes.filter(c => !c.after))
+  const after = listedChanges(fb.changes.filter(c => c.after))
   const what = item.type === 'Add' ? 'it went live' : 'it was applied'
   return (
     <>
@@ -12798,14 +12859,15 @@ function DecidedChanges({
   theirs,
   decider,
 }: {
-  title: string
-  changes: DecidedChange[]
+  /** None where the line above says it. */
+  title: string | null
+  changes: ListedChange[]
   theirs: string
   decider: string
 }) {
   return (
     <div className={styles.decidedNote}>
-      <p className={styles.decidedLabel}>{title}</p>
+      {title && <p className={styles.decidedLabel}>{title}</p>}
       <ul className={styles.decidedChanges}>
         {changes.map(c => (
           <li key={c.field}>
@@ -12824,15 +12886,19 @@ function ChangedValue({
   theirs,
   decider,
 }: {
-  change: DecidedChange
+  change: ListedChange
   /** Whose value the first is, and whose the second, over long texts that
    *  share too little to read word by word. Left out, the old text struck
    *  through above the new one says it. */
   theirs?: string
   decider?: string
 }) {
-  if (c.picture) {
-    return <span className={styles.decidedTo}>A different picture</span>
+  if (c.words || c.picture) {
+    return (
+      <span className={styles.decidedTo}>
+        {c.words ?? 'A different picture'}
+      </span>
+    )
   }
   const parts = wordDiff(c.from, c.to)
   if (parts) {
@@ -12931,6 +12997,7 @@ function ItemDetail({
   askingFor,
   onAskingFor: setAskingFor,
   placeFocus,
+  holdStep,
   placeSeen = true,
   onPlaceSeen,
   fieldFocus,
@@ -13063,6 +13130,8 @@ function ItemDetail({
   /** Bumped by P: open the Position list on an addition, or on a change
    *  to a page kept in order. */
   placeFocus: number
+  /** Bumped by N: the Newsletter hold's next choice. */
+  holdStep: number
   /** Someone has opened that list on this addition: it no longer stands
    *  out (seePosition). */
   placeSeen?: boolean
@@ -13095,8 +13164,8 @@ function ItemDetail({
   // Bryce checks first (queue-suggest.ts): decisions here are suggestions,
   // and an item whose suggestion from this person waits is theirs to take
   // back, not to change.
-  // For someone who decides items themselves the buttons are those of full
-  // edit, unless "Bryce checks first" is ticked on this one. A rule has no
+  // For someone who decides changes themselves the buttons on one are those
+  // of full edit, unless "Bryce checks first" is ticked on it. A rule has no
   // buttons for either: they can read it, and leave Bryce a note (modeFor).
   const checkMode = useContext(ModeContext)
   const mode = modeFor(item, checkMode, d.check)
@@ -13503,6 +13572,20 @@ function ItemDetail({
     !fableFields.has(field) &&
     !d.leftOut.includes(field) &&
     !gone.includes(field)
+  // The Newsletter hold has a place of its own beside the card
+  // (NewsletterHold.tsx), so it is in no list further down. A change that
+  // is about the hold has it among its lines instead, and so does a decided
+  // one that set it.
+  const holdInfo = holdField(live?.schema)
+  const holdShown =
+    holdInfo !== null &&
+    (item.type === 'Add' ||
+      (item.type === 'Change' &&
+        draftable &&
+        !proposedFields.has(holdInfo.name) &&
+        !fableFields.has(holdInfo.name)))
+      ? holdInfo
+      : null
   const extraFields =
     item.type !== 'Change'
       ? []
@@ -13515,6 +13598,7 @@ function ItemDetail({
             !fableFields.has(k) &&
             !UNPICKABLE_TYPES.has(types.get(k)?.type ?? '') &&
             !(placeableChange && k === SORT_FIELD) &&
+            k !== holdShown?.name &&
             !(spotShown && (k === 'x' || k === 'y'))
         )
   const extraWas = (k: string): unknown =>
@@ -13631,6 +13715,7 @@ function ItemDetail({
               !fableFields.has(f.name) &&
               !extraFields.includes(f.name) &&
               !(placeShown && f.name === SORT_FIELD) &&
+              f.name !== holdShown?.name &&
               (canHide || f.name !== HIDE_FIELD)
           )
           // x and y are one entry, which opens the map strip.
@@ -14443,6 +14528,40 @@ function ItemDetail({
       </section>
     ) : null
 
+  const holdBlock = holdShown ? (
+    <NewsletterHold
+      value={
+        draftable && holdShown.name in d.edits
+          ? d.edits[holdShown.name]
+          : shownFields[holdShown.name]
+      }
+      choices={holdShown.choices ?? []}
+      canEdit={canChange || canFix}
+      stepTick={canFix ? undefined : holdStep}
+      marks={
+        <>
+          {draftable && holdShown.name in d.edits && (
+            <em className={styles.edited}>edited</em>
+          )}
+          <ByFable change={fableFields.get(holdShown.name)} />
+          {flagged.has(holdShown.name) && <Flagged />}
+        </>
+      }
+      onPick={to => {
+        if (fix) {
+          fix(holdShown.name, to)
+          return
+        }
+        // Back to what the listing has is not an edit.
+        const edits = { ...d.edits }
+        if (to === (holdOf(original[holdShown.name]) ?? '')) {
+          delete edits[holdShown.name]
+        } else edits[holdShown.name] = to
+        setD({ edits })
+      }}
+    />
+  ) : null
+
   const nav = navPage(item)
 
   return (
@@ -14625,10 +14744,11 @@ function ItemDetail({
         {askedBlock}
         {waitedBlock}
         {item.passed && isOpen(item) && (
-          <p
-            className={`${styles.note} ${styles.withIcon} ${styles.returnNote}`}
-          >
-            <Icon src={ICON.clock} size={12} />
+          <p className={styles.passedBox}>
+            <span className={`${styles.withIcon} ${styles.passedHead}`}>
+              <Icon src={ICON.clock} size={16} />
+              Passed
+            </span>
             {passedNote(item)}
           </p>
         )}
@@ -14661,7 +14781,14 @@ function ItemDetail({
                     : null),
               }}
             />
-            <div className={styles.cardRowText}>{excerptBlock}</div>
+            <div className={styles.cardRowText}>
+              {holdBlock && (
+                <div className={`${styles.fields} ${styles.fieldsBeside}`}>
+                  {holdBlock}
+                </div>
+              )}
+              {excerptBlock}
+            </div>
           </div>
         )}
 
@@ -14692,6 +14819,7 @@ function ItemDetail({
               )}
               <Fields
                 part="main"
+                lead={holdBlock}
                 item={item}
                 fields={shownFields}
                 schema={live?.schema ?? []}
@@ -14743,6 +14871,7 @@ function ItemDetail({
               flagged={flagged}
               omit={[
                 ...(placeable ? [SORT_FIELD] : []),
+                ...(holdShown ? [holdShown.name] : []),
                 ...(spotted && !recordGone ? ['x', 'y'] : []),
                 // Only once it has been published: until then, Reject.
                 ...(canHide ? [] : [HIDE_FIELD]),
@@ -14792,7 +14921,8 @@ function ItemDetail({
           fableChanges.length === 0 &&
           extraFields.length === 0 &&
           !placeShown &&
-          !spotShown ? (
+          !spotShown &&
+          !(holdShown && holdShown.name in d.edits) ? (
             <p className={styles.note}>
               {item.source === 'Broom'
                 ? 'No field change proposed. Accept says the flag was right and you have dealt with it, and clears it in Airtable; Reject clears it as wrong; edit a field yourself; or ask Fable for a change.'
@@ -15681,10 +15811,11 @@ function ItemDetail({
           <div
             className={`${styles.buttons} ${styles.decide} ${moreOpen ? styles.moreOpen : ''}`}
           >
-            {/* Someone who decides items themselves can have Bryce check
-                this one first (queue-check.ts). It comes before the buttons
-                it changes, so it stays put as their words grow. A button,
-                not an input, so the keys go on working after a click. */}
+            {/* On a change, someone who decides those themselves can have
+                Bryce check this one first (queue-check.ts). It comes before
+                the buttons it changes, so it stays put as their words grow.
+                A button, not an input, so the keys go on working after a
+                click. */}
             {canTickCheck(item, checkMode) && (
               <button
                 role="checkbox"
@@ -16095,6 +16226,23 @@ function ByFable({ change }: { change?: FableChange }) {
   )
 }
 
+/** On a field Fable's check would change, while that is still open. */
+function Flagged() {
+  return (
+    <em
+      className={styles.byFable}
+      title="Fable would change this field: its panel has the new value and the reason"
+    >
+      flagged
+    </em>
+  )
+}
+
+/** The Newsletter hold among a table's fields; null where it has none. */
+function holdField(schema: FieldInfo[] | undefined): FieldInfo | null {
+  return schema?.find(f => isHoldField(f.name)) ?? null
+}
+
 /** A picture Fable changed on the listing from the chat, among a change's
  *  fields (in the place of the proposed one when the proposal names it):
  *  it is on the record already, so it is shown, not edited, and Accept
@@ -16393,6 +16541,7 @@ function DropButton({ field, onDrop }: { field: string; onDrop: () => void }) {
 
 function Fields({
   part,
+  lead,
   item,
   fields,
   schema,
@@ -16408,6 +16557,8 @@ function Fields({
   /** "main" is name, link, description and the pictures, which sit beside
    *  the card; "rest" is every other field, under it. */
   part: 'main' | 'rest'
+  /** Above the name in "main": the Newsletter hold. */
+  lead?: React.ReactNode
   /** The item, or what stands in for one: a listing found by its id. */
   item: Pick<QueueItem, 'id' | 'page' | 'targetTable' | 'status'> &
     Partial<Pick<QueueItem, 'preparedLogos' | 'originalColors'>> & {
@@ -16433,15 +16584,7 @@ function Fields({
    *  draft. */
   onFix?: ((field: string, text: string) => void) | null
 }) {
-  const flagMark = (k: string) =>
-    flagged?.has(k) ? (
-      <em
-        className={styles.byFable}
-        title="Fable would change this field: its panel has the new value and the reason"
-      >
-        flagged
-      </em>
-    ) : null
+  const flagMark = (k: string) => (flagged?.has(k) ? <Flagged /> : null)
   // With the table's field list we show every column, empty ones included,
   // in the table's order (name, link and description first, Internal notes
   // last); without it, only what the snapshot carries.
@@ -16651,6 +16794,7 @@ function Fields({
   if (part === 'main') {
     return (
       <div className={`${styles.fields} ${styles.fieldsBeside}`}>
+        {lead}
         {main.map(row)}
         {pictures.map(row)}
       </div>
@@ -17434,7 +17578,7 @@ function RuleCard({
     test?.results.filter(
       r => r.outcome !== 'breaks' && r.outcome !== 'unclear'
     ) ?? []
-  // A listing-policy row is only its wording: no test runs on it, and the
+  // A listing-policy row is only its wording: its test isn't shown, and the
   // rest of the summary just retells the change, so the wording shows
   // open with nothing else (Bryce, 17 Nov 2026).
   const policy = item.rulePublicPolicy
@@ -17520,7 +17664,7 @@ function RuleCard({
       <p className={styles.summary}>{lead}</p>
       {policy ? (
         // The policy check's rows change aisafety.com/listing-policy only;
-        // replay.py skips them, so there is no test line at all.
+        // no bot reads it, so there is no test line at all.
         wording
       ) : !test ? (
         <p className={styles.note}>{noTestNote(item)}</p>
@@ -18116,7 +18260,7 @@ function RulePopUp({
         {item.ruleMark && (
           <p className={styles.note}>{ruleMarkLine(item.ruleMark)}</p>
         )}
-        {/* A listing-policy row is only its wording: no test runs on it. */}
+        {/* A listing-policy row is only its wording: its test isn't shown. */}
         {!item.rulePublicPolicy &&
           (test ? (
             <RuleTestStat test={test} />

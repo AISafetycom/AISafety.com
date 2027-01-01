@@ -139,7 +139,6 @@ export default function FoundersClient({ resources }: FoundersClientProps) {
           <ContributeButtons
             trackingPage="Founders"
             suggestEntryUrl={suggestHref('Founder toolkit')}
-            suggestCorrectionUrl="https://airtable.com/appF8XfZUGXtfi40E/pagndDvdya1DSqoxN/form"
             noun="resource"
             airtableUrl="https://airtable.com/appF8XfZUGXtfi40E/shr63cQohkMqyzOZv"
           />

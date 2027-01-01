@@ -34,8 +34,6 @@ import { suggestHref } from '@/lib/suggest-listing'
 import { bottomMetaFor, eventCardProps, parseISO, titleMetaFor } from './card'
 import styles from './page.module.css'
 
-const SUGGEST_CORRECTION_URL =
-  'https://airtable.com/appF8XfZUGXtfi40E/pagndDvdya1DSqoxN/form'
 const AIRTABLE_VIEW_URL =
   'https://airtable.com/appF8XfZUGXtfi40E/shrteEg2cClc3x484/tblXbN9swwldwq8f7?viewControls=on'
 
@@ -539,7 +537,6 @@ export default function EventsClient({ events }: EventsClientProps) {
           trackingPage="Events"
           sidebar
           suggestEntryUrl={suggestHref('Events')}
-          suggestCorrectionUrl={SUGGEST_CORRECTION_URL}
           noun="event"
           airtableUrl={AIRTABLE_VIEW_URL}
           airtableNote="(includes past events)"

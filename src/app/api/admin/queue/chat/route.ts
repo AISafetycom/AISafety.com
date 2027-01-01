@@ -14,11 +14,11 @@
        panel would send the owner's Mac agent, at most 3.5 MB for a
        message with its files and 64 KB for the rest. Any `token`
        or `who` in it is dropped: the agent is told who asked (`who`:
-       email, a cleaned name and 'edit' or 'suggest', where 'choose' is
-       told as 'edit') from the session,
-       beside the body, and the request is signed so that only the site
-       could have made it (signRequest). Per person and minute: 30
-       messages, 240 other requests, 30 MB.
+       email, a cleaned name and 'edit' or 'suggest') from the session,
+       beside the body, where 'choose' is told as 'edit', but as 'suggest'
+       with a message about an addition, and the request is signed so that
+       only the site could have made it (signRequest). Per person and
+       minute: 30 messages, 240 other requests, 30 MB.
   GET  /api/admin/queue/chat?id=<id>&after=<seq>[&started=1]
        → { status?, chunks: [{ seq, text }], done, error? }
        Waits up to 20 seconds for pieces after `after`. `status` is the
@@ -35,6 +35,8 @@ import { NextRequest } from 'next/server'
 import { worksQueue } from '@/lib/admin/access'
 import { currentAdmin, queueMode } from '@/lib/admin/auth'
 import { notOwnPageRequest } from '@/lib/admin/own-page'
+import { getQueueItem } from '@/lib/admin/queue'
+import { alwaysChecked } from '@/lib/admin/queue-check'
 import {
   budgetOf,
   byteLength,
@@ -67,11 +69,12 @@ function json(body: unknown, status = 200): Response {
   })
 }
 
-/** Who is asking, or the refusal to answer with. */
+/** Who is asking, and whether they decide some items and not others
+ *  ('choose'), or the refusal to answer with. */
 async function asker(
   req: NextRequest,
   write: boolean
-): Promise<TeamWho | Response> {
+): Promise<{ who: TeamWho; chooses: boolean } | Response> {
   if (notOwnPageRequest(req, { json: write })) {
     return json(
       { error: 'That request did not come from the Queue page.' },
@@ -87,7 +90,20 @@ async function asker(
   if (!teamAgentSecret()) {
     return json({ error: 'The team chat is not set up on this site.' }, 503)
   }
-  return teamWho(me, mode)
+  return { who: teamWho(me, mode), chooses: mode === 'choose' }
+}
+
+/** Whether a message is about an item whose decision always goes to Bryce,
+ *  for someone who decides others themselves: Fable is then told that he
+ *  checks it first. An item that can't be read counts as one: the careful
+ *  way round. */
+async function aboutChecked(id: unknown): Promise<boolean> {
+  try {
+    const item = typeof id === 'string' ? await getQueueItem(id) : null
+    return !item || alwaysChecked(item, 'choose')
+  } catch {
+    return true
+  }
 }
 
 function failure(e: unknown): Response {
@@ -109,8 +125,9 @@ function failure(e: unknown): Response {
 const LOGGED = new Set(['/chat', '/chat/clear', '/chat/interrupt'])
 
 export async function POST(req: NextRequest) {
-  const who = await asker(req, true)
-  if (who instanceof Response) return who
+  const asking = await asker(req, true)
+  if (asking instanceof Response) return asking
+  let who = asking.who
   let raw = ''
   try {
     raw = await req.text()
@@ -138,6 +155,13 @@ export async function POST(req: NextRequest) {
     const relay = teamRelay()
     const over = await relay.limit(who.email, budgetOf(sent.path), safe.bytes)
     if (over) return json({ error: over }, 429)
+    if (
+      asking.chooses &&
+      sent.path === '/chat' &&
+      (await aboutChecked(safe.body.id))
+    ) {
+      who = { ...who, mode: 'suggest' }
+    }
     const { id } = await relay.create(sent.path, safe.text, who)
     if (LOGGED.has(sent.path)) {
       console.log(
@@ -151,8 +175,9 @@ export async function POST(req: NextRequest) {
 }
 
 export async function GET(req: NextRequest) {
-  const who = await asker(req, false)
-  if (who instanceof Response) return who
+  const asking = await asker(req, false)
+  if (asking instanceof Response) return asking
+  const { who } = asking
   const q = req.nextUrl.searchParams
   const after = q.get('after')
   const seq = after === null || after === '' ? -1 : Number(after)

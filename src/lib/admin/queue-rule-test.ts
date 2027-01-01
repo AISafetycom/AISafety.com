@@ -141,7 +141,9 @@ export function ruleTestHeadline(t: RuleTest): string {
 export function ruleTestShort(t: RuleTest): string {
   if (t.checked === 0) return 'No past decisions to test it on yet'
   const on = `Tested on ${t.checked} past decision${t.checked === 1 ? '' : 's'}`
-  return t.counts.breaks ? on : `${on}, never against you`
+  if (t.counts.breaks) return on
+  // It bears on none of them: said as such, since it proves less.
+  return t.results.length ? `${on}, never against you` : `${on}, affects none`
 }
 
 /** A rule's plain-words summary split for the card: the first sentence is

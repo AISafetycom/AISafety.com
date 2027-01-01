@@ -283,7 +283,6 @@ export default function FundingClient({ funders }: FundingClientProps) {
           <ContributeButtons
             trackingPage="Funding"
             suggestEntryUrl={suggestHref('Funding')}
-            suggestCorrectionUrl="https://airtable.com/appF8XfZUGXtfi40E/pagndDvdya1DSqoxN/form"
             noun="funder"
             airtableUrl="https://airtable.com/appF8XfZUGXtfi40E/shr9Mki0gKgHFdcbd"
           />

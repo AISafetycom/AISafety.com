@@ -40,20 +40,36 @@ describe('ruleTestingOf', () => {
     ).toBeNull()
   })
 
-  it('lets it out once it passes, or when there is nothing to wait for', () => {
-    const lesson = [
-      { file: '~/Queue/chat-lessons.md', find: 'a', replace: 'a\nb' },
-    ]
+  it('lets it out once it passes', () => {
     for (const out of [
       rule({ replay: test('fixes', 'keeps') }),
       rule({ replay: test() }),
-      { edits: lesson },
-      rule({ public_policy: true }),
-      rule({ untested: { at: 'x', why: 'its test failed 3 times' } }),
       rule({ hand_edit: { at: 'x', by: 'Bryce' }, replay: test('breaks') }),
     ]) {
       expect(ruleTestingOf(open, out)).toBeNull()
     }
+  })
+
+  // Bryce, 31 Dec 2026: "I only want to see a rule once it's been tested on
+  // past decisions".
+  it('shows no kind of rule without a test', () => {
+    const lesson = {
+      edits: [{ file: '~/Queue/chat-lessons.md', find: 'a', replace: 'b' }],
+    }
+    for (const untested of [
+      lesson,
+      rule({ public_policy: true }),
+      rule({ untested: { at: 'x', why: 'its test failed 3 times' } }),
+      rule({ replay: { checked: 0, results: [] } }),
+    ]) {
+      expect(ruleTestingOf(open, untested)).toBe('hidden')
+      // Nor with a teammate's question on it.
+      expect(ruleTestingOf(open, untested, true)).toBe('hidden')
+    }
+    expect(ruleTestingOf(open, { ...lesson, replay: test('keeps') })).toBeNull()
+    // Words just typed on a card stay on that screen while they are tested.
+    const typed = rule({ hand_edit: { at: 'x', by: 'Bryce' } })
+    expect(ruleTestingOf(open, typed)).toBe('shown')
   })
 
   it('keeps one that is on somebody’s screen there while it is tested', () => {

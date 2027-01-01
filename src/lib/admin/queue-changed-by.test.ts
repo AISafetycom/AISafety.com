@@ -1,7 +1,19 @@
 import { describe, expect, it } from 'vitest'
-import { byHand, suggestedChanges, throughFable } from './queue-changed-by'
+import {
+  byHand,
+  listedChanges,
+  suggestedChanges,
+  throughFable,
+  withListingChanges,
+} from './queue-changed-by'
 import { pictureLabel, type HistoryEntry } from './queue-history'
-import { editsPrint, type Suggestion } from './queue-suggest'
+import {
+  asStored,
+  editsPrint,
+  plainConfirm,
+  type Decided,
+  type Suggestion,
+} from './queue-suggest'
 
 const AT = '2026-12-20T10:00:00.000Z'
 const ROB = 'Rob Grayson'
@@ -190,5 +202,141 @@ describe('the pictures they changed by hand', () => {
         picture
       )
     ).toEqual([{ kind: 'picture', field: 'Logo', how: 'new' }])
+  })
+})
+
+describe('what the decider changed on the listing itself', () => {
+  const BRYCE = 'Bryce'
+  const DECIDED = '2026-12-22T10:00:00.500Z'
+  const decided = (over: Partial<Decided> = {}): Decided => ({
+    kind: 'decided',
+    by: ROB,
+    at: DECIDED,
+    decidedBy: BRYCE,
+    did: 'accept',
+    suggested: 'accept',
+    question: null,
+    answer: null,
+    note: null,
+    reason: null,
+    changes: [],
+    ...over,
+  })
+  const suggest: HistoryEntry = { at: AT, by: ROB, did: 'suggest' }
+  const publish: HistoryEntry = { at: DECIDED, by: BRYCE, did: 'accept' }
+  const on = (
+    did: 'fable' | 'fix',
+    fields: string[],
+    at: string,
+    by: string | null = BRYCE
+  ): HistoryEntry => ({ at, by, did, fields })
+  const kept = { from: null, to: null, fromHistory: true }
+
+  it('is a logo Fable made for him, so the Publish is no plain one', () => {
+    // Cleveland AI Safety Initiative, 26 Dec 2026: Rob was told nothing had
+    // changed.
+    const d = withListingChanges(decided(), [
+      on('fable', ['Logo'], '2026-12-19T10:00:00Z'),
+      suggest,
+      on('fable', ['Logo', 'a comment'], '2026-12-22T09:58:00Z'),
+      publish,
+    ])
+    expect(d.changes).toEqual([
+      { field: 'Logo', ...kept, picture: true, fable: true },
+    ])
+    expect(plainConfirm(decided())).toBe(true)
+    expect(plainConfirm(d)).toBe(false)
+    // Read again each time, so never kept on the record.
+    expect(asStored(d).changes).toEqual([])
+  })
+
+  it('counts from the latest suggestion, and only what the decider did', () => {
+    const again = '2026-12-21T10:00:00.000Z'
+    const history = [
+      suggest,
+      on('fable', ['Logo'], '2026-12-20T12:00:00Z'),
+      { ...suggest, at: again },
+      on('fable', ['Description'], '2026-12-21T12:00:00Z', ROB),
+      publish,
+    ]
+    const d = decided()
+    expect(withListingChanges(d, history)).toBe(d)
+  })
+
+  it('is a picture he dropped or took off, unless he put it back', () => {
+    const at = '2026-12-22T09:00:00.000Z'
+    const drop = on('fix', [pictureLabel('Logo', 'new')], at)
+    expect(
+      withListingChanges(decided(), [suggest, drop, publish]).changes
+    ).toEqual([{ field: 'Logo', ...kept, picture: true }])
+    expect(
+      withListingChanges(decided(), [
+        suggest,
+        on('fix', [pictureLabel('Logo', 'removed')], at),
+        publish,
+      ]).changes
+    ).toEqual([{ field: 'Logo', ...kept, picture: true, removed: true }])
+    expect(
+      withListingChanges(decided(), [
+        suggest,
+        drop,
+        on('fix', [pictureLabel('Logo', 'undone')], at),
+        publish,
+      ]).changes
+    ).toEqual([])
+  })
+
+  it('says apart what came after it went live, within the same second too', () => {
+    const name = { field: 'Name', from: 'A', to: 'B' }
+    const d = withListingChanges(decided({ changes: [name] }), [
+      suggest,
+      // The Mac writes whole seconds, so its times alone can't tell.
+      on('fable', ['Description'], '2026-12-22T10:00:00Z'),
+      publish,
+      on('fix', ['Logo'], '2026-12-22T11:00:00.000Z'),
+      on('fix', ['Name'], '2026-12-22T11:00:00.000Z'),
+      on('fable', ['Location'], '2026-12-22T12:00:00Z', ROB),
+    ])
+    expect(d.changes).toEqual([
+      name,
+      { field: 'Description', ...kept, fable: true },
+      { field: 'Logo', ...kept, picture: true, after: true },
+    ])
+  })
+
+  it('leaves out a field the edits have already, a Reject, and a question', () => {
+    const renamed = on('fable', ['Name'], '2026-12-22T09:00:00Z')
+    for (const d of [
+      decided({ changes: [{ field: 'Name', from: 'A', to: 'B' }] }),
+      decided({ did: 'reject' }),
+      decided({ suggested: 'ask' }),
+    ]) {
+      const line = { ...publish, did: d.did }
+      expect(withListingChanges(d, [suggest, renamed, line])).toBe(d)
+    }
+  })
+
+  it('reads in the page’s own words, internal notes last', () => {
+    const none = { from: null, to: null }
+    expect(
+      listedChanges([
+        { field: 'Internal notes', from: null, to: 'Asked them' },
+        { field: 'x', from: '10', to: '12' },
+        { field: 'y', from: '20', to: '22' },
+        { field: 'Sort', from: '340', to: '120' },
+        { field: 'Logo', ...none, picture: true, fable: true },
+        { field: 'Location', ...none, fable: true },
+        { field: 'Description', ...none },
+        { field: 'Name', from: 'A', to: 'B' },
+      ]).map(c => [c.field, c.words ?? `${c.from} → ${c.to}`])
+    ).toEqual([
+      ['Spot', 'Moved on the map'],
+      ['Position', 'Moved'],
+      ['Logo', 'A different picture, through Fable'],
+      ['Location', 'Changed through Fable'],
+      ['Description', 'Changed, too long to show'],
+      ['Name', 'A → B'],
+      ['Internal notes', 'null → Asked them'],
+    ])
   })
 })

@@ -82,12 +82,13 @@ with the "Mac" dot at the top right.
    line and reload. Cookies don't depend on the port, so two people need two
    browser profiles (or one tab, switching).
 
-4. As Rob, whose press decides: apply "Demo: Northgate Policy Talk" on
-   Changes (A), and undo it (U). For the ones he is unsure about he ticks
-   **Bryce checks first** (C) before deciding, which is what the rest of
-   these steps do. (Sam has no tick: every decision of his is checked.)
+4. As Rob, whose press decides a change: apply "Demo: Northgate Policy
+   Talk" on Changes (A), and undo it (U). On a change he is unsure about he
+   ticks **Bryce checks first** (C) before deciding. An addition has no
+   tick: every decision of his on one is checked, which is what the rest of
+   these steps show. (Sam has no tick anywhere: all of his are checked.)
 
-   Open "Demo: Harbor City AI Safety Unconference", press C, drop in a
+   Open "Demo: Harbor City AI Safety Unconference", drop in a
    logo, change a field or the reply, type a note, press **Suggest publish** (or A). The item moves
    to the folded **With Bryce** section, and the card shows "You suggested Publish" with Take back. Try
    **Suggest reject** on "Demo: Crypto and AI Builders" with a reason, and
@@ -273,10 +274,19 @@ with the "Mac" dot at the top right.
     Each card shows the decision, Bryce's note, and what Bryce changed from
     Rob's version (the description word by word, the reject reason as old
     → new). **Got it** clears a card or the line, and writes nothing to
-    History. As Bryce, the same item in Done today says "You decided", "Your
-    note to Rob" and "Rob hasn't read this yet"; its History shows "Note to
-    Rob: …". Fix a published item from Done today before Rob reads it, and
-    the change is added under "Changed after it went live".
+    History, where the note and the changes stay ("Changed from Rob's"). As
+    Bryce, the same item in Done today says "You decided", "Your note to
+    Rob" and "Rob hasn't read this yet". Fix a published item from Done
+    today, and the change goes to Rob under "Changed after it went live".
+
+    A logo Bryce changed is on the card too, read from the item's History.
+    The demo has no picture upload and no Fable of Bryce's, so add the line
+    by hand between Rob's suggestion and the Publish, in the row's
+    `fldjRsqYJAwR6CXpA` in `.admin-dev/queue-demo.json`:
+
+    ```json
+    { "at": "<now>", "by": "Bryce Demo", "did": "fable", "fields": ["Logo"] }
+    ```
 
 15. One change on several listings: as Rob, open "Demo: Northgate Winter
     Social" (its logo) on Changes. Under the change is "Same change on 5
@@ -287,6 +297,14 @@ with the "Mac" dot at the top right.
     still undoes each by itself. The host name on three of the same events
     is a second group. To see one fail, change its proposal in
     `.admin-dev/queue-demo.json` by hand after the page has loaded.
+
+16. The Newsletter hold: as Bryce or Rob, open "Demo: Evals Reading Group"
+    (Site only) and "Demo: Harbor City AI Safety Unconference" (Not held)
+    on Additions. The choices sit above the name. Click one, or
+    press N to step through them; ⌘Z takes it back. On "Demo: Safety
+    Careers Evening" in Done today a click saves at once and N does
+    nothing. A change to an event has the choices too, and they go out with
+    Apply.
 
 /admin/users shows Rob's card with "Bryce checks first" ticked; unticking it
 or ticking it again writes the change to the log with the old and new value.
