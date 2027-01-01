@@ -342,8 +342,9 @@ const READ_TIMEOUT_MS = 20_000
  *  readers never see it. Google doesn't say whether "102 KB" means 102,000
  *  or 104,448 bytes, and at send time ActiveCampaign adds the open pixel and
  *  the filled-in merge tags (under 1 KB; its link tracking is off since
- *  28 Sept 2026), so 100,000 bytes stays under either reading: 18 Events
- *  cards fit. It was 96 KiB with the card data in (15 cards). The week 46
+ *  28 Sept 2026), so 100,000 bytes stays under either reading: about 27
+ *  Events cards fit since January 2027 (18 before the cards got lighter).
+ *  It was 96 KiB with the card data in (15 cards). The week 46
  *  oversize trial (12 Nov 2026) sent 19 cards at 123 KB; Gmail's cut fell
  *  below the last card, in the card data and the footer, and the bottom
  *  cards were clicked as much as an unclipped issue's. Keep
@@ -4776,9 +4777,29 @@ export function slotIcon(name: string, text: string): string | null {
   return SLOT_BY_NAME.get(name)?.icon(text.replace(/\s+/g, ' ').trim()) ?? null
 }
 
+// A line on a card (icon + text). Two forms: a <tr> of one table per group of
+// lines, its margin the icon's padding minus 3; and, in emails built before
+// January 2027, a table of its own with a margin-top. Mirrors render.py
+// ROW_RE, ROWS_OPEN and with_margin().
 const ROW_RE =
-  /<table cellpadding="0" cellspacing="0" role="presentation" style="margin-top:(\d+)px;"><tr><td width="16"[\s\S]*?<\/tr><\/table>/g
-const ROW_ICON_RE = /(\/icons\/)[a-z0-9-]+(\.png)/
+  /<tr><td valign="top" style="padding-top:(\d+)px"><img [\s\S]*?<\/tr>|<table cellpadding="0" cellspacing="0" role="presentation" style="margin-top:(\d+)px;"><tr><td width="16"[\s\S]*?<\/tr><\/table>/g
+const ROWS_OPEN =
+  '<table cellpadding="0" cellspacing="0" role="presentation" style="font-size:13px;line-height:22px;font-weight:300;color:#aab2b3">'
+const ROWS_CLOSE = '</table>'
+
+/** One row's markup with `margin` px above it, in either form. */
+function withMargin(row: string, margin: number): string {
+  return row.startsWith('<tr>')
+    ? row
+        .replace(/padding-top:\d+px/, `padding-top:${margin + 3}px`)
+        .replace(/padding:\d+px 0 0 8px/, `padding:${margin}px 0 0 8px`)
+    : row.replace(
+        /style="margin-top:\d+px;"/,
+        `style="margin-top:${margin}px;"`
+      )
+}
+
+const ROW_ICON_RE = /(\/icons\/)(?:v2\/)?[a-z0-9-]+(\.png)/
 const FIELD_ONE_RE = new RegExp(FIELD_RE.source)
 const LINKED_CARD_END = '<!--[if !mso]><!--></a><!--<![endif]-->'
 
@@ -4812,7 +4833,7 @@ function cardRows(card: string): Row[] {
     out.push({
       start,
       end: start + m[0].length,
-      margin: Number(m[1]),
+      margin: m[1] === undefined ? Number(m[2]) : Number(m[1]) - 3,
       name: f[1],
       icon: f[2] ?? null,
       inner: f[3],
@@ -4963,8 +4984,7 @@ function addRow(
     throw new FieldError('there is no row in this email to copy')
   const template = src.slice(found[0].start, found[0].end)
   const build = (margin: number) =>
-    template
-      .replace(/style="margin-top:\d+px;"/, `style="margin-top:${margin}px;"`)
+    withMargin(template, margin)
       .replace(ROW_ICON_RE, (_, a: string, b: string) => `${a}${row.icon}${b}`)
       .replace(
         FIELD_ONE_RE,
@@ -4977,12 +4997,7 @@ function addRow(
   if (next) {
     const first = next === rows[0]
     const old = card.slice(next.start, next.end)
-    const moved = first
-      ? old.replace(
-          `style="margin-top:${next.margin}px;"`,
-          'style="margin-top:4px;"'
-        )
-      : old
+    const moved = first ? withMargin(old, 4) : old
     const prev = first ? null : rows[rows.indexOf(next) - 1]
     return {
       card:
@@ -5009,8 +5024,13 @@ function addRow(
   let at = card.lastIndexOf(LINKED_CARD_END)
   if (at < 0) at = card.lastIndexOf('</td></tr>')
   if (at < 0) throw new FieldError('can’t find the end of the card')
+  // A card with no bottom rows has no table for them yet.
+  const added = build(0)
+  const group = added.startsWith('<tr>')
+    ? ROWS_OPEN + added + ROWS_CLOSE
+    : added
   return {
-    card: card.slice(0, at) + build(0) + card.slice(at),
+    card: card.slice(0, at) + group + card.slice(at),
     after: null,
     before: null,
   }
@@ -5161,14 +5181,13 @@ function removeAddedRowsRaw(
       next && side[0] === row
         ? card.slice(0, row.start) +
           card.slice(row.end, next.start) +
-          card
-            .slice(next.start, next.end)
-            .replace(
-              `style="margin-top:${next.margin}px;"`,
-              `style="margin-top:${row.margin}px;"`
-            ) +
+          withMargin(card.slice(next.start, next.end), row.margin) +
           card.slice(next.end)
-        : card.slice(0, row.start) + card.slice(row.end)
+        : // the last line of its group takes the group's empty table with it
+          (card.slice(0, row.start) + card.slice(row.end)).replace(
+            ROWS_OPEN + ROWS_CLOSE,
+            ''
+          )
     delete entry.o[name]
     if (Object.keys(entry.o).length === 0) delete entry.o
     if (seg) seg.t = removePlain(seg.t, stripHtml(row.inner))

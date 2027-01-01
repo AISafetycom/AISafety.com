@@ -310,6 +310,16 @@ test.describe('routing', () => {
     })
   }
 
+  // Every newsletter sent since January 2027 shows its pictures through this
+  // address (the rewrite in next.config.ts).
+  test('a newsletter picture loads at its short address', async ({
+    request,
+  }) => {
+    const picture = await request.get('/n/icons/pin.png')
+    expect(picture.status()).toBe(200)
+    expect(picture.headers()['content-type']).toBe('image/png')
+  })
+
   test('unknown paths return the 404 page', async ({ page }) => {
     const response = await page.goto('/no-such-page')
     expect(response?.status()).toBe(404)
