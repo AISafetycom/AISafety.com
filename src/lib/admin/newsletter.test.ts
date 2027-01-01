@@ -1379,6 +1379,125 @@ describe('card text fields on site cards', () => {
     expect(stipend?.label).toBe('Stipend')
   })
 
+  describe("a line's icon follows its text", () => {
+    const { icons } = siteCardEdit
+    const cardIn = (html: string, key: string) =>
+      cardGroups(html)!
+        .flatMap(g => g.cards)
+        .find(c => c.key === key)!
+    const field = (html: string, key: string, name: string) =>
+      cardIn(html, key).fields.find(f => f.name === name)!
+    /** The card's markup alone: the email's hidden record left out. */
+    const markup = (html: string) =>
+      html.replace(/<!--aisafety-cards:[^>]+-->/, '')
+
+    it('uncrosses the money when "Free" gets a price, and still calls it the cost', () => {
+      // 1 Jan 2027: the crossed-out money stayed, and the box turned into
+      // "Stipend".
+      expect(field(icons.input, icons.key, 'b1').icon).toBe('money-off')
+      const { html } = setFieldsHtml(icons.input, group, icons.key, {
+        b1: '$20',
+      })
+      expect(field(html, icons.key, 'b1')).toMatchObject({
+        label: 'Cost',
+        value: '$20',
+        original: 'Free',
+        icon: 'money',
+        builtIcon: 'money-off',
+        site: 'cost',
+      })
+      expect(html).toContain('<!--f:b1:money-->$20<!--/f-->')
+      expect(html).toContain('/icons/money.png')
+      expect(html).not.toContain('/icons/money-off.png')
+    })
+
+    it('gives the same bytes as the pipeline (render.py swap_icon)', () => {
+      const out = setFieldsHtml(icons.input, group, icons.key, icons.values)
+      expect(createHash('sha256').update(out.html, 'utf8').digest('hex')).toBe(
+        icons.expectedHtmlSha256
+      )
+      expect(out.text).toBe(icons.expectedText)
+    })
+
+    it('puts the icon as built back with the text as built', () => {
+      let { html } = setFieldsHtml(icons.input, group, icons.key, icons.values)
+      html = setFieldsHtml(html, group, icons.key, {
+        m0: 'Online & Berlin, Germany',
+        b1: 'Pay to attend',
+      }).html
+      const back = setFieldsHtml(html, group, icons.key, {
+        m0: 'Online & Berlin, Germany',
+        b1: 'Free',
+      })
+      expect(markup(back.html)).toBe(markup(icons.input))
+      const card = cardIn(back.html, icons.key)
+      expect(card.fields.every(f => f.original === null)).toBe(true)
+      expect(card.fields.every(f => f.builtIcon === undefined)).toBe(true)
+    })
+
+    it('leaves the other lines and cards alone', () => {
+      const { html } = setFieldsHtml(icons.input, group, icons.key, {
+        b1: '$20',
+      })
+      const others = (h: string) =>
+        cardIn(h, icons.key).fields.filter(f => f.name !== 'b1')
+      expect(others(html)).toEqual(others(icons.input))
+      const same = setFieldsHtml(icons.input, group, icons.key, { b1: 'Free' })
+      expect(same.html).toBe(icons.input)
+    })
+
+    it('does the same on a training program', () => {
+      const edit = (values: Record<string, string>) =>
+        setFieldsHtml(training.input, group, training.key, values).html
+      const html = edit({
+        m0: 'Online',
+        b0: 'No stipend',
+        b1: 'Part-time',
+        b2: 'Entry bar: high',
+        b4: 'Applications closed',
+      })
+      expect(
+        cardIn(html, training.key).fields.map(f => [f.name, f.label, f.icon])
+      ).toEqual([
+        ['title', 'Title', null],
+        ['m0', 'Location', 'computer'],
+        ['m1', 'Dates', 'calendar'],
+        ['desc', 'Description', null],
+        ['b0', 'Stipend', 'money-off'],
+        ['b1', 'Time commitment', 'timer-half'],
+        ['b2', 'Entry bar', 'entry-high'],
+        ['b3', 'Detail', 'target'],
+        ['b4', 'Applications', 'paper-closed'],
+      ])
+      // Words that don't say: the icon stays.
+      const kept = edit({ b1: 'About 10 hours a week', b2: 'Entry bar: none' })
+      expect(field(kept, training.key, 'b1').icon).toBe('timer')
+      expect(field(kept, training.key, 'b2').icon).toBe('entry-low')
+    })
+
+    it("does the same on a funder's status line", () => {
+      const { funding } = siteCardEdit
+      const edit = (html: string, b0: string) =>
+        setFieldsHtml(html, funding.group, funding.key, { b0 }).html
+      const closed = edit(funding.input, 'Not currently accepting applications')
+      expect(field(closed, funding.key, 'b0').icon).toBe('form-pause')
+      const reopens = edit(closed, 'Reopens in March')
+      expect(field(reopens, funding.key, 'b0').icon).toBe('form-pause')
+      const open = edit(reopens, 'Applications close 9 Jan 2027')
+      expect(field(open, funding.key, 'b0').icon).toBe('form-check')
+    })
+
+    it('leaves the old tag icon of a cost alone', () => {
+      const { html } = setFieldsHtml(events.input, group, events.key, {
+        b1: '$20',
+      })
+      expect(field(html, events.key, 'b1')).toMatchObject({
+        label: 'Cost',
+        icon: 'tag',
+      })
+    })
+  })
+
   it('never flags Events and Training cards as site-drawn Funding cards', () => {
     for (const c of [training, events])
       expect(cardGroups(c.input)![0].cards.every(k => !k.site)).toBe(true)

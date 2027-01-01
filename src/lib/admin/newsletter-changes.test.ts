@@ -16,10 +16,20 @@ vi.mock('./session', () => ({ sealToken: vi.fn() }))
 vi.mock('@/lib/assistant/catalog', () => ({ getCatalog: vi.fn() }))
 
 import type { CardProps } from '@/components/ListingCard'
+import { eventCardProps } from '@/app/events/card'
 import { funderCardProps } from '@/app/funding/card'
+import { trainingCardProps } from '@/app/training/card'
 import type { EventListing } from '@/lib/data/events'
 import type { Funder } from '@/lib/data/funding'
-import { cardGroups, type CardGroup, type CardInfo } from './newsletter'
+import type { TrainingProgram } from '@/lib/data/training'
+import { APPLICATION_STATUSES } from '@/lib/funding-meta'
+import {
+  cardGroups,
+  setFieldsHtml,
+  slotIcon,
+  type CardGroup,
+  type CardInfo,
+} from './newsletter'
 import siteCardEdit from './__fixtures__/newsletter-site-card-edit.json'
 import {
   compareCard,
@@ -374,6 +384,61 @@ describe('compareCard', () => {
     expect(compareCard(card, withTime).updatable).toBe(true)
   })
 
+  it('leaves a hand edit that changed the line’s icon alone too', () => {
+    // "Free" → "$20" by hand uncrosses the money: the listing didn't change.
+    const { input, key } = siteCardEdit.icons
+    const cardOf = (html: string) =>
+      cardGroups(html)![0].cards.find(c => c.key === key)!
+    const listing: CardProps['meta'] = [
+      {
+        icon: '/images/icons/person.svg',
+        label: null,
+        value: 'By Free Software Foundation',
+      },
+      { icon: '/images/icons/money-off.svg', label: null, value: 'Free' },
+      {
+        icon: '/images/icons/paper.svg',
+        label: null,
+        value: 'Register by 7 Oct 2026',
+      },
+    ]
+    const now = (meta: CardProps['meta']) =>
+      siteFields({
+        href: '#',
+        name: 'Free Software & AI Safety Meetup',
+        description: 'Talks and discussion on open models and AI safety.',
+        logo: null,
+        tags: [],
+        titleMeta: [
+          {
+            icon: '/images/icons/pin.svg',
+            label: null,
+            value: 'Online & Berlin, Germany',
+          },
+          {
+            icon: '/images/icons/calendar.svg',
+            label: null,
+            value: '8 Oct 2026',
+          },
+          {
+            icon: '/images/icons/timer.svg',
+            label: null,
+            value: '18:00 – 20:30',
+          },
+        ],
+        meta,
+      })
+    const quiet = { changes: [], updatable: true, note: null }
+    expect(compareCard(cardOf(input), now(listing))).toEqual(quiet)
+    const edited = cardOf(setFieldsHtml(input, 'g0', key, { b1: '$20' }).html)
+    expect(compareCard(edited, now(listing))).toEqual(quiet)
+    // And once the listing says what he typed.
+    const paid = listing.map((r, i) =>
+      i === 1 ? { ...r, icon: '/images/icons/money.svg', value: '$20' } : r
+    )
+    expect(compareCard(edited, now(paid))).toEqual(quiet)
+  })
+
   it('says the card can’t be updated line by line when a row changes shape', () => {
     const r = compareCard(
       testBenchCard('18 Oct 2026', '18 Oct 2026'),
@@ -665,5 +730,117 @@ describe('listingAlerts', () => {
       expect(out[0].note).toContain('The site has no card for this funder now')
       expect(out[0].note).not.toContain('Pen')
     })
+  })
+})
+
+describe('the icon an edited line gets', () => {
+  // The same as the site's own card gives every value a listing can have, so
+  // an edit to one of them never changes an icon the site would keep.
+  const expectSame = (slots: Record<string, string>, p: CardProps) => {
+    const rows = siteFields(p).filter(f => f.icon && f.icon in slots)
+    expect(rows.length).toBeGreaterThan(0)
+    for (const r of rows)
+      expect([r.value, slotIcon(slots[r.icon!], r.value)]).toEqual([
+        r.value,
+        r.icon,
+      ])
+  }
+  const APPLY = { paper: 'bapply', 'paper-closed': 'bapply' }
+  const PLACE = { pin: 'mplace', computer: 'mplace' }
+
+  it('is the one on the events page', () => {
+    const event = (over: Partial<EventListing>) =>
+      eventCardProps({
+        name: 'x',
+        type: [],
+        cost: [],
+        startDate: '2027-01-09',
+        endDate: null,
+        applicationsClose: '2027-01-05',
+        applicationStatus: 'Open',
+        ...over,
+      } as unknown as EventListing)
+    const slots = {
+      ...APPLY,
+      ...PLACE,
+      money: 'bcost',
+      'money-off': 'bcost',
+    }
+    for (const cost of [
+      ['Free'],
+      ['Free (assistance available)'],
+      ['Free (cash prize available)'],
+      ['Pay to attend'],
+      ['Pay to attend (assistance available)'],
+      ['Free', 'Pay to attend'],
+      ['Pay to attend', 'Free'],
+      ['Free', 'Free (cash prize available)'],
+    ])
+      expectSame(slots, event({ cost }))
+    for (const deadlineType of ['Apply', 'Register'] as const)
+      for (const over of [
+        {},
+        { applicationStatus: 'Closed' },
+        { notYetOpen: true },
+      ])
+        expectSame(slots, event({ deadlineType, ...over } as never))
+    for (const [mode, location] of [
+      ['Online', null],
+      ['Hybrid', 'Berlin, Germany'],
+      ['In person', 'London, UK'],
+    ])
+      expectSame(slots, event({ mode, location } as never))
+  })
+
+  it('is the one on the training page', () => {
+    const program = (over: Partial<TrainingProgram>) =>
+      trainingCardProps({
+        name: 'x',
+        type: [],
+        focus: [],
+        applicationsClose: '2027-01-05',
+        applicationStatus: 'Open',
+        ...over,
+      } as unknown as TrainingProgram)
+    const slots = {
+      ...APPLY,
+      ...PLACE,
+      money: 'bstipend',
+      'money-off': 'bstipend',
+      timer: 'bhours',
+      'timer-half': 'bhours',
+      'entry-low': 'bentry',
+      'entry-mid': 'bentry',
+      'entry-high': 'bentry',
+    }
+    for (const over of [
+      { stipend: 'No stipend', timeCommitment: 'Part-time', entryBar: 'Low' },
+      {
+        stipend: 'Expenses covered',
+        timeCommitment: 'Full-time',
+        entryBar: 'Mid',
+      },
+      { stipend: 'Stipend included', entryBar: 'High' },
+      { mode: 'Online' },
+      { mode: 'In person', location: 'Berlin, Germany' },
+      { mode: 'Hybrid', location: 'Online & London, UK' },
+      { applicationStatus: 'Closed' },
+      { notYetOpen: true },
+    ])
+      expectSame(slots, program(over as never))
+  })
+
+  it('is the one on the funding page', () => {
+    const slots = {
+      'form-check': 'bstatus',
+      'form-pause': 'bstatus',
+      'paper-with-x': 'bstatus',
+    }
+    for (const applicationStatus of APPLICATION_STATUSES)
+      for (const deadline of ['2026-10-31', null])
+        expectSame(
+          slots,
+          funderCardProps(corrigibility({ applicationStatus, deadline }))
+        )
   })
 })

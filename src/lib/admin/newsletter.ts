@@ -164,6 +164,15 @@ import {
   inlineCards,
   storeCards,
 } from '@/lib/newsletter-cards-store'
+import {
+  applyIcon,
+  costIcon,
+  entryIcon,
+  hoursIcon,
+  placeIcon,
+  statusIcon,
+  stipendIcon,
+} from '@/lib/admin/newsletter-row-icons'
 import { siteRowOf, type SiteRow } from '@/lib/admin/newsletter-site-rows'
 import {
   LinkError,
@@ -2830,6 +2839,8 @@ export interface CardField {
    *  description. Lets the listing check (newsletter-changes.ts) tell a
    *  changed line from a row that changed shape. */
   icon: string | null
+  /** The icon the row was built with, once an edit here gave it another. */
+  builtIcon?: string
   /** A line added on this page to a card that lacked it (its text as built
    *  is ''); emptying it takes it out again. */
   added: boolean
@@ -2869,6 +2880,8 @@ interface ManifestCard {
   site?: boolean
   /** Text as built, per field, recorded on the field's first edit. */
   o?: Record<string, string>
+  /** A row's icon as built, recorded when an edit first changes it. */
+  i?: Record<string, string>
 }
 
 interface Manifest {
@@ -3003,6 +3016,7 @@ export function cardGroups(html: string): CardGroup[] | null {
       note: string | null
       site: boolean
       o: Record<string, string>
+      i: Record<string, string>
     }
   >()
   for (const g of manifest.groups)
@@ -3014,6 +3028,7 @@ export function cardGroups(html: string): CardGroup[] | null {
         note: typeof c.note === 'string' ? c.note : null,
         site: c.site === true,
         o: c.o && typeof c.o === 'object' ? c.o : {},
+        i: c.i && typeof c.i === 'object' ? c.i : {},
       })
   const headings = new Map<string, string>()
   for (const m of html.matchAll(HEADING_RE)) headings.set(m[1], m[2])
@@ -3048,7 +3063,7 @@ export function cardGroups(html: string): CardGroup[] | null {
     const note = findNote(b.raw)
     const pipelineNote = meta?.note ?? (note?.html || null)
     const kind = cardKind(manifest, b.gid, b.key)
-    const fields = cardFields(b.raw, meta?.o ?? {}, kind)
+    const fields = cardFields(b.raw, meta, kind)
     g.cards.push({
       key: b.key,
       title: meta?.title ?? b.key,
@@ -4399,28 +4414,20 @@ const ICON_LABELS: Record<string, string> = {
   target: 'Detail',
 }
 
-function fieldLabel(
-  name: string,
-  icon: string | undefined,
-  funding: boolean,
-  value: string
-) {
+function fieldLabel(name: string, icon: string | undefined, kind: CardKind) {
   if (name === 'title') return 'Title'
   if (name === 'desc') return 'Description'
   // A line added on this page is named after what it is.
   const slot = SLOT_BY_NAME.get(name)
   if (slot) return slot.label
   // Since 26 Nov 2026 an event's Cost row has the money icon too (site PR
-  // 907), crossed out when free. Its values start "Free" or "Pay to attend";
-  // a training program's stipend values never do.
-  if (
-    (icon === 'money' || icon === 'money-off') &&
-    /^(free|pay)\b/i.test(value)
-  )
+  // 907), crossed out when free. Told from a program's stipend by the card,
+  // never by its text: "Free" edited to "$20" is still the cost.
+  if (kind === 'events' && (icon === 'money' || icon === 'money-off'))
     return 'Cost'
   // Funding drafts built before 28 Oct 2026 have a Type row; the site's
   // funder card, and Pen's fallback since (PEN_CARDS), have none.
-  if (icon === 'tag') return funding ? 'Type' : 'Cost'
+  if (icon === 'tag') return kind === 'funding' ? 'Type' : 'Cost'
   // A timer line under an event's title is its time of day ("18:00 – 20:30",
   // events/card.ts); a training program's timer rows sit at the bottom (b…).
   if (name.startsWith('m') && (icon === 'timer' || icon === 'timer-half'))
@@ -4430,14 +4437,15 @@ function fieldLabel(
 
 function cardFields(
   raw: string,
-  origs: Record<string, string>,
+  entry: Pick<ManifestCard, 'o' | 'i'> | undefined,
   kind: CardKind
 ): CardField[] {
   const out: CardField[] = []
   for (const m of raw.matchAll(FIELD_RE)) {
-    const orig = origs[m[1]]
+    const orig = entry?.o?.[m[1]]
+    const built = entry?.i?.[m[1]]
     const value = stripHtml(m[3])
-    const label = fieldLabel(m[1], m[2], kind === 'funding', value)
+    const label = fieldLabel(m[1], m[2], kind)
     out.push({
       name: m[1],
       label,
@@ -4448,6 +4456,9 @@ function cardFields(
           : null,
       hasLink: /<a\s/i.test(m[3]),
       icon: m[2] ?? null,
+      ...(typeof built === 'string' && built !== m[2]
+        ? { builtIcon: built }
+        : {}),
       added: SLOT_BY_NAME.has(m[1]) && orig === '',
       site: siteRowOf(kind, { name: m[1], label, value }),
     })
@@ -4564,9 +4575,9 @@ export function setFieldsRaw(
 /** `setFieldsRaw()` for plain text from the editor: whitespace collapsed,
  *  escaped. A field can't be emptied (a line with no text would still show
  *  its icon), except a line added on this page, which goes again. A name
- *  that is one of the card's empty slots (`cardSlots`) adds that line, with
- *  the icon its text calls for; an added line's icon follows its text on
- *  every edit ("Stipend" → "No stipend" crosses the money out). */
+ *  that is one of the card's empty slots (`cardSlots`) adds that line. A
+ *  line's icon follows its text on every edit ("Free" → "$20" uncrosses the
+ *  money), and the text as built brings back the icon as built. */
 export function setFieldsHtml(
   html: string,
   gid: string,
@@ -4582,7 +4593,10 @@ export function setFieldsHtml(
     ?.cards.find(c => c.key === key)
   const kind = cardKind(manifest, gid, key)
   const present = new Map(
-    [...block.raw.matchAll(FIELD_RE)].map(m => [m[1], m[2] ?? null])
+    [...block.raw.matchAll(FIELD_RE)].map(m => [
+      m[1],
+      { icon: m[2] ?? null, text: stripHtml(m[3]) },
+    ])
   )
   const isAdded = (name: string) =>
     SLOT_BY_NAME.has(name) && entry?.o?.[name] === ''
@@ -4594,7 +4608,8 @@ export function setFieldsHtml(
   for (const [name, value] of Object.entries(values)) {
     const clean = value.replace(/\s+/g, ' ').trim()
     const slot = SLOT_BY_NAME.get(name)
-    if (present.has(name)) {
+    const now = present.get(name)
+    if (now) {
       if (!clean) {
         if (!isAdded(name))
           throw new FieldError(`the ${name} text can't be empty`)
@@ -4602,8 +4617,13 @@ export function setFieldsHtml(
         continue
       }
       edits[name] = escapeHtml(clean)
-      if (slot && isAdded(name) && slot.icon(clean) !== present.get(name))
-        icons[name] = slot.icon(clean)
+      if (now.icon === null || clean === now.text) continue
+      const orig = entry?.o?.[name]
+      const icon =
+        typeof orig === 'string' && stripHtml(orig) === clean
+          ? (entry?.i?.[name] ?? now.icon)
+          : rowIcon(kind, name, now.icon, clean)
+      if (icon !== now.icon) icons[name] = icon
     } else if (slot && open.has(name)) {
       if (clean)
         adds[name] = { icon: slot.icon(clean), html: escapeHtml(clean) }
@@ -4615,12 +4635,8 @@ export function setFieldsHtml(
   if (removes.length > 0) out = removeAddedRowsRaw(html, gid, key, removes)
   if (Object.keys(edits).length > 0)
     out = setFieldsRaw(out?.html ?? html, gid, key, edits)
-  if (out)
-    for (const [name, icon] of Object.entries(icons))
-      out = {
-        html: swapRowIcon(out.html, gid, key, name, icon),
-        text: out.text,
-      }
+  for (const [name, icon] of Object.entries(icons))
+    out = swapRowIcon(out?.html ?? html, gid, key, name, icon)
   if (Object.keys(adds).length > 0)
     out = addRowsRaw(out?.html ?? html, gid, key, adds)
   if (out) return out
@@ -4643,8 +4659,9 @@ export function setFieldsHtml(
 // by then. Emptying the box takes the line out again. `addRowsRaw()` is the
 // same algorithm as render.py `add_rows()` — keep them in step (fixture
 // __fixtures__/newsletter-card-add-row.json, ~/Newsletter
-// tests/make_add_row_fixture.py). Taking a line out and its icon following
-// its text happen here only.
+// tests/make_add_row_fixture.py). Taking a line out happens here only, and
+// so does working out the icon a text calls for (`Slot.icon`): a rebuild
+// carries the icon over with the edit (render.py `merge_fields`).
 
 type CardKind = 'funding' | 'events' | 'training'
 
@@ -4654,8 +4671,10 @@ interface Slot {
   label: string
   /** The icons that row can have on the site's card. */
   icons: string[]
-  /** The icon the site's card would give this text. */
-  icon: (text: string) => string
+  /** The icon a text calls for (newsletter-row-icons.ts): the one the site's
+   *  card would draw, or the one the row has (`now`; absent on a line being
+   *  added) where the words don't tell. */
+  icon: (text: string, now?: string) => string
 }
 
 interface AddedRow {
@@ -4668,7 +4687,7 @@ const PLACE_SLOT: Slot = {
   name: 'mplace',
   label: 'Location',
   icons: ['pin', 'computer'],
-  icon: t => (t.toLowerCase() === 'online' ? 'computer' : 'pin'),
+  icon: placeIcon,
 }
 const DATES_SLOT: Slot = {
   name: 'mdate',
@@ -4680,7 +4699,7 @@ const APPLY_SLOT: Slot = {
   name: 'bapply',
   label: 'Applications',
   icons: ['paper', 'paper-closed'],
-  icon: t => (/not yet open|closed/i.test(t) ? 'paper-closed' : 'paper'),
+  icon: applyIcon,
 }
 
 /** Each kind of card's possible rows, in the order the site's card builders
@@ -4693,12 +4712,7 @@ const SLOTS: Record<CardKind, Slot[]> = {
       name: 'bstatus',
       label: 'Accepting applications',
       icons: ['form-check', 'form-pause', 'paper-with-x'],
-      icon: t =>
-        /^not currently/i.test(t)
-          ? 'form-pause'
-          : /^invite only/i.test(t)
-            ? 'paper-with-x'
-            : 'form-check',
+      icon: statusIcon,
     },
     {
       name: 'bwho',
@@ -4721,14 +4735,14 @@ const SLOTS: Record<CardKind, Slot[]> = {
       name: 'mtime',
       label: 'Time',
       icons: ['timer', 'timer-half'],
-      icon: () => 'timer',
+      icon: (_, now = 'timer') => now,
     },
     { name: 'bhost', label: 'Host', icons: ['person'], icon: () => 'person' },
     {
       name: 'bcost',
       label: 'Cost',
       icons: ['money', 'money-off', 'tag'],
-      icon: t => (/^free/i.test(t) ? 'money-off' : 'money'),
+      icon: costIcon,
     },
     APPLY_SLOT,
   ],
@@ -4739,24 +4753,19 @@ const SLOTS: Record<CardKind, Slot[]> = {
       name: 'bstipend',
       label: 'Stipend',
       icons: ['money', 'money-off'],
-      icon: t => (/^no stipend/i.test(t) ? 'money-off' : 'money'),
+      icon: stipendIcon,
     },
     {
       name: 'bhours',
       label: 'Time commitment',
       icons: ['timer', 'timer-half'],
-      icon: t => (/^part/i.test(t) ? 'timer-half' : 'timer'),
+      icon: hoursIcon,
     },
     {
       name: 'bentry',
       label: 'Entry bar',
       icons: ['entry-low', 'entry-mid', 'entry-high'],
-      icon: t =>
-        /\blow\b/i.test(t)
-          ? 'entry-low'
-          : /\bhigh\b/i.test(t)
-            ? 'entry-high'
-            : 'entry-mid',
+      icon: entryIcon,
     },
     { name: 'bfocus', label: 'Focus', icons: ['target'], icon: () => 'target' },
     APPLY_SLOT,
@@ -4857,6 +4866,18 @@ function slotRank(
     s => s.name[0] === name[0] && icon !== null && s.icons.includes(icon)
   )
   return i >= 0 ? i : null
+}
+
+/** The icon a row gets with the text `text`: its slot's, which keeps the one
+ *  it has where the text doesn't tell; unchanged on a row no slot covers. */
+function rowIcon(
+  kind: CardKind,
+  name: string,
+  now: string,
+  text: string
+): string {
+  const rank = slotRank(kind, name, now)
+  return rank === null ? now : SLOTS[kind][rank].icon(text, now)
 }
 
 /** The slots this card lacks, where its editor shows them (`at` = the index
@@ -5195,24 +5216,29 @@ function removeAddedRowsRaw(
   return withCard(html, block, card, manifest)
 }
 
-/** The email with an added line's icon swapped (its row's image and its
- *  marker); the text version is unchanged. */
+/** The email with a line's icon swapped (its row's image and its marker),
+ *  the icon as built kept under `i` the first time, unless the line was
+ *  added here. Same algorithm as render.py `swap_icon()`. */
 function swapRowIcon(
   html: string,
   gid: string,
   key: string,
   name: string,
   icon: string
-): string {
-  const block = cardBlocks(html).find(b => b.gid === gid && b.key === key)
-  const row = block && cardRows(block.raw).find(r => r.name === name)
-  if (!block || !row) return html
+): { html: string; text: string } {
+  const { manifest, block, entry } = rowEditTarget(html, gid, key)
+  const row = cardRows(block.raw).find(r => r.name === name)
+  if (!row) throw new FieldError(`card ${gid}:${key} has no '${name}' line`)
+  if (row.icon !== null && entry.o?.[name] !== '') {
+    entry.i ??= {}
+    entry.i[name] ??= row.icon
+  }
   const old = block.raw.slice(row.start, row.end)
   const next = old
     .replace(ROW_ICON_RE, (_, a: string, b: string) => `${a}${icon}${b}`)
     .replace(`<!--f:${name}:${row.icon}-->`, `<!--f:${name}:${icon}-->`)
   const card = block.raw.slice(0, row.start) + next + block.raw.slice(row.end)
-  return html.slice(0, block.start) + card + html.slice(block.end)
+  return withCard(html, block, card, manifest)
 }
 
 /** The cards of a pipeline draft as they read in ActiveCampaign now, after
