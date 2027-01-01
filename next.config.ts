@@ -128,9 +128,11 @@ const nextConfig: NextConfig = {
       // The pictures in the newsletters (icons, logos, the glow), at a short
       // address: Gmail cuts an email off at about 102 KB, and the store's own
       // address repeated 150 times is 7 KB of it. Pictures only, so nothing
-      // else in the store is served from this domain. NEVER remove or change
-      // this rule: every email sent since January 2027 needs it to show its
-      // pictures (render.py `SHORT_PICTURES` in the newsletter builder).
+      // else in the store is served from this domain. The /n/ address must
+      // NEVER go or change: every email sent since January 2027 needs it to
+      // show its pictures (render.py `SHORT_PICTURES` in the newsletter
+      // builder). If the store ever moves, copy every picture to the new place
+      // first, then change the destination here.
       {
         source: '/n/:path(.+\\.(?:png|jpg))',
         destination:

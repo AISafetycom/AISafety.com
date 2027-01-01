@@ -1095,6 +1095,15 @@ describe('the first line of a group', () => {
     expect(added).not.toContain('color:#aab2b3"></table>')
     expect(setFieldsHtml(added, 'g0', card, { bcost: '' }).html).toBe(input)
   })
+
+  it('gets its own icon when the line it copies has the old tag icon', () => {
+    const old = input.replace('/icons/pin.png', '/icons/v2/tag.png')
+    const added = setFieldsHtml(old, 'g0', card, { bcost: 'Free' }).html
+    expect(added.split('/icons/v2/tag.png').length).toBe(
+      old.split('/icons/v2/tag.png').length
+    )
+    expect(added).toContain('/icons/money-off.png')
+  })
 })
 
 /* ─── Card text edits on site cards (sitecards.py layout, 3 Oct 2026) ─── */

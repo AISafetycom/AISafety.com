@@ -342,8 +342,9 @@ const READ_TIMEOUT_MS = 20_000
  *  readers never see it. Google doesn't say whether "102 KB" means 102,000
  *  or 104,448 bytes, and at send time ActiveCampaign adds the open pixel and
  *  the filled-in merge tags (under 1 KB; its link tracking is off since
- *  28 Sept 2026), so 100,000 bytes stays under either reading: 18 Events
- *  cards fit. It was 96 KiB with the card data in (15 cards). The week 46
+ *  28 Sept 2026), so 100,000 bytes stays under either reading: about 27
+ *  Events cards fit since January 2027 (18 before the cards got lighter).
+ *  It was 96 KiB with the card data in (15 cards). The week 46
  *  oversize trial (12 Nov 2026) sent 19 cards at 123 KB; Gmail's cut fell
  *  below the last card, in the card data and the footer, and the bottom
  *  cards were clicked as much as an unclipped issue's. Keep
@@ -4798,7 +4799,7 @@ function withMargin(row: string, margin: number): string {
       )
 }
 
-const ROW_ICON_RE = /(\/icons\/)[a-z0-9-]+(\.png)/
+const ROW_ICON_RE = /(\/icons\/)(?:v2\/)?[a-z0-9-]+(\.png)/
 const FIELD_ONE_RE = new RegExp(FIELD_RE.source)
 const LINKED_CARD_END = '<!--[if !mso]><!--></a><!--<![endif]-->'
 
