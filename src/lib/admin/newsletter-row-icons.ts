@@ -22,14 +22,15 @@ const any = (...parts: string[]) => new RegExp(parts.join('|'), 'i')
 const ONLINE = '(?:online|remote|virtual)'
 /** "Online", "Fully online", "Online (US evenings)"; not "Online (or London)". */
 const ONLY_ONLINE_RE = any(
-  `^(?:(?:fully|entirely|100%) )?${ONLINE}(?: only)?(?: \\((?!(?:or|and|plus|with)\\b|[&+])[^)]*\\))?$`
+  `^(?:(?:fully|entirely|100%) )?${ONLINE}(?: only| event| course)?(?: via \\w+)?(?: \\((?!(?:or|and|plus|with)\\b|[&+]|[^)]*\\bin\\b)[^)]*\\))?$`
 )
 /** "Online & Berlin", "Online, then London", "London or online": a name, so
  *  not "Online and self-paced". */
 const AND_A_PLACE_RE =
   /^(?:Online|Remote|Virtual),? ?(?:[&+/]|and|or|then|plus) ?(?:in )?(?!Remote|Virtual|Zoom|Discord|Slack)[A-Z]|^(?!Live|Zoom|Online|Remote|Virtual)[A-Z].* ?(?:[&+/]|\b(?:and|or)) ?(?:online|remote|virtual)$/
+/** Any line without these is taken for a place: names can't be listed. */
 const NOT_A_PLACE_RE =
-  /\b(?:online|remote|virtual|zoom|discord|slack|google meet|teams|youtube|webinar|live ?stream\w*|hybrid|anywhere|worldwide|global|tb[acd]|to be \w+|website)\b/i
+  /\b(?:online|remote|virtual|zoom|discord|slack|google meet|teams|youtube|webinar|live ?stream\w*|hybrid|anywhere|worldwide|global|self-paced|gather town|(?:video )?call|flexible|tb[acd]|to be \w+|website)\b/i
 
 export const placeIcon: IconRule = (t, now = 'pin') => {
   if (ONLY_ONLINE_RE.test(t)) return 'computer'
@@ -52,21 +53,24 @@ const SHUT_RE = new RegExp(
   [
     "(?:\\bnot|n['’]t|\\bno longer|\\bno new)(?: \\w+){0,2} (?:open(?! to\\b(?! (?:new )?applications))|accepting|taking|applications)\\b",
     '\\bno (?:open |current )?(?:calls|rounds|programs|applications)\\b(?: (?:are )?(?:currently )?open\\b)?|\\byet to open\\b',
-    '(?<!\\bnot )\\bclosed\\b|\\b(?:paused|on hold|sold out|fully booked|(?:is|are|registration) (?:now )?full)\\b|^full$',
+    '(?<!\\b(?:not|early[- ]bird) )\\bclosed\\b|\\b(?:paused|on hold|(?<!\\b(?:almost|nearly|early[- ]bird|in[- ]person) )sold out|fully booked|(?:is|are|registration) (?:now )?full)\\b|^full$',
     `\\bdeadline (?:has )?passed\\b|\\b${APPLICATIONS} (?:have |has )?ended\\b`,
-    '\\breopen(?:s|ing)?\\b|\\b(?:open|opens|opening|coming) soon\\b',
+    '\\breopen(?:s|ing)?\\b|\\b(?:open|opens|opening) soon\\b|^coming soon\\b',
+    `\\b${APPLICATIONS} coming soon\\b`,
     `\\bopen(?:s|ing)? (?:(?:on|in|from|by|again in) )?${LATER}|^opens\\b|\\b${APPLICATIONS} opens?\\b(?= (?:when|once|after)\\b)`,
     `\\b(?:(?:apply|register) from|${APPLICATIONS} starts?(?: on| in)?) ${LATER}`,
   ].join('|'),
   'gi'
 )
+/** Open now: a date to apply by, rolling, or "open" with nothing after it that
+ *  could change what it means ("Open to everyone" may be who, not when). */
 const OPEN_RE = any(
-  `\\b(?:apply|register|rsvp|sign up|submit|due|${APPLICATIONS})\\b(?:(?!\\bopen\\b)[^.,;]){0,40} by (?!invit|nominat|referral)`,
-  `\\b(?:open|accepting|apply|register|extended)\\b[^.,;]* (?:until|till|through)\\b|\\bdue (?:\\d|${MONTH})`,
+  `\\b(?:apply|register|rsvp|sign up|submit|due|${APPLICATIONS})\\b(?:(?!\\bopen\\b)[^.,;]){0,40} (?:by|before) (?!invit|nominat|referral|e-?mail)`,
+  `\\b(?:open|accept(?:ing|ed)|apply|register|extended)\\b[^.,;]* (?:until|till|through)\\b|(?<!\\bwere )\\bdue (?:\\d|${MONTH})`,
   `(?<!\\b(?:previous|last|past) )\\bdeadline(?: (?:is|extended|extended to))?:? (?:\\d|${MONTH})`,
   `\\brolling\\b|\\bany ?time\\b|\\bcloses?\\b|\\bclosing (?:soon|on|date|\\d|next|${MONTH})`,
   '(?<!\\bnot )\\b(?:now|currently) (?:open|accepting)\\b|[,;] (?!when|once|if|not)(?:\\w+ ){0,3}open$|^accepting \\w+$|^apply now\\b',
-  `^(?:${APPLICATIONS} (?:are |is )?|always )?open(?: now| for (?:applications|proposals)| (?:all )?year(?:[- ]round)?)?(?=$|[,;:]| [(–-])`
+  `^(?:${APPLICATIONS} (?:are |is )?|always )?open(?: now| (?:for|to) (?:applications|proposals)| (?:all )?year(?:[- ]round)?)?(?=$|[,;:]| [(–-])`
 )
 
 /** What is left once the closed words are out tells whether it says both:
@@ -104,26 +108,35 @@ export const statusIcon: IconRule = (t, now = 'form-check') =>
 const CURRENCY =
   '(?:USD|EUR|GBP|CHF|AUD|CAD|NZD|SGD|HKD|JPY|INR|SEK|NOK|DKK|PLN|CZK)'
 /** Without a comma after it: "$300, scholarships available". */
-const NUMBER = '\\d(?:[\\d.,]*\\d)?'
-const AMOUNT = `(?:(?:[$€£¥₹]|\\b${CURRENCY}) ?${NUMBER}|(?<![\\d.,])${NUMBER} ?(?:[$€£]|(?:${CURRENCY}|euros?|dollars?|pounds?|kr)\\b))`
+const NUMBER = '\\d(?:[\\d.,]*\\d)?(?:[km]\\b)?\\+?'
+const AMOUNT = `(?:(?:[$€£¥₹]|\\bRs\\.?|\\b${CURRENCY}) ?${NUMBER}|(?<![\\d.,])${NUMBER} ?(?:[$€£]|(?:${CURRENCY}|euros?|(?:US )?dollars?|pounds?|francs?|yen|kr)\\b))`
 const AMOUNT_RE = new RegExp(AMOUNT, 'gi')
 /** An amount nobody is charged: "Free, $500 in prizes", "Free (normally
  *  $200)"; not the price in "$300, scholarships available". */
 const GIFT =
-  '(?:prizes?|awards?|grants?|stipends?|scholarships?|bursar(?:y|ies)|support|reimbursements?|credits?|deposit|donations?)'
+  '(?:prizes?(?: pool)?|awards?|grants?|stipends?|scholarships?|bursar(?:y|ies)|support|reimburs\\w+|credits?|deposit|donations?)'
 const NOT_A_PRICE_RE = new RegExp(
-  `${AMOUNT}(?: (?!with|plus|including|entry|tickets?|fee)\\w+){0,2} ${GIFT}\\b|\\b(?:${GIFT}|reimbursed|covered)(?: (?:of|up to|worth))* ${AMOUNT}|\\b(?:normally|usually|worth|valued at) ${AMOUNT}`,
+  `${AMOUNT}(?: (?!with|plus|including|entry|tickets?|fee)\\w+){0,2} ${GIFT}\\b|${AMOUNT} for travel\\b|\\b(?:${GIFT}|covered):?(?: \\(?(?:of|up to|worth))* \\(?${AMOUNT}|\\b(?:normally|usually|was|worth|valued at) ${AMOUNT}`,
   'gi'
 )
 const amountIn = (t: string) =>
   (t.match(AMOUNT_RE) ?? []).some(amount => /[1-9]/.test(amount))
 
 const PAID_RE =
-  /\bpay to attend\b|^(?:paid|ticketed)\b|\bpaid (?:for (?:everyone|others|non)|in person|online)|\b(?:not|no longer|isn['’]t)(?: an?)? free\b/i
+  /\bpay to attend\b|^(?:paid|ticketed)\b|^(?:(?:a )?small|registration|entry|admission) fee\b|\bpaid (?:for (?:everyone|others|non)|in person|online)|\b(?:not|no longer|isn['’]t)(?: an?)? free\b/i
 /** Free for everyone: "Free", "Entry is free, registration required". Not
  *  "Free for students", "Free online", "Free until 5 February". */
-const FREE_RE =
-  /^(?:(?:entry|admission|attendance|registration|participation|event)(?: is)? )?(?:(?:totally|completely|entirely|always) )?(?:free|no (?:\w+ )?(?:cost|charge|fee)s?|[$€£]0)(?: of charge| (?:to|and open to) \w+| entry| admission| event| for (?:all|everyone|(?:all )?(?:participants|attendees)))?(?:$|[,;.!] | ?\(| [–-] )(?!.*\b(?:pay|paid|only|if|until|first|otherwise|others|students?|members?)\b)/i
+const FREE_RE = new RegExp(
+  [
+    '^(?:(?:entry|admission|attendance|registration|participation|event|cost|price|tickets?)(?: is| are|:)? )?',
+    '(?:(?:totally|completely|entirely|always) )?',
+    '(?:free|no (?:(?!booking|application)\\w+ )?(?:cost|charge|fee)s?|[$€£]0)',
+    '(?: of charge| to (?:attend|join|enter|register|all|everyone)| and open to (?:all|everyone|the public)| entry| admission| attendance| registration| tickets?| event| for (?:all|everyone|(?:all )?(?:participants|attendees)))?',
+    '(?:$|[,;.!](?: |$)| ?\\((?!for|with)| [–-] )',
+    '(?!.*\\b(?:pay|paid|only|if|until|first|otherwise|others|students?|members?)\\b)',
+  ].join(''),
+  'i'
+)
 
 /** The site's card crosses the money out only when every price is free. The
  *  tag of an email built before 26 November 2026 never was, and stays. */
@@ -148,7 +161,7 @@ export const stipendIcon: IconRule = (t, now = 'money') => {
     /\bstipends?\b(?! (?:not|tb[acd]|to be)\b)/i.test(rest) ||
     (amountIn(rest) && !fee)
   if (rest !== t) return stipend ? now : 'money-off'
-  return stipend || /(?<!\bnot )\b(?:covered|paid|funded)\b/i.test(t)
+  return stipend || /(?<!\bnot |n['’]t )\b(?:covered|paid|funded)\b/i.test(t)
     ? 'money'
     : now
 }
@@ -159,7 +172,7 @@ export const stipendIcon: IconRule = (t, now = 'money') => {
  *  welcome" or "Fits around a full-time job". */
 const timeRe = (word: string) =>
   any(
-    `(?:^|[(,;] ?|\\b(?:week|hours) )${word}[- ]time\\b(?! (?:jobs?|work|stud\\w+|roles?|employment)\\b)`
+    `(?:^|[(,;] ?|\\b(?:week|hours) )${word}[- ]time\\b(?! (?:jobs?|work|stud\\w+|roles?|employment|possible|option\\w*)\\b)`
   )
 const FULL_TIME_RE = timeRe('full')
 const PART_TIME_RE = timeRe('part')
