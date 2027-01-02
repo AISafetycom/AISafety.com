@@ -114,6 +114,7 @@ Each page adds its own bar, and seriousness is a separate gate: on topic isn't t
 - A group needs its own joinable space (e.g. a channel in someone else's server doesn't count).
 - A chat space for studying one listed course's material is too narrow to list on its own. The course's listing covers it.
 - The main question is whether the group addresses x-risk: a multi-cause group where x-risk is only a sliver doesn't clear it.
+- We label each group by how much of what it does is about x-risk from AI. At least half is "Main focus is AI safety", and less is "Partial focus on AI safety". Other AI issues, like deepfakes, and x-risks that aren't from AI don't count toward the half.
 - Being new isn't held against you, nor is being national. A group that hasn't held its first meetup yet can still be listed, and a site that calls itself pre-launch isn't a strike.
 - We look for a home people can find (a site, a join link, or an open discussion space). The bar here is low: a site that calls itself AI safety can be listed even if it's thin, names no organizer, or doesn't mention x-risk, as long as nothing points to another focus, such as AI ethics. A group whose only footprint is a few event pages and a LinkedIn page is marginal but likely to be accepted.
 - Local and national effective altruism groups aren't listed one by one. The page links to a map of those groups instead.
@@ -169,5 +170,5 @@ An existing listing isn't a guarantee, and we review and remove listings often.
 - **Tell us if we misread you.** If we missed x-risk work on your site or picked the wrong page, show us where. Reply to our email or use the "Send us a message" button.
 - **Suggest a correction.** If you think another listing shouldn't be there, use "Suggest a correction" on that page and say why.
 
-Last updated: 30 December 2026
+Last updated: 2 January 2027
 `
