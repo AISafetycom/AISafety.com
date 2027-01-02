@@ -20,22 +20,26 @@ function textOf(
   ).trim()
 }
 
-/** "Local", "Online", or "Online and Local" (a network open to anyone that
- *  also meets in person). */
-export function communityTabsText(
+/** The tabs in words, and why, for the hover: "Local", "Online", or "Online
+ *  and Local" (a network open to anyone that also meets in person). */
+export function communityTabs(
   fields: Readonly<Record<string, unknown>>,
   edits: Readonly<Record<string, string>> = {}
-): string {
+): { tabs: string; why: string } {
   const community = {
     scope: scopeOf(textOf('Location', fields, edits) || null),
     platform: textOf('Platform', fields, edits)
       .split(',')
       .map(p => p.trim()),
   }
-  return [
-    inTab(community, 'online') ? 'Online' : null,
-    inTab(community, 'local') ? 'Local' : null,
-  ]
-    .filter(Boolean)
-    .join(' and ')
+  if (!inTab(community, 'online')) {
+    return { tabs: 'Local', why: 'Local because Location is filled in' }
+  }
+  const online = 'Online because Location is blank'
+  return inTab(community, 'local')
+    ? {
+        tabs: 'Online and Local',
+        why: `${online}, Local because it meets in person`,
+      }
+    : { tabs: 'Online', why: online }
 }

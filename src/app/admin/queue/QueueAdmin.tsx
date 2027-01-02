@@ -161,7 +161,7 @@ import { isAcceptingApplications } from '@/lib/funding-status'
 import { goneFields, goneNote } from '@/lib/admin/queue-retired'
 import {
   COMMUNITIES_TABLE,
-  communityTabsText,
+  communityTabs,
 } from '@/lib/admin/queue-community-tab'
 import { base64Of, shrink } from '@/lib/admin/picture-shrink'
 import { NOTE_PICTURE_LIMITS } from '@/lib/admin/queue-note-pictures'
@@ -16716,7 +16716,7 @@ function Fields({
   // decides it. Read-only: there is no such field to edit.
   const tabs =
     item.targetTable === COMMUNITIES_TABLE && 'Location' in all
-      ? communityTabsText(all, d.edits)
+      ? communityTabs(all, d.edits)
       : null
   const upToLocation = details
     .slice(0, details.findIndex(([k]) => k === 'Location') + 1)
@@ -16892,9 +16892,9 @@ function Fields({
         <div className={styles.fieldGrid}>
           {filled.slice(0, upToLocation).map(cell)}
           {tabs && (
-            <div className={styles.fieldCell} title="Set by Location">
+            <div className={styles.fieldCell} title={tabs.why}>
               <span className={styles.label}>Tab on the page</span>
-              <span className={styles.value}>{tabs}</span>
+              <span className={styles.value}>{tabs.tabs}</span>
             </div>
           )}
           {filled.slice(upToLocation).map(cell)}
