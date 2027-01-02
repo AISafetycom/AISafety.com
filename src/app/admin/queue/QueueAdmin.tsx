@@ -66,7 +66,14 @@ import {
   unseenTakenOut,
   type TakenOut,
 } from '@/lib/admin/queue-passed'
-import { noticeLabel } from '@/lib/admin/queue-notice'
+import {
+  needsNotice,
+  noticeAhead,
+  noticeBox,
+  noticeLabel,
+  noticeStep,
+  noticeUnsent,
+} from '@/lib/admin/queue-notice'
 import { URL_KEYS, listingLink } from '@/lib/admin/queue-link'
 import { LEFT_OUT_KEY, withLeftOut } from '@/lib/admin/queue-left-out'
 import { withGrantWords } from '@/lib/admin/queue-grant-size'
@@ -476,7 +483,12 @@ const REFRESH_MIN_GAP_MS = 5 * 1000
 // sent back waits folded at the foot of their list ("With Rob") until it
 // comes back as a new suggestion. All of these list the open tab's kind
 // alone; what has come back on another tab is counted on that tab.
+// "Not live yet" heads the list: a policy org Publish held for its week's
+// notice, until that email is sent (queue-notice.ts). Until 2 Jan 2027 it was
+// only in Done today, and nowhere the day after. Once sent it waits folded
+// under "Waiting on them".
 type Section =
+  | 'notice'
   | 'fromTeam'
   | 'answered'
   | 'fable'
@@ -490,6 +502,7 @@ type Section =
   | 'withBryce'
   | 'withTeam'
 const SECTIONS: Section[] = [
+  'notice',
   'fromTeam',
   'answered',
   'fable',
@@ -536,6 +549,7 @@ const URGENT_WHY: Record<Kind, string> = {
   rules: '',
 }
 const SECTION_LABEL: Record<Section, string> = {
+  notice: 'Not live yet',
   // Labelled with who is in it when shown (fromLabel).
   fromTeam: 'From the team',
   answered: `From ${CHECKER_NAME}`,
@@ -777,6 +791,7 @@ function rowIcon(item: QueueItem): string {
 // for the verdicts, and a teal Comb or amber Requests icon read as Publish
 // and Unsure (Bryce, 24 Sept 2026).
 const SECTION_ICON: Record<Section, string> = {
+  notice: ICON.clock,
   fromTeam: ICON.person,
   answered: ICON.person,
   withBryce: ICON.person,
@@ -1065,10 +1080,17 @@ function isRejected(item: QueueItem): boolean {
   return item.status === 'Rejected' || item.declined
 }
 
-/** The mark beside a decision: a clock for an item set aside. */
+/** The mark beside a decision: a clock for an item set aside, or held for
+ *  its week's notice. */
 function doneIcon(item: QueueItem): string {
-  if (setAsideUntil(item)) return ICON.clock
+  if (setAsideUntil(item) || heldForNotice(item)) return ICON.clock
   return isRejected(item) ? ICON.x : ICON.check
+}
+
+/** Its color: amber while it is held, as it is not on the site yet. */
+function doneTone(item: QueueItem): string {
+  if (isRejected(item)) return styles.no
+  return heldForNotice(item) ? styles.maybe : styles.yes
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -2361,6 +2383,13 @@ function heldForNotice(item: QueueItem): boolean {
   )
 }
 
+/** The same, with the notice email still to go out. */
+function noticeToSend(item: QueueItem): boolean {
+  return (
+    heldForNotice(item) && Boolean(item.notice && noticeUnsent(item.notice))
+  )
+}
+
 /** What a decision's toast says once its Discord reply is on the clipboard. */
 const COPIED_NOTE = 'Reply copied · paste it in Discord'
 
@@ -3590,6 +3619,7 @@ function QueueInbox({
   const [helpShown, helpClosing] = useClosing(showHelp)
   const [kind, setKind] = useState<Kind>('additions')
   const [collapsed, setCollapsed] = useState<Record<Section, boolean>>({
+    notice: false,
     fromTeam: false,
     answered: false,
     // Nothing in it is theirs to do until it comes back, so it starts
@@ -4450,7 +4480,11 @@ function QueueInbox({
               mode === 'edit' && standingBack(fb) && isOpen(item)
               ? 'withTeam'
               : null
-      if (placed) {
+      // His decision on theirs, with the notice email still to go out: under
+      // "Not live yet", at the top, until it is sent. It may be theirs to
+      // send.
+      const toSend = placed === 'answered' && noticeToSend(item)
+      if (placed && !toSend) {
         // Their suggestion or question, chatted on since with Fable: under
         // "Fable chats" until the reply is read, then back with Bryce
         // (Bryce, 7 Dec 2026, of Rob: "a listing isn't coming under Fable
@@ -4503,6 +4537,12 @@ function QueueInbox({
         // Today's decisions, plus one linked from the address bar however
         // old: that link promised to show it.
         if (decidedToday || item.id === selectedId) done.push(item)
+        // Published, but held for its week's notice: in the list until it
+        // is live, however long ago that was. Not in the counts.
+        if (!search && kindOf(item) === kind && heldForNotice(item)) {
+          groups[noticeToSend(item) ? 'notice' : 'waiting'].push(item)
+          continue
+        }
         // Chatted on with Fable since it was decided, reply unread: under
         // "Fable chats" as well, to go back to (queue-past-chats.ts).
         if (
@@ -4624,8 +4664,10 @@ function QueueInbox({
     groups.withTeam.sort(fromOrder)
     groups.answered.sort(fromOrder)
     // Longest wait first: the next to come back on its own.
-    groups.waiting.sort((a, b) =>
-      (a.asked?.sentAt ?? '') < (b.asked?.sentAt ?? '') ? -1 : 1
+    const askedAt = (i: QueueItem) => i.asked?.sentAt ?? i.notice?.sentAt ?? ''
+    groups.waiting.sort((a, b) => (askedAt(a) < askedAt(b) ? -1 : 1))
+    groups.notice.sort((a, b) =>
+      (a.decidedAt ?? '') < (b.decidedAt ?? '') ? -1 : 1
     )
     // What they wrote back on first, replies to a decline before answers.
     groups.requests.sort((a, b) => heard(b) - heard(a) || oldest(a, b))
@@ -4650,6 +4692,7 @@ function QueueInbox({
       // Fable, Urgent, Waiting and the check-first sections keep their own
       // order; their rows name their page.
       if (
+        s === 'notice' ||
         s === 'fable' ||
         s === 'urgent' ||
         s === 'waiting' ||
@@ -9137,6 +9180,13 @@ function QueueInbox({
       : null
   const toastRetry = toast?.retry ?? null
   const toastCopy = toast ? toastReply(toast) : null
+  /** Published, but held for its week's notice: amber, not done. */
+  const toastHeld =
+    toast?.state === 'done' &&
+    !toast.no &&
+    !toast.undone &&
+    !toast.together &&
+    heldForNotice(toast.item)
   /** The toast's item, where it is now: one decided or closed meanwhile is
    *  under Done. Opening it as an open item put the first item in the list
    *  in focus instead (Bryce, 12 Oct 2026). */
@@ -9841,6 +9891,7 @@ function QueueInbox({
                               failed={failedOf(item.id)}
                               fable={fableMarks[item.id]}
                               urgency={urgencyIn(section, item)}
+                              underNotice={section === 'notice'}
                               underName={section === 'fromTeam' && fromOne}
                               urgencyNote={
                                 section === 'urgent'
@@ -10136,7 +10187,7 @@ function QueueInbox({
           }}
         >
           <span
-            className={`${styles.toastMark} ${toast.no ? styles.toastMarkNo : ''} ${
+            className={`${styles.toastMark} ${toast.no ? styles.toastMarkNo : toastHeld ? styles.toastMarkHeld : ''} ${
               toast.state === 'working' || toast.state === 'undoing'
                 ? styles.toastMarkWorking
                 : ''
@@ -10155,7 +10206,7 @@ function QueueInbox({
                         ? ICON.sendBack
                         : toast.deleted
                           ? ICON.trash
-                          : toast.later
+                          : toast.later || toastHeld
                             ? ICON.clock
                             : toast.no
                               ? ICON.x
@@ -10177,7 +10228,9 @@ function QueueInbox({
               {toast.together?.title ?? faceOf(toast.item).name}
             </span>
             <span className={styles.rowMeta}>
-              <span>{toast.text}</span>
+              <span className={toastHeld ? styles.toastHeld : undefined}>
+                {toast.text}
+              </span>
               {toast.item.page && !toast.together && (
                 <span>{toast.item.page}</span>
               )}
@@ -10598,6 +10651,15 @@ const TONE_CLASS = {
   later: styles.toneLater,
 } as const
 
+/** A decision's color: amber while the listing is held for its week's
+ *  notice, as it is not on the site yet. */
+function decidedTone(
+  did: SuggestDid,
+  item: QueueItem
+): keyof typeof TONE_CLASS {
+  return heldForNotice(item) ? 'later' : suggestTone(did)
+}
+
 /** The icon beside a suggestion's call, as on its button. */
 function suggestIcon(did: SuggestDid): string {
   if (did === 'accept') return ICON.check
@@ -10645,10 +10707,10 @@ function ForBryceTag({
     if (!mine) return null
     return (
       <span
-        className={`${styles.withIcon} ${styles.forBryceTag} ${styles.forBryceCall} ${TONE_CLASS[suggestTone(fb.did)]}`}
+        className={`${styles.withIcon} ${styles.forBryceTag} ${styles.forBryceCall} ${TONE_CLASS[decidedTone(fb.did, item)]}`}
       >
         <Icon src={ICON.person} size={12} />
-        {rowNote(fb, item.type)}
+        {rowNote(fb, item.type, heldForNotice(item))}
       </span>
     )
   }
@@ -10879,7 +10941,13 @@ function ConfirmedLine({
               {fb?.kind === 'decided' && (
                 <span className={styles.note}>
                   {' · '}
-                  {decidedWord(fb.did, item.type, fb.weeks)} {ago(fb.at)}
+                  {decidedWord(
+                    fb.did,
+                    item.type,
+                    fb.weeks,
+                    heldForNotice(item)
+                  )}{' '}
+                  {ago(fb.at)}
                 </span>
               )}
             </li>
@@ -10913,6 +10981,7 @@ function Row({
   urgency,
   urgencyNote,
   underName = false,
+  underNotice = false,
   onClick,
   onLogoError,
 }: {
@@ -10949,6 +11018,8 @@ function Row({
   /** In From Rob: the heading says who suggested it, so the row gives the
    *  call alone, and Fable's verdict only when that differs. */
   underName?: boolean
+  /** Under "Not live yet", so the row needn't say that too. */
+  underNotice?: boolean
   onClick: () => void
   /** The link of the picture shown has stopped working. */
   onLogoError: (shown: string | null) => void
@@ -11031,11 +11102,11 @@ function Row({
               what Fable thought. */}
           {!isOpen(item) ? (
             <>
-              <span
-                className={`${styles.withIcon} ${isRejected(item) ? styles.no : styles.yes}`}
-              >
+              <span className={`${styles.withIcon} ${doneTone(item)}`}>
                 <Icon src={doneIcon(item)} size={12} />
-                {doneLabel(item, me)}
+                {underNotice && item.notice
+                  ? noticeStep(item.notice, me)
+                  : doneLabel(item, me)}
               </span>
               <span>{ago(decidedAtOf(item))}</span>
               <DecidedBy item={item} />
@@ -12630,9 +12701,11 @@ function ForBryceCard({
   // rule may still be wanted.
   const carryOn = fb.kind === 'back' && mine && !askedFable ? fb.ask : undefined
   const tone =
-    fb.kind === 'suggest' || fb.kind === 'decided'
-      ? TONE_CLASS[suggestTone(fb.did)]
-      : styles.toneAsk
+    fb.kind === 'decided'
+      ? TONE_CLASS[decidedTone(fb.did, item)]
+      : fb.kind === 'suggest'
+        ? TONE_CLASS[suggestTone(fb.did)]
+        : styles.toneAsk
   return (
     <>
       <section className={`${styles.panel} ${styles.forBryce} ${tone}`}>
@@ -12830,7 +12903,8 @@ function DecidedBody({
   const iDecided = fb.decidedBy !== null && fb.decidedBy === me
   const decider = firstName(fb.decidedBy)
   const Decider = iDecided ? 'You' : decider
-  const word = decidedWord(fb.did, item.type, fb.weeks)
+  const held = heldForNotice(item)
+  const word = decidedWord(fb.did, item.type, fb.weeks, held)
   const they = mine ? 'you' : firstName(fb.by)
   const They = mine ? 'You' : firstName(fb.by)
   const before = listedChanges(fb.changes.filter(c => !c.after))
@@ -12845,7 +12919,7 @@ function DecidedBody({
           <span className={styles.when}>{ago(fb.at)}</span>
         </span>
         <span className={`${styles.verdictBig} ${styles.withIcon}`}>
-          <Icon src={suggestIcon(fb.did)} size={16} />
+          <Icon src={held ? ICON.clock : suggestIcon(fb.did)} size={16} />
           {word[0].toUpperCase()}
           {word.slice(1)}
         </span>
@@ -13444,6 +13518,21 @@ function ItemDetail({
         : patch
     )
   const editsToSave = () => coerceEdits(activeEdits(d), original, types)
+  // A /map policy org waits a week after Publish (queue-notice.ts): said on
+  // the button and above the card before it is pressed, and above the card
+  // until it is live.
+  const ahead =
+    isOpen(item) &&
+    needsNotice(
+      item,
+      { ...original, ...editsToSave() }.Category,
+      new Date().toISOString()
+    )
+      ? noticeAhead(item.notice ?? null)
+      : null
+  const noticeWords =
+    ahead ??
+    (heldForNotice(item) && item.notice ? noticeBox(item.notice, me) : null)
   // An addition's fields as its field list shows them. An applied one
   // shows what its decision wrote, over the record as read: a read made
   // before the decision (or Comb's snapshot, until a fresh read lands)
@@ -14944,6 +15033,15 @@ function ItemDetail({
         />
         {askedBlock}
         {waitedBlock}
+        {noticeWords && (
+          <p className={`${styles.passedBox} ${styles.noticeBox}`}>
+            <span className={`${styles.withIcon} ${styles.passedHead}`}>
+              <Icon src={ICON.clock} size={16} />
+              {noticeWords.head}
+            </span>
+            {noticeWords.text}
+          </p>
+        )}
         {item.passed && isOpen(item) && (
           <p className={styles.passedBox}>
             <span className={`${styles.withIcon} ${styles.passedHead}`}>
@@ -15806,9 +15904,7 @@ function ItemDetail({
         {!isOpen(item) ? (
           // A decision opened from Done today: what was decided, and Undo.
           <div className={styles.buttons}>
-            <span
-              className={`${styles.withIcon} ${isRejected(item) ? styles.no : styles.yes}`}
-            >
+            <span className={`${styles.withIcon} ${doneTone(item)}`}>
               <Icon src={doneIcon(item)} size={12} />
               {doneLabel(item, me)}
             </span>
@@ -16155,7 +16251,8 @@ function ItemDetail({
                   : 'Applying…'
                 : suggestLabel(
                     mode,
-                    acceptLabel(item, activeEdits(d), d.leftOut)
+                    (mode !== 'suggest' && ahead?.button) ||
+                      acceptLabel(item, activeEdits(d), d.leftOut)
                   )}{' '}
               <kbd>A</kbd>
             </button>
@@ -19103,9 +19200,7 @@ function DoneRow({
                 : TEAM_DID[done.did].label}
             </span>
           ) : (
-            <span
-              className={`${styles.withIcon} ${isRejected(item) ? styles.no : styles.yes}`}
-            >
+            <span className={`${styles.withIcon} ${doneTone(item)}`}>
               <Icon src={doneIcon(item)} size={12} />
               {doneLabel(item, me)}
             </span>

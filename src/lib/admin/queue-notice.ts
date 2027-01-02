@@ -31,7 +31,7 @@
   Dependency-free, so the page and the server share it.
 */
 
-import { draftBoxOf, whoseGmail, type DraftBox } from './queue-drafts'
+import { draftBoxOf, otherSender, type DraftBox } from './queue-drafts'
 
 export const NOTICE_KEY = 'notice'
 export const NOTICE_DAYS = 7
@@ -194,11 +194,73 @@ function dayOf(iso: string): string {
   })
 }
 
-/** Pure: where a held addition stands, for its line on the page. */
-export function noticeLabel(n: Notice, me: string | null = null): string {
+/** Pure: the notice is still to go out, so the week has not started and the
+ *  listing stays off the site until someone sends it. */
+export function noticeUnsent(n: Notice): boolean {
+  return !n.publishOn
+}
+
+/** Pure: what a held addition waits for, for its row under "Not live yet". */
+export function noticeStep(n: Notice, me: string | null = null): string {
   if (n.publishOn) return `Goes live ${dayOf(n.publishOn)} unless they object`
-  if (n.draftedAt) {
-    return `Notice is a draft in ${whoseGmail(n.box, me)}: send it to start the week`
+  if (!n.draftedAt) return 'Email being drafted'
+  const other = otherSender(n.box, me)
+  return other ? `${other} hasn’t sent the email` : 'Email unsent in your Gmail'
+}
+
+/** Pure: the same anywhere else, where nothing around it says so. */
+export function noticeLabel(n: Notice, me: string | null = null): string {
+  const step = noticeStep(n, me)
+  if (!noticeUnsent(n)) return step
+  return `Not live: ${step.replace(/^Email/, 'email')}`
+}
+
+/** Pure: the box on a held addition's card (Bryce, 2 Jan 2027, on Amodo
+ *  Design, published three minutes before and not on the map: "Let's make
+ *  this somehow obvious in Queue"). */
+export function noticeBox(
+  n: Notice,
+  me: string | null = null
+): { head: string; text: string } {
+  if (n.publishOn) {
+    return {
+      head: `Goes live ${dayOf(n.publishOn)}`,
+      text: 'They’ve been emailed. It goes live by itself unless they object.',
+    }
   }
-  return 'Holding a week: drafting the notice'
+  const other = otherSender(n.box, me)
+  const to = n.to ?? 'them'
+  return {
+    head: 'Not live yet',
+    text: !n.draftedAt
+      ? 'The email telling them is being drafted. It goes live a week after that’s sent.'
+      : other
+        ? `${other} needs to send the email to ${to}. It goes live a week later.`
+        : `Send the email to ${to}, in your Gmail drafts. It goes live a week later.`,
+  }
+}
+
+/** Pure: the same box before Publish is pressed, and the button's words, on
+ *  an item Publish would hold (needsNotice). */
+export function noticeAhead(n: Notice | null): {
+  head: string
+  text: string
+  button: string
+} {
+  if (n?.publishOn) {
+    const day = dayOf(n.publishOn)
+    return {
+      head: `Goes live ${day}`,
+      text: 'They’ve been emailed.',
+      button: `Publish ${day}`,
+    }
+  }
+  return {
+    head: 'One week’s notice',
+    // No public email was found: the contact form is in the item's error.
+    text: n?.none
+      ? 'Send them the notice first, then press Publish to start the week.'
+      : 'They get an email first. It goes live a week after that’s sent, unless they object.',
+    button: 'Publish in a week',
+  }
 }

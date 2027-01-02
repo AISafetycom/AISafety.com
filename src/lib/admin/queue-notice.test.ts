@@ -4,7 +4,11 @@ import {
   needsNotice,
   noticeGiven,
   noticeHold,
+  noticeAhead,
+  noticeBox,
   noticeLabel,
+  noticeStep,
+  noticeUnsent,
   noticeOf,
   noticeWithdrawn,
 } from './queue-notice'
@@ -168,21 +172,87 @@ describe('noticeWithdrawn', () => {
 describe('noticeLabel', () => {
   it('says where the hold stands', () => {
     expect(noticeLabel(noticeOf({ at: AT })!)).toBe(
-      'Holding a week: drafting the notice'
+      'Not live: email being drafted'
     )
     expect(noticeLabel(noticeOf({ at: AT, drafted_at: AT })!)).toBe(
-      'Notice is a draft in Bryce’s Gmail: send it to start the week'
+      'Not live: Bryce hasn’t sent the email'
     )
     expect(
       noticeLabel(
         noticeOf({ at: AT, drafted_at: AT, mailbox: 'rob' })!,
         'Rob Grayson'
       )
-    ).toBe('Notice is a draft in your Gmail: send it to start the week')
+    ).toBe('Not live: email unsent in your Gmail')
     expect(
       noticeLabel(
         noticeOf({ at: AT, sent_at: AT, publish_on: '2026-12-17T09:00:00Z' })!
       )
     ).toBe('Goes live 17 December unless they object')
+  })
+})
+
+describe('noticeUnsent', () => {
+  it('is true until the email is out', () => {
+    expect(noticeUnsent(noticeOf({ at: AT })!)).toBe(true)
+    expect(noticeUnsent(noticeOf({ at: AT, drafted_at: AT })!)).toBe(true)
+    expect(
+      noticeUnsent(
+        noticeOf({ at: AT, sent_at: AT, publish_on: '2026-12-17T09:00:00Z' })!
+      )
+    ).toBe(false)
+  })
+})
+
+describe('noticeBox', () => {
+  it('says it is not live, and who sends the email', () => {
+    expect(noticeBox(noticeOf({ at: AT })!).head).toBe('Not live yet')
+    expect(
+      noticeBox(
+        noticeOf({
+          at: AT,
+          to: 'info@org.example',
+          drafted_at: AT,
+          mailbox: 'rob',
+        })!,
+        'Bryce'
+      )
+    ).toEqual({
+      head: 'Not live yet',
+      text: 'Rob needs to send the email to info@org.example. It goes live a week later.',
+    })
+  })
+
+  it('tells whoever has the draft to send it', () => {
+    const n = noticeOf({ at: AT, drafted_at: AT, mailbox: 'rob' })!
+    expect(noticeBox(n, 'Rob Grayson').text).toBe(
+      'Send the email to them, in your Gmail drafts. It goes live a week later.'
+    )
+    expect(noticeStep(n, 'Rob Grayson')).toBe('Email unsent in your Gmail')
+    expect(noticeStep(n, 'Bryce')).toBe('Rob hasn’t sent the email')
+  })
+
+  it('names the day once the email is out', () => {
+    expect(
+      noticeBox(
+        noticeOf({ at: AT, sent_at: AT, publish_on: '2026-12-17T09:00:00Z' })!
+      ).head
+    ).toBe('Goes live 17 December')
+  })
+})
+
+describe('noticeAhead', () => {
+  it('puts the week on the button before it is pressed', () => {
+    expect(noticeAhead(null).button).toBe('Publish in a week')
+    expect(noticeAhead(noticeOf({ at: AT, none: AT })).text).toContain(
+      'Send them the notice first'
+    )
+  })
+
+  it('keeps the day they were given', () => {
+    expect(
+      noticeAhead(
+        noticeOf({ at: AT, sent_at: AT, publish_on: '2026-12-17T09:00:00Z' })
+      ).button
+    ).toBe('Publish 17 December')
   })
 })

@@ -1875,6 +1875,17 @@ a.pageNav:hover {
   color: var(--q-danger);
 }
 
+/* A policy org on its week's notice (queue-notice.ts): amber, as nothing is
+   wrong, but it is not on the site yet. */
+.noticeBox {
+  border-color: color-mix(in srgb, var(--q-warn) 45%, transparent);
+  background: var(--q-warn-soft);
+}
+
+.noticeBox .passedHead {
+  color: var(--q-warn);
+}
+
 .summary {
   margin: 0;
   font-size: 15px;
@@ -3154,6 +3165,16 @@ select.input {
 
 .toastMarkNo {
   background: var(--q-danger);
+}
+
+/* Published, but not live yet (queue-notice.ts). */
+.toastMarkHeld {
+  background: var(--q-warn);
+}
+
+.toastHeld {
+  color: var(--q-warn);
+  font-weight: 600;
 }
 
 /* On its way to Airtable: a spinning ring in the verdict's colour. */

@@ -783,6 +783,8 @@ describe('a decision back to whoever suggested it', () => {
 
   it('says on a row what happened', () => {
     expect(decidedNote(d(), 'Add')).toBe('Bryce published')
+    // Held for a policy org's week of notice: not on the site yet.
+    expect(decidedNote(d(), 'Add', true)).toBe('Bryce approved')
     expect(decidedNote(d({ did: 'reject' }), 'Add')).toBe(
       'Bryce rejected instead'
     )
