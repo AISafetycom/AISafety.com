@@ -13763,8 +13763,10 @@ function ItemDetail({
   // another field" (Rob, 17 Dec 2026). What it changes is worked out from
   // the record before anything on this card (Fable's own changes included)
   // and after all of it. Once applied it shows for the same reasons, with
-  // the logo where it is now.
-  const spottable = canMoveSpot(item) && (draftable || canFix) && live !== null
+  // the logo where it is now; a rejected one keeps the map it was decided
+  // on, view-only (Bryce, 2 Jan 2027).
+  const applied = item.status === 'Applied'
+  const spottable = canMoveSpot(item) && live !== null
   const spotFields = (leaving: string[]) => ({
     ...live?.fields,
     ...Object.fromEntries(
@@ -13778,18 +13780,18 @@ function ItemDetail({
         .map(c => [c.field, c.to])
     ),
   })
-  const spotAfter = draftable
-    ? { ...spotFields(d.leftOut), ...activeEdits(d) }
-    : { ...live?.fields, ...fixNow?.fields }
+  const spotAfter = applied
+    ? { ...live?.fields, ...fixNow?.fields }
+    : { ...spotFields(d.leftOut), ...activeEdits(d) }
   const spotBefore = {
     ...live?.fields,
     ...Object.fromEntries(
-      (draftable
-        ? fableChanges
-        : item.changes.filter(c => !leftOut.includes(c.field))
+      (applied
+        ? item.changes.filter(c => !leftOut.includes(c.field))
+        : fableChanges
       ).map(c => [c.field, c.from])
     ),
-    ...(draftable ? null : item.before),
+    ...(applied ? item.before : null),
   }
   const spotMoves = spottable ? spotChange(spotBefore, spotAfter) : null
   const [spotAsked, setSpotAsked] = useState('')
@@ -13807,7 +13809,6 @@ function ItemDetail({
     item.type === 'Change' &&
     hasPins(item.targetTable) &&
     Boolean(item.targetRecord) &&
-    (draftable || canFix) &&
     live !== null
   const pinWas = pinnable ? pinOn(spotBefore, {}) : null
   const pinAfter = pinnable ? pinOn(spotAfter, {}) : null
@@ -14043,11 +14044,17 @@ function ItemDetail({
   // Why a passed addition can't be published; null on a change, which can.
   const tooLate = passedBlock(item)
   const unplaced = unplacedAdd(item, live, activeEdits(d))
-  // An open /map addition gets the map strip, which stands in for its x
-  // and y fields. It goes out at the strip's suggested spot unless the
-  // record or the edits already place it.
+  // A /map addition gets the map strip, which stands in for its x and y
+  // fields. An open one goes out at the strip's suggested spot unless the
+  // record or the edits already place it. One that can no longer be moved
+  // here, such as a policy org held for its week's notice, still shows
+  // where it is (Bryce, 2 Jan 2027: "In Done Today, the map appears to
+  // disappear"); with no place there is nothing to show, and no spot is
+  // suggested for it.
   const spotted =
-    wantsSpot(item) && (draftable || canFix) && Boolean(item.targetRecord)
+    wantsSpot(item) &&
+    Boolean(item.targetRecord) &&
+    (draftable || canFix || spotOf(shownFields, activeEdits(d)) !== null)
   // A community's Latitude and Longitude are its pin on the map, before the
   // decision and after it.
   const pinnedAdd =
@@ -15494,17 +15501,17 @@ function ItemDetail({
             spot={spotOf(spotAfter, {})}
             stored={spotStored}
             edited={
-              !saveSpot && ('x' in activeEdits(d) || 'y' in activeEdits(d))
+              !applied && ('x' in activeEdits(d) || 'y' in activeEdits(d))
             }
             claimed={claimed}
             canEdit={canChange || canFix}
             onSave={saveSpot}
             onMovedOther={onMovedOther}
             change={{
-              fromArea: saveSpot ? spotMoves.to : spotMoves.from,
-              proposed: !saveSpot && (proposes('x') || proposes('y')),
+              fromArea: applied ? spotMoves.to : spotMoves.from,
+              proposed: !applied && (proposes('x') || proposes('y')),
               newLogo:
-                !saveSpot && proposes('Logo (for map)')
+                !applied && proposes('Logo (for map)')
                   ? pinOf(spotAfter, {}, '').logo
                   : null,
               onHide: spotMoves.shows ? null : () => setSpotAsked(''),
@@ -15533,9 +15540,9 @@ function ItemDetail({
             locationWas={savePin ? undefined : pinLocation}
             activityLevel={plainText(spotAfter['Activity level'])}
             stored={pinOn(live.fields, {})}
-            was={savePin || samePlace(pinWas, pinAfter) ? null : pinWas}
-            edited={!savePin && PIN_FIELDS.some(k => k in activeEdits(d))}
-            proposed={!savePin && PIN_FIELDS.some(proposes)}
+            was={applied || samePlace(pinWas, pinAfter) ? null : pinWas}
+            edited={!applied && PIN_FIELDS.some(k => k in activeEdits(d))}
+            proposed={!applied && PIN_FIELDS.some(proposes)}
             canEdit={canChange || canFix}
             marks={pinMarks}
             focusTick={spotAsked === item.id ? 1 : 0}
