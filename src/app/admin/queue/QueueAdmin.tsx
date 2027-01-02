@@ -24,7 +24,7 @@ import type {
   RejectReply,
   Verdict,
 } from '@/lib/admin/queue'
-import { fillFirst, neededLeft } from '@/lib/admin/queue-needed'
+import { fillFirst, neededLeft, onMap } from '@/lib/admin/queue-needed'
 import { ruleWaitNote } from '@/lib/admin/queue-rule-held'
 import {
   RULE_TESTING_NOTE,
@@ -356,6 +356,17 @@ import MapSpot, {
   notePlaced,
   type PlaceOnMap,
 } from './MapSpot'
+import PinSpot, { forgetPins } from './PinSpot'
+import {
+  hasPins,
+  isPinField,
+  PIN_FIELDS,
+  pinEdits,
+  pinMovedTo,
+  pinOn,
+  samePlace,
+  type Place,
+} from '@/lib/admin/queue-pin'
 import { FieldSaves } from '@/lib/admin/queue-field-saves'
 import {
   canMoveSpot,
@@ -1823,6 +1834,28 @@ const SPOT_ENTRY = 'Spot on the map'
 
 const spotText = (at: Spot | null): string =>
   at ? `${at.x.toFixed(1)}, ${at.y.toFixed(1)}` : '—'
+
+/** What the map under a community (PinSpot.tsx) reads of it, as it would go
+ *  out. Null when it has no place to show: a group that is open to anyone,
+ *  anywhere, has no Location and no pin. */
+function pinnedOf(
+  table: string | null,
+  fields: Record<string, unknown>,
+  edits: Record<string, string>
+) {
+  if (!hasPins(table)) return null
+  const all = { ...fields, ...edits }
+  const at = pinOn(fields, edits)
+  if (!at && !onMap(all)) return null
+  return {
+    at,
+    location: plainText(all.Location),
+    activityLevel: plainText(all['Activity level']),
+  }
+}
+
+const plainText = (v: unknown): string =>
+  typeof v === 'string' ? v.trim() : ''
 
 function sameEdits(
   a: Record<string, string>,
@@ -6543,6 +6576,7 @@ function QueueInbox({
     ({ table, record }: FoundListing) => {
       forgetPreviews(table, record)
       forgetOrder(table)
+      if (hasPins(table)) forgetPins()
       for (const i of itemsRef.current ?? []) {
         if (i.targetRecord === record) forgetLive(i.id)
       }
@@ -7560,6 +7594,7 @@ function QueueInbox({
         // order the Position picker read.
         forgetCard(updated)
         if (updated.type === 'Add') forgetOrder(updated.targetTable)
+        if (hasPins(updated.targetTable)) forgetPins()
         // And the map, when a /map item went out or came back; one that
         // went out keeps its place on the strips already open.
         if (wantsSpot(updated) || canMoveSpot(updated)) {
@@ -8026,6 +8061,7 @@ function QueueInbox({
           if (canMoveSpot(updated)) {
             forgetMap(back ? updated.targetRecord : null)
           }
+          if (hasPins(updated.targetTable)) forgetPins()
           forgetLive(updated.id)
           const land = (prev: QueueItem[] | null) =>
             prev ? prev.map(i => (i.id === updated.id ? updated : i)) : prev
@@ -8531,7 +8567,8 @@ function QueueInbox({
                 (live[item.id]?.schema ?? []).map(f => [f.name, f.type])
               )
               const onStrip = (k: string) =>
-                wantsSpot(item) && (k === 'x' || k === 'y')
+                (wantsSpot(item) && (k === 'x' || k === 'y')) ||
+                (hasPins(item.targetTable) && isPinField(k))
               const first = unfilled.find(
                 k =>
                   types.get(k) !== 'multipleAttachments' &&
@@ -11286,6 +11323,8 @@ function ListingFound({
   const placeable = listing.state === 'published' && keepsOrder(listing.schema)
   // A /map listing's place is the map strip, in place of its x and y.
   const mapped = sitsOnMap(listing.table)
+  // A community's is its pin, in place of its Latitude and Longitude.
+  const pinned = pinnedOf(listing.table, shownFields, typed)
   const placeRef = useRef<PlaceOnMap | null>(null)
   const saveAgain = () => {
     if (!mapped || !SPOT_FIELDS.every(k => k in typed)) return void save(typed)
@@ -11318,6 +11357,7 @@ function ListingFound({
     omit: [
       ...(placeable ? [SORT_FIELD] : []),
       ...(mapped ? SPOT_FIELDS : []),
+      ...(hasPins(listing.table) ? PIN_FIELDS : []),
       // In its own place above the name (NewsletterHold.tsx).
       ...listing.schema.filter(f => isHoldField(f.name)).map(f => f.name),
       // Links to other records have no editor.
@@ -11452,6 +11492,18 @@ function ListingFound({
             onSave={to => save(spotEdits(to))}
             placeRef={placeRef}
             onMovedOther={onMovedOther}
+          />
+        )}
+        {pinned && (
+          <PinSpot
+            {...pinned}
+            item={listing.record}
+            record={listing.record}
+            name={listing.name}
+            stored={pinOn(listing.fields, {})}
+            edited={PIN_FIELDS.some(k => k in typed)}
+            canEdit={canEdit}
+            onSave={to => save(pinEdits(to))}
           />
         )}
         {unsaved && (
@@ -13456,6 +13508,9 @@ function ItemDetail({
   const saveSpot = canFix
     ? (to: Spot | null) => fixWith(coerceEdits(spotEdits(to), original, types))
     : null
+  const savePin = canFix
+    ? (to: Place | null) => fixWith(coerceEdits(pinEdits(to), original, types))
+    : null
   // What Fable changed on the listing straight in Airtable from the chat
   // (its replies carry it): listed with a change's fields, marked on an
   // addition's (Bryce, 4 Oct 2026).
@@ -13469,6 +13524,7 @@ function ItemDetail({
       !COMPUTED_TYPES.has(types.get(c.field)?.type ?? '')
   )
   const fableFields = new Map(fableChanges.map(c => [c.field, c]))
+  const fablePin = fableFields.get('Latitude') ?? fableFields.get('Longitude')
   // The fields Fable would change, from its field check after a Publish or
   // Unsure verdict, or a one-off pass on Don't publish (queue-field-flags.ts,
   // FLAG_VERDICTS): under the verdict while the item
@@ -13506,6 +13562,12 @@ function ItemDetail({
             .map(x => x.flag.field),
         ]
       : []
+  )
+  const pinMarks = (
+    <>
+      <ByFable change={fablePin && { ...fablePin, from: 'another spot' }} />
+      {PIN_FIELDS.some(k => flagged.has(k)) && <Flagged />}
+    </>
   )
   // The proposed fields Fable changed: Accept leaves them as they are.
   const fableKept =
@@ -13646,6 +13708,35 @@ function ItemDetail({
     !fableFields.has(field) &&
     !d.leftOut.includes(field) &&
     !gone.includes(field)
+  // A change to a community shows its pin in place of any Latitude and
+  // Longitude rows, when it moves the pin or changes the Location it stands
+  // for, or when asked for under "Edit another field".
+  const pinnable =
+    item.type === 'Change' &&
+    hasPins(item.targetTable) &&
+    Boolean(item.targetRecord) &&
+    (draftable || canFix) &&
+    live !== null
+  const pinWas = pinnable ? pinOn(spotBefore, {}) : null
+  const pinAfter = pinnable ? pinOn(spotAfter, {}) : null
+  const pinShown =
+    pinnable &&
+    (spotAsked === item.id ||
+      PIN_FIELDS.some(k => proposedFields.has(k) && !gone.includes(k)) ||
+      !samePlace(pinWas, pinAfter) ||
+      plainText(spotBefore.Location) !== plainText(spotAfter.Location))
+  const pinProposed = PIN_FIELDS.filter(
+    k => proposedFields.has(k) && !fableFields.has(k) && !gone.includes(k)
+  )
+  const pinLeftOut = pinProposed.some(k => d.leftOut.includes(k))
+  // The Location the spot shown was chosen for: the new one, when whoever
+  // proposed that gave its spot too.
+  const pinLocation = plainText(
+    (PIN_FIELDS.some(k => proposes(k) || fableFields.has(k))
+      ? spotFields([])
+      : spotBefore
+    ).Location
+  )
   // The Newsletter hold has a place of its own beside the card
   // (NewsletterHold.tsx), so it is in no list further down. A change that
   // is about the hold has it among its lines instead, and so does a decided
@@ -13673,7 +13764,8 @@ function ItemDetail({
             !UNPICKABLE_TYPES.has(types.get(k)?.type ?? '') &&
             !(placeableChange && k === SORT_FIELD) &&
             k !== holdShown?.name &&
-            !(spotShown && (k === 'x' || k === 'y'))
+            !(spotShown && (k === 'x' || k === 'y')) &&
+            !(pinShown && isPinField(k))
         )
   const extraWas = (k: string): unknown =>
     draftable || !item.before || !(k in item.before)
@@ -13748,7 +13840,7 @@ function ItemDetail({
         ...fableFields.keys(),
         ...extraFields,
       ]),
-    ],
+    ].filter(k => !(pinShown && isPinField(k))),
     k => k
   )
   // What the picker offers: the record's other fields that can be typed
@@ -13797,12 +13889,25 @@ function ItemDetail({
             f =>
               !spottable || (f.name !== 'y' && (f.name !== 'x' || !spotShown))
           )
+          // So are a community's Latitude and Longitude.
+          .filter(
+            f =>
+              !pinnable ||
+              (f.name !== 'Longitude' && (f.name !== 'Latitude' || !pinShown))
+          )
           .map(f =>
             placeableChange && f.name === SORT_FIELD
               ? { name: f.name, label: 'Position', value: placeNow() }
               : spottable && f.name === 'x'
                 ? { name: SPOT_ENTRY, value: spotText(spotOf(live.fields, {})) }
-                : { name: f.name, value: worded(f.name, live.fields[f.name]) }
+                : pinnable && f.name === 'Latitude'
+                  ? {
+                      name: SPOT_ENTRY,
+                      value: pinOn(live.fields, {})
+                        ? plainText(live.fields.Location) || 'On the map'
+                        : '—',
+                    }
+                  : { name: f.name, value: worded(f.name, live.fields[f.name]) }
           )
   const pickField = (name: string) => {
     if (name === SPOT_ENTRY) {
@@ -13851,6 +13956,18 @@ function ItemDetail({
   // record or the edits already place it.
   const spotted =
     wantsSpot(item) && (draftable || canFix) && Boolean(item.targetRecord)
+  // A community's Latitude and Longitude are its pin on the map, before the
+  // decision and after it.
+  const pinnedAdd =
+    item.type === 'Add'
+      ? pinnedOf(
+          item.targetTable,
+          savePin
+            ? { ...shownFields, ...live?.fields, ...fixNow?.fields }
+            : shownFields,
+          savePin ? {} : d.edits
+        )
+      : null
   const going =
     spotted && draftable
       ? withSpot(activeEdits(d), live?.fields ?? item.fields ?? {}, spot)
@@ -14947,6 +15064,7 @@ function ItemDetail({
                 ...(placeable ? [SORT_FIELD] : []),
                 ...(holdShown ? [holdShown.name] : []),
                 ...(spotted && !recordGone ? ['x', 'y'] : []),
+                ...(hasPins(item.targetTable) && !recordGone ? PIN_FIELDS : []),
                 // Only once it has been published: until then, Reject.
                 ...(canHide ? [] : [HIDE_FIELD]),
               ]}
@@ -14987,6 +15105,31 @@ function ItemDetail({
                 }}
               />
             )}
+            {pinnedAdd && !recordGone && (
+              <PinSpot
+                // One map for every community, as on the Field map's.
+                key="pin-spot"
+                {...pinnedAdd}
+                item={item.id}
+                record={item.targetRecord}
+                name={name}
+                locationWas={
+                  savePin ? undefined : plainText(shownFields.Location)
+                }
+                stored={live ? pinOn(live.fields, {}) : undefined}
+                edited={!savePin && PIN_FIELDS.some(k => k in d.edits)}
+                canEdit={savePin ? live !== null : !revising}
+                marks={pinMarks}
+                focusTick={spotFocus}
+                onSave={savePin}
+                onMove={to =>
+                  setD({
+                    edits: pinMovedTo(d.edits, pinOn(shownFields, {}), to),
+                  })
+                }
+                onReset={() => setD({ edits: pinMovedTo(d.edits, null, null) })}
+              />
+            )}
           </>
         )}
 
@@ -14996,6 +15139,7 @@ function ItemDetail({
           extraFields.length === 0 &&
           !placeShown &&
           !spotShown &&
+          !pinShown &&
           !(holdShown && holdShown.name in d.edits) ? (
             <p className={styles.note}>
               {item.source === 'Broom'
@@ -15274,6 +15418,57 @@ function ItemDetail({
               })
             }
             onReset={() => setD({ edits: movedTo(d.edits, null, null) })}
+          />
+        )}
+
+        {pinShown && item.targetRecord && (
+          <PinSpot
+            // One map from one change to the next, as on additions.
+            key="pin-spot-change"
+            item={item.id}
+            record={item.targetRecord}
+            name={name}
+            at={pinAfter}
+            location={plainText(spotAfter.Location)}
+            locationWas={savePin ? undefined : pinLocation}
+            activityLevel={plainText(spotAfter['Activity level'])}
+            stored={pinOn(live.fields, {})}
+            was={savePin || samePlace(pinWas, pinAfter) ? null : pinWas}
+            edited={!savePin && PIN_FIELDS.some(k => k in activeEdits(d))}
+            proposed={!savePin && PIN_FIELDS.some(proposes)}
+            canEdit={canChange || canFix}
+            marks={pinMarks}
+            focusTick={spotAsked === item.id ? 1 : 0}
+            onSave={savePin}
+            // Putting it somewhere takes a proposed place back in.
+            onMove={to =>
+              setD({
+                edits: pinMovedTo(d.edits, pinOn(spotFields([]), {}), to),
+                leftOut: d.leftOut.filter(k => !isPinField(k)),
+              })
+            }
+            onReset={() => setD({ edits: pinMovedTo(d.edits, null, null) })}
+            onPropose={
+              canChange && pinProposed.length > 0
+                ? {
+                    words: pinLeftOut
+                      ? 'Use the spot it proposes'
+                      : 'Leave it where it is',
+                    go: () =>
+                      setD({
+                        leftOut: [
+                          ...d.leftOut.filter(k => !isPinField(k)),
+                          ...(pinLeftOut ? [] : pinProposed),
+                        ],
+                      }),
+                  }
+                : null
+            }
+            onHide={
+              spotAsked === item.id && samePlace(pinWas, pinAfter)
+                ? () => setSpotAsked('')
+                : null
+            }
           />
         )}
 

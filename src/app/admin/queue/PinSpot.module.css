@@ -1,0 +1,68 @@
+/* The communities map under a community (PinSpot.tsx). Its box, its line and
+   the map's height come from MapSpot.module.css, which the Field map's strip
+   shares. */
+
+.frame {
+  overflow: hidden;
+  border-radius: 8px;
+  /* The sea's color, so the map does not flash in. */
+  background: var(--teal-900);
+}
+
+.placing :global(.mapboxgl-canvas-container) {
+  cursor: crosshair;
+}
+
+/* Mapbox's credit, quiet: its own is a pale box. */
+.map :global(.mapboxgl-ctrl.mapboxgl-ctrl-attrib) {
+  background: none;
+  font-size: 10px;
+}
+
+.map :global(.mapboxgl-ctrl-attrib a),
+.map :global(.mapboxgl-ctrl-attrib button) {
+  color: var(--q-muted);
+}
+
+.map :global(.mapboxgl-ctrl-logo) {
+  opacity: 0.5;
+}
+
+/* Above the faint one where the listing is now, whichever was added last. */
+.pin {
+  z-index: 2;
+  cursor: grab;
+}
+
+.pin:active {
+  cursor: grabbing;
+}
+
+.was {
+  z-index: 1;
+  opacity: 0.45;
+  filter: grayscale(1);
+  pointer-events: none;
+}
+
+.controls {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 3;
+}
+
+/* Another community's name, above the cursor. */
+.name {
+  position: absolute;
+  z-index: 4;
+  max-width: 260px;
+  padding: 4px 8px;
+  border: 1px solid var(--q-border-strong);
+  border-radius: 6px;
+  background: var(--q-panel);
+  color: var(--q-text);
+  font-size: 12px;
+  transform: translate(-50%, calc(-100% - 14px));
+  pointer-events: none;
+}

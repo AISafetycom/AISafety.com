@@ -81,11 +81,13 @@ export const SCHEMA = [
   {
     id: COMMUNITIES,
     name: 'Communities',
-    primaryFieldId: 'fldDemoCoName0001',
+    primaryFieldId: 'fld6w8ff8niuQCtF8',
     fields: [
-      text('Name', 'fldDemoCoName0001'),
-      link('Link', 'fldDemoCoLink0001'),
-      long('Description', 'fldDemoCoDesc0001'),
+      // Real ids again: the card reads a listing by them
+      // (src/lib/data/communities.ts).
+      text('Name', 'fld6w8ff8niuQCtF8'),
+      link('Link', 'flddg6m5nLsQS48Kw'),
+      long('Description', 'fld5EkoT2YkkbYaym'),
       // Its real field id: the Position list finds the category by id
       // (src/lib/admin/queue-place.ts).
       {
@@ -96,7 +98,11 @@ export const SCHEMA = [
         ]),
         type: 'multipleSelects',
       },
-      files('Logo', 'fldDemoCoLogo0001'),
+      files('Logo', 'fldAOv9unizM1MOoh'),
+      choice('Activity level', 'fldhmpd6FsN0wAED2', ['Active', 'Inactive']),
+      text('Location', 'fldxoaSbAsaLQRKGa'),
+      num('Latitude', 'fldfVGghvBxhEPuH1', 4),
+      num('Longitude', 'fldlavJcz8Zl6MqsC', 4),
       num('Sort', 'fldDemoCoSort0001'),
       box('Publish?', 'fldDemoCoPub00001'),
       box('Hide?', 'fldDemoCoHide0001'),
@@ -659,6 +665,51 @@ export function seed(now = Date.now()) {
         ],
       }),
     }),
+    // Communities and the map under them (PinSpot.tsx): two additions, and a
+    // change that moves a pin.
+    ...[
+      ['recDEMOQUEUE00071', 'recDEMOCOMMUNITY6', 'Maple AI Safety Meetups'],
+      ['recDEMOQUEUE00072', 'recDEMOCOMMUNITY7', 'Thames AI Safety Group'],
+    ].map(([id, record, name]) =>
+      row(id, 90, {
+        [F.title]: `Demo: ${name}`,
+        [F.type]: 'Add',
+        [F.source]: 'Comb',
+        [F.status]: 'Pending',
+        [F.page]: '/communities',
+        [F.targetTable]: COMMUNITIES,
+        [F.targetRecord]: record,
+        [F.verdict]: 'Publish',
+        [F.reasons]: '- It meets regularly and is about AI safety',
+        [F.proposal]: JSON.stringify({
+          kind: 'add',
+          name: `Demo: ${name}`,
+          fields: { Name: `Demo: ${name}` },
+        }),
+      })
+    ),
+    row('recDEMOQUEUE00073', 95, {
+      [F.title]: 'Demo: Northside Alignment Meetup: location',
+      [F.type]: 'Change',
+      [F.source]: 'Broom',
+      [F.status]: 'Pending',
+      [F.page]: '/communities',
+      [F.targetTable]: COMMUNITIES,
+      [F.targetRecord]: 'recDEMOCOMMUNITY4',
+      [F.reasons]: '- Its page says it now meets in Reading',
+      [F.proposal]: JSON.stringify({
+        kind: 'change',
+        table: COMMUNITIES,
+        record: 'recDEMOCOMMUNITY4',
+        page: '/communities',
+        name: 'Demo: Northside Alignment Meetup',
+        changes: [
+          { field: 'Location', from: 'Oxford, UK', to: 'Reading, UK' },
+          { field: 'Latitude', from: 51.752, to: 51.4543 },
+          { field: 'Longitude', from: -1.2577, to: -0.9781 },
+        ],
+      }),
+    }),
     // Two decided additions he waited on first (queue-asked.ts,
     // waitedBefore): one rejected after no answer, one published once they
     // answered. Done today shows how long each waited.
@@ -886,6 +937,7 @@ export function seed(now = Date.now()) {
         Description: 'A chat for people building trading bots.',
         Platform: ['Discord'],
         Logo: logo('attDEMOCOMMUNITY1', 'pin.svg'),
+        'Activity level': 'Active',
         Sort: 15,
       },
       recDEMOCOMMUNITY2: {
@@ -899,6 +951,10 @@ export function seed(now = Date.now()) {
         Link: 'https://example.org/lakeside',
         Description: 'A local group that meets monthly to discuss AI safety.',
         Platform: ['In person'],
+        'Activity level': 'Active',
+        Location: 'Canada',
+        Latitude: 61.0667,
+        Longitude: -107.9917,
         Sort: 10,
         'Publish?': true,
       },
@@ -911,6 +967,10 @@ export function seed(now = Date.now()) {
         Description: 'Evening talks on alignment research, every two weeks.',
         Platform: ['In person', 'Slack'],
         Logo: logo('attDEMOCOMMUNITY4', 'favicon.png'),
+        'Activity level': 'Active',
+        Location: 'Oxford, UK',
+        Latitude: 51.752,
+        Longitude: -1.2577,
         Sort: 20,
         'Publish?': true,
       },
@@ -921,6 +981,30 @@ export function seed(now = Date.now()) {
         Platform: ['Discord'],
         Sort: 30,
         'Publish?': true,
+      },
+      // For the map under a community (PinSpot.tsx): one on the very spot
+      // the Lakeside circle has, one with no spot yet.
+      recDEMOCOMMUNITY6: {
+        Name: 'Demo: Maple AI Safety Meetups',
+        Link: 'https://example.org/maple',
+        Description: 'Monthly online meetups for people across Canada.',
+        Platform: ['Discord'],
+        Logo: logo('attDEMOCOMMUNITY6', 'favicon.png'),
+        'Activity level': 'Active',
+        Location: 'Canada',
+        Latitude: 61.0667,
+        Longitude: -107.9917,
+        Sort: 12,
+      },
+      recDEMOCOMMUNITY7: {
+        Name: 'Demo: Thames AI Safety Group',
+        Link: 'https://example.org/thames',
+        Description: 'A group in London that meets weekly.',
+        Platform: ['In person'],
+        Logo: logo('attDEMOCOMMUNITY7', 'favicon.png'),
+        'Activity level': 'Active',
+        Location: 'London, UK',
+        Sort: 22,
       },
     },
     [FUNDING]: {

@@ -14,7 +14,14 @@ import {
   trackEvent,
 } from '@/lib/analytics'
 import { withUtm } from '@/lib/utm'
-import { MAPBOX_GL_CSS_URL, MAPBOX_GL_JS_URL } from '@/lib/communities-map'
+import {
+  getsPin,
+  MAPBOX_GL_CSS_URL,
+  MAPBOX_GL_JS_URL,
+  MAPBOX_STYLE,
+  MAPBOX_TOKEN,
+} from '@/lib/communities-map'
+import { applySiteLook } from '@/lib/communities-map-look'
 import { SHOW_ONLINE_EVENT } from '@/lib/community-tabs'
 
 interface CommunitiesMapProps {
@@ -30,118 +37,11 @@ const PIN_HIT_LAYER = 'community-pin-hits'
 const TITLE_BOX = 'title-box'
 const TITLE_GAP = 8
 
-// Basemap layers left off the map: the ocean and sea names ("North Atlantic
-// Ocean"), the seafloor shading, so the sea is one flat color, and the pale
-// glow drawn under the borders. Mapbox Standard has no switch for any of them
-// alone (one switch covers every place name), so they're dropped by layer.
-const HIDDEN_BASEMAP_LAYERS = [
-  'water-line-label',
-  'water-point-label',
-  'water-depth',
-  'admin-0-boundary-bg',
-  'admin-1-boundary-bg',
-]
-const BORDER_LAYERS = [
-  'admin-0-boundary',
-  'admin-1-boundary',
-  'admin-0-boundary-disputed',
-]
-
 /* eslint-disable @typescript-eslint/no-explicit-any */
 declare global {
   interface Window {
     mapboxgl: any
   }
-}
-
-// A #rrggbb color from globals.css at the given opacity, as rgba(): Mapbox
-// can't read CSS color-mix().
-function withOpacity(hex: string, opacity: number) {
-  if (!/^#[0-9a-f]{6}$/i.test(hex))
-    throw new Error(
-      `[communities map] Expected a #rrggbb color from globals.css, got "${hex}"`
-    )
-  const n = parseInt(hex.slice(1), 16)
-  return `rgba(${n >> 16}, ${(n >> 8) & 255}, ${n & 255}, ${opacity})`
-}
-
-// The basemap's lit layers that this map colors, made to show their config
-// color exactly. The style's dusk light would otherwise darken and tint them,
-// as it did the land.
-function restyleBasemapLayer(layer: any) {
-  if (layer.id === 'water')
-    return {
-      ...layer,
-      paint: {
-        ...layer.paint,
-        'fill-color': ['config', 'colorWater'],
-        'fill-emissive-strength': 1,
-      },
-    }
-  if (BORDER_LAYERS.includes(layer.id))
-    return {
-      ...layer,
-      paint: {
-        ...layer.paint,
-        'line-color': ['config', 'colorAdminBoundaries'],
-        'line-emissive-strength': 1,
-      },
-    }
-  // Every name on the map (places, mountains and deserts, points of
-  // interest), which Mapbox otherwise colors several ways, lightens under the
-  // dusk light and rings with a grey halo.
-  if (layer.type === 'symbol' && layer.layout?.['text-field'])
-    return {
-      ...layer,
-      paint: {
-        ...layer.paint,
-        'text-color': ['config', 'colorPlaceLabels'],
-        'text-halo-width': 0,
-        'text-emissive-strength': 1,
-      },
-    }
-  return layer
-}
-
-// Puts the map in the site's colors (globals.css) and drops the ocean names
-// and seafloor shading. The Mapbox Studio style supplies the shapes; its
-// colors are replaced here so the map matches the page around it.
-function applySiteLook(map: any) {
-  const palette = getComputedStyle(document.documentElement)
-  const color = (name: string) => palette.getPropertyValue(name).trim()
-  // Land is the Studio style's own country fill. Full emissive strength keeps
-  // the dusk light from tinting it navy, so it shows exactly --teal-800.
-  map.setPaintProperty('country-boundaries', 'fill-color', color('--teal-800'))
-  map.setPaintProperty(
-    'country-boundaries',
-    'fill-outline-color',
-    color('--teal-800')
-  )
-  map.setPaintProperty('country-boundaries', 'fill-emissive-strength', 1)
-  const basemap = map.getStyle().imports?.find((i: any) => i.id === 'basemap')
-  if (!basemap?.data) {
-    console.warn(
-      '[communities map] The style has no embedded basemap, so its colors and ocean names were left as they are'
-    )
-    return
-  }
-  map.updateImport('basemap', {
-    ...basemap,
-    config: {
-      ...basemap.config,
-      // The page background, so the map blends into the page.
-      colorWater: color('--teal-900'),
-      // The guide's alt border color: --teal-300 at 30%.
-      colorAdminBoundaries: withOpacity(color('--teal-300'), 0.3),
-      colorPlaceLabels: color('--teal-grey-300'),
-    },
-    data: {
-      ...basemap.data,
-      layers: basemap.data.layers
-        .filter((l: any) => !HIDDEN_BASEMAP_LAYERS.includes(l.id))
-        .map(restyleBasemapLayer),
-    },
-  })
 }
 
 // Keeps place names out from under the map's title. Which names land there
@@ -194,38 +94,27 @@ function keepNamesOffTitle(map: any, title: HTMLElement) {
   map.on('move', () => map.getSource(TITLE_BOX).setData(boxUnderTitle()))
 }
 
-// The communities that get a pin: local ones (tied to a place, whether they
-// meet in person or online) with coordinates.
+// The communities that get a pin (getsPin), as the map draws them.
 function toMapPins(communities: Community[]) {
-  return communities
-    .filter(
-      c =>
-        c.latitude !== null &&
-        c.longitude !== null &&
-        c.scope === 'Local' &&
-        // Inactive communities are left off the map on purpose; they stay
-        // in the cards below, where the Activity level filter shows them.
-        c.activityLevel !== 'Inactive'
-    )
-    .map(c => {
-      const typeStr = c.type.join(' ').toLowerCase()
-      let locationType = 'city'
-      if (typeStr.includes('country')) locationType = 'country'
-      else if (typeStr.includes('continent') || typeStr.includes('global'))
-        locationType = 'continent'
-      return {
-        // Airtable record id — lets analytics join map interactions back
-        // to the exact source record.
-        id: c.id,
-        name: c.name,
-        description: c.description,
-        type: locationType,
-        coordinates: [c.longitude!, c.latitude!] as [number, number],
-        location: c.location || '',
-        link: c.joinLink,
-        logo: c.logo || '',
-      }
-    })
+  return communities.filter(getsPin).map(c => {
+    const typeStr = c.type.join(' ').toLowerCase()
+    let locationType = 'city'
+    if (typeStr.includes('country')) locationType = 'country'
+    else if (typeStr.includes('continent') || typeStr.includes('global'))
+      locationType = 'continent'
+    return {
+      // Airtable record id — lets analytics join map interactions back
+      // to the exact source record.
+      id: c.id,
+      name: c.name,
+      description: c.description,
+      type: locationType,
+      coordinates: [c.longitude!, c.latitude!] as [number, number],
+      location: c.location || '',
+      link: c.joinLink,
+      logo: c.logo || '',
+    }
+  })
 }
 
 type MapPin = ReturnType<typeof toMapPins>[number]
@@ -293,15 +182,13 @@ export default function CommunitiesMap({ communities }: CommunitiesMapProps) {
     const mapTitle = titleRef.current
     const tooltip = tooltipRef.current
 
-    mapboxgl.accessToken =
-      'pk.eyJ1IjoiYWxpZ25tZW50ZWNvc3lzdGVtZGV2ZWxvcG1lbnQiLCJhIjoiY201YnNnbnpzNTEyNTJtcHYzMWVhand6OSJ9._HknM4VVUlEU6mbv8NagGw'
+    mapboxgl.accessToken = MAPBOX_TOKEN
 
     let map: any
     try {
       map = new mapboxgl.Map({
         container: mapContainer,
-        style:
-          'mapbox://styles/alignmentecosystemdevelopment/cmh1t3h6u00e401st9gu75gvq',
+        style: MAPBOX_STYLE,
         center: INITIAL_CENTER,
         zoom: INITIAL_ZOOM,
         logoPosition: 'bottom-right',

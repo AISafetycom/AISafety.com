@@ -171,6 +171,13 @@ with the "Mac" dot at the top right.
    Retired Theory Circle" has no place yet: click the map, or let it be
    placed in its area.
 
+   Communities map (it needs the internet, for the map itself): under
+   Additions, "Demo: Maple AI Safety Meetups" sits right on top of another
+   community, so the map offers to move it aside, and "Demo: Thames AI
+   Safety Group" has no spot yet: click the map, or press **Place it in
+   London, UK**. Under Changes, "Demo: Northside Alignment Meetup" moves
+   from Oxford to Reading, with a gray pin where it is now.
+
 7. Start again from the seed at any time by deleting
    `.admin-dev/queue-demo.json` (the next request writes a fresh one), or by
    running `start.sh` with `--reset`. The server's log names every write

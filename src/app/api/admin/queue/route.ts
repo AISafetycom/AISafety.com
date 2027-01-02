@@ -44,6 +44,11 @@
        keep them (listing-edits.ts)
   GET  /api/admin/queue?order=<tbl>            → { order } – the page's published
        listings by Sort, for placing an addition (null for a table with no Sort)
+  GET  /api/admin/queue?pins=1                 → { pins } – the communities
+       with a pin on /communities, for the map under a community (live) –
+       queue-pins.ts
+  GET  /api/admin/queue?place=<Location>       → { at } – where that is
+       ({ lat, lng }), to put a community's pin there; null when not found
   GET  /api/admin/queue?map=1                  → { records } – every Field map
        listing with its place, unpublished ones included (live, the map
        editor's own read; published logos are the site's copies), for the
@@ -192,6 +197,8 @@ import {
 import { MAX_WEEKS, weeksOf } from '@/lib/admin/queue-later'
 import { listingEdits, teamEdits } from '@/lib/admin/listing-edits'
 import { mapForStrip } from '@/lib/admin/queue-map'
+import { pinsForQueue } from '@/lib/admin/queue-pins'
+import { geocodeCity } from '@/lib/assistant/geocode'
 import {
   acceptItem,
   agentInfo,
@@ -376,6 +383,15 @@ export async function GET(req: NextRequest) {
     // every listing with its place, the ones not yet published included.
     if (req.nextUrl.searchParams.get('map') === '1') {
       return json({ records: await mapForStrip() })
+    }
+    // The communities with a pin on the site's map, for the map under a
+    // community; and where a Location is, to put a pin there.
+    if (req.nextUrl.searchParams.get('pins') === '1') {
+      return json({ pins: await pinsForQueue() })
+    }
+    const place = req.nextUrl.searchParams.get('place')
+    if (place !== null) {
+      return json({ at: await geocodeCity(place.slice(0, 200)) })
     }
     const listing = req.nextUrl.searchParams.get('listing')
     if (listing) return json({ listing: await findListing(listing) })

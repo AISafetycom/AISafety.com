@@ -475,4 +475,11 @@ describe('fillFirst', () => {
       'Fill in Cost, Logo, and Mode first'
     )
   })
+
+  it('asks for a pin, not for two numbers', () => {
+    expect(fillFirst(['Latitude', 'Longitude'])).toBe('Put it on the map first')
+    expect(fillFirst(['Focus', 'Latitude', 'Longitude'])).toBe(
+      'Fill in Focus. Put it on the map first'
+    )
+  })
 })

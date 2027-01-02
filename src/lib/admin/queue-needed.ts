@@ -26,6 +26,7 @@
 
 import { roughPeriod } from '../event-dates'
 import { listed } from './queue-fable'
+import { isPinField } from './queue-pin'
 
 type Fields = Record<string, unknown>
 
@@ -76,7 +77,7 @@ function meetsInPerson(f: Fields): boolean {
 }
 
 /** A community tied to a place, in person or online: on the map. */
-const onMap = (f: Fields) => meetsInPerson(f) || filled('Location')(f)
+export const onMap = (f: Fields) => meetsInPerson(f) || filled('Location')(f)
 
 /** Sign-up that has not opened: the "not yet open" box is ticked, under
  *  either name the column has (Events' and Training's differ). */
@@ -298,11 +299,15 @@ export function neededLeft(
   )
 }
 
-/** What Accept says while an addition lacks `missing`. */
+/** What Accept says while an addition lacks `missing`. A community's
+ *  coordinates are a pin to place, not numbers to fill in. */
 export function fillFirst(missing: string[]): string {
-  const empty = missing.filter(k => k !== ROUGH_DATES)
+  const pinless = missing.some(isPinField)
+  const typed = missing.filter(k => !isPinField(k))
+  const empty = typed.filter(k => k !== ROUGH_DATES)
   const todo = empty.length > 0 ? [`Fill in ${listed(empty)}`] : []
+  if (pinless) todo.push('Put it on the map')
   // All that rough dates can lack is their year.
-  if (empty.length < missing.length) todo.push(`Add the year to ${ROUGH_DATES}`)
+  if (empty.length < typed.length) todo.push(`Add the year to ${ROUGH_DATES}`)
   return `${todo.join('. ')} first`
 }
