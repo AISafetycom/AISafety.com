@@ -37,7 +37,7 @@ function Who({ c }: { c: EditorCommunity }) {
         <span className={editor.rowMeta}>{c.location || 'No Location'}</span>
         <span className={editor.badges}>
           <span className={c.published ? editor.badgeLive : editor.badgeDraft}>
-            {c.published ? 'Published' : 'Not published'}
+            {c.published ? 'Published' : 'Incoming suggestion'}
           </span>
           {c.activityLevel === 'Inactive' && (
             <span className={editor.badgeWarn}>Inactive</span>

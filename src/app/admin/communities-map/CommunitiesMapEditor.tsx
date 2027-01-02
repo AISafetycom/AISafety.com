@@ -281,7 +281,8 @@ export default function CommunitiesMapEditor({
   const keyed = useEffectEvent((e: KeyboardEvent) => {
     const key = e.key.toLowerCase()
     if ((e.metaKey || e.ctrlKey) && (key === 'z' || key === 'y')) {
-      if (!canEdit || isTyping(e.target)) return
+      // From the search box too, or the first press after a search does nothing.
+      if (!canEdit) return
       e.preventDefault()
       back(key === 'y' || e.shiftKey ? 'redo' : 'undo')
     } else if (e.key === 'Escape' && !isTyping(e.target)) {
@@ -319,7 +320,7 @@ export default function CommunitiesMapEditor({
         <div className={`${adminStyles.notice} ${editor.liveWarning}`}>
           <strong>This edits the live site.</strong> Every move is saved to
           Airtable straight away and appears on the public /communities map
-          within a few minutes.
+          within a few minutes. Use with caution.
         </div>
       ) : (
         <div className={adminStyles.notice}>
@@ -344,7 +345,7 @@ export default function CommunitiesMapEditor({
             checked={unseenToo}
             onChange={e => setUnseenToo(e.target.checked)}
           />
-          Show unpublished and inactive communities
+          Show incoming suggestions and inactive communities
         </label>
         <span
           role="status"
