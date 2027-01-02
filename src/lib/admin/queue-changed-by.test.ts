@@ -91,6 +91,17 @@ describe('what came with a suggestion', () => {
     ])
   })
 
+  it('a community’s coordinates are one spot too', () => {
+    const pin = (sentEdits: Record<string, unknown>, base = {}) =>
+      suggestedChanges(suggested({ sentEdits }), {}, base, [], picture)
+    const both = { Latitude: 43.65, Longitude: -79.38 }
+    expect(pin(both)).toEqual([{ kind: 'spot', field: 'Spot', how: 'unknown' }])
+    expect(pin(both, { Latitude: 61.07, Longitude: -107.99 })).toEqual([
+      { kind: 'spot', field: 'Spot', how: 'moved' },
+    ])
+    expect(pin(both, both)).toEqual([])
+  })
+
   it('x and y are one spot, left out when it is the suggested one', () => {
     const spot = (over: Partial<Suggestion>, base = {}) =>
       suggestedChanges(
@@ -337,6 +348,13 @@ describe('what the decider changed on the listing itself', () => {
       ['Description', 'Changed, too long to show'],
       ['Name', 'A → B'],
       ['Internal notes', 'null → Asked them'],
+    ])
+    const latitude = { field: 'Latitude', from: null, to: null }
+    const words = (c: object) =>
+      listedChanges([{ ...latitude, ...c }]).map(x => [x.field, x.words])
+    expect(words({ to: '43.65' })).toEqual([['Spot', 'Placed on the map']])
+    expect(words({ fable: true })).toEqual([
+      ['Spot', 'Moved on the map, through Fable'],
     ])
   })
 })

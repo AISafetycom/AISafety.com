@@ -100,7 +100,9 @@ export async function geocodeCity(input: string): Promise<Coord | null> {
     cache.set(key, coord)
     return coord
   } catch (err) {
-    console.warn(`[assistant] Nominatim lookup failed for "${input}"`, err)
+    // The place is passed on its own, never as part of the first argument:
+    // that one is a format string, and a "%s" typed into it would be read.
+    console.warn('[assistant] Nominatim lookup failed for', { input }, err)
     cache.set(key, null)
     return null
   }

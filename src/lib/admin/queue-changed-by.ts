@@ -9,6 +9,7 @@
 import { notesLast } from './queue-fields'
 import { pictureEditOf, type HistoryEntry } from './queue-history'
 import { isPictureField } from './queue-picture'
+import { isPinField, pinOn } from './queue-pin'
 import { sortValue, SORT_FIELD } from './queue-place'
 import { spotOf } from './queue-spot'
 import {
@@ -25,8 +26,9 @@ export type SuggestedChange =
   | ({ kind: 'edit' } & DecidedChange)
   /** Its place in the page's manual order (the Sort field). */
   | { kind: 'place'; field: string; from: number | null; to: number | null }
-  /** Its spot on the Field map (x and y together), when it is theirs: the
-   *  spot the site suggested is left out. `how`: picked over that one, or
+  /** Its spot on the Field map (x and y together) or its pin on the
+   *  communities map (Latitude and Longitude), when it is theirs: the spot
+   *  the site suggested is left out. `how`: picked over that one, or
    *  moved from where the listing was; 'unknown' when that was not recorded. */
   | { kind: 'spot'; field: string; how: 'picked' | 'moved' | 'unknown' }
   /** Fable changed it on the listing, asked by them in the chat. History
@@ -140,6 +142,11 @@ export function suggestedChanges(
         const how = spotOf(base, {}) ? 'moved' : (fb.spot ?? 'unknown')
         out.push({ kind: 'spot', field: 'Spot', how })
       }
+    } else if (isPinField(c.field)) {
+      if (c.from !== c.to && !out.some(x => x.kind === 'spot')) {
+        const how = pinOn(base, {}) ? 'moved' : 'unknown'
+        out.push({ kind: 'spot', field: 'Spot', how })
+      }
     } else if (c.field === SORT_FIELD) {
       const from = sortValue(base[SORT_FIELD])
       const to = sortValue(sent[SORT_FIELD])
@@ -229,16 +236,17 @@ export function withListingChanges(
  *  those say nothing or were not kept. */
 export type ListedChange = DecidedChange & { words?: string }
 
-/** The decider's changes in the page's own terms: x and y are one spot,
- *  Sort is the position, and Internal notes come last. */
+/** The decider's changes in the page's own terms: x and y are one spot, as
+ *  are Latitude and Longitude, Sort is the position, and Internal notes come
+ *  last. */
 export function listedChanges(
   changes: readonly DecidedChange[]
 ): ListedChange[] {
   const out: ListedChange[] = []
   for (const c of changes) {
-    if (c.field === 'x' || c.field === 'y') {
+    if (c.field === 'x' || c.field === 'y' || isPinField(c.field)) {
       if (!out.some(o => o.field === 'Spot')) {
-        const words = `${c.from === null ? 'Placed' : 'Moved'} on the map`
+        const words = `${c.from === null && !c.fable ? 'Placed' : 'Moved'} on the map${c.fable ? ', through Fable' : ''}`
         out.push({ ...c, field: 'Spot', words })
       }
     } else if (c.field === SORT_FIELD) {

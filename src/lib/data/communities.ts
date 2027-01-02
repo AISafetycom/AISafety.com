@@ -17,8 +17,8 @@ const VIEW_ID = 'viwFIU3lKQHZlpc0b'
 
 // Permanent Airtable field IDs for the Communities table. Fetching,
 // filtering and sorting by ID keeps the page working when fields are
-// renamed.
-const FIELD = {
+// renamed. Exported for the admin's communities map editor.
+export const FIELD = {
   name: 'fld6w8ff8niuQCtF8', // Name
   description: 'fld5EkoT2YkkbYaym', // Description
   logo: 'fldAOv9unizM1MOoh', // Logo
