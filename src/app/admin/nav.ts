@@ -40,7 +40,9 @@ export function adminTabs(
       group:
         a.key === 'playground' || a.key === 'conversationLog'
           ? 'chatbot'
-          : a.key === 'mapEditor' || a.key === 'donationGuide'
+          : a.key === 'mapEditor' ||
+              a.key === 'communitiesMapEditor' ||
+              a.key === 'donationGuide'
             ? 'editors'
             : a.key,
     })

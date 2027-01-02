@@ -104,8 +104,8 @@ export const SCHEMA = [
       num('Latitude', 'fldfVGghvBxhEPuH1', 4),
       num('Longitude', 'fldlavJcz8Zl6MqsC', 4),
       num('Sort', 'fldDemoCoSort0001'),
-      box('Publish?', 'fldDemoCoPub00001'),
-      box('Hide?', 'fldDemoCoHide0001'),
+      box('Publish?', 'fldV8RYP1CVzOvHpf'),
+      box('Hide?', 'fldQAl9W6QDPCpdew'),
     ],
   },
   {
@@ -982,8 +982,9 @@ export function seed(now = Date.now()) {
         Sort: 30,
         'Publish?': true,
       },
-      // For the map under a community (PinSpot.tsx): one on the very spot
-      // the Lakeside circle has, one with no spot yet.
+      // For the map under a community (PinSpot.tsx) and the communities map
+      // editor: one on the very spot the Lakeside circle has, one with no
+      // spot yet.
       recDEMOCOMMUNITY6: {
         Name: 'Demo: Maple AI Safety Meetups',
         Link: 'https://example.org/maple',
@@ -1054,7 +1055,12 @@ export const DEMO_USERS = [
   {
     email: 'bryce.demo@example.org',
     name: 'Bryce Demo',
-    access: { queue: 'edit', manageUsers: 'edit', mapEditor: 'edit' },
+    access: {
+      queue: 'edit',
+      manageUsers: 'edit',
+      mapEditor: 'edit',
+      communitiesMapEditor: 'edit',
+    },
   },
   {
     email: 'rob.demo@example.org',

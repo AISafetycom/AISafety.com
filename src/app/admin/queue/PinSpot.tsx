@@ -24,24 +24,19 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import Script from 'next/script'
 import MapControls from '@/components/MapControls'
-import {
-  MAPBOX_GL_CSS_URL,
-  MAPBOX_GL_JS_URL,
-  MAPBOX_STYLE,
-  MAPBOX_TOKEN,
-} from '@/lib/communities-map'
+import { MAPBOX_GL_CSS_URL, MAPBOX_GL_JS_URL } from '@/lib/communities-map'
 import { applySiteLook } from '@/lib/communities-map-look'
 import { listed } from '@/lib/admin/queue-fable'
 import {
-  freePlace,
   noPinBecause,
   openingZoom,
-  pinsUnder,
   samePlace,
   tidyPlace,
   type MapPin,
   type Place,
 } from '@/lib/admin/queue-pin'
+import { pinElement, pinImage, startMap } from '../pin-map'
+import pinMap from '../pin-map.module.css'
 import styles from './queue.module.css'
 import strip from './MapSpot.module.css'
 import own from './PinSpot.module.css'
@@ -81,45 +76,8 @@ function readPins(): Promise<MapPin[]> {
 
 // ─── Pins ──────────────────────────────────────────────────────────────────
 
-const PIN = '/images/pin.svg'
-/** pin.svg's own size, and how far down it the tip is: the rest is shadow. */
-const PIN_W = 128
-const PIN_H = 140
-const PIN_TIP = 104
 const OTHERS = 'other-communities'
 const OTHERS_W = 26
-
-/** The pin as an element that Mapbox keeps in place, its tip on the spot. */
-function pinElement(width: number, className: string, label: string) {
-  const el = document.createElement('img')
-  el.src = PIN
-  el.alt = label
-  el.width = width
-  el.height = (width * PIN_H) / PIN_W
-  el.draggable = false
-  el.className = className
-  return {
-    element: el,
-    anchor: 'bottom' as const,
-    offset: [0, (width * (PIN_H - PIN_TIP)) / PIN_W] as [number, number],
-  }
-}
-
-/** pin.svg drawn once at the size the other communities have, ending at its
- *  tip so that the layer can stand it on the spot. */
-async function smallPin(): Promise<ImageData> {
-  const img = new Image()
-  img.src = PIN
-  await img.decode()
-  const scale = (OTHERS_W * window.devicePixelRatio) / PIN_W
-  const canvas = document.createElement('canvas')
-  canvas.width = Math.round(PIN_W * scale)
-  canvas.height = Math.round(PIN_TIP * scale)
-  const ctx = canvas.getContext('2d')
-  if (!ctx) throw new Error('no 2d canvas')
-  ctx.drawImage(img, 0, 0, PIN_W * scale, PIN_H * scale)
-  return ctx.getImageData(0, 0, canvas.width, canvas.height)
-}
 
 const pointsOf = (pins: readonly MapPin[]) => ({
   type: 'FeatureCollection' as const,
@@ -298,7 +256,7 @@ export default function PinSpot({
     if (askingRef.current !== asking) return
     if (!found) return setLookup({ item, location, failed: why })
     setLookup(null)
-    const to = freePlace(found, others)
+    const to = tidyPlace(found)
     put(to)
     mapRef.current?.easeTo({
       center: [to.lng, to.lat],
@@ -350,29 +308,17 @@ export default function PinSpot({
   useEffect(() => {
     const frame = frameRef.current
     if (!scriptLoaded || !frame) return
-    const { mapboxgl } = window
-    mapboxgl.accessToken = MAPBOX_TOKEN
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     let map: any
     try {
-      map = new mapboxgl.Map({
-        container: frame,
-        style: MAPBOX_STYLE,
-        // The arrows and + and − are the Queue's own keys.
-        keyboard: false,
-        dragRotate: false,
-        touchPitch: false,
-        logoPosition: 'bottom-right',
-      })
+      map = startMap(frame)
     } catch (e) {
-      // No WebGL in this browser (CommunitiesMap.tsx has the story).
       console.warn('[queue] The map could not start:', e)
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setFailed('The map needs WebGL, which this browser does not have.')
       return
     }
     mapRef.current = map
-    map.touchZoomRotate.disableRotation()
     const resized = new ResizeObserver(() => map.resize())
     resized.observe(frame)
 
@@ -381,7 +327,7 @@ export default function PinSpot({
       console.warn('[queue] The map reported an error:', error)
       if (!styled) setFailed(`The map could not be loaded (${message(error)}).`)
     })
-    const small = smallPin()
+    const small = pinImage(OTHERS_W)
     // Logged where it is awaited; here only so it never counts as unhandled.
     small.catch(() => {})
     map.once('style.load', async () => {
@@ -461,7 +407,7 @@ export default function PinSpot({
     const map = mapRef.current
     if (!ready || !map || lat === undefined || lng === undefined) return
     const marker = new window.mapboxgl.Marker(
-      pinElement(60, own.pin, `${name} on the map`)
+      pinElement(60, `${pinMap.pin} ${pinMap.movable}`, `${name} on the map`)
     )
       .setLngLat([lng, lat])
       .addTo(map)
@@ -506,7 +452,6 @@ export default function PinSpot({
   const moved = location !== (locationWas ?? opened.location)
   const offersLocation =
     canEdit && Boolean(location) && (!at || (moved && !edited))
-  const covered = pinsUnder(at, others)
   const unseen = at && noPinBecause({ at, location, activityLevel })
 
   const state = failed ? (
@@ -591,24 +536,6 @@ export default function PinSpot({
           </button>
         )}
       </div>
-      {covered.length > 0 && (
-        <div className={strip.line}>
-          <span className={strip.unplaced}>
-            Right on top of {listed(covered.map(c => c.name))}, so only one of
-            them can be seen
-          </span>
-          {canEdit && (
-            <button
-              type="button"
-              className={strip.link}
-              disabled={busy}
-              onClick={() => at && put(freePlace(at, others))}
-            >
-              Move it aside
-            </button>
-          )}
-        </div>
-      )}
       {unseen && <div className={`${strip.line} ${strip.muted}`}>{unseen}</div>}
       {pinsFailed && (
         <div className={`${strip.line} ${strip.error}`}>
@@ -619,7 +546,7 @@ export default function PinSpot({
         <div className={`${strip.frame} ${own.frame}`}>
           <div
             ref={frameRef}
-            className={`${own.map} ${ready && movable && !at ? own.placing : ''}`}
+            className={`${pinMap.map} ${ready && movable && !at ? pinMap.placing : ''}`}
           />
           <MapControls
             className={own.controls}
@@ -629,7 +556,7 @@ export default function PinSpot({
           />
           {hovered && (
             <div
-              className={own.name}
+              className={pinMap.name}
               style={{ left: hovered.x, top: hovered.y }}
             >
               {hovered.name}

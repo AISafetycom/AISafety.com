@@ -172,11 +172,13 @@ with the "Mac" dot at the top right.
    placed in its area.
 
    Communities map (it needs the internet, for the map itself): under
-   Additions, "Demo: Maple AI Safety Meetups" sits right on top of another
-   community, so the map offers to move it aside, and "Demo: Thames AI
-   Safety Group" has no spot yet: click the map, or press **Place it in
-   London, UK**. Under Changes, "Demo: Northside Alignment Meetup" moves
-   from Oxford to Reading, with a gray pin where it is now.
+   Additions, "Demo: Thames AI Safety Group" has no spot yet: click the map,
+   or press **Place it in London, UK**. Under Changes, "Demo: Northside
+   Alignment Meetup" moves from Oxford to Reading, with a gray pin where it
+   is now. The tab **Editors › Communities map editor** has all of them on
+   one map. "Demo: Maple AI Safety Meetups" and "Demo: Lakeside AI Safety
+   Circle" are on the very same spot there: zoom all the way in to tell them
+   apart.
 
 7. Start again from the seed at any time by deleting
    `.admin-dev/queue-demo.json` (the next request writes a fresh one), or by

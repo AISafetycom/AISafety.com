@@ -8,18 +8,12 @@
 */
 
 import dynamic from 'next/dynamic'
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { EditorRecord, ScaleName } from '@/lib/admin/map-editor-core'
 import { clampGrid, roundGrid } from '@/lib/admin/map-geometry'
 import type { CanvasControls } from './MapEditorCanvas'
 import SidePanel, { type PanelTab } from './SidePanel'
+import { useEditorHeight } from './useEditorHeight'
 import adminStyles from '../admin.module.css'
 import styles from './map-editor.module.css'
 
@@ -90,10 +84,6 @@ const SETTLE_MS = 400
 /** After a 429 Airtable refuses everything for ~30 s. Retry then. */
 const RATE_LIMIT_WAIT_MS = 31_000
 const RATE_LIMIT_MAX_ATTEMPTS = 3
-/** The map + panel never shrink below this, even on a short window (the
- *  page scrolls instead). Matches min-height in map-editor.module.css. */
-const MIN_EDITOR_HEIGHT = 480
-
 function fmt(n: number): string {
   return n.toFixed(1)
 }
@@ -153,37 +143,7 @@ export default function MapEditor({
   /** Undo/redo pressed while a save was pending; runs when the queue drains. */
   const pendingHistory = useRef<'undo' | 'redo' | null>(null)
   const lastLoadAt = useRef(0)
-  const splitRef = useRef<HTMLDivElement>(null)
-
-  // ── Fit to the window ────────────────────────────────────────────────────
-  // Size the map + panel to the space between the toolbar and the bottom of
-  // the window (minus the page padding), so nothing is cut off.
-  // Re-measured on resize and whenever anything above/below changes height
-  // (e.g. the toolbar status wrapping onto a second line).
-  useLayoutEffect(() => {
-    const el = splitRef.current
-    if (!el) return
-    const main = el.closest('main')
-    const apply = () => {
-      const split = el.getBoundingClientRect()
-      const mainBottom = main?.getBoundingClientRect().bottom ?? split.bottom
-      const below = mainBottom - split.bottom
-      const top = split.top + window.scrollY
-      const h = Math.floor(window.innerHeight - top - below)
-      el.style.setProperty(
-        '--editor-height',
-        `${Math.max(MIN_EDITOR_HEIGHT, h)}px`
-      )
-    }
-    apply()
-    window.addEventListener('resize', apply)
-    const ro = new ResizeObserver(apply)
-    if (main) ro.observe(main)
-    return () => {
-      window.removeEventListener('resize', apply)
-      ro.disconnect()
-    }
-  }, [])
+  const splitRef = useEditorHeight()
 
   // ── Loading ──────────────────────────────────────────────────────────────
 
@@ -716,7 +676,7 @@ export default function MapEditor({
   return (
     <div className={styles.page}>
       <div className={`${adminStyles.pageHeading} ${styles.heading}`}>
-        <h1 className={adminStyles.pageTitle}>Map editor</h1>
+        <h1 className={adminStyles.pageTitle}>Field map editor</h1>
         <span className={adminStyles.pageMeta}>
           {canEdit
             ? 'Drag a listing to move it · click to select · only x, y and Scale are written'
@@ -733,7 +693,7 @@ export default function MapEditor({
       ) : (
         <div className={adminStyles.notice}>
           View only: you can look at every listing, placed or not, but moving
-          and resizing them stays with people who can edit the Map editor.
+          and resizing them stays with people who can edit the Field map editor.
         </div>
       )}
 

@@ -205,6 +205,16 @@ export async function canEditMap(): Promise<boolean> {
   return canEdit(await currentAccess(), 'mapEditor')
 }
 
+/** May open /admin/communities-map and read the live records. */
+export async function canViewCommunitiesMap(): Promise<boolean> {
+  return canOpen(await currentAccess(), 'communitiesMapEditor')
+}
+
+/** Every save is a write to the live base. */
+export async function canEditCommunitiesMap(): Promise<boolean> {
+  return canEdit(await currentAccess(), 'communitiesMapEditor')
+}
+
 /** May open /admin/donation-guide: read the draft, the preview and the
  *  history. */
 export async function canViewDonationGuide(): Promise<boolean> {

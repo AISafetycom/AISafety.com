@@ -1,8 +1,9 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
-// How the /communities map is colored: the site's own look over the Mapbox
-// Studio style. The public map (CommunitiesMap.tsx) and the Queue's small copy
-// of it (src/app/admin/queue/PinSpot.tsx) both use it, so they stay alike.
+// How the /communities map looks: the site's own colors over the Mapbox Studio
+// style, and the numbers that pins close together merge into. The public map
+// (CommunitiesMap.tsx) and the admin's copies of it (the Queue's PinSpot.tsx
+// and the communities map editor) share it, so they stay alike.
 
 // Basemap layers left off the map: the ocean and sea names ("North Atlantic
 // Ocean"), the seafloor shading, so the sea is one flat color, and the pale
@@ -109,4 +110,97 @@ export function applySiteLook(map: any) {
         .map(restyleBasemapLayer),
     },
   })
+}
+
+// How close together, in pixels, pins merge into a number.
+export const CLUSTER_RADIUS = 40
+
+// The numbers, as a layer over a clustered source.
+export function addBubbles(map: any, source: string, layer: string) {
+  // A bubble is drawn like the pin: the pin's teal gradient (--teal-400
+  // fading to --teal-500, the design system's alt gradient surface) in a
+  // white ring like the pin's white frame. Rasterized per size at the
+  // screen's pixel density, as the pins are, so it stays sharp.
+  const dpr = window.devicePixelRatio || 1
+  const cssVar = (name: string) =>
+    getComputedStyle(document.documentElement).getPropertyValue(name).trim()
+  const bubbleRadii: Record<string, number> = { sm: 14, md: 18, lg: 22 }
+  const RING = 2
+  for (const [size, radius] of Object.entries(bubbleRadii)) {
+    if (map.hasImage(`bubble-${size}`)) continue
+    const side = Math.round((radius + RING) * 2 * dpr)
+    const canvas = document.createElement('canvas')
+    canvas.width = side
+    canvas.height = side
+    const ctx = canvas.getContext('2d')!
+    const c = side / 2
+    ctx.beginPath()
+    ctx.arc(c, c, c, 0, Math.PI * 2)
+    ctx.fillStyle = cssVar('--white')
+    ctx.fill()
+    // Same light-to-dark direction as pin.svg's radial gradient.
+    const gradient = ctx.createRadialGradient(
+      side * 0.39,
+      side * 0.22,
+      0,
+      side * 0.39,
+      side * 0.22,
+      side
+    )
+    gradient.addColorStop(0, cssVar('--teal-400'))
+    gradient.addColorStop(1, cssVar('--teal-500'))
+    ctx.beginPath()
+    ctx.arc(c, c, c - RING * dpr, 0, Math.PI * 2)
+    ctx.fillStyle = gradient
+    ctx.fill()
+    map.addImage(`bubble-${size}`, ctx.getImageData(0, 0, side, side), {
+      pixelRatio: dpr,
+    })
+  }
+  map.addLayer({
+    id: layer,
+    type: 'symbol',
+    source,
+    filter: ['has', 'point_count'],
+    layout: {
+      'icon-image': [
+        'step',
+        ['get', 'point_count'],
+        'bubble-sm',
+        10,
+        'bubble-md',
+        50,
+        'bubble-lg',
+      ],
+      'icon-allow-overlap': true,
+      'text-field': ['get', 'point_count_abbreviated'],
+      // Inter, the site's font, from Mapbox's font server.
+      'text-font': ['Inter Bold'],
+      // 13px, the size of .paragraph-xs-bold, the site's smallest text.
+      'text-size': 13,
+      'text-allow-overlap': true,
+    },
+    paint: {
+      'text-color': cssVar('--teal-900'),
+      // Full brightness: the basemap's dusk lighting would darken them.
+      'icon-emissive-strength': 1,
+      'text-emissive-strength': 1,
+    },
+  })
+}
+
+// Zooms in to where a number's pins split apart.
+export function openBubble(map: any, source: string, bubble: any) {
+  map
+    .getSource(source)
+    .getClusterExpansionZoom(
+      bubble.properties?.cluster_id,
+      (err: unknown, zoom: number) => {
+        if (err) {
+          console.warn('Community cluster zoom failed', err)
+          return
+        }
+        map.easeTo({ center: bubble.geometry.coordinates, zoom })
+      }
+    )
 }

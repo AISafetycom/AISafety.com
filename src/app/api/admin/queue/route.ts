@@ -46,7 +46,7 @@
        listings by Sort, for placing an addition (null for a table with no Sort)
   GET  /api/admin/queue?pins=1                 → { pins } – the communities
        with a pin on /communities, for the map under a community (live) –
-       queue-pins.ts
+       src/lib/admin/communities-map.ts
   GET  /api/admin/queue?place=<Location>       → { at } – where that is
        ({ lat, lng }), to put a community's pin there; null when not found
   GET  /api/admin/queue?map=1                  → { records } – every Field map
@@ -197,7 +197,7 @@ import {
 import { MAX_WEEKS, weeksOf } from '@/lib/admin/queue-later'
 import { listingEdits, teamEdits } from '@/lib/admin/listing-edits'
 import { mapForStrip } from '@/lib/admin/queue-map'
-import { pinsForQueue } from '@/lib/admin/queue-pins'
+import { pinsForQueue } from '@/lib/admin/communities-map'
 import { geocodeCity } from '@/lib/assistant/geocode'
 import {
   acceptItem,

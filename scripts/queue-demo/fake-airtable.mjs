@@ -149,19 +149,18 @@ function answer(url, method, body) {
   if (!record) {
     if (method === 'GET') {
       const formula = url.searchParams.get('filterByFormula') ?? ''
+      // By name or by id: published only, or (the two map editors' reads)
+      // everything not hidden.
+      const asks = name =>
+        formula.includes(name) ||
+        columns.some(f => f.name === name && formula.includes(f.id))
       const records = isQueue
         ? queueRows(state, formula)
         : Object.keys(store)
             .map(read)
+            .filter(r => !asks('Publish?') || store[r.id]['Publish?'])
             .filter(
-              r =>
-                !formula.includes('Publish?') ||
-                (store[r.id]['Publish?'] && !store[r.id]['Hide?'])
-            )
-            // The map editor's read: everything not hidden, by field id.
-            .filter(
-              r =>
-                !formula.includes('fldKwedEOWPFuWSe7') || !store[r.id]['Hide?']
+              r => !(asks('Publish?') || asks('Hide?')) || !store[r.id]['Hide?']
             )
       // One sort field, ascending, empty first, as the Position list asks.
       const by = url.searchParams.get('sort[0][field]')

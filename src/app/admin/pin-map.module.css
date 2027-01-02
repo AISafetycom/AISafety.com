@@ -1,0 +1,48 @@
+/* The admin's copies of the /communities map (pin-map.ts). */
+
+/* Mapbox's credit, quiet: its own is a pale box. */
+.map :global(.mapboxgl-ctrl.mapboxgl-ctrl-attrib) {
+  background: none;
+  font-size: 10px;
+}
+
+.map :global(.mapboxgl-ctrl-attrib a),
+.map :global(.mapboxgl-ctrl-attrib button) {
+  color: var(--teal-grey-300);
+}
+
+.map :global(.mapboxgl-ctrl-logo) {
+  opacity: 0.5;
+}
+
+.placing :global(.mapboxgl-canvas-container) {
+  cursor: crosshair;
+}
+
+/* The pin that drags. Above any other, whichever was added last. */
+.pin {
+  z-index: 2;
+}
+
+.movable {
+  cursor: grab;
+}
+
+.movable:active {
+  cursor: grabbing;
+}
+
+/* Another community's name, above the cursor. */
+.name {
+  position: absolute;
+  z-index: 4;
+  max-width: 260px;
+  padding: 4px 8px;
+  border: 1px solid var(--teal-grey-700);
+  border-radius: 6px;
+  background: var(--teal-grey-850);
+  color: var(--white);
+  font-size: 12px;
+  transform: translate(-50%, calc(-100% - 14px));
+  pointer-events: none;
+}

@@ -5,7 +5,7 @@
 //
 // A grant is one of three things. `false`: no tab. `'view'`: the tab opens
 // and everything on it can be read. `'edit'`: the tab's writes are allowed
-// too — an accept on the Queue, a move on the Map editor, an approval on
+// too — an accept on the Queue, a move on the Field map editor, an approval on
 // Newsletters, a change to who can sign in. Areas that only ever show things
 // (Analytics, Site preview, …) stop at 'view'; the ones that can change the
 // live site carry an `edit` note below, and the Admin admin page shows a
@@ -71,6 +71,9 @@ export interface AccessFlags {
   /** /admin/map — the Field map's logos. Edit: drag and resize them; every
    *  move writes x/y to Airtable. */
   mapEditor: Grant
+  /** /admin/communities-map — the communities' pins. Edit: drag them; every
+   *  move writes Latitude and Longitude to Airtable. */
+  communitiesMapEditor: Grant
   /** /admin/donation-guide — the guide's text. Edit: save drafts and
    *  publish; every publish changes the live page. */
   donationGuide: Grant
@@ -117,9 +120,15 @@ export const ACCESS_AREAS: AreaInfo[] = [
   { key: 'analytics', label: 'Analytics', href: '/admin/analytics' },
   {
     key: 'mapEditor',
-    label: 'Map editor',
+    label: 'Field map editor',
     href: '/admin/map',
     edit: 'move and resize logos on the live map',
+  },
+  {
+    key: 'communitiesMapEditor',
+    label: 'Communities map editor',
+    href: '/admin/communities-map',
+    edit: 'move pins on the live map',
   },
   {
     key: 'donationGuide',

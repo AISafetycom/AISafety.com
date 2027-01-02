@@ -32,3 +32,53 @@ export function getsPin(
     c.activityLevel !== 'Inactive'
   )
 }
+
+/** Closer than this (in degrees, about 20 meters) two pins never come apart:
+ *  the map stops merging pins into numbers at zoom 18, and there they would
+ *  still cover each other. */
+const SAME_SPOT = 0.0002
+/** How far apart such pins are drawn: about 100 meters. */
+const APART = 0.001
+
+interface Spot {
+  id: string
+  lat: number
+  lng: number
+}
+
+/** Where each pin is drawn: on its own spot, or a little to the side when
+ *  another community is on the very same one. Several groups listed only as
+ *  "Canada", or under one city, share its center; clicking their number used
+ *  to zoom in on what looked like a single pin, with the others under it and
+ *  out of reach. Goes by record id, so a pin is always drawn in one place. */
+export function spreadApart(
+  pins: readonly Spot[]
+): Map<string, { lat: number; lng: number }> {
+  const drawn: Spot[] = []
+  const covered: Spot[] = []
+  for (const pin of [...pins].sort((a, b) => (a.id < b.id ? -1 : 1))) {
+    const under = drawn.some(d => apart(d, pin) < SAME_SPOT)
+    ;(under ? covered : drawn).push(pin)
+  }
+  for (const pin of covered) drawn.push({ ...pin, ...beside(pin, drawn) })
+  return new Map(drawn.map(({ id, lat, lng }) => [id, { lat, lng }]))
+}
+
+const apart = (
+  a: { lat: number; lng: number },
+  b: { lat: number; lng: number }
+) => Math.hypot(a.lat - b.lat, a.lng - b.lng)
+
+/** The nearest free place around a spot: eight to a ring, ring after ring. */
+function beside(pin: Spot, taken: readonly Spot[]) {
+  for (let ring = 1; ; ring++) {
+    for (let turn = 0; turn < 8; turn++) {
+      const angle = (turn * Math.PI) / 4
+      const at = {
+        lat: pin.lat + Math.sin(angle) * APART * ring,
+        lng: pin.lng + Math.cos(angle) * APART * ring,
+      }
+      if (!taken.some(t => apart(t, at) < APART * 0.7)) return at
+    }
+  }
+}

@@ -93,34 +93,6 @@ export function pinMovedTo(
   return !to || samePlace(base, to) ? out : { ...out, ...pinEdits(to) }
 }
 
-/** The communities whose pin it would sit right on top of. The site can't
- *  zoom those apart, so only one of them could ever be seen or clicked. */
-export function pinsUnder(at: Place | null, others: readonly MapPin[]) {
-  return at ? others.filter(o => samePlace(o, at)) : []
-}
-
-/** Where a looked-up place goes: there, or a few hundred meters off when
- *  another community's pin is already on that spot (groups in one city are
- *  all looked up to its center). */
-export function freePlace(at: Place, others: readonly MapPin[]): Place {
-  const step = 0.005
-  for (let ring = 0; ring < 20; ring++) {
-    for (let turn = 0; turn < (ring === 0 ? 1 : 8); turn++) {
-      const angle = (turn * Math.PI) / 4
-      const to = tidyPlace({
-        lat: at.lat + Math.sin(angle) * step * ring,
-        lng: at.lng + Math.cos(angle) * step * ring,
-      })
-      if (!others.some(o => tooClose(o, to, step * 0.9))) return to
-    }
-  }
-  return tidyPlace(at)
-}
-
-function tooClose(a: Place, b: Place, gap: number): boolean {
-  return Math.hypot(a.lat - b.lat, a.lng - b.lng) < gap
-}
-
 /** How far in the map opens: a city ("Oxford, UK") closer than a country or
  *  a region ("Canada"), which is one name. */
 export function openingZoom(location: string): number {

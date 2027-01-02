@@ -1,0 +1,53 @@
+/* The communities map editor. Its layout, panel and lists are the Field map
+   editor's (../map/map-editor.module.css), and its map's the admin's shared
+   one (../pin-map.module.css). */
+
+.frame {
+  /* The sea's color, so the map does not flash in. */
+  background-color: var(--teal-900);
+}
+
+.map {
+  width: 100%;
+  height: 100%;
+}
+
+.dragging :global(.mapboxgl-canvas-container) {
+  cursor: grabbing;
+}
+
+.state {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  font-size: 13px;
+  color: var(--teal-grey-300);
+  pointer-events: none;
+}
+
+.failed {
+  color: #ff8b8b;
+}
+
+/* A community's logo is square on the site, not the Field map's circle. */
+.logo {
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+  object-fit: contain;
+  background-color: var(--teal-grey-800);
+}
+
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

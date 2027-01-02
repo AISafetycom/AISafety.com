@@ -2,14 +2,12 @@ import { describe, expect, it } from 'vitest'
 import { TABLE_ID } from '../data/communities'
 import {
   COMMUNITIES_TABLE_ID,
-  freePlace,
   hasPins,
   noPinBecause,
   openingZoom,
   pinEdits,
   pinMovedTo,
   pinOn,
-  pinsUnder,
   samePlace,
   tidyPlace,
 } from './queue-pin'
@@ -77,32 +75,12 @@ describe('pinEdits and pinMovedTo', () => {
   })
 })
 
-describe('a spot another community has', () => {
-  const aigs = { id: 'recA', name: 'AIGS Canada', ...CANADA }
-  const near = { id: 'recB', name: 'Near', lat: 61.0717, lng: -107.9917 }
-
-  it('is found by its place', () => {
-    expect(pinsUnder(CANADA, [aigs, near])).toEqual([aigs])
-    expect(pinsUnder(null, [aigs])).toEqual([])
+describe('samePlace', () => {
+  it('goes by four decimals', () => {
+    expect(samePlace(CANADA, { ...CANADA })).toBe(true)
     expect(samePlace(CANADA, { ...CANADA, lat: 61.0668 })).toBe(false)
-  })
-
-  it('sends a looked-up pin a little to the side', () => {
-    expect(freePlace(CANADA, [])).toEqual(CANADA)
-    const beside = freePlace(CANADA, [aigs, near])
-    expect(pinsUnder(beside, [aigs, near])).toEqual([])
-    expect(
-      Math.hypot(beside.lat - CANADA.lat, beside.lng - CANADA.lng)
-    ).toBeLessThan(0.02)
-  })
-
-  it('finds room for a whole city of groups', () => {
-    const pins: { id: string; name: string; lat: number; lng: number }[] = []
-    for (let i = 0; i < 60; i++) {
-      const at = freePlace(CANADA, pins)
-      expect(pinsUnder(at, pins)).toEqual([])
-      pins.push({ id: `rec${i}`, name: `${i}`, ...at })
-    }
+    expect(samePlace(null, CANADA)).toBe(false)
+    expect(samePlace(null, null)).toBe(true)
   })
 })
 
