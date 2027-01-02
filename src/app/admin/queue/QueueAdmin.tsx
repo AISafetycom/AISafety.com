@@ -12315,31 +12315,33 @@ function ForBryceCard({
           </p>
         )}
         {asked && (
-          <p className={styles.note}>
-            {who} asked first &ldquo;{asked.question}&rdquo;
-            {asked.answer
-              ? ` · ${asked.by !== null && asked.by === me ? 'You' : firstName(asked.by)} answered \u201c${asked.answer}\u201d`
-              : ''}
-          </p>
+          <Wrote
+            label={`${who} asked first`}
+            words={asked.question}
+            pictures={asked.pictures}
+            earlier
+          />
         )}
-        {asked && (
-          <NotePictures
-            pictures={[
-              ...(asked.pictures ?? []),
-              ...(asked.answerPictures ?? []),
-            ]}
+        {asked?.answer && (
+          <Wrote
+            label={`${asked.by !== null && asked.by === me ? 'You' : firstName(asked.by)} answered`}
+            words={asked.answer}
+            pictures={asked.answerPictures}
+            earlier
           />
         )}
         {sentBack && (
-          <p className={styles.note}>
-            {sentBack.by !== null && sentBack.by === me
-              ? 'You'
-              : firstName(sentBack.by)}{' '}
-            {sentBack.handed ? 'sent a note first' : 'sent it back first'}{' '}
-            &ldquo;{sentBack.note}&rdquo;
-          </p>
+          <Wrote
+            label={`${
+              sentBack.by !== null && sentBack.by === me
+                ? 'You'
+                : firstName(sentBack.by)
+            } ${sentBack.handed ? 'sent a note first' : 'sent it back first'}`}
+            words={sentBack.note}
+            pictures={sentBack.pictures}
+            earlier
+          />
         )}
-        {sentBack && <NotePictures pictures={sentBack.pictures} />}
         {closed ? (
           <p className={styles.note}>
             It was {item.status.toLowerCase()} after the suggestion
@@ -12441,10 +12443,11 @@ function ForBryceCard({
         <p className={styles.quote}>{fb.note}</p>
         <NotePictures pictures={fb.pictures} />
         {fb.suggested && (
-          <p className={styles.note}>
-            {who} suggested {suggestWord(fb.suggested, item.type, fb.weeks)}
-            {fb.reason ? ` \u201c${fb.reason}\u201d` : ''}
-          </p>
+          <Wrote
+            label={`${who} suggested ${suggestWord(fb.suggested, item.type, fb.weeks)}`}
+            words={fb.reason}
+            earlier
+          />
         )}
         <p className={styles.note}>
           {closed
@@ -12468,8 +12471,20 @@ function ForBryceCard({
           <span className={styles.when}>{ago(fb.at)}</span>
         </h3>
         <ExchangeBefore fb={fb} item={item} />
-        <p className={styles.quote}>{fb.question}</p>
-        <NotePictures pictures={fb.pictures} />
+        {/* The heading says who asked; below earlier messages it needs
+            saying again, or it reads as part of the last one. */}
+        {beforeQuestion(fb, item) ? (
+          <Wrote
+            label={`${who} ${noteOnRule ? 'wrote' : 'asked'}`}
+            words={fb.question}
+            pictures={fb.pictures}
+          />
+        ) : (
+          <>
+            <p className={styles.quote}>{fb.question}</p>
+            <NotePictures pictures={fb.pictures} />
+          </>
+        )}
         {mode === 'edit' ? (
           <>
             {box('Your answer', 'Answer', 'answer')}
@@ -12493,23 +12508,31 @@ function ForBryceCard({
       </>
     )
   } else {
+    const answerer =
+      fb.answeredBy !== null && fb.answeredBy === me
+        ? 'You'
+        : firstName(fb.answeredBy)
     body = (
       <>
         <h3 className={`${styles.forBryceHead} ${styles.withIcon}`}>
           <Icon src={ICON.question} size={12} />
-          {firstName(fb.answeredBy)} answered
+          {answerer} answered
           {fb.answeredAt && (
             <span className={styles.when}>{ago(fb.answeredAt)}</span>
           )}
         </h3>
         <ExchangeBefore fb={fb} item={item} />
-        <p className={styles.note}>
-          {mine ? 'You' : firstName(fb.by)} {noteOnRule ? 'wrote' : 'asked'}{' '}
-          &ldquo;{fb.question}&rdquo;
-        </p>
-        <NotePictures pictures={fb.pictures} />
-        <p className={styles.quote}>{fb.answer}</p>
-        <NotePictures pictures={fb.answerPictures} />
+        <Wrote
+          label={`${mine ? 'You' : firstName(fb.by)} ${noteOnRule ? 'wrote' : 'asked'}`}
+          words={fb.question}
+          pictures={fb.pictures}
+          earlier
+        />
+        <Wrote
+          label={`${answerer} answered`}
+          words={fb.answer}
+          pictures={fb.answerPictures}
+        />
         {/* About a send-back, which still stands: theirs to change. */}
         {fb.back && !closed && (
           <p className={styles.note}>
@@ -12605,6 +12628,30 @@ function ForBryceCard({
   )
 }
 
+/** What one person wrote, under a small line saying who and what it was:
+ *  "Rob asked", "You answered", "Your note to Rob". One of these for each
+ *  thing said, so a conversation reads top to bottom. `earlier`: dimmer,
+ *  for what came before the words the card is about. */
+function Wrote({
+  label,
+  words,
+  pictures,
+  earlier = false,
+}: {
+  label: string
+  words: string | null
+  pictures?: string[]
+  earlier?: boolean
+}) {
+  return (
+    <div className={`${styles.wrote} ${earlier ? styles.wroteEarlier : ''}`}>
+      <p className={styles.decidedLabel}>{label}</p>
+      {words && <p className={styles.quote}>{words}</p>}
+      <NotePictures pictures={pictures} />
+    </div>
+  )
+}
+
 /** What was last said to a teammate on an item nothing is on now (lastSaid,
  *  queue-history.ts), above its fields as a kept note is. */
 function SaidBefore({ said }: { said: LastSaid }) {
@@ -12630,63 +12677,80 @@ function SaidBefore({ said }: { said: LastSaid }) {
             : `sent ${them} a note`}
         <span className={styles.when}>{ago(at)}</span>
       </h3>
-      {turn && (
+      {turn ? (
         <>
-          <p className={styles.note}>
-            {to === me ? 'You' : them} asked &ldquo;{turn.question}&rdquo;
-          </p>
-          <NotePictures pictures={turn.pictures} />
+          <Wrote
+            label={`${to === me ? 'You' : them} asked`}
+            words={turn.question}
+            pictures={turn.pictures}
+            earlier
+          />
+          <Wrote
+            label={`${name} answered`}
+            words={turn.answer}
+            pictures={turn.answerPictures}
+          />
+        </>
+      ) : (
+        <>
+          <p className={styles.quote}>{back?.note}</p>
+          <NotePictures pictures={back?.pictures} />
         </>
       )}
-      <p className={styles.quote}>{turn ? turn.answer : back?.note}</p>
-      <NotePictures pictures={turn ? turn.answerPictures : back?.pictures} />
     </section>
   )
 }
 
 /** What came before a question in its exchange (queue-suggest.ts): the
- *  note that sent the suggestion back, then the earlier questions with
- *  their answers, oldest first. Nothing on a first question. */
+ *  note that sent the suggestion back, and the earlier questions with
+ *  their answers, oldest first. Null on a first question. Kept on the
+ *  question, or, when it was off the item by then, in its History. */
+function beforeQuestion(fb: Question, item: QueueItem) {
+  const before = exchangeIn(item.history ?? [], fb.by, fb.at)
+  const back = fb.back ?? before.back
+  const earlier = fb.earlier?.length ? fb.earlier : before.turns
+  return back || earlier.length > 0 ? { back, earlier } : null
+}
+
+/** That, above the question: each message under who wrote it. */
 function ExchangeBefore({ fb, item }: { fb: Question; item: QueueItem }) {
   const me = useContext(MeContext)
   const name = (by: string | null) =>
     by !== null && by === me ? 'You' : firstName(by)
-  // Kept on the question, or, when it was off the item by then, in its
-  // History.
-  const before = exchangeIn(item.history ?? [], fb.by, fb.at)
-  const back = fb.back ?? before.back
-  const earlier = fb.earlier?.length ? fb.earlier : before.turns
-  if (!back && earlier.length === 0) return null
+  const before = beforeQuestion(fb, item)
+  if (!before) return null
+  const { back, earlier } = before
   return (
     <>
-      {back &&
-        (back.suggested === null ? (
-          // A note handed to them (Note for Rob): no suggestion behind it.
-          <>
-            <p className={styles.note}>
-              {name(back.sentBy)} sent a note &ldquo;{back.note}&rdquo;
-            </p>
-            <NotePictures pictures={back.pictures} />
-          </>
-        ) : (
-          <p className={styles.note}>
-            {name(back.sentBy)} sent it back &ldquo;{back.note}&rdquo; ·{' '}
-            {name(fb.by)} had suggested{' '}
-            {suggestWord(back.suggested, item.type, back.weeks)}
-            {back.reason ? ` \u201c${back.reason}\u201d` : ''}
-          </p>
-        ))}
+      {/* A note handed to them (Note for Rob) has no suggestion behind it. */}
+      {back && back.suggested !== null && (
+        <Wrote
+          label={`${name(fb.by)} suggested ${suggestWord(back.suggested, item.type, back.weeks)}`}
+          words={back.reason}
+          earlier
+        />
+      )}
+      {back && (
+        <Wrote
+          label={`${name(back.sentBy)} ${back.suggested === null ? 'sent a note' : 'sent it back'}`}
+          words={back.note}
+          pictures={back.pictures}
+          earlier
+        />
+      )}
       {earlier.map((turn, i) => (
         <Fragment key={i}>
-          <p className={styles.note}>
-            {name(fb.by)} asked &ldquo;{turn.question}&rdquo; · {name(turn.by)}{' '}
-            answered &ldquo;{turn.answer}&rdquo;
-          </p>
-          <NotePictures
-            pictures={[
-              ...(turn.pictures ?? []),
-              ...(turn.answerPictures ?? []),
-            ]}
+          <Wrote
+            label={`${name(fb.by)} asked`}
+            words={turn.question}
+            pictures={turn.pictures}
+            earlier
+          />
+          <Wrote
+            label={`${name(turn.by)} answered`}
+            words={turn.answer}
+            pictures={turn.answerPictures}
+            earlier
           />
         </Fragment>
       ))}
@@ -12731,34 +12795,44 @@ function DecidedBody({
           {word.slice(1)}
         </span>
       </h3>
-      <p className={styles.note}>
-        {fb.suggested === 'ask' ? (
-          <>
-            {They} {item.type === 'Rule' ? 'wrote' : 'asked'} &ldquo;
-            {fb.question}&rdquo;
-            {fb.answer ? ` · ${decider} answered \u201c${fb.answer}\u201d` : ''}
-          </>
-        ) : overrode(fb) ? (
-          <span className={styles.decidedOther}>
-            {They} suggested{' '}
-            {suggestWord(fb.suggested, item.type, fb.suggestedWeeks)}
-          </span>
-        ) : (
-          `As ${they} suggested`
-        )}
-      </p>
-      {fb.note && (
-        <div className={styles.decidedNote}>
-          <p className={styles.decidedLabel}>
-            {mine
-              ? `${decider}\u2019s note to you`
-              : `${iDecided ? 'Your' : `${decider}\u2019s`} note to ${They}`}
-          </p>
-          <p className={`${styles.quote} ${styles.forBryceText}`}>{fb.note}</p>
-        </div>
-      )}
+      {/* Why, right under "Rejected"; then what was said on the way there,
+          each person's words under their name. It was all one gray run-on
+          line, "Rob asked “…” · Bryce answered “…”", with the reason after
+          it (Bryce, 2 Jan 2027: "This formatting isn't so good"). */}
       {fb.did === 'reject' && fb.reason && fb.suggested !== 'reject' && (
-        <p className={styles.note}>Reason: {fb.reason}</p>
+        <p className={styles.quote}>{fb.reason}</p>
+      )}
+      {fb.suggested === 'ask' ? (
+        <>
+          <Wrote
+            label={`${They} ${item.type === 'Rule' ? 'wrote' : 'asked'}`}
+            words={fb.question}
+          />
+          {fb.answer && (
+            <Wrote label={`${Decider} answered`} words={fb.answer} />
+          )}
+        </>
+      ) : (
+        <p className={styles.note}>
+          {overrode(fb) ? (
+            <span className={styles.decidedOther}>
+              {They} suggested{' '}
+              {suggestWord(fb.suggested, item.type, fb.suggestedWeeks)}
+            </span>
+          ) : (
+            `As ${they} suggested`
+          )}
+        </p>
+      )}
+      {fb.note && (
+        <Wrote
+          label={
+            mine
+              ? `${decider}\u2019s note to you`
+              : `${iDecided ? 'Your' : `${decider}\u2019s`} note to ${They}`
+          }
+          words={fb.note}
+        />
       )}
       {before.length > 0 && (
         <DecidedChanges
