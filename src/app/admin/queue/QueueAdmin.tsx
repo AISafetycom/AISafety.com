@@ -11429,7 +11429,6 @@ function ListingFound({
             edited={SORT_FIELD in typed}
             canEdit={canEdit}
             tag="This"
-            verb="Saving"
             focusTick={placeFocus}
             onChange={sort => {
               if (sort !== sortValue(shownFields[SORT_FIELD])) {
@@ -15217,7 +15216,6 @@ function ItemDetail({
             edited={SORT_FIELD in extraEdits}
             canEdit={canChange || canFix}
             tag="This"
-            verb={fix ? 'Saving' : 'Applying'}
             openOnMount={placingNow?.open ?? false}
             onOpen={() => {
               if (placingNow?.open) setPlacing({ id: item.id, open: false })
