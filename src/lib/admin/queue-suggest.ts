@@ -853,11 +853,15 @@ export function fromAsked(fb: ForBryce | null | undefined): boolean {
 
 /** A short line for the list row: "Rob suggests Publish", "Rob asked",
  *  "Bryce answered", "Bryce sent it back", "Note from Bryce". */
-export function rowNote(fb: ForBryce, type: 'Add' | 'Change' | 'Rule'): string {
+export function rowNote(
+  fb: ForBryce,
+  type: 'Add' | 'Change' | 'Rule',
+  held = false
+): string {
   if (fb.kind === 'suggest') {
     return `${firstName(fb.by)} suggests ${suggestWord(fb.did, type, fb.weeks)}`
   }
-  if (fb.kind === 'decided') return decidedNote(fb, type)
+  if (fb.kind === 'decided') return decidedNote(fb, type, held)
   if (fb.kind === 'back') {
     return fb.suggested === null
       ? `Note from ${firstName(fb.sentBy)}`
@@ -911,15 +915,19 @@ export function publicSeed(fb: ForBryce | null | undefined): boolean | null {
 // ─── A decision, back to whoever suggested it ───────────────────────────────
 
 /** What was decided, in the past tense: "published", "applied", "rejected",
- *  "deleted", "set aside for a week" (or for as many as `weeks`). */
+ *  "deleted", "set aside for a week" (or for as many as `weeks`). An
+ *  addition `held` for its week's notice (queue-notice.ts) is "approved": it
+ *  is not on the site yet. */
 export function decidedWord(
   did: SuggestDid,
   type: 'Add' | 'Change' | 'Rule',
-  weeks?: number
+  weeks?: number,
+  held = false
 ): string {
   switch (did) {
     case 'accept':
-      return type === 'Add' ? 'published' : 'applied'
+      if (type !== 'Add') return 'applied'
+      return held ? 'approved' : 'published'
     case 'reject':
       return 'rejected'
     case 'delete':
@@ -948,10 +956,11 @@ export function plainConfirm(d: Decided): boolean {
  *  instead", "Bryce published, with changes", "… · note". */
 export function decidedNote(
   d: Decided,
-  type: 'Add' | 'Change' | 'Rule'
+  type: 'Add' | 'Change' | 'Rule',
+  held = false
 ): string {
   const who = firstName(d.decidedBy)
-  const base = `${who} ${decidedWord(d.did, type, d.weeks)}`
+  const base = `${who} ${decidedWord(d.did, type, d.weeks, held)}`
   const how = overrode(d)
     ? `${base} instead`
     : d.changes.length > 0

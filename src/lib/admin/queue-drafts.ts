@@ -30,6 +30,11 @@ export function isOwnGmail(box: DraftBox, me: string | null): boolean {
   return first === NAME[box].toLowerCase()
 }
 
+/** Pure: who has to send a draft, when that is not the reader: "Rob". */
+export function otherSender(box: DraftBox, me: string | null): string | null {
+  return isOwnGmail(box, me) ? null : NAME[box]
+}
+
 /** Pure: "your Gmail", "Rob’s Gmail" or "Bryce’s Gmail". */
 export function whoseGmail(box: DraftBox, me: string | null): string {
   return isOwnGmail(box, me) ? 'your Gmail' : `${NAME[box]}’s Gmail`
