@@ -159,6 +159,10 @@ import { SITE_PAGES } from '@/lib/site-pages'
 import { activityIcon } from '@/app/communities/activity-icon'
 import { isAcceptingApplications } from '@/lib/funding-status'
 import { goneFields, goneNote } from '@/lib/admin/queue-retired'
+import {
+  COMMUNITIES_TABLE,
+  communityTabs,
+} from '@/lib/admin/queue-community-tab'
 import { base64Of, shrink } from '@/lib/admin/picture-shrink'
 import { NOTE_PICTURE_LIMITS } from '@/lib/admin/queue-note-pictures'
 import {
@@ -11429,7 +11433,6 @@ function ListingFound({
             edited={SORT_FIELD in typed}
             canEdit={canEdit}
             tag="This"
-            verb="Saving"
             focusTick={placeFocus}
             onChange={sort => {
               if (sort !== sortValue(shownFields[SORT_FIELD])) {
@@ -15217,7 +15220,6 @@ function ItemDetail({
             edited={SORT_FIELD in extraEdits}
             canEdit={canChange || canFix}
             tag="This"
-            verb={fix ? 'Saving' : 'Applying'}
             openOnMount={placingNow?.open ?? false}
             onOpen={() => {
               if (placingNow?.open) setPlacing({ id: item.id, open: false })
@@ -16710,6 +16712,15 @@ function Fields({
     !isBlank(v) || k in d.edits || d.editing === k || k === HIDE_FIELD
   const filled = details.filter(inGrid)
   const unset = details.filter(e => !inGrid(e))
+  // Which tab of /communities it lands under, right after Location, which
+  // decides it. Read-only: there is no such field to edit.
+  const tabs =
+    item.targetTable === COMMUNITIES_TABLE && 'Location' in all
+      ? communityTabs(all, d.edits)
+      : null
+  const upToLocation = details
+    .slice(0, details.findIndex(([k]) => k === 'Location') + 1)
+    .filter(inGrid).length
 
   const valueOf = ([k, v]: [string, unknown], icon?: React.ReactNode) => {
     const info = infos.get(k)
@@ -16877,8 +16888,17 @@ function Fields({
   if (!filled.length && !unset.length) return null
   return (
     <div className={styles.fields}>
-      {filled.length > 0 && (
-        <div className={styles.fieldGrid}>{filled.map(cell)}</div>
+      {(filled.length > 0 || tabs) && (
+        <div className={styles.fieldGrid}>
+          {filled.slice(0, upToLocation).map(cell)}
+          {tabs && (
+            <div className={styles.fieldCell} title={tabs.why}>
+              <span className={styles.label}>Tab on the page</span>
+              <span className={styles.value}>{tabs.tabs}</span>
+            </div>
+          )}
+          {filled.slice(upToLocation).map(cell)}
+        </div>
       )}
       {unset.length > 0 && (
         <div className={styles.unset}>

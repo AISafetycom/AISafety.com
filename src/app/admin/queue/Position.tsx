@@ -22,12 +22,15 @@
   (Bryce, 9 Dec 2026: "make Position highlighted subtly until clicked by
   Rob or me – because we keep forgetting to do it"). Opening it is kept on
   the row (seePosition), so it stops standing out for everyone.
+
+  A new place moves the listings after it down one on the page (roomFor, in
+  queue.ts). The box does not say so (Bryce, 2 January 2027: "This text
+  seems unnecessary").
 */
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Icon from '@/components/Icon'
 import {
-  roomFor,
   slotOf,
   sortForSlot,
   sortValue,
@@ -139,7 +142,6 @@ export default function Position({
   onChange,
   onOpen,
   tag = 'New',
-  verb = 'Publishing',
   openOnMount = false,
 }: {
   table: string
@@ -164,8 +166,6 @@ export default function Position({
   onOpen?: () => void
   /** The mark on the listing's own row: New for an addition. */
   tag?: string
-  /** What makes room for it ("Publishing moves … down one"). */
-  verb?: string
   /** Open the list as soon as the page's order is read: the box was just
    *  asked for. */
   openOnMount?: boolean
@@ -216,7 +216,6 @@ export default function Position({
   const firstNumbered = list.findIndex(p => p.sort !== null)
   const unsorted = firstNumbered === -1 ? list.length : firstNumbered
   const above = slot > 0 ? list[slot - 1] : null
-  const moves = sort === null ? [] : roomFor(list, sort, record)
 
   const q = query.trim().toLowerCase()
   const rows = useMemo<Row[]>(() => {
@@ -379,13 +378,6 @@ export default function Position({
           </span>
         )}
       </div>
-      {moves.length > 0 && (
-        <p className={styles.note}>
-          {verb} moves <b>{moves[0].name}</b>
-          {moves.length > 1 ? ` and ${moves.length - 1} more` : ''} down one to
-          make room.
-        </p>
-      )}
 
       {open && (
         <div className={`${own.panel} ${motion.pop}`}>

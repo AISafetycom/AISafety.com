@@ -7,9 +7,12 @@
 // same two rules when it works out what a page showed of an addition's
 // record (queue-shown.ts), so they live here, where both read them. Pure.
 
-/** Airtable's bookkeeping columns, by name. */
+/** Airtable's bookkeeping columns, by name, and any column we have retired
+ *  but not deleted yet, whose name ends in (LEGACY) (Bryce, 2 January 2027,
+ *  on Communities' "Type (LEGACY)": "Should we remove this field if it's
+ *  legacy?"). */
 export const HOUSEKEEPING =
-  /^(created|date added|last modified|created time|record id|submitter's email)$/i
+  /^(created|date added|last modified|created time|record id|submitter's email|.*\(legacy\))$/i
 
 /** The field types Airtable computes: nobody edits these. */
 export const COMPUTED_TYPES = new Set([
