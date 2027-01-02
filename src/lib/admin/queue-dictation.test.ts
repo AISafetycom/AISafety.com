@@ -8,6 +8,7 @@ import {
   isDictationKey,
   joinWords,
   micProblem,
+  micSettings,
   carryOver,
   finalWords,
   onScreen,
@@ -388,6 +389,16 @@ describe('wavBytes', () => {
     expect([0, 1, 2, 3].map(i => v.getInt16(44 + i * 2, true))).toEqual([
       0, 32767, -32768, 32767,
     ])
+  })
+})
+
+describe('micSettings', () => {
+  it("leaves the echo canceller off while the Mac's sound is off", () => {
+    expect(micSettings(true).echoCancellation).toBe(false)
+  })
+
+  it('has it on when the sound could not be turned off', () => {
+    expect(micSettings(false).echoCancellation).toBe(true)
   })
 })
 

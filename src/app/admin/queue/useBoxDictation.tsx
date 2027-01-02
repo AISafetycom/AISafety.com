@@ -158,10 +158,15 @@ export function useBoxDictation({
         console.warn('Queue: the Mac did not get dictation ready', e)
       )
     },
-    onMic: (on, dictation) => {
-      post({ mic: on ? 'on' : 'off', dictation }).catch(e =>
+    onMic: async (on, dictation) => {
+      try {
+        const res = await post({ mic: on ? 'on' : 'off', dictation })
+        const data = (await res.json()) as { quiet?: boolean }
+        return data.quiet === true
+      } catch (e) {
         console.warn('Queue: the Mac did not change its sound', e)
-      )
+        return false
+      }
     },
     onLive: words => {
       const at = liveAt.current

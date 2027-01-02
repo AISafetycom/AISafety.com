@@ -8,6 +8,7 @@ import {
   Recording,
   joinWords,
   micProblem,
+  micSettings,
   carryOver,
   finalWords,
   onScreen,
@@ -49,6 +50,12 @@ import {
 // (`onMic`), and the Mac mutes its sound in between, whatever is playing
 // (Bryce: "when I'm playing music, it gets distracted by the lyrics"): in a
 // pause the singer was the only voice the mic heard, so the lyrics went in.
+//
+// Since 2 Jan 2027 the browser's echo canceller is off while the Mac's sound
+// is (Bryce: "The speech to text is really awful now"): the music plays on
+// into the muted output, and the canceller took his voice out along with it
+// (`micSettings`). The recording starts without it, and it comes on only
+// when the Mac says its sound could not be turned off.
 
 export type DictationState = 'off' | 'starting' | 'listening' | 'transcribing'
 
@@ -119,6 +126,8 @@ interface Callbacks {
 
 interface Live {
   stream: MediaStream
+  /** The stream's way into the recorder. */
+  source: MediaStreamAudioSourceNode
   ctx: AudioContext
   node: AudioWorkletNode
   timer: ReturnType<typeof setTimeout>
@@ -258,8 +267,9 @@ export function useDictation({
   /** Gets the Mac's model ready as the mic starts. */
   warm?: () => void
   /** The mic went on (said again every few seconds while it is) or off.
-   *  `dictation` names this recording. */
-  onMic?: (on: boolean, dictation: string) => void
+   *  `dictation` names this recording. Answers whether the Mac's sound is
+   *  off. */
+  onMic?: (on: boolean, dictation: string) => Promise<boolean>
   /** The words so far that have stopped changing, as he speaks; '' when
    *  they come out again (thrown away, or nothing was heard). */
   onLive?: (words: string) => void
@@ -298,6 +308,8 @@ export function useDictation({
   })
   // This recording's name, while the mic is on.
   const micId = useRef<string | null>(null)
+  // Whether the Mac's sound is off for it.
+  const soundOff = useRef<Promise<boolean>>(Promise.resolve(false))
   // This one, as `running` knows it.
   const self = useRef<{ stop: () => void }>({ stop: () => {} })
   const set = useCallback((s: DictationState) => {
@@ -305,9 +317,10 @@ export function useDictation({
     const mic = s === 'starting' || s === 'listening'
     if (mic && !micId.current) {
       micId.current = crypto.randomUUID()
-      cb.current.onMic?.(true, micId.current)
+      soundOff.current =
+        cb.current.onMic?.(true, micId.current) ?? Promise.resolve(false)
     } else if (!mic && micId.current) {
-      cb.current.onMic?.(false, micId.current)
+      void cb.current.onMic?.(false, micId.current)
       micId.current = null
     }
     if (mic) running = self.current
@@ -459,12 +472,10 @@ export function useDictation({
     cb.current.warm?.()
     let stream: MediaStream
     try {
+      // As if the sound is off: waiting for the Mac to say so would lose his
+      // first words.
       stream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
-        },
+        audio: micSettings(true),
       })
     } catch (e) {
       set('off')
@@ -484,6 +495,7 @@ export function useDictation({
       return
     }
     let node: AudioWorkletNode
+    let source: MediaStreamAudioSourceNode
     try {
       ctx = new AudioContext()
       const url = URL.createObjectURL(
@@ -495,7 +507,8 @@ export function useDictation({
         URL.revokeObjectURL(url)
       }
       node = new AudioWorkletNode(ctx, 'queue-mic')
-      ctx.createMediaStreamSource(stream).connect(node)
+      source = ctx.createMediaStreamSource(stream)
+      source.connect(node)
       // Its output is silence; connected so the browser keeps it running.
       node.connect(ctx.destination)
       if (ctx.state === 'suspended') await ctx.resume()
@@ -514,6 +527,7 @@ export function useDictation({
     }
     const l: Live = {
       stream,
+      source,
       ctx,
       node,
       timer: setTimeout(() => finish('stop'), MAX_MS),
@@ -537,7 +551,7 @@ export function useDictation({
       if (l.how) return
       if (micId.current && performance.now() - l.toldMic > MIC_AGAIN_MS) {
         l.toldMic = performance.now()
-        cb.current.onMic?.(true, micId.current)
+        void cb.current.onMic?.(true, micId.current)
       }
       const input = e.data
       let sum = 0
@@ -552,10 +566,36 @@ export function useDictation({
       pump(l, cb)
     }
     // The mic was unplugged or switched off: keep what was said.
-    for (const t of stream.getTracks()) {
-      t.addEventListener('ended', () => finish('stop'))
+    const watch = (s: MediaStream) => {
+      for (const t of s.getTracks()) {
+        t.addEventListener('ended', () => finish('stop'))
+      }
     }
+    watch(stream)
     set('listening')
+    if (await soundOff.current) return
+    // The music can be heard after all: on with the echo canceller, by
+    // swapping the stream under the recorder.
+    if (l.how) return
+    try {
+      const next = await navigator.mediaDevices.getUserMedia({
+        audio: micSettings(false),
+      })
+      if (l.how) {
+        for (const t of next.getTracks()) t.stop()
+        return
+      }
+      const old = l.stream
+      l.source.disconnect()
+      l.source = l.ctx.createMediaStreamSource(next)
+      l.source.connect(l.node)
+      l.stream = next
+      watch(next)
+      for (const t of old.getTracks()) t.stop()
+    } catch (e) {
+      // It goes on as it was: his words come through, music may too.
+      console.warn('Queue dictation: no echo canceller', e)
+    }
   }, [finish, letGoOfHold, meterRef, set])
 
   // Leaving the item mid-recording keeps what was said: the words land in

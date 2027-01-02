@@ -1679,10 +1679,18 @@ export default function Chat({
         console.warn('Queue chat: the Mac did not get dictation ready', e)
       )
     },
-    onMic: (on, dictation) => {
-      call('/chat/dictate', { mic: on ? 'on' : 'off', dictation }).catch(e =>
+    onMic: async (on, dictation) => {
+      try {
+        const res = await call('/chat/dictate', {
+          mic: on ? 'on' : 'off',
+          dictation,
+        })
+        const data = (await res.json()) as { quiet?: boolean }
+        return data.quiet === true
+      } catch (e) {
         console.warn('Queue chat: the Mac did not change its sound', e)
-      )
+        return false
+      }
     },
     onLive: words => {
       const at = liveAt.current
