@@ -41,6 +41,20 @@ export function micProblem(name: string): string {
   }
 }
 
+/** What the browser does to the microphone's sound. Its echo canceller takes
+ *  whatever this browser is playing out of what the microphone hears. With
+ *  the Mac's sound off there is no echo to take out, and it takes his voice
+ *  instead: with music playing into a muted output, 60% of the words came
+ *  out wrong or missing (2 Jan 2027, 14 clips in Chrome 159), and none with
+ *  it off. So it is on only when the sound could not be turned off. */
+export function micSettings(soundOff: boolean): MediaTrackConstraints {
+  return {
+    echoCancellation: !soundOff,
+    noiseSuppression: true,
+    autoGainControl: true,
+  }
+}
+
 // Words as he speaks (17 Nov 2026, Bryce: "make the dictation feature in Q
 // show the text as I'm speaking, just like Claude Code does"). The page keeps
 // the recording as plain 16 kHz samples, the rate the Mac's model reads, and
