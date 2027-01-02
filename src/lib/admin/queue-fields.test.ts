@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { notesLast } from './queue-fields'
+import { notesLast, pageShowsField } from './queue-fields'
 
 const order = (names: string[]) => notesLast(names, n => n)
 
@@ -43,5 +43,14 @@ describe('notesLast', () => {
       'Internal notes',
     ])
     expect(fields[0].name).toBe('Internal notes')
+  })
+})
+
+describe('pageShowsField', () => {
+  it('leaves out a column we have retired, whatever its type', () => {
+    expect(pageShowsField('Type (LEGACY)', 'multipleSelects')).toBe(false)
+    expect(pageShowsField('Website (legacy)', 'url')).toBe(false)
+    expect(pageShowsField('Group type', 'singleSelect')).toBe(true)
+    expect(pageShowsField('Type', 'singleSelect')).toBe(true)
   })
 })

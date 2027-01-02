@@ -10,6 +10,7 @@ import {
   type AirtableRawRecord,
 } from './airtable'
 import { fetchPublicData, hasAirtableCredentials } from './public-api'
+import { scopeOf, type CommunityScope } from '../community-tabs'
 
 export const TABLE_ID = 'tbluI5Dll697WiSm8'
 const VIEW_ID = 'viwFIU3lKQHZlpc0b'
@@ -64,22 +65,12 @@ export interface Community {
   featuredTagline: string | null
 }
 
-/** Local: tied to a place (a city, a country, or a region), which the
- *  location names. Global: open to anyone, anywhere. The page's tabs read
- *  it as Local and Online. */
-export type CommunityScope = 'Local' | 'Global'
-
 /** The Platform option for groups that meet in person. */
 export const IN_PERSON = 'In person'
 
 // Until December 2026 the In person option was called "Local", so a record
 // read before Airtable's rename still says Local. Both read as In person.
 const platformLabel = (p: string) => (p === 'Local' ? IN_PERSON : p)
-
-/** A location means the group is tied to that place (the Airtable Type
- *  formula follows the same rule). */
-export const scopeOf = (location: string | null): CommunityScope =>
-  location ? 'Local' : 'Global'
 
 /** Data API v1's `type`, as the old Type field had it: In person for a group
  *  that meets in person, Online for one with an online platform. */
