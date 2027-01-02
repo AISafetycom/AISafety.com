@@ -49,7 +49,7 @@ export function documentErrorMessage(code: DocumentErrorCode): string {
     case 'too-big':
       return 'That file is too big. The limit is 20 MB.'
     case 'empty':
-      return 'No text was found in that file. A scanned document is a picture of text, which the chatbot can’t read.'
+      return 'No text was found in that file. A scanned document is a picture of text, which can’t be read.'
     case 'protected':
       return 'That PDF is password-protected, so it can’t be read.'
     case 'unreadable':

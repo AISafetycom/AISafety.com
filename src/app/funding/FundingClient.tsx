@@ -34,7 +34,9 @@ import { COUNTRIES, COUNTRY_ALIASES } from '@/lib/countries'
 import { filterItems, optionCounts } from '@/lib/filter-counts'
 import { gridListings, placementsById } from '@/lib/placements'
 import { suggestHref } from '@/lib/suggest-listing'
+import { narrowToProject } from '@/lib/project-match'
 import { funderCardProps } from './card'
+import ProjectFilter from './ProjectFilter'
 
 interface FundingClientProps {
   funders: Funder[]
@@ -50,10 +52,21 @@ export default function FundingClient({ funders }: FundingClientProps) {
   const [countryFilters, setCountryFilters] = useState<string[]>([])
   const [focusFilters, setFocusFilters] = useState<string[]>([])
   const [grantRange, setGrantRange] = useState<[number, number]>([0, GRANT_TOP])
+  // The funders "Describe your project" leaves in the list, best fit first;
+  // null while it's off.
+  const [projectFunderIds, setProjectFunderIds] = useState<string[] | null>(
+    null
+  )
 
   // Each funder's slot in the full (unfiltered) page order, so a click is
   // tagged with the rank Bryce set — not its position within an active filter.
   const placements = useMemo(() => placementsById(funders), [funders])
+
+  // What the other filters narrow, and in which order.
+  const pool = useMemo(
+    () => narrowToProject(funders, projectFunderIds),
+    [funders, projectFunderIds]
+  )
 
   // Grant size is a range rather than a list of options, so it narrows every
   // list and count as an always-on condition instead of one of the groups.
@@ -90,34 +103,34 @@ export default function FundingClient({ funders }: FundingClientProps) {
   )
 
   const filteredFunders = useMemo(
-    () => filterItems(funders, grantFilter, groups),
-    [funders, grantFilter, groups]
+    () => filterItems(pool, grantFilter, groups),
+    [pool, grantFilter, groups]
   )
 
   const filterCounts = useMemo(
     () => ({
       status: optionCounts(
-        filterItems(funders, grantFilter, groups, 'status'),
+        filterItems(pool, grantFilter, groups, 'status'),
         statusOptions,
         groups.status.matches
       ),
       who: optionCounts(
-        filterItems(funders, grantFilter, groups, 'who'),
+        filterItems(pool, grantFilter, groups, 'who'),
         whoOptions,
         groups.who.matches
       ),
       country: optionCounts(
-        filterItems(funders, grantFilter, groups, 'country'),
+        filterItems(pool, grantFilter, groups, 'country'),
         COUNTRIES,
         groups.country.matches
       ),
       focus: optionCounts(
-        filterItems(funders, grantFilter, groups, 'focus'),
+        filterItems(pool, grantFilter, groups, 'focus'),
         focusOptions,
         groups.focus.matches
       ),
     }),
-    [funders, grantFilter, groups]
+    [pool, grantFilter, groups]
   )
 
   // The bars above the slider show every funder, whatever else is ticked.
@@ -178,6 +191,7 @@ export default function FundingClient({ funders }: FundingClientProps) {
   // Featured funders show in the grid only once a filter is on; unfiltered,
   // the featured row above already has them.
   const filtering =
+    projectFunderIds !== null ||
     statusFilters.length > 0 ||
     whoFilters.length > 0 ||
     countryFilters.length > 0 ||
@@ -193,7 +207,19 @@ export default function FundingClient({ funders }: FundingClientProps) {
 
   return (
     <>
-      <FilterBar count={count} noun="funder">
+      <ProjectFilter onChange={setProjectFunderIds} />
+
+      <FilterBar
+        count={count}
+        noun="funder"
+        label={
+          // Not once a country splits the list in two: each part has its own
+          // order then.
+          projectFunderIds && countryFilters.length === 0 && count > 1
+            ? `${count} funders, best fit first`
+            : undefined
+        }
+      >
         <FilterDropdown
           trackingPage="Funding"
           title="Application status"
@@ -266,7 +292,9 @@ export default function FundingClient({ funders }: FundingClientProps) {
                     trackingPage="Funding"
                     listingId={funder.id}
                     placement={placements.get(funder.id)}
-                    trackingSource="cards"
+                    trackingSource={
+                      projectFunderIds ? 'project-filter' : 'cards'
+                    }
                   />
                 ))}
               </ul>

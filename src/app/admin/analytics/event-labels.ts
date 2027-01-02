@@ -50,6 +50,7 @@ export function labelFor(e: {
   source?: string
   query?: string
   page?: string
+  results?: number
 }): string {
   if (e.type === 'nav_overflow_open')
     return e.source === 'tap'
@@ -81,6 +82,18 @@ export function labelFor(e: {
     return e.label
       ? `Picked “${e.label}” from the map search`
       : 'Picked a map search result'
+  if (e.type === 'project_filter')
+    return e.source === 'open'
+      ? 'Opened “Describe your project”'
+      : e.source === 'limit'
+        ? 'Hit the daily limit on “Describe your project”'
+        : e.source === 'attached'
+          ? 'Attached a document to “Describe your project”'
+          : e.source === 'file-error'
+            ? 'Couldn’t attach a file to “Describe your project”'
+            : e.source === 'error'
+              ? '“Describe your project” didn’t work'
+              : `Described a project (${e.results ?? 0} funders fit)`
   if (e.type === 'filter_apply') {
     // Renamed filters log their original names; show the current wording.
     const page = e.page ?? ''

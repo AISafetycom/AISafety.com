@@ -1,0 +1,16 @@
+/* A pill with the attached file's name, which never grows wider than what it's
+   in. A long name ends in "…". It is as tall with the × as without: the 32px
+   button plus the 1px border above and below it. */
+.chip {
+  min-width: 0;
+  max-width: 100%;
+  min-height: 34px;
+  border-radius: 100px;
+}
+
+.name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

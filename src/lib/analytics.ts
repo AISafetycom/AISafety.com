@@ -37,8 +37,8 @@ interface TrackPayload {
   area?: string
   /** Site-search and map-search events: the query text as typed. */
   query?: string
-  /** search_query / map_search_query only: how many results the query
-   *  returned. */
+  /** search_query / map_search_query: how many results the query returned.
+   *  project_filter: how many funders fit. */
   results?: number
 }
 
@@ -688,6 +688,38 @@ export function trackMapSearchPick(
     listingId,
     position,
     area,
+  })
+}
+
+/** /funding's "Describe your project" box: the cursor first put in its box
+ *  ('open'), a document attached or one that couldn't be ('attached',
+ *  'file-error'), a search answered ('searched'), or one that ended in the
+ *  day's limit or an error. */
+export type ProjectFilterStage =
+  | 'open'
+  | 'attached'
+  | 'file-error'
+  | 'searched'
+  | 'limit'
+  | 'error'
+
+/**
+ * Track the "Describe your project" box on /funding. `results` is how many
+ * funders fit (0 = none did). `label` is the kind of file attached ('pdf',
+ * 'docx', 'text'), why one couldn't be, or 'document' on a search that had one.
+ * Never carries the description, the file's name, or anything in it.
+ */
+export function trackProjectFilter(
+  stage: ProjectFilterStage,
+  { results, label }: { results?: number; label?: string } = {}
+): void {
+  if (typeof window === 'undefined') return
+  sendTrackEvent({
+    type: 'project_filter',
+    page: 'Funding',
+    source: stage,
+    results,
+    label,
   })
 }
 

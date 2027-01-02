@@ -48,13 +48,18 @@ export function boxClass({
   size,
   error,
   success,
-}: FieldProps & { size?: 'default' | 'small' }) {
+  dropping,
+}: FieldProps & { size?: 'default' | 'small'; dropping?: boolean }) {
   return join(
     'border-plus-fill color-white',
     styles.box,
     size === 'small' && styles.small,
     variant === 'teal-alt' && styles.tealAlt,
-    error ? styles.error : success && styles.success
+    dropping
+      ? styles.dragging
+      : error
+        ? styles.error
+        : success && styles.success
   )
 }
 
