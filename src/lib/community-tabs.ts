@@ -16,9 +16,19 @@ export type CommunityTab = 'online' | 'local'
  *  so the address can't carry it. */
 export const SHOW_ONLINE_EVENT = 'communities:show-online'
 
+/** Local: tied to a place (a city, a country, or a region), which the
+ *  location names. Global: open to anyone, anywhere. The page's tabs read
+ *  it as Local and Online. */
+export type CommunityScope = 'Local' | 'Global'
+
+/** A location means the group is tied to that place (the Airtable Type
+ *  formula follows the same rule). */
+export const scopeOf = (location: string | null): CommunityScope =>
+  location ? 'Local' : 'Global'
+
 /** The fields the tab rules read — a Community satisfies this. */
 interface Tabbable {
-  scope: 'Local' | 'Global'
+  scope: CommunityScope
   platform: string[]
 }
 

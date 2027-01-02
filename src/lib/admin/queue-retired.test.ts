@@ -3,6 +3,7 @@ import { goneFields, goneNote, goneOf, isRetired } from './queue-retired'
 
 const FUNDING = 'tblzMTLDZWZKqTxrq'
 const ADVISORS = 'tblf3KKYnmgcjVGhD'
+const COMMUNITIES = 'tbluI5Dll697WiSm8'
 const EVENTS = 'tblXbN9swwldwq8f7'
 
 const fundingNow = [
@@ -12,12 +13,14 @@ const fundingNow = [
 ]
 
 describe('isRetired', () => {
-  it('knows the two retired columns by name and id, on their own table only', () => {
+  it('knows the retired columns by name and id, on their own table only', () => {
     expect(isRetired(FUNDING, 'Accepting applications?')).toBe(true)
     expect(isRetired(FUNDING, 'fld398tQjtRGz0Pk1')).toBe(true)
     expect(isRetired(ADVISORS, 'Focus')).toBe(true)
     expect(isRetired(ADVISORS, 'Focus areas')).toBe(false)
     expect(isRetired(FUNDING, 'Type')).toBe(false)
+    expect(isRetired(COMMUNITIES, 'Type (LEGACY)')).toBe(true)
+    expect(isRetired(COMMUNITIES, 'Group type')).toBe(false)
     // Communities, Self-study and Training have a Focus field of their own.
     expect(isRetired(EVENTS, 'Focus')).toBe(false)
   })

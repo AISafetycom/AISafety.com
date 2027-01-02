@@ -2551,7 +2551,7 @@ a.pageNav:hover {
   gap: 8px;
   max-width: 100%;
   min-height: 32px;
-  padding: 6px 12px 6px 8px;
+  padding: 6px 12px;
   border: 1px solid var(--q-border-strong);
   border-radius: 16px;
   background: var(--q-panel);
@@ -2562,6 +2562,12 @@ a.pageNav:hover {
   text-align: left;
   white-space: normal;
   cursor: pointer;
+}
+
+/* Closer on the side its number is on. :where keeps this no stronger than
+   .chip, so the phone's own padding still wins. */
+.chip:where(:has(kbd)) {
+  padding-left: 8px;
 }
 
 .chip kbd {

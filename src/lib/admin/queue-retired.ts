@@ -16,6 +16,7 @@
 
 const FUNDING_TABLE = 'tblzMTLDZWZKqTxrq'
 const ADVISORS_TABLE = 'tblf3KKYnmgcjVGhD'
+const COMMUNITIES_TABLE = 'tbluI5Dll697WiSm8'
 
 export interface RetiredField {
   /** The column's name, as the proposals name it. */
@@ -36,6 +37,15 @@ export const RETIRED_FIELDS: Record<string, readonly RetiredField[]> = {
   ],
   [ADVISORS_TABLE]: [
     { name: 'Focus', id: 'fldJw9XfXOInZ7mCq', now: 'Focus areas' },
+  ],
+  // Online / In person until 3 December 2026; the page's tabs go by
+  // Location since (src/lib/community-tabs.ts).
+  [COMMUNITIES_TABLE]: [
+    {
+      name: 'Type (LEGACY)',
+      id: 'fldxye7cJo7hUZUvQ',
+      now: 'Location and Platform',
+    },
   ],
 }
 
